@@ -1,0 +1,175 @@
+// Ticket « STUDIO : RELANCER LA RECONSTRUCTION DU DOSSIER ».
+//
+// CE QUI A ÉTÉ MESURÉ AVANT CE TICKET, sur le dossier Villa Mimoun :
+//   - un projet ayant déjà un plan n'offrait AUCUN moyen de relancer une reconstruction : le
+//     panneau qui portait le bouton n'existe que tant que le projet est vide. Les six pages de
+//     repérage menuiserie rattachées au dossier étaient prêtes, sans rien pour les consommer ;
+//   - la dernière reconstruction a déclenché UN appel Gemini payant, sur la page « Plan Terrasse »,
+//     que rien n'avait annoncé et que personne n'avait accepté.
+//
+// Ces quatre tests tiennent les quatre promesses du ticket : la dépense est ANNONCÉE avant le clic,
+// elle est REFUSÉE si elle n'a pas été acceptée, le bâtiment actuel SURVIT à un échec, et un double
+// clic ne lance jamais deux reconstructions.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { guessDocumentRole, type ProjectDocument } from "../src/lib/projects/project-document.ts";
+import { inspectRebuildAiUsage } from "../src/lib/projects/rebuild-preflight.ts";
+import { describeAiNeeds } from "../src/lib/projects/rebuild-messages.ts";
+import { createRebuildProjectHandler } from "../src/lib/projects/project-rebuild-handler.ts";
+import { createFileJobStore } from "../src/lib/jobs/job-store.ts";
+import { startRebuildJob, type RebuildJobPayload, type RebuildJobStore } from "../src/lib/projects/rebuild-job.ts";
+import type { ProjectPlan } from "../src/types/index.ts";
+import type { PageEnrichmentRead } from "../src/lib/architecture/dossier-marks-reader.ts";
+
+function planWith(walls: Array<[number, number, number, number]>): ProjectPlan {
+  return {
+    schemaVersion: "1.0", unit: "m", confidence: 0.9,
+    coordinateSystem: { unit: "m", origin: { x: 0, y: 0 }, axisX: { x: 1, y: 0 }, axisY: { x: 0, y: 1 }, positiveX: "right", positiveY: "down", documentOrientation: "landscape" },
+    levels: [{ id: "level-0", name: "Niveau 0", index: 0, elevationZ: 0, height: 2.6, heightStatus: "known", unit: "m" }],
+    rooms: [{ id: "room-0", name: "Séjour", type: "living", position: { x: 1, y: 1 }, polygon: [{ x: 0, y: 0 }, { x: 2, y: 0 }], confidence: 1 }],
+    walls: walls.map(([x1, y1, x2, y2], index) => ({ id: `wall-${index}`, start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thicknessStatus: "known", thickness: 0.2, height: 2.6, baseElevationZ: 0, confidence: 1 })),
+    doors: [], windows: [], openings: [], stairs: [], detectedElements: [],
+  } as unknown as ProjectPlan;
+}
+
+const SQUARE: Array<[number, number, number, number]> = [[0, 0, 8, 0], [8, 0, 8, 6], [8, 6, 0, 6], [0, 6, 0, 0]];
+
+function doc(id: string, filename: string, over: Partial<ProjectDocument> = {}): ProjectDocument {
+  const guess = guessDocumentRole(filename, "application/pdf");
+  return { id, projectId: "p1", filename, mimeType: "application/pdf", byteSize: 10, type: guess.type, level: guess.level, confidence: guess.confidence, confirmedByUser: true, source: "filename", order: 0, analysisStatus: "pending", createdAt: "", ...over };
+}
+
+/** Le dossier réel, réduit à ce qui décide d'une dépense : deux plans mesurables, une page dont le
+ *  lecteur vectoriel refuse l'échelle (le « Plan Terrasse »), et une façade qui porte ses cotes. */
+const DOSSIER: ProjectDocument[] = [
+  doc("d-rdc", "PLAN_RDC.pdf", { order: 0, viewId: "p2", pageType: "plan_maconnerie" }),
+  doc("d-etage", "R+1 - etage.pdf", { order: 1, viewId: "p3", pageType: "plan_maconnerie" }),
+  doc("d-terrasse", "Plan maconnerie.pdf", { order: 2, type: "roof_plan", level: "roof_terrace", viewId: "p6", pageType: "plan_maconnerie", viewName: "p.5 — Plan de maçonnerie — terrasse" }),
+  doc("d-facade", "Facade Sud.pdf", { order: 3, type: "elevation", level: null, viewId: "p1", pageType: "facade_front" }),
+];
+
+const NO_SCALE = "Échelle non confirmée : les murs mesurés ne retombent sur aucune cote de la page.";
+
+/** La lecture vectorielle, telle qu'elle se comporte sur ce dossier : elle LÈVE sur la terrasse,
+ *  exactement comme VectorPlanError — le CODE dans `message`, la phrase lisible dans `detail`. */
+const readPdfVector = async (input: { pageNumber: number }) => {
+  if (input.pageNumber === 6) throw Object.assign(new Error("SCALE_UNVERIFIED"), { detail: NO_SCALE });
+  return planWith(SQUARE);
+};
+
+/** Les cotes écrites de la façade : « Niveau dalle +4.65 », lues dans le texte, gratuitement. */
+const facadeMarks: PageEnrichmentRead = {
+  altitudes: [
+    { altitude: 0.2, x: 0, y: 0, element: "unknown", label: null },
+    { altitude: 4.65, x: 0, y: 0, element: "slab", label: "Niveau dalle" },
+  ],
+  ceilings: [], planMarks: [], schedule: null, voids: [], metresPerPoint: null, wallBounds: null,
+} as unknown as PageEnrichmentRead;
+
+test("avant le clic, la page qui coûterait un appel IA est nommée — et elle seule", async () => {
+  const preflight = await inspectRebuildAiUsage({
+    documents: DOSSIER,
+    getFile: async () => new ArrayBuffer(8),
+    readPdfVector,
+    readPageMarks: async ({ documentId }) => (documentId === "d-facade" ? facadeMarks : ({ ...facadeMarks, altitudes: [] } as PageEnrichmentRead)),
+    documentReadingConfigured: true,
+  });
+
+  assert.equal(preflight.ready, true);
+  // Une seule page, celle que le lecteur vectoriel refuse — pas les deux plans mesurables, pas la
+  // façade dont les cotes sont écrites.
+  assert.equal(preflight.needsAi.length, 1);
+  // Le nom montré est celui de la PAGE, pas celui de la liasse de neuf pages qui la contient :
+  // « Plan maconnerie.pdf » ne dirait pas laquelle de ses pages coûte un appel.
+  assert.equal(preflight.needsAi[0].label, "p.5 — Plan de maçonnerie — terrasse");
+  assert.equal(preflight.needsAi[0].filename, "Plan maconnerie.pdf");
+  assert.equal(preflight.needsAi[0].role, "plan");
+  // La RAISON vient du lecteur, jamais d'une phrase générique : c'est elle qui rend le refus
+  // compréhensible et vérifiable sur le PDF.
+  assert.equal(preflight.needsAi[0].reason, NO_SCALE);
+  assert.equal(preflight.local, 3, "RDC, étage et façade sont lus localement");
+  // La phrase affichée est celle du ticket, au mot près.
+  assert.equal(describeAiNeeds(preflight.needsAi), "1 page nécessite une analyse IA : p.5 — Plan de maçonnerie — terrasse");
+  assert.equal(describeAiNeeds([]), "Aucune analyse IA : toutes les pages du dossier sont lues localement.");
+});
+
+test("sans accord explicite, aucun appel payant ne part — et la page non lue est nommée", async () => {
+  const calls = { analyze: 0, elevation: 0 };
+  const deps = {
+    requireUser: async () => ({ userId: "u1", email: "u@test" }),
+    getProject: async () => ({ id: "p1", documents: DOSSIER }),
+    getFile: async () => Buffer.from([1, 2, 3]),
+    analyze: async () => { calls.analyze += 1; return planWith(SQUARE); },
+    readPdfVector: readPdfVector as never,
+    readPageMarks: (async ({ documentId }: { documentId: string }) => (documentId === "d-facade" ? { ...facadeMarks, altitudes: [] } : { ...facadeMarks, altitudes: [] })) as never,
+    readElevation: async () => { calls.elevation += 1; throw new Error("jamais appelé"); },
+    savePlan: async () => {},
+    saveDocuments: async () => {},
+  };
+
+  // allowAi: false — l'utilisateur n'a rien accepté.
+  const refused = await createRebuildProjectHandler(deps)(new Request("http://x", { method: "POST" }), { params: Promise.resolve({ id: "p1" }) }, { allowAi: false });
+  assert.equal(refused.status, 201, "le bâtiment est construit avec ce qui est lisible localement");
+  const body = await refused.json();
+  assert.equal(calls.analyze, 0, "aucune analyse d'image ne part sans accord");
+  assert.equal(calls.elevation, 0, "aucune lecture de façade payante ne part sans accord");
+  // La terrasse n'est pas silencieusement absente : elle est NOMMÉE comme non lue.
+  assert.deepEqual(body.failedDocuments.map((entry: { name: string }) => entry.name).sort(), ["Facade Sud.pdf", "Plan maconnerie.pdf"]);
+  assert.equal(body.levels.length, 2, "RDC et étage restent construits");
+
+  // Le même dossier, avec l'accord : l'appel a lieu, exactement celui qui avait été annoncé.
+  const accepted = await createRebuildProjectHandler(deps)(new Request("http://x", { method: "POST" }), { params: Promise.resolve({ id: "p1" }) }, { allowAi: true });
+  assert.equal(accepted.status, 201);
+  assert.equal(calls.analyze, 1, "une seule page part vers l'analyse d'image : celle qui avait été annoncée");
+});
+
+test("une reconstruction qui échoue ne détruit pas le bâtiment actuel", async () => {
+  const saved: ProjectPlan[] = [];
+  // Aucun plan lisible : ni CAD, ni page vectorielle, et l'analyse d'image refusée.
+  const response = await createRebuildProjectHandler({
+    requireUser: async () => ({ userId: "u1", email: "u@test" }),
+    getProject: async () => ({ id: "p1", documents: [DOSSIER[2]] }),
+    getFile: async () => Buffer.from([1]),
+    analyze: async () => { throw new Error("ne doit pas être appelé"); },
+    readPdfVector: readPdfVector as never,
+    savePlan: async (_id, _userId, plan) => { saved.push(plan); },
+    saveDocuments: async () => {},
+  })(new Request("http://x", { method: "POST" }), { params: Promise.resolve({ id: "p1" }) }, { allowAi: false });
+
+  assert.equal(response.status, 502);
+  assert.equal((await response.json()).code, "REBUILD_LEVELS_UNREADABLE");
+  // LE POINT 3 DU TICKET. Aucune écriture de plan : le ProjectPlan précédent reste exactement ce
+  // qu'il était, sur le disque comme à l'écran. Le nouveau ne le remplace qu'en cas de succès, en
+  // une seule écriture atomique (voir project-store.ts).
+  assert.equal(saved.length, 0, "un échec ne doit JAMAIS écrire par-dessus le plan existant");
+});
+
+test("un double clic sur « Continuer » ne lance qu'une reconstruction, et garde son accord", async () => {
+  const jobs: RebuildJobStore = createFileJobStore<RebuildJobPayload>(await mkdtemp(join(tmpdir(), "r3d-studio-")));
+  const user = { userId: "u1", email: "u@test" };
+  const seen: boolean[] = [];
+  let runs = 0;
+  const runner = {
+    run: async ({ allowAi }: { allowAi: boolean }) => {
+      runs += 1; seen.push(allowAi);
+      return Response.json({ levels: [{ id: "level-0" }], walls: 164, openings: 38, failed: [] });
+    },
+  };
+
+  // Le Studio produit sa clé d'idempotence à la VÉRIFICATION : les deux clics portent la même.
+  const requestId = "req-studio-1";
+  const first = await startRebuildJob({ store: jobs, user, projectId: "p1", runner, requestId, allowAi: false });
+  const second = await startRebuildJob({ store: jobs, user, projectId: "p1", runner, requestId, allowAi: true });
+
+  assert.equal(first.started, true);
+  assert.equal(second.started, false, "le second clic ne lance rien");
+  assert.equal(second.job.id, first.job.id, "les deux clics désignent le MÊME travail");
+  for (let attempt = 0; attempt < 200 && runs === 0; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(runs, 1, "une seule reconstruction");
+  // Et le travail garde l'accord sous lequel il a été lancé : un second clic ne peut pas autoriser
+  // après coup une dépense que le premier avait refusée.
+  assert.deepEqual(seen, [false]);
+});

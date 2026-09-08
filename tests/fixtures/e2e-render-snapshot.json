@@ -1,0 +1,159 @@
+{
+ "projectId": "de314c43-9292-4152-92eb-1cd905e4d443",
+ "camera": {
+  "id": "current",
+  "name": "Vue actuelle",
+  "position": {
+   "x": 24.625143640619584,
+   "y": 25.015750685542137,
+   "z": 29.184536595697033
+  },
+  "target": {
+   "x": 4.95,
+   "y": 7.8,
+   "z": 7.05
+  },
+  "fov": 45
+ },
+ "environment": {
+  "id": "env-clear-day",
+  "name": "Journée claire",
+  "type": "day",
+  "intensity": 1.25,
+  "background": "#dceaf2"
+ },
+ "lighting": {
+  "id": "light-day",
+  "name": "Jour",
+  "sunIntensity": 1.5,
+  "ambientIntensity": 1.1,
+  "temperature": 5600
+ },
+ "season": {
+  "id": "spring",
+  "name": "Printemps",
+  "foliage": "#6f9e4e",
+  "shrub": "#7cab5e",
+  "plant": "#7fae63",
+  "trunk": "#6b533c",
+  "groundTint": "#7fa85f",
+  "defaultEnvironmentId": "env-clear-day",
+  "defaultLightingId": "light-day",
+  "description": "Feuillages vert tendre, gazon dense, lumière claire de milieu de matinée."
+ },
+ "visibleWalls": [
+  "level-0:wall_0",
+  "level-0:wall_1",
+  "level-0:wall_2",
+  "level-0:wall_3",
+  "level-0:wall_4",
+  "level-0:wall_5",
+  "level-0:wall_6",
+  "level-1:wall_1",
+  "level-1:wall_2",
+  "level-1:wall_3",
+  "level-1:wall_4",
+  "level-1:wall_5",
+  "level-1:wall_6",
+  "level-2:wall_1",
+  "level-2:wall_2",
+  "level-2:wall_3",
+  "level-2:wall_4",
+  "level-2:wall_5",
+  "level-2:wall_6",
+  "level-2:wall_7",
+  "level-2:wall_8"
+ ],
+ "materials": {
+  "level-2:wall_3": "paint-warm-white"
+ },
+ "roomMaterials": {},
+ "furnitureAssets": [
+  {
+   "entityId": "furniture-3cdf6a13-5bca-41bf-a225-484837cfa176",
+   "assetId": "asset-ottoman-01"
+  }
+ ],
+ "roof": {
+  "kind": "flat",
+  "levelId": "level-2",
+  "footprint": {
+   "minX": 0,
+   "minY": 0,
+   "maxX": 12,
+   "maxY": 8
+  },
+  "baseElevationZ": 8.4,
+  "ridgeHeight": 0,
+  "ridgeAxis": "x",
+  "overhang": 0.4,
+  "thickness": 0.2,
+  "materialId": null
+ },
+ "exterior": [
+  {
+   "entityId": "exterior-56e8869f-a6af-4f98-8ad3-fb9b537b7921",
+   "kind": "palm",
+   "name": "Palmier",
+   "position": {
+    "x": 0,
+    "y": 4
+   },
+   "elevationZ": 8.6,
+   "rotationZ": 0,
+   "dimensions": {
+    "width": 5,
+    "depth": 5,
+    "height": 7
+   },
+   "materialId": null
+  },
+  {
+   "entityId": "exterior-4c5a0bf4-dcfc-4981-b426-0fef83656807",
+   "kind": "palm",
+   "name": "Palmier",
+   "position": {
+    "x": 6,
+    "y": 12
+   },
+   "elevationZ": 0,
+   "rotationZ": 0,
+   "dimensions": {
+    "width": 5,
+    "depth": 5,
+    "height": 7
+   },
+   "materialId": null
+  }
+ ],
+ "levels": [
+  {
+   "id": "level-0",
+   "name": "RDC",
+   "elevationZ": 0,
+   "height": 2.8,
+   "kind": "floor"
+  },
+  {
+   "id": "level-1",
+   "name": "Étage 1",
+   "elevationZ": 3.05,
+   "height": 2.6,
+   "kind": "floor"
+  },
+  {
+   "id": "level-2",
+   "name": "Toiture",
+   "elevationZ": 5.9,
+   "height": 2.7,
+   "kind": "floor"
+  },
+  {
+   "id": "level-325f46af-a525-4165-896f-1d733001e651",
+   "name": "Terrasse toiture",
+   "elevationZ": 8.6,
+   "height": 1.1,
+   "kind": "roof-terrace"
+  }
+ ]
+}

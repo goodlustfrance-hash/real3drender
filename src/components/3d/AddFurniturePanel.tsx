@@ -1,0 +1,51 @@
+"use client";
+import { useMemo, useState } from "react";
+import { ASSET_CATEGORIES, filterAssets } from "@/lib/3d/asset-catalog";
+import type { AssetCategory, AssetDefinition } from "@/lib/3d/types";
+import type { PlanUnit } from "@/types";
+import type { SceneEditMode } from "@/lib/3d/entity-panel-view";
+import { AssetCard } from "@/components/3d/AssetCard";
+import { useDynamicFurnitureCatalog } from "@/components/3d/use-dynamic-furniture-catalog";
+
+/** Catalogue visuel du Studio (Smart Placement + Duplication + Replace, catalogue visuel premium) :
+ *  recherche + filtre catégorie sur les 8 catégories réelles (voir ASSET_CATEGORIES), même celles
+ *  encore vides. Fusionne (étape "PASSE PRODUCT CREDIBILITY / PRO") les 3 placeholders de
+ *  démonstration avec les produits catalogue réellement publiés ET pourvus d'un modèle 3D validé
+ *  (voir use-dynamic-furniture-catalog.ts, catalog-product-bridge.ts) — aucune entrée n'est
+ *  inventée pour paraître plus riche. Chaque carte est glissable vers la scène (voir
+ *  Real3DScene.tsx, handleAssetDrop) ET cliquable via "Ajouter" — le clic reste la seule voie sur
+ *  tactile, où le glisser-déposer HTML5 natif n'est pas disponible. */
+export function AddFurniturePanel({ mode, unit, onPick, onClose }: { mode: SceneEditMode; unit: PlanUnit; onPick: (asset: AssetDefinition) => void; onClose: () => void }) {
+  const [category, setCategory] = useState<AssetCategory | null>(null);
+  const [query, setQuery] = useState("");
+  const { definitions: catalog } = useDynamicFurnitureCatalog();
+  const counts = useMemo(() => {
+    const base = Object.fromEntries(ASSET_CATEGORIES.map((item) => [item, 0])) as Record<AssetCategory, number>;
+    for (const asset of catalog) base[asset.category] += 1;
+    return base;
+  }, [catalog]);
+  // Les vrais modèles GLTF (vraie miniature, voir AssetCard) d'abord — jamais mélangés au hasard
+  // avec les placeholders (même principe que la bibliothèque publique, AssetLibraryBrowser.tsx) :
+  // sans ce tri, les modèles réellement ajoutés au catalogue restaient noyés parmi les
+  // placeholders, peu visibles dans le Studio malgré leur présence réelle.
+  const results = useMemo(() => filterAssets(catalog, { category, query }).sort((a, b) => Number(Boolean(b.thumbnailRef)) - Number(Boolean(a.thumbnailRef))), [catalog, category, query]);
+
+  return <aside className="entity-panel" aria-label="Catalogue mobilier">
+    <div className="entity-panel-head">
+      <p className="eyebrow">Ajouter un objet</p>
+      <button type="button" className="entity-panel-clear" onClick={onClose}>Fermer</button>
+    </div>
+    <div className="catalog-search">
+      <input type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet, une marque…" value={query} onChange={(event) => setQuery(event.target.value)} />
+    </div>
+    <div className="catalog-filters" role="group" aria-label="Filtrer par catégorie">
+      <button type="button" className={`catalog-filter${category === null ? " is-active" : ""}`} onClick={() => setCategory(null)}>Toutes ({catalog.length})</button>
+      {ASSET_CATEGORIES.map((item) => <button key={item} type="button" className={`catalog-filter${category === item ? " is-active" : ""}`} disabled={counts[item] === 0} onClick={() => setCategory(item)}>{item} ({counts[item]})</button>)}
+    </div>
+    {results.length === 0 && <p className="entity-panel-empty">{query.trim() ? `Aucun résultat pour « ${query.trim()} ».` : "Aucun objet disponible dans cette catégorie pour le moment."}</p>}
+    {results.length > 0 && <div className="panel-catalog-grid">
+      {results.map((asset) => <AssetCard key={asset.id} asset={asset} mode={mode} unit={unit} draggable actionLabel="Ajouter" onPick={() => onPick(asset)} />)}
+    </div>}
+    <p className="entity-panel-note">Glissez un objet dans la scène pour le déposer au sol à cet endroit précis, ou cliquez sur « Ajouter » pour le placer près de la pièce affichée puis le déplacer.</p>
+  </aside>;
+}

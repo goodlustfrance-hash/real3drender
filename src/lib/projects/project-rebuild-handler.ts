@@ -1,0 +1,638 @@
+// Reconstruction MULTI-ÉTAGES à partir du dossier (ticket « PATCH PRODUIT COMPLET », points 6 et 7).
+//
+// C'est ici que se joue la différence exigée par le point 28 : les documents ne sont pas analysés
+// « chacun dans son coin » puis abandonnés. Chaque plan de niveau est bien analysé séparément — le
+// pipeline existant sait lire UN plan, et il n'y a aucune raison de le refaire — mais les résultats
+// sont ensuite RECOLLÉS en un seul bâtiment par assembleMultiLevelPlan, avec empilement vertical et
+// recalage horizontal.
+//
+// Deux refus explicites, avant tout appel payant :
+//   - dossier incertain (un document dont le niveau n'est pas tranché) -> 409, on ne devine pas ;
+//   - deux documents sur le même niveau -> 409, deux étages ne peuvent pas occuper la même altitude.
+import { AuthError } from "../auth/errors.ts";
+import type { AuthenticatedUser } from "../auth/users.ts";
+import type { ProjectPlan, SitePlan } from "../../types";
+import { documentSetReadiness, orderedFloorDocuments, type ProjectDocument } from "./project-document.ts";
+import { assembleMultiLevelPlan, levelDisplayName, planLevelContexts, type LevelSource } from "./multi-level-plan.ts";
+import { openingsAgainstElevationsFindings, withReliability } from "./plan-plausibility.ts";
+import { pageNumberOf } from "./pdf-pages.ts";
+import { crossCheckVerticalConstraints, type ElevationReading, type SectionReading } from "../architecture/vertical-constraints.ts";
+import { buildContributions, type ArchitectureAnalysis } from "../architecture/architecture-analysis.ts";
+import type { DocumentReadingInput } from "../architecture/section-reading-provider.ts";
+import { DEFAULT_SLAB_M } from "../architecture/vertical-constraints.ts";
+import { associateAltitudes, elevationLevelsOf, DETERMINISTIC_CONFIDENCE, type AltitudeMark } from "../architecture/document-marks.ts";
+import { mergeSchedules, type JoineryItem, type MenuiserieScheduleReading } from "../architecture/menuiserie-schedule.ts";
+import { matchJoinery, type JoineryMatch, type PlanMark } from "../architecture/joinery-matching.ts";
+import { applyJoinery, buildCeilingZones, checkBeforeExtrusion, type LevelEnrichment } from "../architecture/plan-enrichment.ts";
+import type { PageEnrichmentRead } from "../architecture/dossier-marks-reader.ts";
+import { randomUUID } from "node:crypto";
+import { reconcilePdfPages, type ReconcilablePage } from "./pdf-page-reconciliation.ts";
+import type { Coordinate } from "../../types";
+import type { RebuildStep } from "./rebuild-steps.ts";
+export type { RebuildStep } from "./rebuild-steps.ts";
+
+const planOpeningCount = (plan: ProjectPlan) => plan.doors.length + plan.windows.length + plan.openings.length;
+
+/** Ce que le plan de masse a APPORTÉ, en français, pour le panneau Sources. Compté sur ce qui a été
+ *  réellement construit — jamais sur ce que la page semblait promettre. */
+function describeSite(site: SitePlan): string[] {
+  const lines: string[] = [];
+  if (site.boundary) {
+    const gates = site.boundary.openings.map((opening) => `${opening.width.toFixed(2)} m`).join(" et ");
+    lines.push(`Mur de clôture ${site.boundary.totalLength.toFixed(0)} m, épaisseur ${site.boundary.thickness.toFixed(2)} m${gates ? ` — ${site.boundary.openings.length} ouverture${site.boundary.openings.length > 1 ? "s" : ""} de ${gates}` : ""}${site.boundary.heightStatus === "documented" ? `, hauteur ${site.boundary.height?.toFixed(2)} m` : ", hauteur non documentée"}`);
+  }
+  if (site.parcel) {
+    lines.push(`Terrain ${Math.round(site.parcel.areaM2)} m² délimité par l'enceinte dessinée${site.parcel.boundaryThickness !== null ? ` (mur de ${site.parcel.boundaryThickness.toFixed(2)} m)` : ""}`);
+  }
+  for (const pool of site.pools) {
+    lines.push(`Piscine ${pool.length.toFixed(2)} × ${pool.width.toFixed(2)} m${pool.depth !== null ? `, profondeur ${pool.depth.toFixed(2)} m cotée` : ", profondeur non cotée"}`);
+  }
+  const byKind = new Map<string, number>();
+  for (const surface of site.surfaces) byKind.set(surface.kind, (byKind.get(surface.kind) ?? 0) + 1);
+  const KIND: Record<string, string> = { terrace: "terrasse", path: "cheminement", pool_deck: "plage de piscine", steps: "emmarchement", parking: "stationnement", other: "surface extérieure" };
+  for (const [kind, count] of byKind) lines.push(`${count} ${KIND[kind] ?? kind}${count > 1 ? "s" : ""}`);
+  const trees = site.landscape.filter((zone) => zone.kind === "tree").length;
+  const beds = site.landscape.length - trees;
+  if (trees > 0 || beds > 0) lines.push(`${trees} arbre${trees > 1 ? "s" : ""} et ${beds} massif${beds > 1 ? "s" : ""} plantés`);
+  if (site.pergolas.length > 0) lines.push(`${site.pergolas.length} pergola${site.pergolas.length > 1 ? "s" : ""}`);
+  lines.push(`Échelle mesurée sur ${site.scaleMatches} cotes imprimées · recalé à ${(site.registration.matchRatio * 100).toFixed(0)} % sur les murs du rez-de-chaussée`);
+  for (const refusal of site.refused) lines.push(`Écarté — ${refusal.label} : ${refusal.reason}`);
+  return lines;
+}
+
+export interface ProjectRebuildDeps {
+  requireUser: () => Promise<AuthenticatedUser>;
+  getProject: (id: string, userId: string) => Promise<{ id: string; documents: ProjectDocument[] } | null>;
+  getFile: (params: { userId: string; projectId: string; documentId: string }) => Promise<Buffer | null>;
+  /** Le pipeline d'analyse EXISTANT (vision IA), un document à la fois. `page` désigne la page de
+   *  la liasse PDF dont vient ce document logique (ticket « PDF MULTIPAGE ») : sans elle, c'est la
+   *  page 1 — donc, sur un dossier d'architecte, la couverture. */
+  analyze: (file: File, page?: number) => Promise<ProjectPlan>;
+  /** Lecture VECTORIELLE d'une page de PDF (ticket « PDF VECTORIEL → GÉOMÉTRIE XY MÉTRIQUE
+   *  RÉELLE ») : les plans d'exécution sont des PDF vectoriels, et leurs murs sont MESURABLES. On ne
+   *  demande donc pas à un modèle de vision de les redessiner à partir d'une capture — ce serait
+   *  perdre une géométrie exacte, et la payer. Facultative : sans elle, le comportement est
+   *  exactement celui d'avant. Un refus de lecture (page raster, échelle non vérifiable, géométrie
+   *  invraisemblable) fait retomber sur l'analyse d'image, jamais sur un plan inventé. */
+  readPdfVector?: (input: { bytes: ArrayBuffer; pageNumber: number; levelId: string }) => Promise<ProjectPlan>;
+  /** Lecture CAD DÉTERMINISTE (ticket « IMPORT CAD INDÉPENDANT ») : un DXF/DWG/IFC du dossier est
+   *  lu par le registre d'adapters, jamais rasterisé puis confié à un modèle de vision — ce serait
+   *  perdre une géométrie exacte pour la faire deviner, et payer un appel IA pour cela. Facultatif :
+   *  sans cette dépendance, le comportement est exactement celui d'avant. */
+  readCad?: (input: { bytes: ArrayBuffer; filename: string; mimeType: string; viewId?: string }) => Promise<ProjectPlan>;
+  /** Rendu d'une vue CAD en image, pour que les COUPES et FAÇADES issues d'un DWG puissent
+   *  alimenter le workflow de lecture déjà validé — qui lit un document, pas un binaire CAD.
+   *  Facultatif : sans lui, une coupe CAD est simplement laissée de côté plutôt qu'envoyée sous une
+   *  forme illisible. */
+  rasterizeCad?: (input: { bytes: ArrayBuffer; filename: string; mimeType: string; viewId?: string }) => Promise<{ bytes: ArrayBuffer; mimeType: string } | null>;
+  /** Ce document est-il un fichier CAD que le registre sait traiter ? Injecté pour que ce handler
+   *  ne dépende d'aucun adapter en particulier. */
+  isCad?: (input: { filename: string; mimeType: string }) => boolean;
+  savePlan: (id: string, userId: string, plan: ProjectPlan) => Promise<unknown>;
+  saveDocuments: (id: string, userId: string, documents: ProjectDocument[]) => Promise<unknown>;
+  /** Lecture d'une COUPE / d'une FAÇADE (ticket « COUPES / FAÇADES »). Facultatives : sans
+   *  fournisseur vision configuré, la reconstruction se comporte EXACTEMENT comme avant — plans de
+   *  niveau seuls, aucune hauteur fabriquée. */
+  readSection?: (input: DocumentReadingInput) => Promise<SectionReading>;
+  readElevation?: (input: DocumentReadingInput) => Promise<ElevationReading>;
+  /** LECTURE DÉTERMINISTE DES COTES ÉCRITES (ticket « MENUISERIES + FAÇADES + COUPES + HSP ») :
+   *  repérage menuiserie, altitudes d'une façade, hauteurs sous plafond, repères portés sur un plan.
+   *  Ces pages sont vectorielles et portent leur texte — les faire relire par un modèle de vision
+   *  coûterait un appel par page pour un résultat moins sûr. Facultative : sans elle, le
+   *  comportement est exactement celui d'avant, ouvertures génériques comprises. */
+  readPageMarks?: (input: { bytes: ArrayBuffer; pageNumber: number; documentId: string; documentName: string; pageType?: ProjectDocument["pageType"] }) => Promise<PageEnrichmentRead>;
+  saveArchitecture?: (id: string, userId: string, architecture: ArchitectureAnalysis) => Promise<unknown>;
+  /** ÉTAPE RÉELLEMENT ATTEINTE, annoncée au fur et à mesure (ticket « CRÉER MON BÂTIMENT 3D NE FAIT
+   *  RIEN », point 2 : aucun silence autorisé). Elle n'est appelée qu'aux transitions que le
+   *  serveur franchit vraiment — jamais un pourcentage inventé, jamais une étape annoncée d'avance.
+   *  Absente : la reconstruction se comporte exactement comme avant. */
+  onProgress?: (step: RebuildStep, detail?: string) => void;
+  /** LE PLAN DE MASSE (ticket « PLAN DE MASSE / AMÉNAGEMENT ») : piscine, terrasses, cheminements,
+   *  plantations. Lu APRÈS l'assemblage, parce qu'il se recale sur le bâtiment déjà reconstruit — et
+   *  il ne crée jamais un mur. Facultatif : sans lui, le bâtiment est exactement celui d'avant. */
+  readSitePlan?: (input: { bytes: ArrayBuffer; pageNumber: number; documentId: string; documentName: string; buildingWalls: Array<{ ax: number; ay: number; bx: number; by: number }> }) => Promise<{ ok: true; site: SitePlan } | { ok: false; reason: string }>;
+  /** Les pages d'une liasse PDF, lues comme à l'import. Fournie, la reconstruction RATTACHE les
+   *  pages utiles qui manquent au dossier avant de lire quoi que ce soit (voir
+   *  pdf-page-reconciliation.ts) : une page devenue utile depuis l'import ne doit jamais obliger à
+   *  réimporter le PDF à la main. Absente : le dossier est pris tel qu'il est. */
+  listPdfPages?: (bytes: ArrayBuffer) => Promise<ReconcilablePage[]>;
+  newId?: () => string;
+  now?: () => string;
+}
+
+export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
+  // `options.onProgress` permet à la reconstruction lancée EN TÂCHE DE FOND d'annoncer ses étapes
+  // sans que la route synchrone change de comportement (voir rebuild-job.ts).
+  // `options.allowAi` est la GARANTIE demandée par le ticket « STUDIO : RELANCER LA RECONSTRUCTION
+  // DU DOSSIER » (point 5) : à false, aucune page ne peut partir vers un modèle payant, même si la
+  // vérification préalable ne l'avait pas prévue. Absent -> true, c'est-à-dire exactement le
+  // comportement d'avant ce ticket pour la route synchrone historique.
+  return async function POST(_request: Request, context: { params: Promise<{ id: string }> }, options: { onProgress?: ProjectRebuildDeps["onProgress"]; allowAi?: boolean } = {}) {
+    const allowAi = options.allowAi !== false;
+    try {
+      const user = await deps.requireUser();
+      const { id } = await context.params;
+      let project = await deps.getProject(id, user.userId);
+      if (!project) return Response.json({ error: "Projet introuvable.", code: "PROJECT_NOT_FOUND" }, { status: 404 });
+
+      const readiness = documentSetReadiness(project.documents);
+      if (!readiness.ready) {
+        // Point 7 : on ne lance jamais une reconstruction sur un dossier dont le classement n'est
+        // pas tranché — cela produirait un bâtiment faux, silencieusement.
+        return Response.json({ error: readiness.reason, code: "DOCUMENTS_NOT_READY", pending: readiness.pending }, { status: 409 });
+      }
+
+      // --- Maquette BIM : le bâtiment ENTIER dans un seul document -------------------------------
+      //
+      // Un IFC porte déjà ses étages, ses murs, ses ouvertures et ses pièces, avec leurs altitudes
+      // réelles. Il n'y a donc rien à empiler ni à recaler : le plan lu EST le bâtiment. Le faire
+      // passer par l'assemblage multi-niveaux l'écraserait sur un seul étage.
+      const bimDocument = project.documents.find((document) => document.type === "bim_model");
+      if (bimDocument && deps.readCad) {
+        const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: bimDocument.sourceDocumentId ?? bimDocument.id });
+        if (!bytes) return Response.json({ error: "Fichier de la maquette introuvable.", code: "DOCUMENT_FILE_MISSING" }, { status: 404 });
+        let plan: ProjectPlan;
+        try {
+          plan = await deps.readCad({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, filename: bimDocument.filename, mimeType: bimDocument.mimeType });
+        } catch (error) {
+          await deps.saveDocuments(id, user.userId, project.documents.map((document) => (document.id === bimDocument.id ? { ...document, analysisStatus: "failed" as const } : document)));
+          return Response.json({ error: `Lecture de la maquette impossible : ${error instanceof Error ? error.message : "fichier illisible"}`, code: "BIM_READ_FAILED" }, { status: 422 });
+        }
+        await deps.savePlan(id, user.userId, plan);
+        await deps.saveDocuments(id, user.userId, project.documents.map((document) => ({
+          ...document,
+          analysisStatus: document.id === bimDocument.id ? ("analyzed" as const) : ("skipped" as const),
+        })));
+        return Response.json({
+          levels: plan.levels.map((level) => ({ id: level.id, name: level.name, elevationZ: level.elevationZ, height: level.height, heightStatus: level.heightStatus })),
+          alignment: [], analyzed: 1, vertical: [], sectionsRead: 0, elevationsRead: 0, inconsistencies: [], failed: [],
+          // Ce que la maquette a réellement apporté : compté sur le plan produit, jamais annoncé
+          // d'avance.
+          bim: { walls: plan.walls.length, doors: plan.doors.length, windows: plan.windows.length, rooms: plan.rooms.length, stairs: plan.stairs.length, objects: plan.detectedElements.length },
+        }, { status: 201 });
+      }
+
+      const progress = (step: RebuildStep, detail?: string) => (options.onProgress ?? deps.onProgress)?.(step, detail);
+      progress("documents", `${project.documents.length} document${project.documents.length > 1 ? "s" : ""} du dossier`);
+
+      // TOUTE PAGE UTILE D'UNE LIASSE EST RATTACHÉE AVANT LECTURE. Sur le dossier réel, les trois
+      // pages de repérage menuiserie du PDF de maçonnerie n'étaient pas dans le projet : elles ont
+      // été classées après son import, et la décomposition n'est jamais revue. Résultat : aucune
+      // fiche ne rentrait, les 38 ouvertures restaient génériques. On complète ici, à chaque
+      // reconstruction, sans jamais toucher aux pages déjà présentes ni aux pages écartées.
+      const listPages = deps.listPdfPages;
+      if (listPages) {
+        const reconciled = await reconcilePdfPages({
+          documents: project.documents,
+          listPages: async (documentId) => {
+            const source = project!.documents.find((entry) => entry.id === documentId);
+            if (!source || source.mimeType !== "application/pdf") return null;
+            const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId });
+            return bytes ? listPages(new Uint8Array(bytes).buffer as ArrayBuffer) : null;
+          },
+          newId: deps.newId ?? (() => randomUUID().replace(/-/g, "")),
+          now: deps.now ?? (() => new Date().toISOString()),
+        });
+        if (reconciled.attached.length > 0) {
+          project = { ...project, documents: reconciled.documents };
+          await deps.saveDocuments(id, user.userId, reconciled.documents);
+          progress("documents", `${reconciled.attached.length} page(s) rattachée(s) : ${reconciled.attached.map((entry) => entry.label).join(", ")}`);
+        }
+      }
+      const floors = orderedFloorDocuments(project.documents);
+      const sources: LevelSource[] = [];
+      /** Identifiant du DOCUMENT dont vient chaque source, dans le même ordre : un plan illisible
+       *  est absent de `sources`, les deux listes ne peuvent donc pas être indexées l'une par
+       *  l'autre — d'où cette liste tenue en parallèle plutôt qu'un index partagé. */
+      const sourceDocumentIds: string[] = [];
+      /** Ce que la PAGE du plan portait en plus de sa géométrie, par index de niveau. */
+      const planPages = new Map<number, { documentId: string; page: number; marks: PlanMark[]; voids: PageEnrichmentRead["voids"] }>();
+      const statuses = new Map<string, ProjectDocument["analysisStatus"]>();
+      for (const document of floors) {
+        // L'étape annoncée est celle EN COURS, et elle nomme le plan qu'on est en train de lire :
+        // c'est la phase la plus longue de la reconstruction, et la seule qui puisse durer une
+        // minute sur un dossier réel. Annoncer « Préparation du dossier » pendant tout ce temps
+        // était vrai à la seconde près et faux le reste du temps.
+        progress("levels", document.filename);
+        // Une VUE extraite d'une planche n'a pas de fichier à elle : elle pointe vers le fichier
+        // d'origine et n'en lit que sa partie (voir cad-views.ts). Aucune duplication d'octets.
+        const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.sourceDocumentId ?? document.id });
+        if (!bytes) { statuses.set(document.id, "failed"); continue; }
+        try {
+          // Un plan CAD est lu par le registre (géométrie exacte, gratuit, local) ; tout le reste
+          // par le pipeline vision. Le résultat est un ProjectPlan dans les deux cas : la suite du
+          // dossier — empilement, recalage, croisement avec les coupes — ne fait aucune différence.
+          const cad = deps.readCad && deps.isCad?.({ filename: document.filename, mimeType: document.mimeType });
+          const pageNumber = pageNumberOf(document.viewId);
+          // ORDRE DE PRÉFÉRENCE : géométrie exacte d'abord, devinette ensuite.
+          //   1. CAD  -> le fichier PORTE sa géométrie ;
+          //   2. page PDF vectorielle -> ses traits sont mesurables ;
+          //   3. analyse d'image -> uniquement quand il n'y a rien à mesurer.
+          const vector = !cad && deps.readPdfVector && pageNumber !== null && document.mimeType === "application/pdf"
+            ? await deps.readPdfVector({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber, levelId: `level-${String(document.level)}` }).catch(() => null)
+            : null;
+          const plan = cad
+            ? await deps.readCad!({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, filename: document.filename, mimeType: document.mimeType, ...(document.viewId ? { viewId: document.viewId } : {}) })
+            : vector
+              ? vector
+              // L'ANALYSE D'IMAGE EST UN APPEL PAYANT. Elle n'a lieu que si l'utilisateur l'a
+              // explicitement acceptée après l'avoir vue annoncée (voir rebuild-preflight.ts). Le
+              // refus n'invente rien : le niveau est marqué illisible, et il est NOMMÉ dans la
+              // réponse — jamais un bâtiment amputé qui passerait pour complet.
+              : allowAi
+                ? await deps.analyze(new File([new Uint8Array(bytes)], document.filename, { type: document.mimeType }), pageNumber ?? undefined)
+                : null;
+          if (!plan) { statuses.set(document.id, "failed"); continue; }
+          sources.push({ level: document.level as Exclude<ProjectDocument["level"], null>, name: levelDisplayName(document.level as Exclude<ProjectDocument["level"], null>), plan });
+          sourceDocumentIds.push(document.id);
+          statuses.set(document.id, "analyzed");
+          // LES REPÈRES ÉCRITS SUR LE PLAN (« P-7 », « B-1 ») : c'est le seul lien entre un trou
+          // mesuré dans un mur et sa fiche du repérage menuiserie. Lus sur la même page, à la même
+          // échelle — donc directement comparables aux ouvertures qui viennent d'en sortir.
+          if (deps.readPageMarks && pageNumber !== null && document.mimeType === "application/pdf") {
+            const marks = await deps.readPageMarks({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber, documentId: document.id, documentName: document.filename, pageType: document.pageType }).catch(() => null);
+            if (marks) planPages.set(sources.length - 1, { documentId: document.id, page: pageNumber, marks: marks.planMarks, voids: marks.voids });
+          }
+        } catch {
+          // Un plan illisible n'annule pas le dossier : les autres niveaux restent exploitables, et
+          // l'état du document dit lequel a échoué plutôt que de laisser un trou inexpliqué.
+          statuses.set(document.id, "failed");
+        }
+      }
+      // --- Coupes et façades : le Z ---------------------------------------------------------
+      //
+      // Elles sont lues APRÈS les plans, et uniquement s'il reste au moins un niveau exploitable :
+      // les niveaux existants sont le contexte transmis à la lecture, et une coupe ne peut
+      // contraindre que des niveaux qui existent déjà (règle « une coupe ne crée jamais un niveau »).
+      const levelContexts = planLevelContexts(sources);
+      const levelsForReading = levelContexts.map((level) => ({ key: level.level, name: level.name }));
+      const sections: SectionReading[] = [];
+      const elevations: ElevationReading[] = [];
+      /** Toutes les cotes d'altitude LUES, avec l'élément que le dessin leur associe. Conservées
+       *  telles quelles : un garde-corps à +5.65 est une donnée du dossier, même s'il ne contraint
+       *  aucun niveau. */
+      const altitudeMarks: AltitudeMark[] = [];
+      // --- Repérages menuiserie et plans de faux plafond ----------------------------------------
+      //
+      // Ces pages ne portent AUCUNE géométrie : elles qualifient ce que les plans ont mesuré. Elles
+      // sont donc lues à part, et leur échec n'empêche jamais la reconstruction — il la laisse
+      // simplement générique, ce qui est dit.
+      progress("joinery");
+      const scheduleReadings: MenuiserieScheduleReading[] = [];
+      const ceilingReads: Array<{ levelKey: string; marks: PageEnrichmentRead["ceilings"]; bounds: PageEnrichmentRead["wallBounds"]; voids: PageEnrichmentRead["voids"] }> = [];
+      if (deps.readPageMarks && sources.length > 0) {
+        for (const document of project.documents) {
+          if (document.pageType !== "menuiserie_schedule" && document.pageType !== "plan_faux_plafond") continue;
+          const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.sourceDocumentId ?? document.id });
+          if (!bytes) { statuses.set(document.id, "failed"); continue; }
+          const read = await deps.readPageMarks({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber: pageNumberOf(document.viewId) ?? 1, documentId: document.id, documentName: document.filename, pageType: document.pageType }).catch(() => null);
+          if (!read) { statuses.set(document.id, "failed"); continue; }
+          if (read.schedule) scheduleReadings.push(read.schedule);
+          if (read.ceilings.length > 0) ceilingReads.push({ levelKey: String(document.level ?? "0"), marks: read.ceilings, bounds: read.wallBounds, voids: read.voids });
+          statuses.set(document.id, read.schedule || read.ceilings.length > 0 ? "analyzed" : "skipped");
+        }
+      }
+      // Le dossier peut nommer plusieurs OUVRAGES (« Loge Gardien ») dans le même tableau. Seul
+      // l'ouvrage principal enrichit ce bâtiment : mélanger les deux poserait sur la villa des
+      // menuiseries de 2,20 m qui appartiennent à une autre construction.
+      const allJoinery = mergeSchedules(scheduleReadings);
+      const joineryForBuilding = allJoinery.filter((item) => item.structure === null);
+
+      /** Pourquoi le plan de masse n'a pas été exploité, quand il ne l'a pas été. Dit, jamais tu. */
+      let siteRefusal: string | null = null;
+      const readable = project.documents.filter((document) => (document.type === "section" && deps.readSection) || (document.type === "elevation" && deps.readElevation) || (deps.readPageMarks && (document.type === "section" || document.type === "elevation")));
+
+      // --- PRÉ-LECTURE DES COTES D'ALTITUDE ------------------------------------------------------
+      //
+      // Toutes les façades et toutes les coupes sont dépouillées AVANT d'attribuer quoi que ce soit.
+      // Raison : ce sont les façades qui écrivent « Niveau dalle », les coupes se contentant de
+      // reporter les mêmes altitudes. En les lisant séparément, une coupe ne pouvait rien qualifier
+      // et repartait vers une lecture par vision — un appel payant pour une information déjà lue,
+      // et assez lent pour faire dépasser la reconstruction du délai du serveur.
+      progress("vertical", `${readable.length} coupe(s) et façade(s) à dépouiller`);
+      const marksByDocument = new Map<string, AltitudeMark[]>();
+      if (deps.readPageMarks && sources.length > 0) {
+        for (const document of readable) {
+          if (document.mimeType !== "application/pdf") continue;
+          const page = pageNumberOf(document.viewId);
+          if (page === null) continue;
+          const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.sourceDocumentId ?? document.id });
+          if (!bytes) continue;
+          const read = await deps.readPageMarks({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber: page, documentId: document.id, documentName: document.filename, pageType: document.pageType }).catch(() => null);
+          if (read && read.altitudes.length > 0) marksByDocument.set(document.id, read.altitudes);
+        }
+      }
+      const knownSlabs = [...new Set([...marksByDocument.values()].flat().filter((mark) => mark.element === "slab").map((mark) => mark.altitude))];
+      for (const document of readable) {
+        if (sources.length === 0) break;
+        const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.sourceDocumentId ?? document.id });
+        if (!bytes) { statuses.set(document.id, "failed"); continue; }
+        // Une coupe/façade CAD est RENDUE en image avant lecture : le fournisseur de lecture attend
+        // un document lisible, et lui envoyer un DWG binaire serait un appel perdu — payant, en
+        // plus. Sans moteur de rendu disponible, le document est marqué non exploité, jamais
+        // remplacé par une valeur inventée.
+        let payload: { bytes: ArrayBuffer; mimeType: string } = { bytes: new Uint8Array(bytes).buffer as ArrayBuffer, mimeType: document.mimeType };
+        if (deps.isCad?.({ filename: document.filename, mimeType: document.mimeType })) {
+          const rendered = deps.rasterizeCad ? await deps.rasterizeCad({ bytes: payload.bytes, filename: document.filename, mimeType: document.mimeType, ...(document.viewId ? { viewId: document.viewId } : {}) }).catch(() => null) : null;
+          if (!rendered) { statuses.set(document.id, "skipped"); continue; }
+          payload = rendered;
+        }
+        const page = pageNumberOf(document.viewId);
+
+        // --- LES COTES ÉCRITES D'ABORD ------------------------------------------------------
+        //
+        // Une façade d'exécution porte ses repères d'altitude en toutes lettres (« Niveau dalle
+        // +4.65m »). Les lire est exact, gratuit et instantané ; les faire deviner par un modèle de
+        // vision est approximatif, payant, et expose le bâtiment à une hauteur hallucinée. La
+        // lecture par vision reste le repli quand la page ne porte pas ses cotes.
+        let readDirectly = false;
+        const marks = marksByDocument.get(document.id);
+        if (marks) {
+          const model = associateAltitudes(marks, levelsForReading.map((level) => level.key), { knownSlabs });
+          const levels = elevationLevelsOf(model, DEFAULT_SLAB_M);
+          if (levels.length > 0) {
+            const base = { documentId: document.id, documentName: document.filename, deterministic: true, levels, openings: [], confidence: DETERMINISTIC_CONFIDENCE, ...(model.highest !== null ? { totalHeight: model.highest } : {}) };
+            if (document.type === "section") sections.push({ ...base, ...(model.acroterium !== null ? { acroteriumHeight: model.acroterium } : {}) });
+            else elevations.push({ ...base, orientation: "inconnue" });
+            altitudeMarks.push(...marks);
+            readDirectly = true;
+            statuses.set(document.id, "analyzed");
+          }
+        }
+        if (readDirectly) continue;
+
+        if (document.type === "section" ? !deps.readSection : !deps.readElevation) { statuses.set(document.id, "skipped"); continue; }
+        // Même règle que pour les plans : la lecture par vision est payante, elle ne part pas sans
+        // accord explicite. Les hauteurs retombent alors sur ce que les plans disaient déjà.
+        if (!allowAi) { statuses.set(document.id, "failed"); continue; }
+        const input: DocumentReadingInput = { bytes: payload.bytes, mimeType: payload.mimeType, filename: document.filename, documentId: document.id, documentName: document.filename, levels: levelsForReading, ...(page !== null ? { page } : {}) };
+        try {
+          if (document.type === "section" && deps.readSection) sections.push(await deps.readSection(input));
+          else if (document.type === "elevation" && deps.readElevation) elevations.push(await deps.readElevation(input));
+          statuses.set(document.id, "analyzed");
+        } catch {
+          // Une coupe illisible ne compromet pas le bâtiment : les plans restent la géométrie, et le
+          // document est marqué en échec plutôt que d'être silencieusement compté comme exploité.
+          statuses.set(document.id, "failed");
+        }
+      }
+
+      // Les documents qui ne sont ni des niveaux ni des coupes/façades lues (plan masse, références)
+      // ne sont pas analysés ici : ils servent de contexte, pas de géométrie. On le dit au lieu de
+      // les laisser en « en attente » pour toujours.
+      for (const document of project.documents) {
+        if (!statuses.has(document.id)) statuses.set(document.id, floors.includes(document) ? "pending" : "skipped");
+      }
+      await deps.saveDocuments(id, user.userId, project.documents.map((document) => ({ ...document, analysisStatus: statuses.get(document.id) ?? document.analysisStatus })));
+
+      if (sources.length === 0) {
+        // DEUX SITUATIONS TRÈS DIFFÉRENTES, longtemps confondues sous le même message (ticket
+        // « PDF MULTIPAGE ») : « le dossier ne contient aucun plan de niveau » et « les plans de
+        // niveau du dossier n'ont pas pu être lus ». Le second cas se produisait dès qu'une liasse
+        // PDF était analysée par sa page de garde ; annoncer alors qu'aucun plan n'existe était
+        // faux, et laissait l'utilisateur sans rien à corriger.
+        if (floors.length === 0) {
+          return Response.json({ error: "Aucun plan de niveau dans ce dossier : indiquez la page qui porte le plan du RDC ou d'un étage.", code: "REBUILD_NO_LEVEL" }, { status: 409 });
+        }
+        return Response.json({
+          error: `${floors.length === 1 ? "Le plan de niveau du dossier n'a pas pu être lu" : `Les ${floors.length} plans de niveau du dossier n'ont pas pu être lus`} : ${floors.map((document) => document.filename).join(", ")}.`,
+          code: "REBUILD_LEVELS_UNREADABLE",
+          failed: floors.map((document) => document.id),
+        }, { status: 502 });
+      }
+      // --- RAPPROCHEMENT PLAN ↔ REPÉRAGE MENUISERIE (point 3) -----------------------------------
+      //
+      // Fait AVANT l'assemblage, et c'est essentiel : les repères ont été lus dans le repère de leur
+      // page, et l'assemblage recale ensuite chaque niveau sur l'emprise du rez-de-chaussée. Après
+      // recalage, un repère et son ouverture ne seraient plus dans le même système de coordonnées.
+      const matchesByLevel: Array<{ levelIndex: number; levelId: string; items: JoineryItem[]; matches: JoineryMatch[] }> = [];
+      const unmatchedJoinery: Array<{ levelId: string; reference: string; reason: string }> = [];
+      const orphanMarks: Array<{ levelId: string; reference: string; reason: string }> = [];
+      /** Les TRAVÉES DE FAÇADE confirmées : des baies vitrées qui tiennent lieu de façade là où le
+       *  plan ne dessine aucune maçonnerie (ticket « BAIES DE FAÇADE SANS MUR MAÇONNÉ »). */
+      const facadeSpansByLevel: Array<{ levelId: string; reference: string; width: number; printedWidth?: number; height?: number; sillHeight?: number }> = [];
+      sources.forEach((source, index) => {
+        const page = planPages.get(index);
+        const levelKey = String(source.level);
+        const levelId = `level-${index}`;
+        const items = joineryForBuilding.filter((item) => item.level === levelKey);
+        if (!page || items.length === 0) { matchesByLevel.push({ levelIndex: index, levelId, items, matches: [] }); return; }
+        const result = matchJoinery({ openings: source.plan.openings, marks: page.marks, items, documentId: page.documentId, page: page.page });
+        matchesByLevel.push({ levelIndex: index, levelId, items, matches: result.matches });
+        for (const entry of result.unmatchedMarks) orphanMarks.push({ levelId, ...entry });
+        // La fiche complète l'ouverture MESURÉE ; elle ne la déplace pas et ne la redimensionne pas.
+        const enriched = applyJoinery(source.plan, [{ levelId, items, matches: result.matches, ceilings: [], voidDeclared: page.voids.length > 0, documentId: page.documentId }]);
+        sources[index] = { ...source, plan: enriched };
+        // Une fiche devenue TRAVÉE DE FAÇADE n'est pas une fiche « non rattachée » : elle a bien été
+        // appliquée, à une baie qui ne perce aucun mur parce qu'il n'y en a pas. L'annoncer comme un
+        // échec ferait chercher un problème là où la lecture a réussi.
+        const spans = new Set((enriched.facadeSpans ?? []).map((span) => span.reference));
+        for (const entry of result.unmatchedItems) if (!spans.has(entry.reference)) unmatchedJoinery.push({ levelId, ...entry });
+        for (const span of enriched.facadeSpans ?? []) facadeSpansByLevel.push({ levelId, reference: span.reference, width: Math.round(Math.hypot(span.end.x - span.start.x, span.end.y - span.start.y) * 1000) / 1000, printedWidth: span.printedWidth, height: span.height, sillHeight: span.sillHeight });
+      });
+
+      const constraints = crossCheckVerticalConstraints({ levels: levelContexts, sections, elevations });
+      progress("assembly");
+      const assembled = assembleMultiLevelPlan(sources, { constraints });
+
+      // --- HAUTEURS SOUS PLAFOND (point 6) ------------------------------------------------------
+      //
+      // Une HSP est une hauteur LOCALE, accrochée sous la dalle : elle ne remplace jamais la hauteur
+      // structurelle du niveau. Le plan de faux plafond est par ailleurs une planche SÉPARÉE, dont
+      // l'origine n'est pas celle du plan de maçonnerie : ses cotes sont recalées sur l'emprise des
+      // murs, exactement comme un étage est recalé sur le rez-de-chaussée.
+      // Les vides annoncés dans TOUT le dossier, rangés sous le niveau qu'ils traversent.
+      const declaredVoids = new Set<string>();
+      for (const entry of [...planPages.values(), ...ceilingReads]) {
+        for (const mention of entry.voids) if (mention.level !== null) declaredVoids.add(mention.level);
+      }
+      const ceilingEnrichments: LevelEnrichment[] = [];
+      for (const entry of matchesByLevel) {
+        const levelKey = String(sources[entry.levelIndex].level);
+        const reads = ceilingReads.filter((read) => read.levelKey === levelKey);
+        if (reads.length === 0) continue;
+        const offset = alignmentFor(sources[entry.levelIndex].plan, reads[0].bounds, assembled.alignment[entry.levelIndex]?.offset);
+        ceilingEnrichments.push({
+          levelId: entry.levelId,
+          items: [],
+          matches: [],
+          ceilings: reads.flatMap((read) => read.marks.map((mark) => ({ ...mark, x: mark.x + offset.x, y: mark.y + offset.y }))),
+          // « Vide sur RDC » est imprimé sur le plan de l'ÉTAGE mais décrit le rez-de-chaussée : c'est
+          // le niveau CITÉ qui compte, jamais celui du plan qui porte la mention.
+          voidDeclared: declaredVoids.has(levelKey),
+        });
+      }
+      const ceilings = buildCeilingZones(assembled.levels, ceilingEnrichments);
+      // L'épaisseur de dalle RÉELLEMENT appliquée descend sur le niveau : sans elle, le contrôle
+      // « altitude du niveau + hauteur + dalle = altitude du niveau suivant » n'aurait rien à
+      // comparer.
+      const levelsWithSlab = assembled.levels.map((level) => {
+        const vertical = assembled.verticalSources.find((entry) => entry.levelId === level.id);
+        return vertical ? { ...level, slabThickness: vertical.slab } : level;
+      });
+      // CROISEMENT PLAN ↔ FAÇADE sur les ouvertures (points 4, 7 et 8). C'est le seul endroit qui
+      // connaisse À LA FOIS la géométrie assemblée et ce que les façades ont réellement lu :
+      // l'assemblage, lui, ne voit que les plans. Quand quatre façades montrent des baies et que la
+      // géométrie n'en contient aucune, le dossier ne peut pas être annoncé comme reconstruit.
+      const enriched: ProjectPlan = { ...assembled.plan, levels: levelsWithSlab, ...(ceilings.zones.length > 0 ? { ceilingZones: ceilings.zones } : {}) };
+      const plan = withReliability(enriched, [
+        ...(assembled.plan.reliability?.findings ?? []),
+        ...openingsAgainstElevationsFindings(enriched, elevations),
+      ]);
+      // --- CONTRÔLE CROISÉ AVANT EXTRUSION (point 7) --------------------------------------------
+      // Aucune correction ici : un constat. Ce qui est contradictoire est nommé avec ses DEUX
+      // sources, et la scène n'est présentée comme fidèle que si rien de bloquant ne subsiste.
+      const extrusion = checkBeforeExtrusion(plan, {
+        unmatched: unmatchedJoinery,
+        voids: ceilingEnrichments.map((entry) => ({ levelId: entry.levelId, declared: entry.voidDeclared })),
+        // Les niveaux qui abritent réellement des pièces : ce sont les plans NUMÉROTÉS. Une terrasse
+        // de toiture n'a ni ouverture ni hauteur cotée, et l'exiger d'elle bloquerait l'extrusion.
+        habitable: sources.flatMap((source, index) => (typeof source.level === "number" ? [`level-${index}`] : [])),
+      });
+      // --- AMÉNAGEMENT EXTÉRIEUR (ticket « PLAN DE MASSE / AMÉNAGEMENT ») ----------------------
+      //
+      // Lu EN DERNIER, et pour une raison de fond : le plan de masse n'a pas de repère propre. Il se
+      // recale sur le bâtiment, donc le bâtiment doit déjà exister. Ce qui en sort — piscine,
+      // terrasses, plantations — vit dans `plan.site` et NULLE PART AILLEURS : ni un mur, ni une
+      // ouverture, ni un niveau n'est touché par cette lecture.
+      let site: SitePlan | null = null;
+      const siteDocument = project.documents.find((document) => document.pageType === "plan_masse")
+        ?? project.documents.find((document) => document.type === "site_plan");
+      if (deps.readSitePlan && siteDocument && plan.levels.length > 0) {
+        const groundId = plan.levels[0].id;
+        const groundWalls = plan.walls.filter((wall) => wall.levelId === groundId).map((wall) => ({ ax: wall.start.x, ay: wall.start.y, bx: wall.end.x, by: wall.end.y }));
+        const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: siteDocument.sourceDocumentId ?? siteDocument.id });
+        if (bytes && groundWalls.length > 0) {
+          const read = await deps.readSitePlan({
+            bytes: new Uint8Array(bytes).buffer as ArrayBuffer,
+            pageNumber: pageNumberOf(siteDocument.viewId) ?? 1,
+            documentId: siteDocument.id,
+            documentName: siteDocument.filename,
+            buildingWalls: groundWalls,
+          }).catch(() => null);
+          if (read?.ok) { site = read.site; statuses.set(siteDocument.id, "analyzed"); }
+          else if (read) siteRefusal = read.reason;
+        }
+      }
+      const finalPlan: ProjectPlan = site ? { ...plan, site } : plan;
+      progress("saving", `${finalPlan.walls.length} murs, ${planOpeningCount(finalPlan)} ouvertures`);
+      await deps.savePlan(id, user.userId, finalPlan);
+
+      // Traçabilité (point 4 du ticket) : quel document a servi à quelle géométrie, avec quelle
+      // confiance, et quelles contradictions restent à trancher. Écrite même quand le dossier ne
+      // contient aucune coupe : la liste des contributions reste vraie et utile.
+      // Les statuts des documents ont pu changer à la lecture du plan de masse : on les réécrit.
+      if (site || siteRefusal) await deps.saveDocuments(id, user.userId, project.documents.map((document) => ({ ...document, analysisStatus: statuses.get(document.id) ?? document.analysisStatus })));
+      const failedIds = new Set([...statuses.entries()].filter(([, status]) => status === "failed").map(([documentId]) => documentId));
+      const levelIds = new Set(sourceDocumentIds);
+      const architecture: ArchitectureAnalysis = {
+        generatedAt: new Date().toISOString(),
+        sections,
+        elevations,
+        constraints,
+        contributions: buildContributions({
+          documents: project.documents,
+          levelDocumentIds: levelIds,
+          failedDocumentIds: failedIds,
+          sections,
+          elevations,
+          constraints,
+          levelNameOf: (document) => (document.level === null ? null : levelDisplayName(document.level)),
+          // Ce que le plan de masse a réellement produit, compté sur le résultat — jamais annoncé.
+          site: site && siteDocument
+            ? { documentId: siteDocument.id, contributed: describeSite(site) }
+            : siteDocument && siteRefusal
+              ? { documentId: siteDocument.id, contributed: [`Non exploité — ${siteRefusal}`] }
+              : null,
+        }),
+        ...(allJoinery.length > 0 || altitudeMarks.length > 0 || ceilings.zones.length > 0
+          ? {
+            enrichment: {
+              joinery: allJoinery,
+              matches: matchesByLevel.flatMap((entry) => entry.matches.map((match) => ({ ...match, levelId: entry.levelId }))),
+              unmatchedItems: unmatchedJoinery,
+              unmatchedMarks: orphanMarks,
+              facadeSpans: facadeSpansByLevel,
+              altitudes: altitudeMarks,
+              ceilingZones: ceilings.zones,
+              rejectedCeilings: ceilings.rejected,
+              extrusion,
+            },
+          }
+          : {}),
+      };
+      if (deps.saveArchitecture) await deps.saveArchitecture(id, user.userId, architecture);
+
+      return Response.json({
+        levels: assembled.levels.map((level) => ({ id: level.id, name: level.name, elevationZ: level.elevationZ, height: level.height, heightStatus: level.heightStatus })),
+        alignment: assembled.alignment,
+        analyzed: sources.length,
+        // Ce que le bâtiment CONTIENT réellement, compté sur le plan enregistré : c'est ce que le
+        // suivi de reconstruction affiche à l'arrivée, plutôt qu'un « terminé » sans contenu.
+        walls: plan.walls.length,
+        openings: planOpeningCount(plan),
+        // Ce que les coupes/façades ont réellement changé, et ce qui reste à confirmer : jamais un
+        // simple « analyse croisée effectuée » qui ne dirait pas ce qui a été appliqué.
+        vertical: assembled.verticalSources,
+        sectionsRead: sections.length,
+        elevationsRead: elevations.length,
+        inconsistencies: constraints.inconsistencies,
+        // Ce que la géométrie produite a d'architecturalement impossible, avec les mesures qui
+        // l'établissent. Vide quand rien n'a été relevé : ce champ ne pénalise jamais un dossier
+        // correct.
+        reliability: plan.reliability,
+        // CE QUE L'ENRICHISSEMENT A RÉELLEMENT APPLIQUÉ, et ce qu'il n'a pas pu appliquer. Compté
+        // sur le plan produit, jamais annoncé d'avance.
+        joinery: {
+          read: allJoinery.length,
+          applied: matchesByLevel.reduce((total, entry) => total + entry.matches.length, 0),
+          unmatched: unmatchedJoinery.length,
+          orphanMarks: orphanMarks.length,
+          otherStructures: allJoinery.length - joineryForBuilding.length,
+          facadeSpans: facadeSpansByLevel.length,
+        },
+        // CE QUE LE PLAN DE MASSE A DONNÉ, ou pourquoi il n'a rien donné.
+        site: site
+          ? { pools: site.pools.length, surfaces: site.surfaces.length, landscape: site.landscape.length, pergolas: site.pergolas.length, refused: site.refused.length, matchRatio: site.registration.matchRatio }
+          : siteRefusal ? { refusedReason: siteRefusal } : null,
+        ceilings: { zones: ceilings.zones.length, doubleHeights: ceilings.zones.filter((zone) => zone.kind === "double-height").length, rejected: ceilings.rejected.length },
+        altitudes: altitudeMarks.length,
+        extrusion,
+        // Un niveau demandé mais illisible doit être VISIBLE : sans cela, un bâtiment amputé
+        // passerait pour un succès complet.
+        failed: [...statuses.entries()].filter(([, status]) => status === "failed").map(([documentId]) => documentId),
+        // CE QUI N'A PAS PU ÊTRE LU, NOMMÉ. Un « 1 plan illisible » qui ne dit pas lequel laisse
+        // croire à un incident passager alors qu'il manque un niveau entier au bâtiment.
+        failedDocuments: [...statuses.entries()]
+          .filter(([, status]) => status === "failed")
+          .map(([documentId]) => project.documents.find((document) => document.id === documentId))
+          .filter((document): document is ProjectDocument => document !== undefined)
+          .map((document) => ({ id: document.id, name: document.filename })),
+      }, { status: 201 });
+    } catch (error) {
+      if (error instanceof AuthError) return Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 });
+      return Response.json({ error: "Reconstruction impossible.", code: "REBUILD_FAILED" }, { status: 500 });
+    }
+  };
+}
+
+
+/** Décalage à appliquer aux cotes d'une planche annexe (plan de faux plafond) pour les poser sur le
+ *  bâtiment assemblé : on superpose l'emprise des murs des deux dessins, puis on ajoute le recalage
+ *  que l'assemblage a lui-même appliqué à ce niveau. Sans emprise exploitable, aucun décalage n'est
+ *  inventé — les hauteurs restent lisibles, seule leur position devient approximative. */
+function alignmentFor(plan: ProjectPlan, bounds: PageEnrichmentRead["wallBounds"], levelOffset: Coordinate | undefined): Coordinate {
+  const shift = levelOffset ?? { x: 0, y: 0 };
+  if (!bounds || plan.walls.length === 0) return shift;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const wall of plan.walls) {
+    for (const point of [wall.start, wall.end]) {
+      minX = Math.min(minX, point.x); minY = Math.min(minY, point.y);
+      maxX = Math.max(maxX, point.x); maxY = Math.max(maxY, point.y);
+    }
+  }
+  return {
+    x: shift.x + (minX + maxX) / 2 - (bounds.minX + bounds.maxX) / 2,
+    y: shift.y + (minY + maxY) / 2 - (bounds.minY + bounds.maxY) / 2,
+  };
+}

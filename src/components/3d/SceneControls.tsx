@@ -1,0 +1,105 @@
+"use client";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from "react";
+import { OrbitControls } from "@react-three/drei";
+import { useFrame } from "@react-three/fiber";
+import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
+import { clampAboveGround, navigationLimits } from "@/lib/3d/navigation";
+import type { CameraPreset, SceneFraming, WorldCoordinate } from "@/lib/3d/types";
+
+// Capture la position/cible/fov RÉELLES de la caméra à l'instant présent (utilisé par "Enregistrer
+// cette vue", voir Real3DScene.tsx) — de simples nombres, jamais l'objet Three.js lui-même.
+export interface SceneControlsHandle { captureView(): { position: WorldCoordinate; target: WorldCoordinate; fov: number } | null; }
+
+const TRANSITION_MS = 480;
+// Ease-out cubique : rapide au départ, ralentit franchement en fin de transition — "courte et
+// propre" (étape "FINITION DU WORKFLOW CORE", point 3), jamais un saut instantané ni un mouvement
+// linéaire mécanique.
+function easeOutCubic(t: number): number { return 1 - (1 - t) ** 3; }
+
+interface CameraGoal { position: WorldCoordinate; target: WorldCoordinate; fov: number; }
+
+/** `activePreset` anime la caméra vers la vue choisie (position + cible + fov, transition courte —
+ *  voir TRANSITION_MS) — seulement quand l'utilisateur choisit explicitement une vue (built-in ou
+ *  enregistrée). `null` ne fait jamais rien de plus que le cadrage automatique déjà en place via
+ *  `target`/SceneCamera ci-dessous : aucune régression pour un projet qui n'a jamais choisi de vue.
+ *  `recenterToken` (incrémenté par le bouton "Recentrer", voir ViewControls.tsx) force une animation
+ *  vers le cadrage automatique MÊME si `activePreset` est déjà `null` et n'a donc pas changé de
+ *  référence — un simple changement de dépendance ne suffirait pas à re-déclencher l'effet. */
+export const SceneControls = forwardRef<SceneControlsHandle, { framing: SceneFraming | null; activePreset?: CameraPreset | null; recenterToken?: number }>(function SceneControls({ framing, activePreset, recenterToken }, ref) {
+  const controls = useRef<OrbitControlsImpl>(null);
+  const limits = framing ? navigationLimits(framing.radius) : null;
+  const animation = useRef<{ from: CameraGoal; to: CameraGoal; startedAt: number } | null>(null);
+
+  useImperativeHandle(ref, () => ({
+    captureView() {
+      const instance = controls.current;
+      if (!instance) return null;
+      const camera = instance.object;
+      const fov = "fov" in camera && typeof (camera as unknown as { fov: unknown }).fov === "number" ? (camera as unknown as { fov: number }).fov : 45;
+      return { position: { x: camera.position.x, y: camera.position.y, z: camera.position.z }, target: { x: instance.target.x, y: instance.target.y, z: instance.target.z }, fov };
+    },
+  }), []);
+
+  const startTransition = useCallback((goal: CameraGoal | null) => {
+    const instance = controls.current;
+    if (!instance || !goal) return;
+    const camera = instance.object;
+    const currentFov = "fov" in camera && typeof (camera as unknown as { fov: unknown }).fov === "number" ? (camera as unknown as { fov: number }).fov : goal.fov;
+    animation.current = { from: { position: { x: camera.position.x, y: camera.position.y, z: camera.position.z }, target: { x: instance.target.x, y: instance.target.y, z: instance.target.z }, fov: currentFov }, to: goal, startedAt: performance.now() };
+  }, []);
+
+  // Vue explicitement choisie (built-in, enregistrée, ou preset "Dessus"/"Axonométrique").
+  useEffect(() => { if (activePreset) startTransition({ position: activePreset.position, target: activePreset.target, fov: activePreset.fov }); }, [activePreset, startTransition]);
+
+  // "Recentrer" : revient au cadrage automatique du plan, que la vue active soit déjà `null` ou non
+  // — dépend de `recenterToken` justement pour re-déclencher même quand `activePreset` ne change pas.
+  useEffect(() => {
+    if (!recenterToken || !framing) return;
+    const instance = controls.current;
+    const camera = instance?.object;
+    const currentFov = camera && "fov" in camera && typeof (camera as unknown as { fov: unknown }).fov === "number" ? (camera as unknown as { fov: number }).fov : 45;
+    startTransition({ position: framing.position, target: framing.target, fov: currentFov });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ne doit réagir qu'au clic (recenterToken), pas à un changement continu de framing/startTransition
+  }, [recenterToken]);
+
+  useFrame(() => {
+    const active = animation.current;
+    const instance = controls.current;
+    if (!active || !instance) return;
+    const elapsed = performance.now() - active.startedAt;
+    const t = Math.min(1, elapsed / TRANSITION_MS);
+    const eased = easeOutCubic(t);
+    const camera = instance.object;
+    camera.position.set(
+      active.from.position.x + (active.to.position.x - active.from.position.x) * eased,
+      active.from.position.y + (active.to.position.y - active.from.position.y) * eased,
+      active.from.position.z + (active.to.position.z - active.from.position.z) * eased,
+    );
+    instance.target.set(
+      active.from.target.x + (active.to.target.x - active.from.target.x) * eased,
+      active.from.target.y + (active.to.target.y - active.from.target.y) * eased,
+      active.from.target.z + (active.to.target.z - active.from.target.z) * eased,
+    );
+    if ("fov" in camera) { (camera as unknown as { fov: number }).fov = active.from.fov + (active.to.fov - active.from.fov) * eased; (camera as unknown as { updateProjectionMatrix: () => void }).updateProjectionMatrix(); }
+    instance.update();
+    if (t >= 1) animation.current = null;
+  });
+
+  const keepAboveGround = useCallback(() => {
+    const instance = controls.current;
+    if (!instance) return;
+    const camera = instance.object;
+    const clamped = clampAboveGround({ x: camera.position.x, y: camera.position.y, z: camera.position.z }, { x: instance.target.x, y: instance.target.y, z: instance.target.z });
+    if (!clamped.adjusted) return;
+    camera.position.y = clamped.camera.y;
+    instance.target.y = clamped.target.y;
+  }, []);
+  // Un déplacement manuel de l'utilisateur (drag/zoom) doit interrompre toute animation en cours,
+  // sinon la transition reprendrait la main sur la caméra au frame suivant et annulerait son geste.
+  const cancelAnimation = useCallback(() => { animation.current = null; }, []);
+  // enabled n'est jamais passé explicitement : @react-three/drei désactive déjà automatiquement les
+  // controls `makeDefault` pendant un drag de TransformControls (événement interne
+  // "dragging-changed", voir FurnitureGizmo.tsx) — dupliquer ce câblage recréerait une seconde
+  // source de vérité pour le même état.
+  return <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={Math.PI / 2 - 0.02} minDistance={limits?.minDistance} maxDistance={limits?.maxDistance} onStart={cancelAnimation} onChange={keepAboveGround} target={framing ? [framing.target.x, framing.target.y, framing.target.z] : undefined} />;
+});

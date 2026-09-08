@@ -1,0 +1,41 @@
+"use client";
+import type { ProjectPlan } from "@/types";
+import type { SceneEditsDocument } from "@/lib/3d/types";
+import { Real3DScene } from "@/components/3d/Real3DScene";
+import { useSceneEditsAutosave } from "@/components/projects/use-scene-edits-autosave";
+import { demoFurnitureCatalog } from "@/lib/3d/furniture-catalog";
+import { ReconstructionAlert } from "@/components/projects/ReconstructionAlert";
+import { certaintyGap, certaintyLabel, planCertainty } from "@/lib/3d/plan-certainty";
+
+// Bloc de résultat partagé par PlanAnalysisPanel et NewProjectForm : le ProjectPlan réellement
+// retourné par /api/plans/analyze est construit directement en scène 3D via Real3DScene/
+// buildSceneModel (le même moteur que le reste de l'application, jamais une seconde représentation
+// du plan) — aucune donnée mock ou de démonstration n'intervient ici. Le ProjectPlan est sauvegardé
+// côté serveur pour un projet réel (voir src/lib/projects/project-store.ts) : un rechargement de
+// /projets/[id] restitue la même scène. Les éditions manuelles faites dans Real3DScene (SceneEdits)
+// sont désormais sauvegardées elles aussi, séparément, après chaque commit métier validé (voir
+// use-scene-edits-autosave.ts) — jamais en modifiant le ProjectPlan lui-même.
+export function PlanAnalysisResult({ plan, projectId, initialEdits }: { plan: ProjectPlan; projectId?: string; initialEdits?: SceneEditsDocument | null }) {
+  const { status: editsSaveStatus, notify: notifyEdits } = useSceneEditsAutosave(projectId);
+  // Même règle que dans le Studio : le pourcentage porte son périmètre plutôt que d'affirmer une
+  // certitude sur ce qui n'a pas été reconstruit (voir plan-certainty.ts).
+  const certainty = planCertainty(plan);
+  return <div className="analysis-result">
+    {/* Le bandeau vient AVANT les chiffres : lire « 0 ouverture · 85 % » puis découvrir plus bas que
+        la lecture est fausse serait exactement la fausse assurance que le point 8 interdit. */}
+    <ReconstructionAlert reliability={plan.reliability} />
+    <div className="analysis-summary"><div><strong>{plan.rooms.length}</strong><span>pièces détectées</span></div><div><strong>{plan.walls.length}</strong><span>murs détectés</span></div><div><strong>{plan.doors.length + plan.windows.length}</strong><span>ouvertures détectées</span></div><div><strong>{certainty.percent === null ? "—" : `${certainty.percent}%`}</strong><span>{certaintyLabel(certainty)}</span></div></div>
+    {certaintyGap(certainty) && <p className="analysis-summary-gap">{certaintyGap(certainty)}</p>}
+    <div className="detected-rooms">
+      <div className="subhead">
+        <h3>Aperçu 3D</h3>
+        <span>Construit à partir du plan analysé</span>
+      </div>
+      {projectId && editsSaveStatus === "saving" && <p className="page-description" style={{ margin: "0 0 12px" }}>Enregistrement…</p>}
+      {projectId && editsSaveStatus === "saved" && <p className="page-description" style={{ margin: "0 0 12px" }}>Enregistré</p>}
+      {projectId && editsSaveStatus === "failed" && <div className="analysis-error" role="alert">Impossible d&apos;enregistrer les modifications.</div>}
+      <Real3DScene plan={plan} catalog={demoFurnitureCatalog} initialEdits={initialEdits?.edits} onEditsChange={projectId ? notifyEdits : undefined} projectId={projectId} />
+    </div>
+    <div className="detected-rooms"><div className="subhead"><h3>Pièces détectées</h3><span>{plan.source?.page === 1 && plan.source.mimeType === "application/pdf" ? "Première page du PDF" : "Données structurées"}</span></div>{plan.rooms.map((room) => <div className="detected-room" key={room.id}><span className="room-index">{room.id}</span><div><strong>{room.name}</strong><small>{room.type} · {room.estimatedArea ? `${room.estimatedArea} m² estimés` : "Surface non déterminée"}</small></div><span className="room-confidence">{Math.round(room.confidence * 100)}%</span></div>)}</div>
+  </div>;
+}

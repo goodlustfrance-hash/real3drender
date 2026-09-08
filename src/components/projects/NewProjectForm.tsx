@@ -1,0 +1,194 @@
+"use client";
+import Image from "next/image";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { ProjectDocumentsPanel } from "@/components/projects/ProjectDocumentsPanel";
+import { usePhotoRedesign } from "@/components/projects/use-photo-redesign";
+import type { PhotoProductChoice } from "@/components/projects/use-photo-redesign";
+import { PhotoRedesignForm } from "@/components/projects/PhotoRedesignForm";
+import { acceptAttributeFor, acceptedFormatsLabel, unavailableFormats, type FormatSupport } from "@/lib/plan-import/architecture-formats";
+
+const choices = [{ id: "real-estate", title: "Projet immobilier", text: "Présentez vos programmes et lots avec des visualisations réalistes." }, { id: "interior", title: "Design intérieur", text: "Transformez un espace et explorez différentes ambiances." }, { id: "furniture", title: "Mise en scène mobilier", text: "Visualisez vos produits dans des intérieurs réalistes." }];
+
+/** Nom PAR DÉFAUT d'un projet dont l'utilisateur n'a rien saisi (étape "CONSOLIDATION PRODUIT",
+ *  points 39-41) : jusqu'ici, un débutant qui importait une photo et cliquait sur "Générer" était
+ *  bloqué par « Le nom du projet est requis » — un mur observé au navigateur, pas en lecture de
+ *  code. Le champ reste présent et modifiable ; il n'est simplement plus une condition pour
+ *  commencer. La date rend le nom immédiatement reconnaissable dans la liste des projets. */
+function defaultProjectName(kind: "Photo" | "Plan"): string {
+  return `${kind} — ${new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}`;
+}
+
+// StartMode ("choose"/"plan"/"photo", étape "Photo → Imagine") : le tout premier choix de
+// /projets/nouveau, AVANT même le nom du projet. "plan" réutilise EXACTEMENT le formulaire déjà
+// validé (import PDF/PNG/JPG -> plan-analysis -> ProjectPlan -> Studio 3D, inchangé ci-dessous) ;
+// "photo" est un parcours ENTIÈREMENT DISTINCT (import JPG/PNG/WebP -> redesign visuel, jamais
+// plan-analysis, voir project-types.ts ProjectSourceType "photo") — les deux ne se recouvrent à
+// aucun moment, ni dans les données envoyées au serveur ni dans le composant affiché.
+type StartMode = "choose" | "plan" | "photo";
+
+// Point 3 du ticket : les trois points de départ portaient un glyphe sur un aplat de couleur — ▦ et
+// ◈ — qui n'expliquaient rien et rendaient l'écran d'entrée du produit amateur. Chaque carte montre
+// désormais CE QU'ELLE FAIT : un vrai plan architectural coté (dessiné par le produit lui-même, voir
+// scripts/render-demo-plan.mjs), un intérieur premium, et un produit réellement intégré dans une
+// pièce. Le troisième point de départ, « Produit → Pièce », n'était pas proposé ici alors qu'il
+// s'agit du parcours principal d'un vendeur : il ouvre le même Photo Studio, avec un produit.
+const START_CHOICES: Array<{ mode: "plan" | "photo"; eyebrow: string; title: string; copy: string; image: string; alt: string }> = [
+  { mode: "plan", eyebrow: "Plan", title: "Importer un plan", copy: "Déposez tous les documents de votre projet — RDC, étages, toiture, façades — et obtenez une scène 3D à l'échelle.", image: "/media/tools/plan-2d.webp", alt: "Plan architectural coté : murs, portes, fenêtres, noms des pièces et dimensions" },
+  { mode: "photo", eyebrow: "Photo", title: "Transformer une pièce", copy: "Importez la photo d'une pièce réelle et imaginez-y un nouvel intérieur, sans toucher à son architecture.", image: "/media/tools/salon-contemporain.webp", alt: "Salon contemporain aménagé : canapé d'angle, table basse, tapis, escalier ouvert et cuisine en enfilade" },
+  { mode: "photo", eyebrow: "Vendeur", title: "Produit → Pièce", copy: "Placez vos propres produits dans la photo de la pièce d'un client, à la bonne échelle.", image: "/media/tools/produit-piece-premium.webp", alt: "Canapé chesterfield bleu clairement identifiable, intégré dans un salon élégant" },
+];
+
+function StartChoiceCards({ onChoose }: { onChoose: (mode: "plan" | "photo") => void }) {
+  return <div className="start-choice-grid">
+    {START_CHOICES.map((choice) => (
+      <button type="button" key={choice.title} className="start-choice-card" data-start={choice.title} onClick={() => onChoose(choice.mode)}>
+        <span className="start-choice-visual">
+          {/* `sizes` doit décrire la largeur RÉELLE de la carte, pas une estimation : la grille est à deux
+              colonnes dans un conteneur borné, soit ~545 px par carte sur desktop. La valeur précédente
+              (340 px) faisait télécharger une image trop petite pour la boîte qui l'affiche — visible
+              comme un léger flou, et franchement mou sur un écran à densité double. */}
+          <Image src={choice.image} alt={choice.alt} fill sizes="(max-width: 900px) 100vw, 560px" style={{ objectFit: "cover" }} />
+        </span>
+        <span className="start-choice-body">
+          <span className="eyebrow">{choice.eyebrow}</span>
+          <h3>{choice.title}</h3>
+          <p>{choice.copy}</p>
+          <span className="start-choice-arrow" aria-hidden="true">→</span>
+        </span>
+      </button>
+    ))}
+  </div>;
+}
+
+/** `initialMode`/`initialInspiration` (étape "CONSOLIDATION PRODUIT", points 35/39) : lus depuis
+ *  l'URL par la page (/projets/nouveau?type=photo&style=Japandi) pour qu'un utilisateur atteigne
+ *  Plan Studio, Photo Studio ou un style d'inspiration en DEUX clics depuis l'Espace de travail —
+ *  le premier écran de choix est alors simplement déjà franchi, jamais supprimé (le bouton retour
+ *  "Changer de mode" reste disponible comme avant). */
+export function NewProjectForm({ initialMode = "choose", initialInspiration = null, initialProducts = [], formats = [] }: { initialMode?: StartMode; initialInspiration?: string | null; initialProducts?: PhotoProductChoice[]; formats?: FormatSupport[] } = {}) {
+	const router = useRouter();
+	const [mode, setMode] = useState<StartMode>(initialMode);
+	// Libellé de la zone de dépôt construit à partir des formats RÉELLEMENT acceptés par ce serveur.
+	// Ticket « FINITION PRODUIT » : une seule ligne « PDF · PNG · JPG · WEBP · SVG · DXF · DWG ·
+	// IFC », construite sur les statuts RÉELS de ce serveur — plus de colonne répétant « Disponible »
+	// huit fois. Seuls les formats réellement INDISPONIBLES gardent une mention, avec ce qu'il faut
+	// faire ; les statuts techniques restent au Super Admin.
+	const availableLabels = formats.length > 0 ? acceptedFormatsLabel(formats) : "PDF · PNG · JPG · WEBP · SVG · DXF";
+	const missingFormats = unavailableFormats(formats);
+
+	// --- Parcours PLAN : un DOSSIER, pas un fichier ------------------------------------------
+	// Le workflow multi-documents (dépôt multiple, classification, analyse croisée) existe déjà et a
+	// été validé : il est ici BRANCHÉ sur le parcours principal, jamais réécrit. Le projet est créé
+	// au premier fichier réellement déposé, et TOUS les documents rejoignent ce même projet — jamais
+	// un projet par document.
+	const [selected, setSelected] = useState("real-estate");
+	const [projectName, setProjectName] = useState("");
+	const [projectId, setProjectId] = useState<string | null>(null);
+	const [createError, setCreateError] = useState("");
+
+	const ensureProjectId = useCallback(async (): Promise<string | null> => {
+		if (projectId) return projectId;
+		setCreateError("");
+		try {
+			const response = await fetch("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: projectName.trim().length > 0 ? projectName.trim() : defaultProjectName("Plan"), sourceType: "plan-analysis" }) });
+			const payload = await response.json().catch(() => ({})) as { project?: { id: string } };
+			if (!response.ok || !payload.project?.id) {
+				setCreateError(response.status === 401 ? "Vous devez être connecté pour créer un projet." : "Impossible de créer le projet pour le moment.");
+				return null;
+			}
+			setProjectId(payload.project.id);
+			return payload.project.id;
+		} catch {
+			setCreateError("Impossible de créer le projet pour le moment.");
+			return null;
+		}
+	}, [projectId, projectName]);
+
+	// --- Parcours PHOTO (étape "Photo → Imagine") --------------------------------------------
+	// Même orchestration que le parcours PLAN ci-dessus (créer le projet au premier clic, réutiliser
+	// son id ensuite, rediriger vers /projets/[id] une fois la première proposition sauvegardée) —
+	// mais un projet sourceType "photo" distinct, et JAMAIS d'appel à /api/plans/analyze.
+	const [photoProjectId, setPhotoProjectId] = useState<string | null>(null);
+	const [photoProjectName, setPhotoProjectName] = useState("");
+	const [photoCreateError, setPhotoCreateError] = useState("");
+	const photoApi = usePhotoRedesign({ initialInspiration, initialProducts });
+
+	const handlePhotoGenerate = async () => {
+		setPhotoCreateError("");
+		let id = photoProjectId;
+		if (!id) {
+			const name = photoProjectName.trim().length > 0 ? photoProjectName.trim() : defaultProjectName("Photo");
+			try {
+				const response = await fetch("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, sourceType: "photo" }) });
+				const payload = await response.json().catch(() => ({})) as { project?: { id: string } };
+				if (!response.ok || !payload.project?.id) {
+					setPhotoCreateError(response.status === 401 ? "Vous devez être connecté pour créer un projet." : "Impossible de créer le projet pour le moment.");
+					return;
+				}
+				id = payload.project.id;
+				setPhotoProjectId(id);
+			} catch {
+				setPhotoCreateError("Impossible de créer le projet pour le moment.");
+				return;
+			}
+		}
+		await photoApi.generate(id);
+	};
+
+	useEffect(() => {
+		if (photoProjectId && photoApi.status === "done") router.push(`/projets/${photoProjectId}`);
+	}, [photoProjectId, photoApi.status, router]);
+
+	if (mode === "choose") return <>
+		<header className="page-header"><div><p className="eyebrow">Étape 01 / Nouveau projet</p><h1>Comment souhaitez-<br />vous commencer ?</h1><p className="page-description">Choisissez le point de départ qui correspond à votre intention.</p></div></header>
+		<StartChoiceCards onChoose={setMode} />
+	</>;
+
+	if (mode === "photo") return <>
+		<header className="page-header"><div><p className="eyebrow">Étape 01 / Transformer une pièce</p><h1>Imaginez un nouvel<br />intérieur.</h1><p className="page-description">Importez une photo réelle, décrivez l&apos;ambiance souhaitée : la géométrie et la perspective de la pièce restent toujours préservées.</p></div></header>
+		<button type="button" className="text-link" style={{ marginBottom: 22 }} onClick={() => setMode("choose")}>← Changer de parcours</button>
+		{/* Le Photo Studio n'est plus contraint par la largeur d'un formulaire (760 px) : il
+		   occupe toute la largeur disponible pour que la scène soit réellement grande (point 11). */}
+		<div className="form-card card photo-studio-card">
+			{!photoProjectId && <div className="field"><label htmlFor="photo-project-name">Nom du projet (facultatif)</label><input id="photo-project-name" placeholder="Ex. Salon lumineux — nommé automatiquement si vous le laissez vide" value={photoProjectName} onChange={(event) => setPhotoProjectName(event.target.value)} /></div>}
+			<PhotoRedesignForm photo={photoApi.photo} proposals={photoApi.proposals} activeProposalId={photoApi.activeProposalId} status={photoApi.status} error={photoApi.error || photoCreateError} prompt={photoApi.prompt} onPromptChange={photoApi.setPrompt} onSelectFile={photoApi.selectFile} onGenerate={handlePhotoGenerate} onSelectProposal={photoApi.selectProposal} onUndo={photoApi.undo} canUndo={photoApi.canUndo} zone={photoApi.zone} zoneAction={photoApi.zoneAction} onZoneChange={photoApi.setZone} onZoneActionChange={photoApi.setZoneAction} references={photoApi.references} onAddUploadReference={photoApi.addUploadReference} onRemoveReference={photoApi.removeReference} onSetReferenceZone={photoApi.setReferenceZone} actionIds={photoApi.actionIds} onToggleAction={photoApi.toggleAction} inspiration={photoApi.inspiration} onInspirationChange={photoApi.setInspiration} composedPrompt={photoApi.composedPrompt} selectedProducts={photoApi.selectedProducts} onToggleProduct={photoApi.toggleProduct} />
+		</div>
+	</>;
+
+	return <>
+		<header className="page-header"><div><p className="eyebrow">Étape 01 / Nouveau projet</p><h1>Quel projet souhaitez-<br />vous créer ?</h1><p className="page-description">Commencez par choisir le contexte qui correspond le mieux à votre intention.</p></div></header>
+		<button type="button" className="text-link" style={{ marginBottom: 22 }} onClick={() => setMode("choose")}>← Changer de parcours</button>
+		<div className="choice-grid">{choices.map((choice, index) => <button className={`choice ${selected === choice.id ? "selected" : ""}`} key={choice.id} onClick={() => setSelected(choice.id)}><span className="choice-number">0{index + 1}</span><h3>{choice.title}</h3><p>{choice.text}</p></button>)}</div>
+		<div className="form-card card">
+			<div className="field"><label htmlFor="project-name">Nom du projet (facultatif)</label><input id="project-name" placeholder="Ex. Résidence Horizon — nommé automatiquement si vous le laissez vide" value={projectName} onChange={(event) => setProjectName(event.target.value)} /></div>
+
+			{/* Le dossier complet du projet : RDC, étages, toiture, terrasse, plan de masse, coupes,
+			   façades et images de référence — déposés ensemble, classés, puis analysés en UN SEUL
+			   bâtiment (voir ProjectDocumentsPanel, workflow déjà validé). */}
+			<ProjectDocumentsPanel
+				projectId={projectId}
+				ensureProjectId={ensureProjectId}
+				title="Déposez tous les documents de votre projet"
+				ctaLabel="Analyser et créer mon projet 3D ↗"
+				busyLabel="Analyse en cours…"
+				accept={formats.length > 0 ? acceptAttributeFor(formats) : ".pdf,.png,.jpg,.jpeg,.webp,.svg,.dxf"}
+				formatsLabel={availableLabels}
+				onRebuilt={(id) => router.push(`/projets/${id}`)}
+			/>
+
+			{createError && <p className="upload-error" role="alert">{createError}</p>}
+			<p className="page-description" style={{ margin: "14px 0 22px" }}>Plusieurs plans, niveaux, coupes et façades peuvent appartenir au MÊME projet : déposez-les ensemble, ils forment un seul bâtiment. Un croquis ou un dessin scanné passe par ce même import — la précision reste celle d&apos;une image, pas d&apos;un plan CAD. Un SVG, un DXF, un DWG ou un IFC est converti à partir de sa géométrie (murs détectés, pas d&apos;analyse IA).</p>
+			{/* Formats acceptés : une ligne, pas une colonne de statuts (ticket « FINITION PRODUIT »).
+			   La liste vient des statuts RÉELS de ce serveur — et un format indisponible est le seul
+			   à garder une mention, avec ce qu'il faut faire. */}
+			{formats.length > 0 && <div className="format-accepted" data-field="formats">
+				<p className="format-accepted-title">Formats acceptés</p>
+				<p className="format-accepted-list">{availableLabels}</p>
+				{missingFormats.map((format) => (
+					<p key={format.id} className="format-accepted-missing" data-format={format.id} data-status={format.status} title={format.note}>{format.label} — {format.id === "dwg" ? "nécessite l'activation du moteur DWG sur ce serveur" : "moteur non activé sur ce serveur"}</p>
+				))}
+			</div>}
+		</div>
+	</>;
+}

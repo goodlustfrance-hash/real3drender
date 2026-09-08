@@ -1,0 +1,43 @@
+"use client";
+import { Suspense, memo } from "react";
+import { Html } from "@react-three/drei";
+import type { ThreeEvent } from "@react-three/fiber";
+import { findAssetVariant, furnitureRenderPlan, furnitureWorldTransform, isFurnitureTransformValid } from "@/lib/3d/furniture";
+import { GltfModel, ModelErrorBoundary, PlaceholderModel } from "@/components/3d/FurnitureModel";
+import type { FurnitureAssetRef, FurniturePlacement, SceneSelection } from "@/lib/3d/types";
+import type { PlanUnit } from "@/types";
+
+// variantId (Phase 4 — Asset & Material Foundation) : override résolu par le parent (SceneEdits.
+// furnitureVariants, voir ProjectPlanScene.tsx/LevelGroup.tsx), sinon la variante d'origine du
+// placement — jamais lu directement depuis `placement.variant` ici pour ne dépendre que d'une
+// seule source de vérité déjà résolue en amont.
+// `showMarkers` (étape "FINAL PRODUCT PASS") : l'étiquette portant le nom du meuble était affichée
+// EN PERMANENCE au-dessus de chaque objet. Dans un séjour meublé, une dizaine d'étiquettes
+// recouvraient entièrement la scène et masquaient précisément ce qu'on venait aménager. Elles
+// restent utiles pour retrouver et sélectionner un meuble : elles apparaissent donc quand
+// l'utilisateur travaille réellement dessus — outil Mobilier ouvert, repère « Cotes » actif, ou
+// meuble sélectionné. Le clic sur le meuble lui-même le sélectionne toujours, dans tous les cas.
+function FurnitureMeshComponent({ placement, catalog, unit, isSelected, onSelect, variantId, showMarkers = false }: { placement: FurniturePlacement; catalog: FurnitureAssetRef[]; unit: PlanUnit; isSelected: boolean; onSelect: (selection: SceneSelection) => void; variantId?: string; showMarkers?: boolean }) {
+  const userData = { entityId: placement.entityId, entityType: "furniture", levelId: placement.levelId };
+  if (!isFurnitureTransformValid(placement.transform)) return <group userData={userData}><Html center><span className="scene-warning">Transformation de mobilier invalide</span></Html></group>;
+  const plan = furnitureRenderPlan(catalog, placement);
+  const world = furnitureWorldTransform(placement, unit);
+  const select = () => onSelect({ entityId: placement.entityId, entityType: "furniture", levelId: placement.levelId });
+  const effectiveVariantId = variantId ?? placement.variant;
+  const tintColor = plan.mode !== "missing" ? findAssetVariant(plan.asset, effectiveVariantId)?.baseColor : undefined;
+  const fallback = <PlaceholderModel dimensions={plan.mode === "gltf" ? plan.fallbackDimensions : plan.mode === "placeholder" ? plan.dimensions : undefined} isSelected={isSelected} tintColor={tintColor} />;
+  // curseur "pointer" au survol (Smart Placement — feedback visuel léger) : un meuble est cliquable
+  // (sélection) même quand le gizmo n'est pas monté (tactile, ou avant sélection) — jamais de
+  // "grab"/"grabbing" ici, qui laisserait croire à un drag direct sur l'objet lui-même, alors que
+  // la manipulation passe par le gizmo une fois sélectionné (voir FurnitureGizmo.tsx).
+  const setPointerCursor = () => { document.body.style.cursor = "pointer"; };
+  const resetCursor = () => { document.body.style.cursor = "auto"; };
+  return <group name={placement.entityId} position={[world.position.x, world.position.y, world.position.z]} rotation={[0, world.rotationY, 0]} scale={[world.scale.x, world.scale.y, world.scale.z]} onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); select(); }} onPointerOver={(event: ThreeEvent<PointerEvent>) => { event.stopPropagation(); setPointerCursor(); }} onPointerOut={resetCursor} userData={userData}>
+    {plan.mode === "missing" && <>{fallback}<Html center><span className="scene-warning">{plan.reason}</span></Html></>}
+    {plan.mode === "placeholder" && fallback}
+    {plan.mode === "gltf" && <ModelErrorBoundary fallback={fallback}><Suspense fallback={fallback}><GltfModel url={plan.url} /></Suspense></ModelErrorBoundary>}
+    {plan.mode !== "missing" && (showMarkers || isSelected) && <Html center><button type="button" className={`furniture-marker${isSelected ? " is-selected" : ""}`} onClick={(event) => { event.stopPropagation(); event.nativeEvent.stopPropagation(); select(); }} aria-pressed={isSelected} aria-label={`Mobilier ${plan.asset.name}`}>{plan.asset.name}</button></Html>}
+  </group>;
+}
+
+export const FurnitureMesh = memo(FurnitureMeshComponent);

@@ -1,0 +1,911 @@
+// GÉOMÉTRIE XY MÉTRIQUE À PARTIR DES TRAITS D'UNE PAGE PDF (ticket « PDF VECTORIEL → GÉOMÉTRIE XY
+// MÉTRIQUE RÉELLE »). Module PUR : il ne lit aucun fichier, n'appelle aucun modèle, et se teste sur
+// des segments écrits à la main.
+//
+// CE QU'IL SAIT, ET POURQUOI ÇA MARCHE
+//
+// Un plan de maçonnerie n'est pas un dessin quelconque : il obéit à des conventions, et ce sont
+// elles — et non une devinette — qui portent la lecture.
+//
+//  1. LE MUR EST LE TRAIT LE PLUS ÉPAIS. Le dessinateur réserve la plume la plus large à la
+//     maçonnerie coupée. Sur les deux pages réelles du dossier Villa Mimoun, mesuré : le mobilier,
+//     les axes, les cotes et la végétation sont à 0, 1, 2 et 4 ; la maçonnerie est seule à 8.
+//  2. LE MUR EST UNE BANDE, PAS UNE LIGNE. Il est tracé par ses DEUX bords parallèles (avec ou sans
+//     hachure entre les deux). Deux bords en vis-à-vis distants d'une épaisseur plausible, dont les
+//     projections se recouvrent, forment un mur : son axe passe au milieu, son épaisseur est leur
+//     écart. C'est ce qui empêche de compter un mur deux fois — et surtout ce qui donne une
+//     épaisseur MESURÉE plutôt qu'estimée.
+//  3. UNE OUVERTURE EST UN ENDROIT OÙ LA MAÇONNERIE N'EST PAS DESSINÉE, FERMÉ PAR SES TABLEAUX.
+//     Longtemps ce module a cru qu'il suffisait de deux bandes alignées séparées par un vide : le
+//     dossier réel a montré que non. Une cour plantée de 4,36 m entre deux ailes devenait une porte,
+//     un mur plein dont l'appariement des bords avait échoué devenait une baie de 3,06 m, et deux
+//     portes jumelles séparées d'un trumeau de 20 cm n'en faisaient qu'une de 2,11 m. Ce qui
+//     distingue les trois cas est TRACÉ sur la planche : la maçonnerie absente, et le retour de
+//     maçonnerie — le tableau — qui la referme sur la baie. C'est cela qu'on lit, et rien d'autre :
+//     ni hauteur, ni allège, ni type, qui viendront du repérage menuiserie.
+//     Corollaire : la largeur d'une ouverture n'est plus une anomalie. Une baie de 8 m existe.
+//
+// CE QU'IL REFUSE DE FAIRE : fermer un contour, poser une épaisseur par défaut, transformer une cote
+// ou une hachure en mur. Un bord sans vis-à-vis n'est pas un mur et n'en devient pas un.
+// UNE SEULE EXCEPTION, et elle est tenue par cinq preuves (voir `bayAtWallEnd`) : l'extrémité d'un
+// mur peut avancer jusqu'au jambage réel d'une baie que le dessin porte — la façade sud du salon
+// n'est pas un mur percé, c'est une baie de 8,43 m entre la maçonnerie et un poteau. L'axe,
+// l'épaisseur et le nombre de murs, eux, ne changent jamais.
+import type { Coordinate } from "../../types";
+
+export interface VectorSegment { ax: number; ay: number; bx: number; by: number; width: number; colour: string; paint: number }
+
+export interface ExtractedWall {
+  id: string;
+  start: Coordinate;
+  end: Coordinate;
+  /** Épaisseur MESURÉE entre les deux bords, en mètres. */
+  thickness: number;
+  axis: "h" | "v";
+  /** Repères des baies en about qui ont fait avancer l'extrémité de ce mur jusqu'à leur jambage. */
+  extendedTo?: string[];
+}
+export interface ExtractedOpening {
+  id: string;
+  hostWallId: string;
+  /** Position le long du mur hôte, de 0 à 1. */
+  positionOnWall: number;
+  position: Coordinate;
+  /** Largeur MESURÉE de l'interruption, en mètres. Aucune hauteur : elle ne se lit pas sur un plan. */
+  width: number;
+}
+
+/** Une interruption que le dessin ne confirme PAS comme une ouverture, et la raison du refus. Elle
+ *  est rendue pour être dite : un trou écarté en silence ferait croire à un oubli. */
+export interface RefusedOpening {
+  hostWallId: string;
+  position: Coordinate;
+  width: number;
+  reason: string;
+}
+
+/** Un repère de menuiserie imprimé sur le plan, déjà converti en mètres. Il n'est JAMAIS utilisé
+ *  pour fabriquer de la géométrie : il sert uniquement à autoriser la lecture d'une baie en about de
+ *  mur, là où le dessin en porte la preuve. */
+export interface PlanMarkPoint { reference: string; position: Coordinate }
+
+/** Une cote imprimée sur le plan, déjà convertie en mètres : « 5.53 » à côté de sa baie. */
+export interface PrintedDimension { value: number; position: Coordinate }
+
+/** Une TRAVÉE DE FAÇADE mesurée : la menuiserie tendue là où aucune maçonnerie n'est dessinée. */
+export interface ExtractedFacadeSpan {
+  id: string;
+  axis: "h" | "v";
+  start: Coordinate;
+  end: Coordinate;
+  /** Épaisseur MESURÉE du dormant — jamais une épaisseur de maçonnerie. */
+  thickness: number;
+  width: number;
+  reference: string;
+  /** Cote de largeur imprimée à côté de la travée. */
+  printedWidth: number;
+}
+
+export interface VectorPlanGeometry {
+  walls: ExtractedWall[];
+  /** Travées de façade : elles ne sont PAS des murs et ne comptent pas dans `walls`. */
+  facadeSpans: ExtractedFacadeSpan[];
+  openings: ExtractedOpening[];
+  /** Interruptions mesurées mais refusées faute de preuve — cour, terrasse, mur plein retrouvé. */
+  refusedOpenings: RefusedOpening[];
+  /** Emprise des murs, en mètres. */
+  extent: { width: number; height: number };
+  /** Longueur cumulée des murs, en mètres — sert au contrôle de vraisemblance. */
+  totalWallLength: number;
+  /** Épaisseur de trait retenue pour la maçonnerie, et ce qui a été écarté. */
+  strokeWidth: number;
+  dropped: { nonOrthogonal: number; unpaired: number; thinStrokes: number };
+}
+
+// --- Seuils, tous exprimés en MÈTRES et donc indépendants de l'échelle du dessin ------------------
+
+/** Écart d'angle admis pour considérer un trait comme horizontal ou vertical. Les hachures de poché
+ *  sont à 45° : elles tombent d'elles-mêmes. */
+export const ANGLE_TOLERANCE_DEG = 2;
+/** Épaisseurs de mur plausibles. En dessous : un trait de mobilier ou de repérage. Au-dessus : deux
+ *  murs différents que l'on apparierait à tort. */
+export const MIN_WALL_THICKNESS_M = 0.07;
+export const MAX_WALL_THICKNESS_M = 0.60;
+/** Longueur minimale d'un morceau de mur retenu. */
+export const MIN_WALL_LENGTH_M = 0.25;
+/** Tolérance de colinéarité : deux bords à moins de 1,5 cm l'un de l'autre sont sur la même droite. */
+export const COLLINEAR_TOLERANCE_M = 0.015;
+/** Largeurs d'ouverture plausibles. En dessous de MIN_OPENING_M : une feuillure, un décrochement.
+ *  MAX_OPENING_M n'est PLUS un refus : au-delà, l'ouverture doit simplement être PROUVÉE par la
+ *  menuiserie dessinée en travers du vide (ticket « OUVERTURES FUSIONNÉES + GRANDES BAIES ») — une
+ *  baie de 8 m existe, une cour de 8 m aussi, et seule la menuiserie tracée les distingue. */
+export const MIN_OPENING_M = 0.55;
+/** MAX_OPENING_M ne refuse PLUS aucune ouverture : il ne sert qu'à décider si deux bandes alignées
+ *  sont le même mur percé ou deux murs distincts. La largeur d'une baie n'est plus une anomalie —
+ *  une baie de 8 m existe, et c'est la menuiserie tracée qui l'atteste, pas un plafond arbitraire. */
+export const MAX_OPENING_M = 4.5;
+/** Tolérance de reconnaissance d'une face de mur : les bords sont retracés d'un calque à l'autre
+ *  avec un décalage de l'ordre du demi-centimètre sur le dossier réel. */
+export const FACE_TOLERANCE_M = 0.04;
+/** LE TABLEAU. Le dessinateur ferme TOUJOURS la maçonnerie sur une baie par un retour perpendiculaire
+ *  qui va d'une face à l'autre. C'est la signature d'une ouverture, et c'est ce qui la distingue de
+ *  l'absence de mur : une cour plantée, une terrasse, deux murs alignés qui ne se rejoignent pas
+ *  s'arrêtent sur un poteau, jamais sur un tableau. Le retour est tracé en DEUX morceaux de part et
+ *  d'autre de la feuillure : on cumule donc ce qui est couvert au lieu d'exiger un trait unique. */
+export const REVEAL_TOLERANCE_M = 0.15;
+export const REVEAL_COVERAGE = 0.55;
+/** Longueur de menuiserie qui doit être tracée, sur CHAQUE nu, à partir de l'extrémité du mur. */
+export const BAY_JAMB_TRACE_M = 0.25;
+/** Distance admise entre la fin de la maçonnerie et le début de la menuiserie tracée. */
+export const BAY_JOIN_TOLERANCE_M = 0.12;
+/** Distance à laquelle on cherche l'élément qui ferme la baie à son autre bout. */
+export const BAY_END_TOLERANCE_M = 0.25;
+/** Épaisseurs de DORMANT plausibles pour une travée de façade. En dessous : deux traits de mobilier.
+ *  Au-dessus : ce n'est plus une menuiserie, c'est une paroi — et on ne la fabriquera pas. */
+export const MIN_SPAN_THICKNESS_M = 0.04;
+export const MAX_SPAN_THICKNESS_M = 0.3;
+/** Recouvrement minimal des deux nus d'une travée, en fraction du plus court. */
+export const MIN_SPAN_OVERLAP = 0.8;
+/** Distance à laquelle la cote de largeur imprimée est cherchée, et écart admis avec la mesure. */
+export const SPAN_LABEL_DISTANCE_M = 2.5;
+export const SPAN_LABEL_TOLERANCE_M = 0.15;
+/** Un repère de travée est imprimé SUR sa baie : plus loin, il en désigne une autre. */
+export const SPAN_MARK_DISTANCE_M = 1.2;
+/** Distance maximale entre une baie et le repère de menuiserie imprimé qui l'atteste. */
+export const BAY_MARK_DISTANCE_M = 3;
+/** Un repère déjà servi par une ouverture à cette distance ne redemande rien : son trou existe, et
+ *  prolonger un mur pour lui en fabriquer un second serait exactement l'allongement opportuniste que
+ *  l'exception doit s'interdire. */
+export const BAY_SERVED_DISTANCE_M = 1.2;
+/** Recouvrement minimal des deux bords d'un mur, en fraction du plus court. Deux traits qui ne se
+ *  font face que sur un dixième de leur longueur ne sont pas les deux faces d'un même mur. */
+export const MIN_PAIR_OVERLAP = 0.5;
+/** LE JAMBAGE (ticket « CORRIGER P-2 / P-8 »). Entre une porte et l'angle du mur, le dessinateur
+ *  laisse souvent quelques centimètres de maçonnerie : 10,6 cm pour P-8, 8,5 cm pour P-2 sur le
+ *  dossier réel. C'est trop court pour être un mur — MIN_WALL_LENGTH_M le refuse à juste titre —,
+ *  mais c'est bien du mur, et c'est justement ce morceau qui referme la baie. Il n'est donc admis
+ *  QU'À CETTE CONDITION : prolonger, sur la même ligne et à la même épaisseur, un mur déjà établi,
+ *  par-dessus un vide de largeur d'ouverture plausible. Seul, il ne produit jamais rien.
+ *  En dessous de 5 cm, ce n'est plus un jambage : c'est une fin de trait. */
+export const MIN_JAMB_M = 0.05;
+/** Écart d'épaisseur admis entre deux tronçons du MÊME mur, de part et d'autre d'une baie. Deux
+ *  morceaux qui ne font pas la même épaisseur sont deux murs, et le vide entre eux n'est pas une
+ *  porte. Bien plus serré que la tolérance de jonction ordinaire : un jambage n'a droit à aucune
+ *  approximation, sinon il rattacherait n'importe quel bout de mur au premier mur venu. */
+export const CONTINUITY_THICKNESS_M = FACE_TOLERANCE_M;
+/** Nombre de traits en dessous duquel une classe d'épaisseur n'est pas statistiquement une famille
+ *  de dessin — un trait isolé ne définit pas la plume de la maçonnerie. */
+export const MIN_STROKES_PER_CLASS = 20;
+
+const BLACK = /^#0{3,8}$/i;
+const lengthOf = (segment: VectorSegment) => Math.hypot(segment.bx - segment.ax, segment.by - segment.ay);
+const angleOf = (segment: VectorSegment) => ((Math.atan2(segment.by - segment.ay, segment.bx - segment.ax) * 180) / Math.PI + 180) % 180;
+
+/** L'épaisseur de plume de la MAÇONNERIE : la plus épaisse des classes suffisamment représentées,
+ *  parmi les traits noirs. Le noir écarte d'emblée la végétation (verte) et les repères (bleus) du
+ *  dossier réel ; le seuil de représentativité écarte un trait épais isolé. */
+export function masonryStrokeWidth(segments: VectorSegment[]): number | null {
+  const counts = new Map<number, number>();
+  for (const segment of segments) {
+    if (!BLACK.test(segment.colour)) continue;
+    const key = Math.round(segment.width * 100) / 100;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const classes = [...counts.entries()].filter(([, count]) => count >= MIN_STROKES_PER_CLASS).sort((a, b) => b[0] - a[0]);
+  return classes.length > 0 ? classes[0][0] : null;
+}
+
+/** Un bord de mur, ou un morceau de bord : sa position sur l'axe fixe, et son étendue. */
+export interface Run { fixed: number; lo: number; hi: number }
+
+/** Fusionne les traits colinéaires d'un même axe en intervalles continus. Sans cela, un bord de mur
+ *  dessiné en douze petits segments (ce qui est le cas courant) produirait douze murs. */
+function mergeRuns(segments: VectorSegment[], axis: "h" | "v", tolerance: number, minLength: number): Run[] {
+  const lines = new Map<number, { spans: Array<[number, number]>; sum: number; count: number }>();
+  for (const segment of segments) {
+    const fixed = axis === "h" ? (segment.ay + segment.by) / 2 : (segment.ax + segment.bx) / 2;
+    const key = Math.round(fixed / tolerance);
+    const a = axis === "h" ? segment.ax : segment.ay;
+    const b = axis === "h" ? segment.bx : segment.by;
+    const entry = lines.get(key) ?? { spans: [], sum: 0, count: 0 };
+    entry.spans.push([Math.min(a, b), Math.max(a, b)]);
+    entry.sum += fixed; entry.count += 1;
+    lines.set(key, entry);
+  }
+  const runs: Run[] = [];
+  for (const entry of lines.values()) {
+    // La position retenue est la MOYENNE RÉELLE des traits du groupe, jamais la case de la grille
+    // qui a servi à les regrouper : sans cela l'épaisseur mesurée — une différence entre deux de ces
+    // positions — serait arrondie au pas de la grille, et un mur de 20 cm ressortirait à 19,5.
+    const fixed = entry.sum / entry.count;
+    entry.spans.sort((a, b) => a[0] - b[0]);
+    let current = entry.spans[0].slice() as [number, number];
+    for (const span of entry.spans.slice(1)) {
+      if (span[0] <= current[1] + tolerance) current[1] = Math.max(current[1], span[1]);
+      else { runs.push({ fixed, lo: current[0], hi: current[1] }); current = span.slice() as [number, number]; }
+    }
+    runs.push({ fixed, lo: current[0], hi: current[1] });
+  }
+  return runs.filter((run) => run.hi - run.lo >= minLength);
+}
+
+/** `jamb` : morceau trop court pour tenir lieu de mur à lui seul. Il ne survit que s'il rejoint un
+ *  vrai mur au tour suivant (voir joinBands), et il est supprimé sinon. */
+export interface Band { centre: number; thickness: number; lo: number; hi: number; jamb: boolean }
+
+/**
+ * Apparie les bords opposés. Chaque bord n'est utilisé qu'UNE fois : c'est ce qui garantit qu'un mur
+ * n'est jamais compté deux fois, et qu'un bord de mobilier qui longerait un mur ne crée pas un
+ * second mur fantôme.
+ *
+ * POURQUOI CE N'EST PAS UN SIMPLE « PLUS PROCHE VOISIN » (ticket « CORRIGER P-2 / P-8 »).
+ *
+ * La version précédente balayait les bords du plus bas au plus haut et donnait à CHACUN, à son tour,
+ * le meilleur partenaire encore libre. Deux défauts, et ils se cumulent :
+ *   — le premier servi n'est pas le mieux assorti, c'est seulement le premier rencontré ;
+ *   — le recouvrement était rapporté au bord le PLUS COURT, si bien qu'un bout de 0,35 m entièrement
+ *     couvert par une face de 3,22 m obtenait un score parfait de 1,0.
+ *
+ * Mesuré sur le dossier réel, page de maçonnerie du rez-de-chaussée : un jambage de 0,35 m
+ * (y = 13,32) capturait la face de 3,22 m du mur voisin (y = 13,41), laquelle ne pouvait donc plus
+ * s'apparier à SA face opposée — identique, 3,22 m elle aussi, à 20 cm de distance. Le mur de
+ * 3,22 m se retrouvait découpé en trois tronçons de 0,35 à 1,67 m, et la porte P-2 qui s'ouvrait à
+ * son extrémité disparaissait avec lui. Douze appariements de ce type sur la seule page du RDC.
+ *
+ * LA CORRECTION. On énumère TOUS les appariements possibles, on les classe, puis on les attribue du
+ * meilleur au moins bon — un bord déjà pris ne se reprend pas. Un bout de 0,35 m ne peut donc plus
+ * consommer une longue face tant qu'il existe, pour cette face, une correspondance longitudinale
+ * meilleure. Le classement suit, dans cet ordre :
+ *   1. le RECOUVREMENT LONGITUDINAL rapporté au bord le plus LONG — les deux faces d'un même mur
+ *      sont tracées sur la même étendue, et se couvrent donc presque entièrement l'une l'autre ;
+ *   2. à recouvrement égal, la PROXIMITÉ : le mur, c'est la paire de faces la plus rapprochée ;
+ *      une face plus lointaine qui couvrirait aussi bien est le mur d'après, pas celui-ci ;
+ *   3. puis la position, pour que deux dessins identiques donnent deux lectures identiques.
+ *
+ * Les refus, eux, ne bougent pas : parallélisme (les bords sont pris par axe), épaisseur
+ * constructive plausible, recouvrement minimal en valeur absolue et rapporté au bord le plus court.
+ */
+interface FacePairing { i: number; j: number; thickness: number; lo: number; hi: number; coverage: number; jamb: boolean }
+
+export function pairRuns(fragments: Run[], minThickness: number, maxThickness: number, minLength: number): { bands: Band[]; unpaired: number } {
+  const sorted = [...fragments].sort((a, b) => a.fixed - b.fixed);
+  const candidates: FacePairing[] = [];
+  for (let i = 0; i < sorted.length; i += 1) {
+    for (let j = i + 1; j < sorted.length; j += 1) {
+      const thickness = sorted[j].fixed - sorted[i].fixed;
+      if (thickness < minThickness) continue;
+      // Les bords sont triés : au-delà de l'épaisseur maximale, tous les suivants le sont aussi.
+      if (thickness > maxThickness) break;
+      const lo = Math.max(sorted[i].lo, sorted[j].lo);
+      const hi = Math.min(sorted[i].hi, sorted[j].hi);
+      const overlap = hi - lo;
+      if (overlap < MIN_JAMB_M) continue;
+      const first = sorted[i].hi - sorted[i].lo, second = sorted[j].hi - sorted[j].lo;
+      if (overlap / Math.min(first, second) < MIN_PAIR_OVERLAP) continue;
+      candidates.push({ i, j, thickness, lo, hi, coverage: overlap / Math.max(first, second), jamb: overlap < minLength });
+    }
+  }
+  // LES MURS D'ABORD, LES JAMBAGES ENSUITE — et l'ordre est ce qui empêche la correction de
+  // réintroduire le défaut qu'elle corrige : un morceau de 8 cm ne peut pas se voir attribuer la
+  // face d'un mur tant qu'un appariement de pleine longueur la réclame.
+  candidates.sort((a, b) => Number(a.jamb) - Number(b.jamb) || b.coverage - a.coverage || a.thickness - b.thickness || a.lo - b.lo || a.hi - b.hi || a.i - b.i);
+
+  const used = new Set<number>();
+  const bands: Band[] = [];
+  for (const pairing of candidates) {
+    if (used.has(pairing.i) || used.has(pairing.j)) continue;
+    used.add(pairing.i); used.add(pairing.j);
+    bands.push({ centre: sorted[pairing.i].fixed + pairing.thickness / 2, thickness: pairing.thickness, lo: pairing.lo, hi: pairing.hi, jamb: pairing.jamb });
+  }
+  // Rendus dans l'ordre du dessin, et non dans celui du classement : l'identifiant d'un mur est son
+  // rang, et il n'a aucune raison de dépendre de la qualité de son appariement.
+  bands.sort((first, second) => first.centre - second.centre || first.lo - second.lo);
+  // Le compte des bords laissés de côté ne parle que des bords assez longs pour faire un mur : c'est
+  // ce qu'il a toujours voulu dire, et un morceau de jambage n'est pas un mur manqué.
+  let unpaired = 0;
+  for (let index = 0; index < sorted.length; index += 1) {
+    if (sorted[index].hi - sorted[index].lo >= minLength && !used.has(index)) unpaired += 1;
+  }
+  return { bands, unpaired };
+}
+
+/** UN MUR PERCÉ RESTE UN MUR. Deux bandes alignées séparées par un vide de largeur plausible sont
+ *  les deux morceaux d'un même mur, de part et d'autre d'une porte ou d'une baie : on les réunit.
+ *
+ *  C'est le seul modèle correct. Les laisser séparés produirait deux murs bout à bout et une
+ *  ouverture qui n'appartient à aucun des deux — donc, en pratique, aucune ouverture du tout.
+ *
+ *  Cette fonction décide de l'EMPRISE DES MURS, et de rien d'autre : le vide qu'elle enjambe n'est
+ *  pas pour autant une ouverture, et c'est `openingsOfWall` qui le dira en regardant ce qui est
+ *  dessiné. C'est aussi la seule raison d'être de MAX_OPENING_M — au-delà, deux bandes alignées sont
+ *  deux murs distincts, jamais un mur percé. */
+export function joinBands(bands: Band[], tolerance: number): Band[] {
+  const lines = new Map<number, Band[]>();
+  for (const band of bands) {
+    const key = Math.round(band.centre / tolerance);
+    lines.set(key, [...(lines.get(key) ?? []), band]);
+  }
+  const joined: Band[] = [];
+  for (const group of lines.values()) {
+    group.sort((first, second) => first.lo - second.lo || first.thickness - second.thickness);
+    const taken = new Set<number>();
+    for (let index = 0; index < group.length; index += 1) {
+      if (taken.has(index)) continue;
+      let current: Band = { ...group[index] };
+      for (let next = index + 1; next < group.length; next += 1) {
+        if (taken.has(next)) continue;
+        const gap = group[next].lo - current.hi;
+        // UN VOISIN QUI CHEVAUCHE NE ROMPT PLUS LA CHAÎNE — et c'est la SEULE liberté prise ici.
+        // Le dossier trace deux fois chaque face, à 1,7 cm d'écart : le même mur produit donc deux
+        // familles de bandes qui s'entrelacent sur la même ligne. L'ancien parcours s'arrêtait au
+        // premier intrus et repartait de lui, si bien que le mur vertical de la porte P-2 était
+        // coupé en deux au milieu de sa propre baie. Une bande qui en recouvre une autre ne peut de
+        // toute façon pas être le tronçon suivant du même mur : on la laisse à son tour de parcours.
+        if (gap < 0) continue;
+        // Tout le reste est inchangé : un vide trop étroit pour une ouverture n'en est pas une, un
+        // vide trop large sépare deux murs, et les bandes sont triées.
+        if (gap < MIN_OPENING_M || gap > MAX_OPENING_M) break;
+        // Deux bandes d'épaisseurs très différentes ne sont pas le même mur percé : c'est la
+        // rencontre de deux murs distincts, et le vide entre eux n'est pas une ouverture. Dès qu'un
+        // JAMBAGE est en cause, l'épaisseur doit correspondre bien plus étroitement : c'est tout ce
+        // qui le rattache au mur, et un morceau de 8 cm rattaché au mauvais mur l'allongerait pour
+        // rien.
+        const room = current.jamb || group[next].jamb ? CONTINUITY_THICKNESS_M : MAX_WALL_THICKNESS_M / 2;
+        if (Math.abs(group[next].thickness - current.thickness) > room) break;
+        taken.add(next);
+        // Un mur reste un mur en absorbant un jambage ; deux jambages bout à bout ne font toujours
+        // pas un mur, et la chaîne entière disparaîtra si elle ne rencontre jamais de maçonnerie
+        // établie.
+        current = { ...current, hi: group[next].hi, thickness: Math.max(current.thickness, group[next].thickness), jamb: current.jamb && group[next].jamb };
+      }
+      joined.push(current);
+    }
+  }
+  // LE JAMBAGE SEUL N'EXISTE PAS. Celui qui n'a rejoint aucun mur est rendu au dessin : il n'a pas
+  // la longueur d'un mur, et rien ne prouve qu'il en soit un. C'est ce qui empêche cette exception
+  // de peupler le plan de bouts de maçonnerie de huit centimètres.
+  return joined.filter((band) => !band.jamb);
+}
+
+type Span = [number, number];
+
+/** Réunion d'intervalles : ce qui est RECOUVERT, une fois pour toutes. */
+function union(spans: Span[]): Span[] {
+  const sorted = spans.filter((span) => span[1] > span[0]).sort((a, b) => a[0] - b[0]);
+  const merged: Span[] = [];
+  for (const span of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && span[0] <= last[1]) last[1] = Math.max(last[1], span[1]);
+    else merged.push([span[0], span[1]]);
+  }
+  return merged;
+}
+const covered = (spans: Span[], within: Span): number =>
+  union(spans).reduce((total, span) => total + Math.max(0, Math.min(span[1], within[1]) - Math.max(span[0], within[0])), 0);
+/** Le complément : ce qui n'est PAS recouvert à l'intérieur d'un intervalle. */
+function holes(spans: Span[], within: Span): Span[] {
+  const result: Span[] = [];
+  let cursor = within[0];
+  for (const span of union(spans)) {
+    if (span[1] <= within[0] || span[0] >= within[1]) continue;
+    if (span[0] > cursor) result.push([cursor, span[0]]);
+    cursor = Math.max(cursor, span[1]);
+  }
+  if (cursor < within[1]) result.push([cursor, within[1]]);
+  return result;
+}
+
+/** Les OUVERTURES d'un mur, lues sur le dessin et sur rien d'autre.
+ *
+ *  UNE OUVERTURE EST UN ENDROIT OÙ LA MAÇONNERIE N'EST PAS DESSINÉE, FERMÉ PAR SES TABLEAUX.
+ *
+ *  Les deux moitiés de cette phrase sont indispensables, et c'est l'expérience du dossier réel qui
+ *  l'a montré :
+ *   - sans la première, une bande de mur pleine dont l'appariement des bords a échoué ressort en
+ *     « ouverture » de 3 m alors que ses deux faces sont tracées d'un bout à l'autre ;
+ *   - sans la seconde, la cour plantée entre deux ailes du bâtiment — 4,36 m sans le moindre trait —
+ *     devient une porte, et capte le repère d'une menuiserie qui existe ailleurs.
+ *
+ *  Elle donne aussi, GRATUITEMENT, la séparation des ouvertures voisines : entre deux portes jumelles
+ *  le trumeau est dessiné, donc la maçonnerie est présente, donc ce sont deux trous et non un seul.
+ *  Rien n'est jamais découpé pour faire entrer une fiche : on ne lit que ce qui est tracé. */
+function openingsOfWall(input: {
+  band: Band;
+  /** Tous les morceaux de face, y compris ceux trop courts pour faire un mur : un trumeau de 20 cm
+   *  n'est pas un mur, mais il prouve que le trou s'arrête là. */
+  fragments: Run[];
+  /** Traits de maçonnerie perpendiculaires au mur : les tableaux. */
+  reveals: VectorSegment[];
+  axis: "h" | "v";
+}): Array<{ span: Span; refused?: string }> {
+  const { band, fragments, reveals, axis } = input;
+  const faces = [band.centre - band.thickness / 2, band.centre + band.thickness / 2];
+  const masonry = fragments
+    .filter((run) => faces.some((face) => Math.abs(run.fixed - face) <= FACE_TOLERANCE_M))
+    .map((run) => [run.lo, run.hi] as Span);
+  const envelope: Span = [band.centre - band.thickness / 2, band.centre + band.thickness / 2];
+
+  const revealAt = (at: number): boolean => {
+    const spans: Span[] = [];
+    for (const segment of reveals) {
+      const position = axis === "h" ? (segment.ax + segment.bx) / 2 : (segment.ay + segment.by) / 2;
+      if (Math.abs(position - at) > REVEAL_TOLERANCE_M) continue;
+      const q0 = axis === "h" ? segment.ay : segment.ax;
+      const q1 = axis === "h" ? segment.by : segment.bx;
+      spans.push([Math.min(q0, q1), Math.max(q0, q1)]);
+    }
+    return covered(spans, envelope) >= band.thickness * REVEAL_COVERAGE;
+  };
+
+  return holes(masonry, [band.lo, band.hi])
+    .filter((span) => span[1] - span[0] >= MIN_OPENING_M)
+    .map((span) => {
+      if (!revealAt(span[0]) || !revealAt(span[1])) {
+        return { span, refused: "la maçonnerie ne se ferme pas sur un tableau aux deux extrémités : absence de mur (cour, terrasse, retrait), pas une ouverture" };
+      }
+      return { span };
+    });
+}
+
+/** LA BAIE EN ABOUT DE MUR.
+ *
+ *  Sur le dossier réel, la façade sud du salon n'est pas un mur percé : la maçonnerie s'arrête, et la
+ *  baie de 8,43 m continue jusqu'à un POTEAU rond. Même chose pour la porte d'entrée, dont le second
+ *  jambage est le mur perpendiculaire. Ces baies existent, elles sont dessinées, elles sont cotées et
+ *  repérées — mais elles ne sont l'interruption d'aucune bande, donc rien ne les voyait.
+ *
+ *  On admet alors que l'emprise du mur hôte aille jusqu'au jambage réel. C'est une EXCEPTION, et elle
+ *  est tenue par cinq preuves qui doivent TOUTES être réunies :
+ *   1. la menuiserie est tracée en travers, dans l'épaisseur du mur, à partir de son extrémité ;
+ *   2. elle couvre la baie d'un bout à l'autre ;
+ *   3. aucune face de maçonnerie n'est dessinée dans cet intervalle — on ne mange pas du mur ;
+ *   4. la baie est refermée à son autre bout par un élément réel : poteau, mur perpendiculaire ;
+ *   5. un repère de menuiserie est imprimé contre elle.
+ *
+ *  Rien n'est jamais prolongé pour faire correspondre une fiche : sans ces cinq preuves, le mur garde
+ *  son extrémité et la fiche reste non associée. L'axe, l'épaisseur et le nombre de murs ne changent
+ *  jamais — seule l'extrémité concernée avance jusqu'au jambage. */
+function bayAtWallEnd(input: {
+  band: Band;
+  /** `+1` : au-delà de `hi`. `-1` : en deçà de `lo`. */
+  direction: 1 | -1;
+  fragments: Run[];
+  joinery: Run[];
+  perpendicular: VectorSegment[];
+  local: VectorSegment[];
+  marks: PlanMarkPoint[];
+  axis: "h" | "v";
+}): { bay?: { span: Span; reference: string }; refused?: string } {
+  const { band, direction, fragments, joinery, perpendicular, local, marks, axis } = input;
+  const start = direction === 1 ? band.hi : band.lo;
+  const envelope: Span = [band.centre - band.thickness / 2, band.centre + band.thickness / 2];
+
+  // 1. LA MENUISERIE REPART DES DEUX NUS DU MUR. Une baie vitrée, une porte, un châssis se dessinent
+  //    par leurs deux faces, dans l'alignement exact de celles de la maçonnerie. Un axe en pointillé,
+  //    une cote, un meuble qui dépasserait d'une extrémité n'en ont qu'une : c'est cette exigence qui
+  //    interdit tout allongement opportuniste.
+  const onFace = (face: number): Run[] => joinery.filter((run) => Math.abs(run.fixed - face) <= FACE_TOLERANCE_M);
+  const faceLines = [envelope[0], envelope[1]].map(onFace);
+  const traced = faceLines.every((runs) => runs.some((run) => (direction === 1
+    ? run.lo <= start + BAY_JOIN_TOLERANCE_M && run.hi >= start + BAY_JAMB_TRACE_M
+    : run.hi >= start - BAY_JOIN_TOLERANCE_M && run.lo <= start - BAY_JAMB_TRACE_M)));
+  if (!traced) return { refused: "la menuiserie n'est pas tracée par ses deux nus, dans l'alignement de ceux du mur, au-delà de son extrémité" };
+
+  // 2. LA BAIE S'ARRÊTE SUR UN JAMBAGE RÉEL, et c'est lui qui en donne la longueur — jamais une fiche.
+  //    Poteau (il tient dans l'épaisseur du mur) ou mur perpendiculaire (il la traverse) : les deux
+  //    ferment une baie, une chaîne de cotes qui traverse la feuille ne ferme rien.
+  const crossings: number[] = [];
+  const collect = (segments: VectorSegment[], contained: boolean) => {
+    const byPosition = new Map<number, { spans: Span[]; sum: number; count: number }>();
+    for (const segment of segments) {
+      const position = axis === "h" ? (segment.ax + segment.bx) / 2 : (segment.ay + segment.by) / 2;
+      if (direction === 1 ? position <= start + MIN_OPENING_M : position >= start - MIN_OPENING_M) continue;
+      const q0 = axis === "h" ? segment.ay : segment.ax;
+      const q1 = axis === "h" ? segment.by : segment.bx;
+      const lo = Math.min(q0, q1), hi = Math.max(q0, q1);
+      if (contained && (lo < envelope[0] - band.thickness / 2 || hi > envelope[1] + band.thickness / 2)) continue;
+      const key = Math.round(position / BAY_END_TOLERANCE_M);
+      const entry = byPosition.get(key) ?? { spans: [], sum: 0, count: 0 };
+      entry.spans.push([lo, hi]); entry.sum += position; entry.count += 1;
+      byPosition.set(key, entry);
+    }
+    // La position retenue est celle des traits, jamais la case qui a servi à les regrouper : sinon
+    // l'extrémité du mur serait arrondie au pas de la grille.
+    for (const entry of byPosition.values()) {
+      if (covered(entry.spans, envelope) >= band.thickness * REVEAL_COVERAGE) crossings.push(entry.sum / entry.count);
+    }
+  };
+  collect(perpendicular, false);
+  collect(local, true);
+  if (crossings.length === 0) return { refused: "aucun jambage réel — poteau ou mur perpendiculaire — ne referme la baie" };
+  const far = direction === 1 ? Math.min(...crossings) : Math.max(...crossings);
+  const span: Span = direction === 1 ? [start, far] : [far, start];
+  const width = span[1] - span[0];
+  if (width < MIN_OPENING_M) return { refused: `prolongement de ${width.toFixed(2)} m : trop court pour une ouverture` };
+
+  // 3. AUCUNE MAÇONNERIE DESSINÉE DANS L'INTERVALLE : sinon le mur continue et on lui mangerait sa
+  //    propre matière. C'est la garantie qu'on ne prend pas un mur entier pour une ouverture.
+  const faces = fragments.filter((run) => [envelope[0], envelope[1]].some((face) => Math.abs(run.fixed - face) <= FACE_TOLERANCE_M));
+  const inside = covered(faces.map((run) => [run.lo, run.hi] as Span), [span[0] + BAY_JOIN_TOLERANCE_M, span[1] - BAY_JOIN_TOLERANCE_M]);
+  if (inside > 0.05) return { refused: `${inside.toFixed(2)} m de maçonnerie est dessinée dans l'intervalle : le mur continue, ce n'est pas une baie` };
+
+  // 4. LE REPÈRE DE MENUISERIE EST IMPRIMÉ CONTRE LA BAIE, dans sa longueur. C'est la preuve écrite qui
+  //    s'ajoute à la preuve dessinée — et elle limite l'exception aux ouvertures réellement repérées.
+  const candidates = marks
+    .map((item) => ({ item, along: axis === "h" ? item.position.x : item.position.y, across: axis === "h" ? item.position.y : item.position.x }))
+    .filter((entry) => entry.along >= span[0] && entry.along <= span[1] && Math.abs(entry.across - band.centre) <= BAY_MARK_DISTANCE_M)
+    .sort((a, b) => Math.abs(a.across - band.centre) - Math.abs(b.across - band.centre));
+  return candidates.length > 0
+    ? { bay: { span, reference: candidates[0].item.reference } }
+    : { refused: "aucun repère de menuiserie n'est imprimé contre cette baie" };
+}
+
+/** LES TRAVÉES DE FAÇADE : la baie qui EST la façade.
+ *
+ *  Sur la Villa Mimoun, la ligne sud du séjour ne porte aucune maçonnerie : la baie B-2 est tendue
+ *  sur 5,53 m entre un poteau et un mur de refend, B-3 sur 3,08 m. Elles sont dessinées par leurs
+ *  DEUX NUS de dormant, à 9 cm l'un de l'autre, exactement comme un mur est dessiné par ses deux
+ *  bords — et c'est ce qui permet de les mesurer sans rien deviner.
+ *
+ *  ON NE FABRIQUE PAS DE MUR POUR AUTANT. Une travée n'est pas de la maçonnerie : elle sort d'ici
+ *  dans sa propre liste, elle ne compte pas dans `walls`, et rien de plein n'est posé derrière son
+ *  vitrage. Ce qui la distingue d'une paire de traits quelconque — un meuble, une chaîne de cotes,
+ *  le double fin d'un mur — ce sont quatre preuves qui doivent TOUTES être réunies :
+ *   1. deux nus parallèles d'épaisseur de dormant, qui se recouvrent presque entièrement ;
+ *   2. aucune maçonnerie dessinée sur ces deux lignes, et aucun mur qui les recouvre — sinon la
+ *      « travée » n'est que le doublon fin d'un mur, ou la menuiserie d'une baie déjà percée ;
+ *   3. un repère de menuiserie imprimé DANS la travée ;
+ *   4. une cote de largeur imprimée à côté, égale à la longueur mesurée.
+ *  La cinquième preuve — la fiche du repérage — est vérifiée en aval, là où le tableau est lu.
+ *
+ *  La travée doit enfin tomber dans l'emprise des murs du niveau : une menuiserie dessinée au large
+ *  du bâtiment est une élévation de détail, un châssis de garage voisin, pas une façade de la villa. */
+function facadeSpansOf(input: {
+  joinery: Run[];
+  fragments: Run[];
+  bands: Band[];
+  marks: PlanMarkPoint[];
+  dimensions: PrintedDimension[];
+  envelope: { minX: number; maxX: number; minY: number; maxY: number } | null;
+  axis: "h" | "v";
+  levelId: string;
+}): ExtractedFacadeSpan[] {
+  const { joinery, fragments, bands, marks, dimensions, envelope, axis, levelId } = input;
+  const sorted = [...joinery].sort((a, b) => a.fixed - b.fixed);
+  const spans: ExtractedFacadeSpan[] = [];
+  const used = new Set<number>();
+  for (let i = 0; i < sorted.length; i += 1) {
+    if (used.has(i)) continue;
+    // Le nu opposé est celui qui recouvre le PLUS le premier, jamais le premier venu : entre les
+    // deux nus du dormant, une baie porte aussi les traits de ses ouvrants, plus courts. Les prendre
+    // pour la travée en aurait raccourci la mesure de 20 cm.
+    let best: { j: number; lo: number; hi: number; width: number } | null = null;
+    for (let j = i + 1; j < sorted.length; j += 1) {
+      const thickness = sorted[j].fixed - sorted[i].fixed;
+      if (thickness < MIN_SPAN_THICKNESS_M) continue;
+      if (thickness > MAX_SPAN_THICKNESS_M) break;
+      const lo = Math.max(sorted[i].lo, sorted[j].lo);
+      const hi = Math.min(sorted[i].hi, sorted[j].hi);
+      const width = hi - lo;
+      if (width < MIN_OPENING_M) continue;
+      const shortest = Math.min(sorted[i].hi - sorted[i].lo, sorted[j].hi - sorted[j].lo);
+      if (width / shortest < MIN_SPAN_OVERLAP) continue;
+      if (!best || width > best.width) best = { j, lo, hi, width };
+    }
+    if (best) {
+      const { j, lo, hi, width } = best;
+      const thickness = sorted[j].fixed - sorted[i].fixed;
+      const centre = sorted[i].fixed + thickness / 2;
+
+      // 2. AUCUNE MAÇONNERIE. Ni sur les nus eux-mêmes, ni sous la forme d'un mur qui recouvrirait
+      //    la travée : dans les deux cas, ce qu'on tient n'est pas une façade vitrée mais le dessin
+      //    d'un mur — que ce ticket a précisément l'interdiction de doubler.
+      const onNu = fragments.some((run) => [sorted[i].fixed, sorted[j].fixed].some((nu) => Math.abs(run.fixed - nu) <= FACE_TOLERANCE_M) && run.hi > lo + 0.05 && run.lo < hi - 0.05);
+      const inWall = bands.some((band) => Math.abs(band.centre - centre) <= band.thickness / 2 + FACE_TOLERANCE_M && band.hi > lo + 0.05 && band.lo < hi - 0.05);
+      if (onNu || inWall) { continue; }
+
+      const point = (value: number): Coordinate => (axis === "h" ? { x: value, y: centre } : { x: centre, y: value });
+      const start = point(lo);
+      const end = point(hi);
+      if (envelope) {
+        const inside = (coordinate: Coordinate) => coordinate.x >= envelope.minX && coordinate.x <= envelope.maxX && coordinate.y >= envelope.minY && coordinate.y <= envelope.maxY;
+        if (!inside(start) || !inside(end)) continue;
+      }
+
+      // 3. LE REPÈRE, imprimé dans la longueur de la travée.
+      const mark = marks
+        .map((item) => ({ item, along: axis === "h" ? item.position.x : item.position.y, across: axis === "h" ? item.position.y : item.position.x }))
+        .filter((entry) => entry.along >= lo && entry.along <= hi && Math.abs(entry.across - centre) <= SPAN_MARK_DISTANCE_M)
+        .sort((a, b) => Math.abs(a.across - centre) - Math.abs(b.across - centre))[0];
+      if (!mark) continue;
+
+      // 4. LA COTE DE LARGEUR, qui doit retrouver la longueur mesurée. C'est la preuve écrite que
+      //    ces deux traits sont bien la baie que le dessinateur a cotée, et pas un tracé voisin.
+      const middle = point((lo + hi) / 2);
+      const label = dimensions
+        .filter((entry) => Math.abs(entry.value - width) <= SPAN_LABEL_TOLERANCE_M && Math.hypot(entry.position.x - middle.x, entry.position.y - middle.y) <= SPAN_LABEL_DISTANCE_M)
+        .sort((a, b) => Math.abs(a.value - width) - Math.abs(b.value - width))[0];
+      if (!label) continue;
+
+      used.add(i); used.add(j);
+      const round = (value: number) => Math.round(value * 1000) / 1000;
+      spans.push({
+        id: `${levelId}-s${axis}${spans.length}`,
+        axis,
+        start: { x: round(start.x), y: round(start.y) },
+        end: { x: round(end.x), y: round(end.y) },
+        thickness: round(thickness),
+        width: round(width),
+        reference: mark.item.reference,
+        printedWidth: label.value,
+      });
+    }
+  }
+  // Un repère désigne UNE menuiserie : on garde la plus longue travée qui le porte, jamais deux.
+  const byReference = new Map<string, ExtractedFacadeSpan>();
+  for (const span of spans) {
+    const previous = byReference.get(span.reference);
+    if (!previous || span.width > previous.width) byReference.set(span.reference, span);
+  }
+  return [...byReference.values()];
+}
+
+/** Construit murs et ouvertures à partir des traits d'une page, déjà convertis en MÈTRES.
+ *  `metresPerPoint` vient de l'échelle du cartouche, vérifiée séparément (voir verifyScale). */
+export function buildVectorGeometry(
+  segments: VectorSegment[],
+  metresPerPoint: number,
+  levelId: string,
+  options: { marks?: PlanMarkPoint[]; dimensions?: PrintedDimension[] } = {},
+): VectorPlanGeometry | null {
+  const strokeWidth = masonryStrokeWidth(segments);
+  if (strokeWidth === null) return null;
+
+  const candidates = segments.filter((segment) => BLACK.test(segment.colour) && Math.round(segment.width * 100) / 100 === strokeWidth);
+  const thinStrokes = segments.length - candidates.length;
+  const metric = candidates.map((segment) => ({
+    ...segment,
+    ax: segment.ax * metresPerPoint, ay: segment.ay * metresPerPoint,
+    bx: segment.bx * metresPerPoint, by: segment.by * metresPerPoint,
+  }));
+  const horizontal = metric.filter((segment) => { const a = angleOf(segment); return a < ANGLE_TOLERANCE_DEG || a > 180 - ANGLE_TOLERANCE_DEG; });
+  const vertical = metric.filter((segment) => Math.abs(angleOf(segment) - 90) < ANGLE_TOLERANCE_DEG);
+  const nonOrthogonal = metric.length - horizontal.length - vertical.length;
+
+  // Les MORCEAUX de face, sans longueur minimale : ils ne font pas de mur à eux seuls, mais ils
+  // disent où la maçonnerie est réellement dessinée — donc où elle ne l'est pas. Ils servent deux
+  // fois : à situer les trous d'un mur, et à fournir les JAMBAGES qui referment une baie (voir
+  // pairRuns et joinBands, ticket « CORRIGER P-2 / P-8 »).
+  const hFragments = mergeRuns(horizontal.filter((segment) => lengthOf(segment) > 0), "h", COLLINEAR_TOLERANCE_M, 0);
+  const vFragments = mergeRuns(vertical.filter((segment) => lengthOf(segment) > 0), "v", COLLINEAR_TOLERANCE_M, 0);
+  const hPairs = pairRuns(hFragments, MIN_WALL_THICKNESS_M, MAX_WALL_THICKNESS_M, MIN_WALL_LENGTH_M);
+  const vPairs = pairRuns(vFragments, MIN_WALL_THICKNESS_M, MAX_WALL_THICKNESS_M, MIN_WALL_LENGTH_M);
+  // La menuiserie est tracée d'un trait FIN : elle n'appartient donc pas à la plume de la maçonnerie.
+  const thin = segments
+    .filter((segment) => Math.round(segment.width * 100) / 100 !== strokeWidth)
+    .map((segment) => ({
+      ...segment,
+      ax: segment.ax * metresPerPoint, ay: segment.ay * metresPerPoint,
+      bx: segment.bx * metresPerPoint, by: segment.by * metresPerPoint,
+    }))
+    .filter((segment) => lengthOf(segment) > 0);
+  const drawn = [...metric, ...thin];
+  const hJoinery = mergeRuns(thin.filter((segment) => { const a = angleOf(segment); return a < ANGLE_TOLERANCE_DEG || a > 180 - ANGLE_TOLERANCE_DEG; }), "h", COLLINEAR_TOLERANCE_M, 0);
+  const vJoinery = mergeRuns(thin.filter((segment) => Math.abs(angleOf(segment) - 90) < ANGLE_TOLERANCE_DEG), "v", COLLINEAR_TOLERANCE_M, 0);
+
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+  const walls: ExtractedWall[] = [];
+  const openings: ExtractedOpening[] = [];
+  const refusedOpenings: RefusedOpening[] = [];
+  const marks = options.marks ?? [];
+  // DEUX PASSES, et l'ordre compte. Les trous de la maçonnerie se lisent d'abord, PARTOUT ; les baies
+  // en about ne sont examinées qu'ensuite, et seulement pour les repères qu'aucun trou ne sert déjà.
+  // Sans cela, un mur déjà correctement percé s'allongerait une seconde fois pour le même repère.
+  interface Pass { band: Band; axis: "h" | "v"; index: number; found: ReturnType<typeof openingsOfWall> }
+  const passes: Pass[] = [];
+  const served: Coordinate[] = [];
+  const scan = (bands: Band[], axis: "h" | "v") => {
+    bands.forEach((band, index) => {
+      const found = openingsOfWall({ band, fragments: axis === "h" ? hFragments : vFragments, reveals: axis === "h" ? vertical : horizontal, axis });
+      passes.push({ band, axis, index, found });
+      for (const hole of found) {
+        if (hole.refused) continue;
+        const at = (hole.span[0] + hole.span[1]) / 2;
+        served.push(axis === "h" ? { x: at, y: band.centre } : { x: band.centre, y: at });
+      }
+    });
+  };
+  const hBands = joinBands(hPairs.bands, COLLINEAR_TOLERANCE_M * 3);
+  const vBands = joinBands(vPairs.bands, COLLINEAR_TOLERANCE_M * 3);
+  scan(hBands, "h");
+  scan(vBands, "v");
+  const unserved = marks.filter((mark) => !served.some((point) => Math.hypot(point.x - mark.position.x, point.y - mark.position.y) <= BAY_SERVED_DISTANCE_M));
+
+  const orphans = new Map<string, { distance: number; entry: RefusedOpening }>();
+  const emit = (only: "h" | "v") => {
+    for (const { band, axis, index, found } of passes) {
+      if (axis !== only) continue;
+      const id = `${levelId}-w${axis}${index}`;
+      const fragments = axis === "h" ? hFragments : vFragments;
+      const allJoinery = axis === "h" ? hJoinery : vJoinery;
+
+      // Les baies en about : elles avancent l'extrémité du mur, jamais son axe ni son épaisseur.
+      const attempts = ([1, -1] as const).map((direction) => ({
+        direction,
+        result: bayAtWallEnd({ band, direction, fragments, joinery: allJoinery, perpendicular: axis === "h" ? vertical : horizontal, local: drawn, marks: unserved, axis }),
+      }));
+      const bays = attempts.map(({ result }) => result.bay).filter((bay): bay is { span: Span; reference: string } => bay !== undefined);
+      const lo = Math.min(band.lo, ...bays.map((bay) => bay.span[0]));
+      const hi = Math.max(band.hi, ...bays.map((bay) => bay.span[1]));
+
+      walls.push({
+        id, axis, thickness: round(band.thickness),
+        start: axis === "h" ? { x: round(lo), y: round(band.centre) } : { x: round(band.centre), y: round(lo) },
+        end: axis === "h" ? { x: round(hi), y: round(band.centre) } : { x: round(band.centre), y: round(hi) },
+        ...(bays.length > 0 ? { extendedTo: bays.map((bay) => bay.reference) } : {}),
+      });
+      // Les mêmes valeurs ARRONDIES que celles publiées pour le mur : c'est sur elles que le moteur
+      // 3D recalcule l'intervalle percé, et une baie qui affleure l'extrémité du mur — c'est le cas
+      // de toutes les baies en about — se retrouverait sinon à déborder de quelques dixièmes de
+      // millimètre, donc refusée « trop large pour le mur » et invisible en 3D.
+      const span = round(hi) - round(lo);
+      const fixed = (value: number): Coordinate => (axis === "h" ? { x: round(value), y: round(band.centre) } : { x: round(band.centre), y: round(value) });
+      let kept = 0;
+      const push = (hole: Span) => {
+        const at = (hole[0] + hole[1]) / 2;
+        const width = round(hole[1] - hole[0]);
+        const half = width / span / 2;
+        // Un millimètre de garde, très en dessous de ce qu'un dessin au 1/100 peut porter : la
+        // largeur MESURÉE n'est pas touchée, seul le centre rentre dans son mur.
+        const margin = Math.min(0.001 / span, Math.max(0, 0.5 - half));
+        openings.push({
+          id: `${id}-o${kept}`,
+          hostWallId: id,
+          positionOnWall: Math.min(1 - half - margin, Math.max(half + margin, (at - round(lo)) / span)),
+          position: fixed(at),
+          width,
+        });
+        kept += 1;
+      };
+      for (const { span: hole, refused } of found) {
+        if (refused) {
+          refusedOpenings.push({ hostWallId: id, position: fixed((hole[0] + hole[1]) / 2), width: round(hole[1] - hole[0]), reason: refused });
+          continue;
+        }
+        push(hole);
+      }
+      for (const bay of bays.sort((a, b) => a.span[0] - b.span[0])) push(bay.span);
+
+      // Un repère resté sans ouverture, à portée d'une extrémité de ce mur : on DIT pourquoi la baie
+      // n'a pas été retenue plutôt que de laisser croire à un oubli. Une seule explication par
+      // repère — la plus proche —, sinon le rapport se noie dans les extrémités de murs voisines.
+      for (const { direction, result } of attempts) {
+        if (!result.refused) continue;
+        const point = fixed(direction === 1 ? band.hi : band.lo);
+        for (const mark of unserved) {
+          const distance = Math.hypot(mark.position.x - point.x, mark.position.y - point.y);
+          if (distance > BAY_MARK_DISTANCE_M) continue;
+          const previous = orphans.get(mark.reference);
+          if (!previous || distance < previous.distance) orphans.set(mark.reference, { distance, entry: { hostWallId: id, position: point, width: 0, reason: `${mark.reference} : ${result.refused}` } });
+        }
+      }
+    }
+  };
+  emit("h");
+  emit("v");
+  for (const orphan of orphans.values()) refusedOpenings.push(orphan.entry);
+
+  const xs = walls.flatMap((wall) => [wall.start.x, wall.end.x]);
+  const ys = walls.flatMap((wall) => [wall.start.y, wall.end.y]);
+  if (xs.length === 0) return null;
+
+  // Les travées de façade se lisent APRÈS les murs : elles n'existent que là où il n'y en a pas, et
+  // elles doivent tomber dans l'emprise de ceux du niveau.
+  const envelope = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+  const facadeSpans = [
+    ...facadeSpansOf({ joinery: hJoinery, fragments: hFragments, bands: hBands, marks, dimensions: options.dimensions ?? [], envelope, axis: "h", levelId }),
+    ...facadeSpansOf({ joinery: vJoinery, fragments: vFragments, bands: vBands, marks, dimensions: options.dimensions ?? [], envelope, axis: "v", levelId }),
+  ];
+
+  return {
+    walls,
+    facadeSpans,
+    openings,
+    refusedOpenings,
+    extent: { width: round(Math.max(...xs) - Math.min(...xs)), height: round(Math.max(...ys) - Math.min(...ys)) },
+    totalWallLength: round(walls.reduce((total, wall) => total + Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y), 0)),
+    strokeWidth,
+    dropped: { nonOrthogonal, unpaired: hPairs.unpaired + vPairs.unpaired, thinStrokes },
+  };
+}
+
+// --- Échelle ------------------------------------------------------------------------------------
+
+/** Un point PostScript vaut 1/72 pouce ; à l'échelle 1/D, il représente donc 0,000352778 × D mètres
+ *  sur le terrain. Aucune estimation : c'est la définition de l'unité PDF. */
+export const METRES_PER_POINT_AT_1_1 = 0.0254 / 72;
+export function metresPerPoint(scaleDenominator: number): number { return METRES_PER_POINT_AT_1_1 * scaleDenominator; }
+
+/** Dénominateur d'une échelle écrite dans un cartouche (« 1/100 », « 1:50 »). */
+export function parseScaleLabel(label: string | null | undefined): number | null {
+  if (!label) return null;
+  const match = /\b1\s*[/:]\s*(\d{1,4})\b/.exec(label);
+  if (!match) return null;
+  const denominator = Number(match[1]);
+  return Number.isInteger(denominator) && denominator > 0 ? denominator : null;
+}
+
+export interface ScaleCheck {
+  ok: boolean;
+  metresPerPoint: number;
+  /** Ce qui a été comparé, et le résultat : le ticket exige de vérifier sur plusieurs cotes
+   *  indépendantes plutôt que de faire confiance au cartouche seul. */
+  checks: Array<{ label: string; expected: number; measured: number; deltaPercent: number; ok: boolean }>;
+  reason?: string;
+}
+
+/** Vérifie l'échelle du cartouche contre les cotes RÉELLEMENT imprimées sur le dessin.
+ *
+ *  Le principe : les plus grandes cotes d'un plan sont ses dimensions hors-tout. Si l'échelle est
+ *  juste, l'emprise mesurée des murs doit retrouver l'une de ces cotes. Une seconde vérification,
+ *  indépendante et physique, porte sur les épaisseurs : une maçonnerie mesure entre 7 cm et 60 cm —
+ *  une échelle fausse d'un facteur 2 produit immédiatement des murs absurdes.
+ *
+ *  Si les vérifications se contredisent, la fonction REFUSE plutôt que d'ajuster l'échelle pour
+ *  faire entrer le dessin : forcer une échelle est exactement ce que le ticket interdit. */
+export function verifyScale(input: {
+  metresPerPoint: number;
+  extent: { width: number; height: number };
+  thicknesses: number[];
+  /** Textes de la page : seules les valeurs numériques plausibles comme cotes sont retenues. */
+  texts: string[];
+  tolerancePercent?: number;
+}): ScaleCheck {
+  // 5 % : cette vérification sert à détecter une ERREUR D'ÉCHELLE (un facteur 2, un dessin au 1/50
+  // pris pour du 1/100), pas à certifier le centimètre. Une cote hors-tout est prise tantôt entre
+  // axes, tantôt entre nus de murs : l'écart de convention seul vaut déjà une épaisseur de mur.
+  const tolerance = input.tolerancePercent ?? 5;
+  // Une COTE porte des décimales : « 31.71 », « 16.27 », « 14.42 ». Les entiers nus d'un plan sont
+  // des numéros — d'axe, de marche d'escalier, de menuiserie. Sur la page de l'étage, les 25 marches
+  // de l'escalier fournissaient ainsi les nombres 1 à 25, dont « 22 » venait se faire passer pour
+  // une dimension hors-tout. Exiger la décimale supprime toute cette famille d'un coup.
+  const printed = input.texts
+    .filter((text) => /^\d{1,3}[.,]\d{1,2}$/.test(text.trim()))
+    .map((text) => Number(text.trim().replace(",", ".")))
+    .filter((value) => Number.isFinite(value) && value >= 5 && value <= 200);
+  const checks: ScaleCheck["checks"] = [];
+
+  // 1. La plus grande cote imprimée doit correspondre à l'emprise mesurée du bâtiment. On cherche
+  //    la cote la plus proche de l'emprise plutôt que la plus grande dans l'absolu : une planche
+  //    porte aussi des cotes de terrain plus larges que le bâti.
+  const span = Math.max(input.extent.width, input.extent.height);
+  // La cote de référence est cherchée parmi les PLUS GRANDES cotes imprimées : ce sont les
+  // dimensions hors-tout. Chercher la plus proche parmi toutes les cotes ferait correspondre
+  // l'emprise à n'importe quel petit nombre du dessin, ce qui ne vérifierait rien.
+  const largest = [...new Set(printed)].sort((a, b) => b - a).slice(0, 6);
+  if (largest.length > 0 && span > 0) {
+    const closest = largest.reduce((best, value) => (Math.abs(value - span) < Math.abs(best - span) ? value : best), largest[0]);
+    const delta = Math.abs(closest - span) / closest * 100;
+    checks.push({ label: "emprise des murs / cotes hors-tout imprimées", expected: closest, measured: Math.round(span * 100) / 100, deltaPercent: Math.round(delta * 10) / 10, ok: delta <= tolerance });
+  }
+
+  // 2. Les épaisseurs de mur doivent rester dans les valeurs constructives réelles.
+  if (input.thicknesses.length > 0) {
+    const sorted = [...input.thicknesses].sort((a, b) => a - b);
+    const median = sorted[sorted.length >> 1];
+    const ok = median >= MIN_WALL_THICKNESS_M && median <= MAX_WALL_THICKNESS_M;
+    checks.push({ label: "épaisseur médiane des murs", expected: 0.2, measured: Math.round(median * 1000) / 1000, deltaPercent: 0, ok });
+  }
+
+  const failed = checks.filter((check) => !check.ok);
+  return {
+    ok: checks.length >= 2 && failed.length === 0,
+    metresPerPoint: input.metresPerPoint,
+    checks,
+    ...(checks.length < 2
+      ? { reason: "Pas assez de repères indépendants pour vérifier l'échelle : la lecture n'est pas confirmée." }
+      : failed.length > 0
+        ? { reason: `Échelle non confirmée : ${failed.map((check) => check.label).join(" ; ")}. Le dessin n'est pas redimensionné de force.` }
+        : {}),
+  };
+}

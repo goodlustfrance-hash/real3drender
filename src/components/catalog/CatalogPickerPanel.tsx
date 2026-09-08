@@ -1,0 +1,113 @@
+"use client";
+import Image from "next/image";
+import { useEffect, useMemo, useState } from "react";
+import type { ResolvedCommonAsset } from "@/lib/catalog/common-catalog-types";
+import type { PublicCatalogProduct } from "@/lib/catalog/catalog-product-types";
+import { CATALOG_PRODUCT_CATEGORY_LABELS } from "@/lib/catalog/catalog-product-types";
+import { MAX_PHOTO_PRODUCTS, type PhotoProductSource } from "@/lib/photo-redesign/photo-product-selection";
+import type { PhotoProductChoice } from "@/components/projects/use-photo-redesign";
+
+interface PickerEntry { source: PhotoProductSource; id: string; name: string; category: string; thumbnail?: string; premium: boolean; hasModel: boolean; dimensions?: string }
+
+function formatDimensions(width?: number, depth?: number, height?: number, unit?: "cm" | "m"): string | undefined {
+  if (!width || !depth || !height) return undefined;
+  const factor = unit === "cm" ? 0.01 : 1;
+  return `${(width * factor).toFixed(2)} × ${(depth * factor).toFixed(2)} × ${(height * factor).toFixed(2)} m`;
+}
+
+/** Sélecteur CATALOGUE du Photo Studio (étape "CONSOLIDATION PRODUIT", points 10-11) : deux onglets
+ *  — "Collection Real3DRender" (assets communs publiés, voir /api/catalog/common) et "Mes produits"
+ *  (les CatalogProduct du compte connecté, voir /api/catalog/products/mine) — recherche, filtres
+ *  catégorie, miniatures, badges Premium/Modèle 3D, et MULTI-SÉLECTION. Un produit sans miniature
+ *  n'est jamais proposé : sans image réelle, il ne pourrait pas servir de référence visuelle au
+ *  fournisseur (voir photo-product-resolver.ts) — mieux vaut ne pas le montrer que promettre une
+ *  fidélité produit impossible à tenir. */
+export function CatalogPickerPanel({ selected, onToggle, onClose }: { selected: PhotoProductChoice[]; onToggle: (choice: PhotoProductChoice) => void; onClose: () => void }) {
+  const [tab, setTab] = useState<PhotoProductSource>("common");
+  const [common, setCommon] = useState<ResolvedCommonAsset[] | null>(null);
+  const [mine, setMine] = useState<PublicCatalogProduct[] | null>(null);
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/catalog/common").then((response) => (response.ok ? response.json() : null))
+      .then((data: { assets?: ResolvedCommonAsset[] } | null) => { if (!cancelled) setCommon(data?.assets ?? []); })
+      .catch(() => { if (!cancelled) setCommon([]); });
+    fetch("/api/catalog/products/mine").then((response) => (response.ok ? response.json() : null))
+      .then((data: { products?: PublicCatalogProduct[] } | null) => { if (!cancelled) setMine(data?.products ?? []); })
+      .catch(() => { if (!cancelled) setMine([]); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const entries = useMemo<PickerEntry[]>(() => {
+    if (tab === "common") {
+      return (common ?? []).filter((asset) => asset.thumbnailRef).map((asset) => ({
+        source: "common" as const, id: asset.id, name: asset.name, category: asset.categoryLabel,
+        thumbnail: asset.thumbnailRef, premium: asset.premium, hasModel: Boolean(asset.modelRef),
+        dimensions: formatDimensions(asset.defaultDimensions?.width, asset.defaultDimensions?.depth, asset.defaultDimensions?.height, "m"),
+      }));
+    }
+    return (mine ?? []).filter((product) => product.files.thumbnail).map((product) => ({
+      source: "user" as const, id: product.id, name: product.name, category: CATALOG_PRODUCT_CATEGORY_LABELS[product.category],
+      thumbnail: `/api/catalog/products/${product.id}/files/${encodeURIComponent(product.files.thumbnail as string)}`,
+      premium: false, hasModel: Boolean(product.files.model),
+      dimensions: formatDimensions(product.dimensions?.width, product.dimensions?.depth, product.dimensions?.height, product.dimensions?.unit),
+    }));
+  }, [tab, common, mine]);
+
+  const categories = useMemo(() => Array.from(new Set(entries.map((entry) => entry.category))).sort((a, b) => a.localeCompare(b, "fr")), [entries]);
+  const normalizedQuery = query.trim().toLowerCase();
+  const shown = entries.filter((entry) => {
+    if (category && entry.category !== category) return false;
+    if (!normalizedQuery) return true;
+    return `${entry.name} ${entry.category}`.toLowerCase().includes(normalizedQuery);
+  });
+  const isSelected = (entry: PickerEntry) => selected.some((item) => item.source === entry.source && item.id === entry.id);
+  const full = selected.length >= MAX_PHOTO_PRODUCTS;
+  const loading = tab === "common" ? common === null : mine === null;
+
+  return <div className="picker-panel">
+    <div className="picker-head">
+      <div className="picker-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === "common"} className={`picker-tab${tab === "common" ? " is-active" : ""}`} onClick={() => { setTab("common"); setCategory(null); }}>Collection Real3DRender</button>
+        <button type="button" role="tab" aria-selected={tab === "user"} className={`picker-tab${tab === "user" ? " is-active" : ""}`} onClick={() => { setTab("user"); setCategory(null); }}>Mes produits</button>
+      </div>
+      <button type="button" className="button button-secondary button-quiet" onClick={onClose}>✕ Fermer</button>
+    </div>
+
+    <div className="picker-filters">
+      <input className="picker-search" aria-label="Rechercher un produit" placeholder="Rechercher un canapé, une table, un luminaire…" value={query} onChange={(event) => setQuery(event.target.value)} />
+      <div className="catalog-filters">
+        <button type="button" className={`filter ${category === null ? "active" : ""}`} onClick={() => setCategory(null)}>Toutes ({entries.length})</button>
+        {categories.map((item) => <button key={item} type="button" className={`filter ${category === item ? "active" : ""}`} onClick={() => setCategory(category === item ? null : item)}>{item}</button>)}
+      </div>
+    </div>
+
+    {loading ? <p className="page-description">Chargement du catalogue…</p>
+      : shown.length === 0 ? (
+        <div className="empty-state">
+          <h3>{tab === "user" ? "Aucun produit avec une photo" : "Aucun élément ne correspond"}</h3>
+          <p>{tab === "user" ? "Ajoutez un produit et sa photo dans la Bibliothèque : il apparaîtra ici, utilisable dans n'importe quelle pièce." : "Essayez une autre recherche ou une autre catégorie."}</p>
+        </div>
+      ) : (
+        <div className="picker-grid">
+          {shown.map((entry) => {
+            const active = isSelected(entry);
+            return <button key={`${entry.source}:${entry.id}`} type="button" className={`picker-card${active ? " is-selected" : ""}`} disabled={!active && full}
+              onClick={() => onToggle({ source: entry.source, id: entry.id, name: entry.name, category: entry.category, thumbnail: entry.thumbnail })}>
+              <span className="picker-card-visual">
+                {entry.thumbnail && <Image src={entry.thumbnail} alt="" fill sizes="160px" style={{ objectFit: "contain" }} unoptimized />}
+                {entry.premium && <span className="picker-badge picker-badge-premium">Premium</span>}
+                {entry.hasModel && <span className="picker-badge">Modèle 3D</span>}
+                {active && <span className="picker-check" aria-hidden="true">✓</span>}
+              </span>
+              <strong>{entry.name}</strong>
+              <small>{entry.category}{entry.dimensions ? ` · ${entry.dimensions}` : ""}</small>
+            </button>;
+          })}
+        </div>
+      )}
+    {full && <p className="picker-limit">Sélection complète : {MAX_PHOTO_PRODUCTS} produits maximum par génération. Retirez-en un pour en ajouter un autre.</p>}
+  </div>;
+}

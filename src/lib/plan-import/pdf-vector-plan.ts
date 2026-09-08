@@ -1,0 +1,248 @@
+// PAGE PDF VECTORIELLE → ProjectPlan (ticket « PDF VECTORIEL → GÉOMÉTRIE XY MÉTRIQUE RÉELLE »).
+//
+// Le raccord entre la lecture des traits (pdf-vector-extract) et le modèle de bâtiment du produit.
+// Il n'ajoute aucune géométrie : il traduit ce qui a été MESURÉ, et refuse quand la mesure n'est pas
+// vérifiable.
+//
+// PARCOURS EN QUATRE TEMPS, ET UN REFUS À CHAQUE ÉTAPE :
+//   1. la page contient-elle assez de vectoriel pour qu'on ne la devine pas ?  sinon -> raster
+//   2. l'échelle est-elle lisible dans le cartouche ?                          sinon -> refus
+//   3. cette échelle est-elle confirmée par les cotes imprimées ?              sinon -> refus
+//   4. la géométrie produite est-elle architecturalement plausible ?           sinon -> refus
+//
+// Un refus n'est jamais silencieux : il porte sa raison et ce qui a été mesuré. Et il ne se rattrape
+// jamais en « forçant » une échelle pour faire entrer le dessin — c'est explicitement interdit par
+// le ticket, et c'est ce qui produirait un bâtiment faux mais crédible.
+import type { PlausibilityFinding, ProjectPlan } from "../../types";
+import { geometryFindings, reliabilityOf } from "../projects/plan-plausibility.ts";
+import { extractPdfVectorPage } from "./pdf-vector-extract.ts";
+import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
+import {
+  buildVectorGeometry, metresPerPoint, parseScaleLabel, verifyScale,
+  type ScaleCheck, type VectorPlanGeometry,
+} from "./pdf-vector-walls.ts";
+
+/** Ce que la page est, du point de vue de la lecture. `pdf_vector` = les traits sont là et on les
+ *  lit ; `raster` = il n'y a rien à lire, il faudra une analyse d'image ; `hybrid` = du vectoriel
+ *  mais noyé dans des images, la lecture reste possible mais mérite d'être signalée. */
+export type PageSourceKind = "pdf_vector" | "hybrid" | "raster";
+
+/** En dessous de ce nombre de traits, une page n'est pas un dessin vectoriel : c'est un scan, ou une
+ *  page de texte. Mesuré : les pages de maçonnerie du dossier réel en portent 15 000 à 27 000. */
+export const MIN_VECTOR_SEGMENTS = 400;
+/** Au-delà de ce nombre d'images, le dessin est probablement une capture collée dans un PDF : le
+ *  vectoriel présent n'est alors que le cadre et le cartouche. */
+export const MAX_IMAGES_FOR_VECTOR = 3;
+/** Un repère de menuiserie imprimé sur un plan : « P-3 », « B-12 ». Même forme que celle lue par le
+ *  rapprochement des fiches — c'est le même repérage, lu au même endroit. */
+const PLAN_MARK = /^([A-Z])\s*-\s*(\d{1,2})$/;
+
+export interface VectorPlanReading {
+  sourceKind: PageSourceKind;
+  plan: ProjectPlan;
+  geometry: VectorPlanGeometry;
+  scale: ScaleCheck;
+  /** Échelle lue dans le cartouche, telle quelle (« 1/100 »). */
+  scaleLabel: string;
+  findings: PlausibilityFinding[];
+  page: { width: number; height: number; number: number };
+}
+
+export class VectorPlanError extends Error {
+  readonly code: "NOT_VECTOR" | "NO_SCALE" | "SCALE_UNVERIFIED" | "NO_GEOMETRY" | "IMPLAUSIBLE";
+  readonly detail: string;
+  readonly sourceKind: PageSourceKind;
+  constructor(code: VectorPlanError["code"], detail: string, sourceKind: PageSourceKind = "raster") {
+    super(code);
+    this.name = "VectorPlanError";
+    this.code = code;
+    this.detail = detail;
+    this.sourceKind = sourceKind;
+  }
+}
+
+export function classifySource(segments: number, images: number): PageSourceKind {
+  if (segments < MIN_VECTOR_SEGMENTS) return "raster";
+  return images > MAX_IMAGES_FOR_VECTOR ? "hybrid" : "pdf_vector";
+}
+
+/** Lit la géométrie XY d'UNE page de plan. `levelId` vient du niveau déjà décidé par la
+ *  classification des pages — ce module ne décide d'aucun niveau. */
+export async function readVectorPlanPage(input: {
+  bytes: ArrayBuffer;
+  pageNumber: number;
+  levelId: string;
+  /** Échelle imposée par l'utilisateur, quand le cartouche est illisible. Jamais devinée. */
+  scaleDenominator?: number;
+}): Promise<VectorPlanReading> {
+  const page = await extractPdfVectorPage(input.bytes, input.pageNumber);
+  const sourceKind = classifySource(page.segments.length, page.images);
+  if (sourceKind === "raster") {
+    throw new VectorPlanError("NOT_VECTOR", `Page essentiellement raster : ${page.segments.length} traits vectoriels, ${page.images} image(s).`, sourceKind);
+  }
+
+  // L'échelle vient du CARTOUCHE, jamais d'une estimation à partir du dessin.
+  const cartouche = page.texts.map((entry) => entry.text).join(" ");
+  const denominator = input.scaleDenominator ?? parseScaleLabel(cartouche);
+  if (!denominator) {
+    throw new VectorPlanError("NO_SCALE", "Aucune échelle lisible dans le cartouche : indiquez-la avant de lire cette page.", sourceKind);
+  }
+  const perPoint = metresPerPoint(denominator);
+
+  // Les repères de menuiserie imprimés sur la page. Ils ne fabriquent aucune géométrie : ils servent
+  // uniquement de preuve écrite lorsqu'une baie prolonge un mur jusqu'à son jambage réel.
+  const marks = page.texts.flatMap((entry) => {
+    const match = PLAN_MARK.exec(entry.text.trim());
+    return match ? [{ reference: `${match[1]}-${Number(match[2])}`, position: { x: entry.x * perPoint, y: entry.y * perPoint } }] : [];
+  });
+  // Les COTES imprimées : elles confirment la largeur d'une travée de façade, qui n'a pas de mur
+  // pour la mesurer. Une cote porte des décimales — les entiers nus d'un plan sont des numéros.
+  const dimensions = page.texts.flatMap((entry) => {
+    const match = /^(\d{1,2})[.,](\d{1,2})$/.exec(entry.text.trim());
+    return match ? [{ value: Number(`${match[1]}.${match[2]}`), position: { x: entry.x * perPoint, y: entry.y * perPoint } }] : [];
+  });
+  // LES ESCALIERS SE LISENT SUR LES MÊMES TRAITS QUE LES MURS, avec une autre grille de lecture :
+  // pas des paires de faces parallèles, mais des nez de marche à pas constant sous le mot
+  // « Escalier ». Aucun mur, aucune ouverture, aucune travée n'est touché — c'est une couche de
+  // plus, lue à côté, jamais à la place.
+  const stairs = extractStairs(
+    page.segments.map((segment) => ({ ax: segment.ax * perPoint, ay: segment.ay * perPoint, bx: segment.bx * perPoint, by: segment.by * perPoint })),
+    page.texts.map((entry) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint })),
+    input.levelId,
+  );
+  const geometry = buildVectorGeometry(page.segments, perPoint, input.levelId, { marks, dimensions });
+  if (!geometry || geometry.walls.length === 0) {
+    throw new VectorPlanError("NO_GEOMETRY", "Aucun mur n'a pu être mesuré : aucun trait de maçonnerie apparié sur cette page.", sourceKind);
+  }
+
+  const scale = verifyScale({
+    metresPerPoint: perPoint,
+    extent: geometry.extent,
+    thicknesses: geometry.walls.map((wall) => wall.thickness),
+    texts: page.texts.map((entry) => entry.text),
+  });
+  if (!scale.ok) throw new VectorPlanError("SCALE_UNVERIFIED", scale.reason ?? "Échelle non confirmée.", sourceKind);
+
+  const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs);
+  const findings = geometryFindings(plan, { levelId: input.levelId });
+  if (!reliabilityOf(findings).trustworthy) {
+    throw new VectorPlanError("IMPLAUSIBLE", findings.map((finding) => `${finding.message} (${finding.measured})`).join(" "), sourceKind);
+  }
+
+  return { sourceKind, plan, geometry, scale, scaleLabel: `1/${denominator}`, findings, page: { width: page.width, height: page.height, number: input.pageNumber } };
+}
+
+/** Traduction en ProjectPlan. Les murs portent leur épaisseur MESURÉE (`thicknessStatus: "known"`) ;
+ *  leur HAUTEUR reste la valeur de prévisualisation marquée comme telle, parce qu'un plan est une
+ *  coupe horizontale et ne la porte pas. Les ouvertures restent des ouvertures GÉNÉRIQUES : ni
+ *  porte, ni fenêtre, ni hauteur, ni allège — le repérage menuiserie les qualifiera. */
+export const PREVIEW_WALL_HEIGHT_M = 2.5;
+
+function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: number, page: { width: number; height: number }, stairs: ExtractedStair[] = []): ProjectPlan {
+  const provenance = { source: "imported" as const, provider: "pdf-vector" };
+  return {
+    schemaVersion: "1.0",
+    unit: "m",
+    dimensions: { width: geometry.extent.width, height: geometry.extent.height },
+    coordinateSystem: {
+      unit: "m",
+      origin: { x: 0, y: 0 },
+      axisX: { x: 1, y: 0 },
+      axisY: { x: 0, y: 1 },
+      positiveX: "right",
+      positiveY: "down",
+      documentOrientation: page.width >= page.height ? "landscape" : "portrait",
+      sourceDimensions: { width: page.width, height: page.height },
+      // La transformation RÉELLEMENT appliquée, conservée pour pouvoir superposer la géométrie au
+      // dessin d'origine sans la recalculer (voir le viewer de contrôle 2D).
+      imageToPlan: { scaleX: perPoint, scaleY: perPoint, offsetX: 0, offsetY: 0, rotationDegrees: 0 },
+    },
+    levels: [{ id: levelId, name: levelId, index: 0, elevationZ: 0, height: PREVIEW_WALL_HEIGHT_M, heightStatus: "preview-default", unit: "m", provenance }],
+    rooms: [],
+    walls: geometry.walls.map((wall) => ({
+      id: wall.id,
+      start: wall.start,
+      end: wall.end,
+      thickness: wall.thickness,
+      thicknessStatus: "known" as const,
+      height: PREVIEW_WALL_HEIGHT_M,
+      heightStatus: "preview-default" as const,
+      baseElevationZ: 0,
+      levelId,
+      confidence: 1,
+      provenance,
+    })),
+    doors: [],
+    windows: [],
+    openings: geometry.openings.map((opening) => ({
+      id: opening.id,
+      type: "opening" as const,
+      hostWallId: opening.hostWallId,
+      levelId,
+      position: opening.position,
+      positionStatus: "known" as const,
+      positionOnWall: opening.positionOnWall,
+      width: opening.width,
+      confidence: 1,
+      provenance,
+    })),
+    // L'ESCALIER SORT D'ICI SANS AUCUNE ALTITUDE : le plan donne l'emprise, l'emmarchement, le
+    // giron et les 25 marches numérotées, jamais la hauteur d'une marche. Elle est ajoutée par
+    // resolveStairs (architecture/stairs.ts) une fois les niveaux empilés, et marquée « déduite ».
+    stairs: stairs.map((stair) => ({
+      id: stair.id,
+      levelId,
+      name: stair.name,
+      position: stair.centre,
+      dimensions: { width: Math.round((stair.bounds.maxX - stair.bounds.minX) * 1000) / 1000, height: Math.round((stair.bounds.maxY - stair.bounds.minY) * 1000) / 1000 },
+      footprint: stair.footprint,
+      width: stair.width,
+      widthStatus: "measured" as const,
+      ...(stair.printedWidth !== undefined ? { printedWidth: stair.printedWidth } : {}),
+      tread: stair.tread,
+      treadStatus: "measured" as const,
+      flights: stair.flights,
+      landings: stair.landings,
+      steps: stair.treads.map((tread, index) => ({
+        index: index + 1,
+        kind: tread.kind,
+        polygon: tread.polygon,
+        treadElevationZ: 0,
+        ...(tread.printedNumber !== undefined ? { printedNumber: tread.printedNumber } : {}),
+      })),
+      stepCount: stair.treads.length,
+      // Le nombre de CONTREMARCHES est compté sur le dessin — un nez de marche, une contremarche.
+      // Il doit valoir une de plus que le nombre de marches : la dernière dépose sur le plancher
+      // d'arrivée. Si le compte ne tombe pas juste, on le dit plutôt que de l'arrondir.
+      riserCount: stair.nosings,
+      ascent: stair.ascent,
+      incomplete: stair.warnings.length > 0 || stair.nosings !== stair.treads.length + 1,
+      warnings: [
+        ...stair.warnings,
+        ...(stair.nosings !== stair.treads.length + 1
+          ? [`Nombre exact de marches à confirmer : ${stair.treads.length} marche(s) construite(s) pour ${stair.nosings} nez de marche comptés.`]
+          : []),
+      ],
+      confidence: stair.warnings.length === 0 && stair.nosings === stair.treads.length + 1 ? 1 : 0.6,
+      provenance,
+    })),
+    // Les TRAVÉES DE FAÇADE sortent d'ici SANS hauteur : elles sont encore des candidates. Leur
+    // cinquième preuve — la fiche du repérage — est vérifiée par confirmFacadeSpans, et c'est elle
+    // qui apporte la hauteur. Sans hauteur, rien ne peut être dessiné : aucun vitrage n'apparaîtra
+    // donc jamais sans sa fiche, quel que soit le chemin par lequel ce plan arrive à la scène.
+    facadeSpans: geometry.facadeSpans.map((span) => ({
+      id: span.id,
+      levelId,
+      start: span.start,
+      end: span.end,
+      thickness: span.thickness,
+      reference: span.reference,
+      printedWidth: span.printedWidth,
+      confidence: 0.5,
+      provenance,
+    })),
+    detectedElements: [],
+    confidence: 1,
+    provenance,
+  };
+}

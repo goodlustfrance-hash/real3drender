@@ -1,0 +1,484 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
+import { DOCUMENT_TYPE_LABELS, LEVEL_CHOICES, needsConfirmation, type ProjectDocument } from "@/lib/projects/project-document";
+import { describeDocumentSet, summariseDocuments } from "@/lib/projects/document-summary";
+import { OperationProgress } from "@/components/ui/OperationProgress";
+import { uploadProjectDocument } from "@/components/projects/upload-request";
+import { MAX_DOCUMENT_MB, formatUploadProgress, uploadErrorMessage, uploadPercent } from "@/lib/projects/upload-errors";
+import { MAX_DOCUMENT_BYTES } from "@/lib/projects/document-limits";
+import type { CADViewCard } from "@/lib/projects/document-views-handler";
+import { RebuildLauncher } from "@/components/projects/RebuildLauncher";
+import { PlanGeometryViewer } from "@/components/projects/PlanGeometryViewer";
+
+// « Déposez tous les documents de votre projet » (ticket « PATCH PRODUIT COMPLET », points 4, 5, 7).
+//
+// Ce panneau remplace l'import d'UN plan par l'import d'un DOSSIER. Trois choses le distinguent
+// d'une simple zone de dépôt multiple :
+//
+//  1. chaque document arrive avec une lecture de son rôle (RDC, étage, toiture, façade…) faite à
+//     partir de son nom, affichée immédiatement ;
+//  2. quand cette lecture n'est pas sûre, l'interface le DIT — « Nous pensons que… » — au lieu de
+//     décider en silence ;
+//  3. la reconstruction reste bloquée tant qu'une incertitude subsiste, parce qu'empiler deux plans
+//     mal classés produit un bâtiment faux sans que personne ne s'en aperçoive.
+interface Readiness { ready: boolean; reason?: string; pending: string[] }
+
+/** Une planche CAD en attente de découpage : le fichier a été déposé, plusieurs dessins y ont été
+ *  détectés, et RIEN n'est importé tant que l'utilisateur n'a pas coché ce qu'il veut. */
+interface PendingViews {
+  documentId: string;
+  filename: string;
+  cards: CADViewCard[];
+  /** Une LIASSE PDF plutôt qu'une planche CAD (ticket « PDF MULTIPAGE ») : même mécanique de
+   *  validation, vocabulaire différent — on parle de pages, pas de calques. */
+  pdf?: boolean;
+  pages?: number;
+  /** Pages écartées d'office (couvertures) : dites, jamais supprimées en silence. */
+  ignored?: Array<{ page: number; label: string }>;
+}
+
+/** Le choix de l'utilisateur pour une vue : cochée ou non, et le rôle retenu (celui proposé, ou
+ *  celui qu'il a corrigé). */
+interface ViewChoice { selected: boolean; value: string }
+
+/** Ce qu'une maquette BIM contient RÉELLEMENT, compté par le serveur sur le modèle lu — affiché
+ *  avant la création du projet 3D (ticket « IMPORT IFC BIM RÉEL »). */
+interface BimSummary { format: string; levels: number; spaces: number; walls: number; doors: number; windows: number; elements: number; levelNames: string[]; schema?: string; project?: string; notes?: string[] }
+
+function describeBim(summary: BimSummary): string {
+  const parts = [
+    `${summary.levels} niveau${summary.levels > 1 ? "x" : ""}`,
+    `${summary.spaces} espace${summary.spaces > 1 ? "s" : ""}`,
+    `${summary.walls} mur${summary.walls > 1 ? "s" : ""}`,
+    `${summary.doors} porte${summary.doors > 1 ? "s" : ""}`,
+    `${summary.windows} fenêtre${summary.windows > 1 ? "s" : ""}`,
+  ].filter((part) => !part.startsWith("0 "));
+  return parts.join(" · ");
+}
+
+/** Rôle -> valeur du sélecteur partagé avec la liste des documents : une vue et un document se
+ *  corrigent exactement de la même façon, il n'y a pas deux vocabulaires. */
+function choiceValueFor(card: CADViewCard): string {
+  // LE TYPE PASSE AVANT LE NIVEAU. Une page de repérage menuiserie porte le niveau qu'elle
+  // concerne (« Plan RDC ») sans être pour autant le plan du RDC : afficher « RDC » dans le
+  // sélecteur laissait croire le contraire, et un clic de confirmation en aurait fait un plan de
+  // niveau. Le niveau ne décide donc que pour les documents qui sont réellement des plans.
+  if (card.type === "site_plan") return "site";
+  if (card.type === "elevation") return "elevation";
+  if (card.type === "section") return "section";
+  if (card.type === "reference_image") return "reference";
+  if (card.type === "floor_plan" || card.type === "roof_plan") {
+    if (card.level === "roof") return "roof";
+    if (card.level === "roof_terrace") return "roof_terrace";
+    if (typeof card.level === "number") return String(card.level);
+  }
+  return "";
+}
+
+// Un DXF est annoncé par le navigateur comme « image/vnd.dxf » : le donner à une balise <img>
+// affichait une vignette cassée. Seuls les formats qu'un navigateur sait réellement peindre ont
+// droit à une miniature ; les autres gardent l'icône de document.
+const DISPLAYABLE_THUMBNAILS = /^image\/(png|jpeg|jpg|webp|gif|avif|svg\+xml)$/i;
+
+/** Ce qu'une page apporte RÉELLEMENT, en français : la règle métier est invisible sans cela, et
+ *  c'est pourtant elle qui empêche une fondation de créer des murs ou un faux plafond de remplacer
+ *  la maçonnerie (ticket « PDF MULTIPAGE », § priorité de vérité). */
+const CONTRIBUTION_LABELS: Record<string, string> = {
+  xy: "murs, pièces et ouvertures",
+  z: "hauteurs et altitudes",
+  openings_control: "contrôle des ouvertures",
+  openings_detail: "détail des menuiseries",
+  ceiling_height: "hauteur sous plafond",
+  site: "implantation",
+  exterior: "terrain, piscine, terrasses, cheminements, plantations",
+  local_detail: "détail local",
+};
+
+const LEVEL_VALUE = (document: ProjectDocument): string => {
+  // Même règle que choiceValueFor : le type d'abord, le niveau ensuite — et seulement pour un plan.
+  if (document.type === "site_plan") return "site";
+  if (document.type === "elevation") return "elevation";
+  if (document.type === "section") return "section";
+  if (document.type === "reference_image") return "reference";
+  if (document.type === "floor_plan" || document.type === "roof_plan") {
+    if (document.level === "roof") return "roof";
+    if (document.level === "roof_terrace") return "roof_terrace";
+    if (typeof document.level === "number") return String(document.level);
+  }
+  return "";
+};
+
+/** `projectId` peut être `null` au tout début du parcours « Nouveau projet » : le projet n'est créé
+ *  qu'au premier dépôt réel de fichier (`ensureProjectId`), jamais à la simple visite de la page.
+ *  Tous les documents rejoignent ensuite CE projet — jamais un projet par document. */
+export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, ctaLabel = "Reconstruire la scène 3D ↗", busyLabel = "Reconstruction…", title = "Documents du projet", accept = ".pdf,.png,.jpg,.jpeg,.webp,.svg,.dxf,.dwg,.ifc,application/pdf,image/*", formatsLabel = "PDF · PNG · JPG · WEBP · SVG · DXF · DWG · IFC" }: {
+  projectId: string | null;
+  onRebuilt?: (projectId: string) => void;
+  ensureProjectId?: () => Promise<string | null>;
+  ctaLabel?: string;
+  busyLabel?: string;
+  title?: string;
+  /** Formats RÉELLEMENT acceptés par ce serveur (voir architecture-formats-server.ts) : la zone de
+   *  dépôt ne doit jamais annoncer un format qu'aucun adapter ne sait traiter. */
+  accept?: string;
+  formatsLabel?: string;
+}) {
+  const [documents, setDocuments] = useState<ProjectDocument[]>([]);
+  // Progression RÉELLE du dépôt : les fichiers partent un par un, ce compteur est donc un vrai
+  // nombre de documents effectivement enregistrés — jamais une estimation (ticket « PROGRESSION
+  // RÉELLE » : ne jamais inventer de pourcentage).
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
+  /** Octets réellement partis pour le document en cours d'envoi. */
+  const [bytes, setBytes] = useState<{ loaded: number; total: number | null; filename: string } | null>(null);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  // Le projet créé au premier dépôt (parcours « Nouveau projet »). L'identifiant EFFECTIF est
+  // dérivé, jamais recopié dans un état synchronisé par effet.
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const activeId = projectId ?? createdId;
+  const [readiness, setReadiness] = useState<Readiness>({ ready: false, pending: [] });
+  const [busy, setBusy] = useState<"idle" | "upload">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  // Planches multi-vues détectées, en attente de validation, et les choix en cours.
+  const [pending, setPending] = useState<PendingViews[]>([]);
+  const [choices, setChoices] = useState<Record<string, ViewChoice>>({});
+  const [bim, setBim] = useState<Record<string, BimSummary>>({});
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const apply = useCallback((payload: { documents?: ProjectDocument[]; readiness?: Readiness }) => {
+    if (payload.documents) setDocuments(payload.documents);
+    if (payload.readiness) setReadiness(payload.readiness);
+  }, []);
+
+  useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+    fetch(`/api/projects/${projectId}/documents`)
+      .then((response) => (response.ok ? response.json() : Promise.reject(new Error("list"))))
+      .then(async (payload) => {
+        if (cancelled) return;
+        apply(payload);
+        // LIASSES DÉJÀ DÉPOSÉES (ticket « PDF MULTIPAGE ») : la décomposition en pages n'existait
+        // pas quand ces fichiers ont été envoyés. Les redemander ici évite d'avoir à re-déposer un
+        // dossier de 22 pages pour bénéficier du correctif — et ne coûte rien quand le PDF n'a
+        // qu'une page utile (le serveur répond alors `multiple: false`).
+        const list = Array.isArray(payload.documents) ? payload.documents as ProjectDocument[] : [];
+        for (const document of list) {
+          if (cancelled) return;
+          if (document.isViewSource || document.sourceDocumentId) continue;
+          if (document.mimeType !== "application/pdf") continue;
+          const views = await fetch(`/api/projects/${projectId}/documents/${document.id}/vues`)
+            .then((response) => (response.ok ? response.json() : null))
+            .catch(() => null) as { multiple?: boolean; views?: CADViewCard[]; pdf?: boolean; pages?: number; ignored?: Array<{ page: number; label: string }> } | null;
+          if (cancelled || !views?.multiple || !Array.isArray(views.views) || views.views.length <= 1) continue;
+          setPending((current) => (current.some((entry) => entry.documentId === document.id) ? current : [...current, { documentId: document.id, filename: document.filename, cards: views.views as CADViewCard[], pdf: views.pdf === true, pages: views.pages, ignored: views.ignored }]));
+          setChoices((current) => {
+            const next = { ...current };
+            for (const card of views.views as CADViewCard[]) next[`${document.id}:${card.id}`] = { selected: card.selected, value: choiceValueFor(card) };
+            return next;
+          });
+        }
+      })
+      .catch(() => { /* dossier illisible : la zone de dépôt reste utilisable */ });
+    return () => { cancelled = true; };
+  }, [projectId, apply]);
+
+  const upload = useCallback(async (files: File[]) => {
+    if (files.length === 0) return;
+    setBusy("upload"); setError(null); setStartedAt(Date.now()); setUploadProgress({ done: 0, total: files.length });
+    // Le projet est créé MAINTENANT, au premier fichier réellement déposé — et une seule fois :
+    // les documents suivants rejoignent le même projet.
+    let target = activeId;
+    if (!target && ensureProjectId) {
+      target = await ensureProjectId();
+      if (target) setCreatedId(target);
+    }
+    if (!target) { setError("Impossible de créer le projet pour le moment."); setBusy("idle"); setUploadProgress(null); return; }
+    try {
+      // Un fichier par requête : chaque document apparaît dans la liste dès qu'il est réellement
+      // enregistré, et le compteur affiché correspond à ce qui est arrivé sur le serveur.
+      for (let index = 0; index < files.length; index += 1) {
+        const file = files[index];
+        // Refus IMMÉDIAT côté navigateur : inutile de faire monter 40 Mo pour se les faire refuser
+        // à l'arrivée. Le message est le même que celui du serveur — une seule règle, une seule
+        // formulation (voir upload-errors.ts).
+        if (file.size > MAX_DOCUMENT_BYTES) {
+          setError(uploadErrorMessage({ kind: "http", status: 413, filename: file.name, fileBytes: file.size }));
+          break;
+        }
+        setBytes({ loaded: 0, total: file.size, filename: file.name });
+        // XMLHttpRequest et non fetch : c'est la seule façon de connaître les octets RÉELLEMENT
+        // envoyés (voir upload-request.ts). Pour un fichier de 17 Mo, l'attente devient lisible.
+        const outcome = await uploadProjectDocument({
+          projectId: target,
+          file,
+          onProgress: (loaded, total) => setBytes({ loaded, total: total ?? file.size, filename: file.name }),
+        });
+        if (!outcome.ok) { setError(uploadErrorMessage(outcome.failure ?? { kind: "network" })); break; }
+        const payload = outcome.payload ?? {};
+        apply(payload);
+        setUploadProgress({ done: index + 1, total: files.length });
+        setBytes(null);
+        // Le fichier vient d'être enregistré : on demande au serveur ce qu'il contient RÉELLEMENT.
+        // Un seul dessin -> rien ne s'affiche, le parcours reste automatique. Plusieurs -> la
+        // planche part en attente de validation, et n'est PAS importée entre-temps.
+        const added = Array.isArray(payload.documents) ? (payload.documents as ProjectDocument[]).at(-1) : undefined;
+        if (added) {
+          const views = await fetch(`/api/projects/${target}/documents/${added.id}/vues`)
+            .then((response) => (response.ok ? response.json() : null))
+            .catch(() => null) as { multiple?: boolean; views?: CADViewCard[]; bim?: BimSummary; pdf?: boolean; pages?: number; ignored?: Array<{ page: number; label: string }> } | null;
+          if (views?.bim) setBim((current) => ({ ...current, [added.id]: views.bim as BimSummary }));
+          if (views?.multiple && Array.isArray(views.views) && views.views.length > 1) {
+            setPending((current) => [...current, { documentId: added.id, filename: added.filename, cards: views.views as CADViewCard[], pdf: views.pdf === true, pages: views.pages, ignored: views.ignored }]);
+            setChoices((current) => {
+              const next = { ...current };
+              for (const card of views.views as CADViewCard[]) next[`${added.id}:${card.id}`] = { selected: card.selected, value: choiceValueFor(card) };
+              return next;
+            });
+          }
+        }
+      }
+    } catch (error) {
+      // On n'arrive ici que si QUELQUE CHOSE D'AUTRE que l'envoi a échoué (création du projet,
+      // lecture des vues) : l'envoi lui-même rend un échec typé, jamais une exception. Plus aucun
+      // message n'accuse la connexion sans preuve.
+      setError(error instanceof Error && error.message.length > 0 ? error.message : "Le dépôt n’a pas abouti — réessayez.");
+    }
+    finally { setBusy("idle"); setUploadProgress(null); setBytes(null); setStartedAt(null); }
+  }, [activeId, ensureProjectId, apply]);
+
+  const patch = useCallback(async (patches: Array<{ id: string; type?: string; level?: unknown; order?: number; filename?: string }>) => {
+    setError(null);
+    try {
+      const response = await fetch(`/api/projects/${activeId}/documents`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ documents: patches }) });
+      const payload = await response.json();
+      if (response.ok) apply(payload); else setError(payload.error ?? "Mise à jour impossible.");
+    } catch { setError("Mise à jour impossible."); }
+  }, [activeId, apply]);
+
+  const remove = useCallback(async (documentId: string) => {
+    try {
+      const response = await fetch(`/api/projects/${activeId}/documents/${documentId}`, { method: "DELETE" });
+      if (response.ok) apply(await response.json());
+    } catch { setError("Suppression impossible."); }
+  }, [activeId, apply]);
+
+  const move = useCallback((index: number, delta: number) => {
+    const next = [...documents];
+    const target = index + delta;
+    if (target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target], next[index]];
+    setDocuments(next);
+    void patch(next.map((document, order) => ({ id: document.id, order })));
+  }, [documents, patch]);
+
+  const setRole = useCallback((document: ProjectDocument, value: string) => {
+    const choice = LEVEL_CHOICES.find((item) => item.value === value);
+    if (!choice) return;
+    void patch([{ id: document.id, type: choice.type, level: choice.level }]);
+  }, [patch]);
+
+  const importViews = useCallback(async (group: PendingViews) => {
+    setError(null);
+    // TOUTES les cartes sont envoyées, pas seulement les cochées : une page non exploitée reste
+    // attachée au dossier (ticket « PDF MULTIPAGE RASTER », §6), et le serveur a besoin de son
+    // libellé pour la nommer comme l'utilisateur l'a vue.
+    const chosen = group.cards.map((card) => {
+      const choice = choices[`${group.documentId}:${card.id}`] ?? { selected: card.selected, value: choiceValueFor(card) };
+      const role = LEVEL_CHOICES.find((item) => item.value === choice.value);
+      return { id: card.id, name: card.name, selected: choice.selected === true, ...(role ? { type: role.type, level: role.level } : {}) };
+    });
+    if (!chosen.some((card) => card.selected)) { setError("Cochez au moins une page à exploiter : les autres resteront attachées au dossier comme références."); return; }
+    try {
+      const response = await fetch(`/api/projects/${activeId}/documents/${group.documentId}/vues`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ views: chosen }),
+      });
+      const payload = await response.json();
+      if (!response.ok) { setError(payload.error ?? "Import des vues impossible."); return; }
+      apply(payload);
+      setPending((current) => current.filter((entry) => entry.documentId !== group.documentId));
+    } catch { setError("Import des vues impossible."); }
+  }, [activeId, choices, apply]);
+
+  // LE LANCEMENT ET LE SUIVI VIVENT DANS RebuildLauncher (ticket « STUDIO : RELANCER LA
+  // RECONSTRUCTION DU DOSSIER », point 2). Le même composant sert ici et dans le panneau Sources du
+  // Studio : job asynchrone, étapes réelles, idempotence, reprise après rechargement, et la
+  // confirmation qui annonce ce que le clic va recalculer — et ce qu'il va coûter.
+  // Une planche dont les vues attendent d'être choisies n'est PAS un document au rôle incertain :
+  // demander « est-ce une image de référence ? » pendant qu'on propose ses dessins serait une
+  // deuxième question, contradictoire avec la première.
+  const awaiting = new Set(pending.map((group) => group.documentId));
+  const uncertain = documents.filter((document) => !awaiting.has(document.id) && needsConfirmation(document));
+  const summary = summariseDocuments(documents);
+
+  return <section className="documents-panel">
+    <div className="subhead"><h2>{title}</h2><p>RDC, étages, toiture, plan masse, façades, coupes, références — tout dans le même projet.</p></div>
+
+    <label
+      className={`documents-drop${dragging ? " is-dragging" : ""}`}
+      onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(event) => { event.preventDefault(); setDragging(false); void upload(Array.from(event.dataTransfer.files)); }}
+    >
+      <input ref={inputRef} type="file" multiple accept={accept} hidden
+        onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; void upload(files); }} />
+      <Icon name="plan" size={30} />
+      <strong>Déposez tous les documents de votre projet</strong>
+      <span>{formatsLabel} — plusieurs à la fois, en une seule sélection. {MAX_DOCUMENT_MB} Mo par document.</span>
+      <Button type="button" variant="secondary" onClick={() => inputRef.current?.click()}>{busy === "upload" ? "Dépôt en cours…" : "Choisir des fichiers"}</Button>
+    </label>
+
+    {error && <p className="upload-error" role="alert">{error}</p>}
+
+    {/* Dépôt : les octets RÉELLEMENT envoyés pour le document en cours, et le compte des documents
+        déjà enregistrés. Aucun pourcentage n'est affiché quand les octets ne sont pas mesurables —
+        un faux pourcentage vaut moins qu'un indicateur indéterminé. */}
+    {bytes && <OperationProgress
+      label={`${formatUploadProgress(bytes.loaded, bytes.total, bytes.filename)}${uploadProgress && uploadProgress.total > 1 ? ` — document ${uploadProgress.done + 1} sur ${uploadProgress.total}` : ""}`}
+      steps={[]} percent={uploadPercent(bytes.loaded, bytes.total) ?? undefined} startedAt={startedAt} compact />}
+    {!bytes && uploadProgress && <OperationProgress label={`Dépôt des documents — ${uploadProgress.done} sur ${uploadProgress.total}`} steps={[]} percent={(uploadProgress.done / uploadProgress.total) * 100} startedAt={startedAt} compact />}
+
+    {/* Planche multi-vues : rien n'est importé avant que l'utilisateur ait vu et coché. */}
+    {pending.map((group) => <div key={group.documentId} className="views-panel" data-testid="cad-views">
+      <div className="views-head">
+        <strong>{group.pdf
+          ? <>{group.pages ?? group.cards.length} pages détectées dans 1 PDF — ce n&apos;est pas un plan, c&apos;est un dossier.</>
+          : <>Ce fichier {group.filename.toLowerCase().endsWith(".dwg") ? "DWG" : "CAD"} contient plusieurs vues.</>}</strong>
+        <span>{group.filename} — {group.cards.length} {group.pdf ? "pages à vérifier" : "dessins détectés sur la même planche"}. Vérifiez le rôle et le niveau de chacune : chaque page devient un document de CE projet, sans jamais recopier le fichier.{group.pdf ? " Une page non exploitée reste attachée au dossier comme référence — elle n\u2019alimente simplement pas la géométrie." : ""}</span>
+        {group.pdf && (group.ignored?.length ?? 0) > 0 && (
+          <span className="views-ignored">Écartées&nbsp;: {group.ignored!.map((entry) => `p.${entry.page} ${entry.label}`).join(" · ")}.</span>
+        )}
+      </div>
+      <ul className="views-grid">
+        {group.cards.map((card) => {
+          const key = `${group.documentId}:${card.id}`;
+          const choice = choices[key] ?? { selected: card.selected, value: choiceValueFor(card) };
+          return <li key={card.id} className={`view-card${choice.selected ? " is-selected" : ""}`} data-view={card.id}>
+            <label className="view-pick">
+              <input type="checkbox" checked={choice.selected}
+                onChange={(event) => setChoices((current) => ({ ...current, [key]: { ...choice, selected: event.target.checked } }))} />
+              <span>{choice.selected ? "Exploitée" : "Non exploitée"}</span>
+            </label>
+            <span className="view-preview" aria-hidden="true">
+              {card.preview
+                // eslint-disable-next-line @next/next/no-img-element -- aperçu SVG tracé localement, jamais un fichier distant
+                ? <img src={card.preview} alt="" />
+                : <Icon name="plan" size={22} />}
+            </span>
+            <strong className="view-name">{card.name}</strong>
+            <small className="view-reason">{card.reason}</small>
+            {card.page === undefined
+              ? <small className="view-counts">{card.counts.lines + card.counts.polylines} traits · {card.layers.slice(0, 3).join(", ")}{card.layers.length > 3 ? "…" : ""}</small>
+              : <small className="view-counts">
+                  {card.pageTypeLabel}{card.scale ? ` · ${card.scale}` : ""}
+                  {/* L'OUVRAGE, quand la page en nomme un autre que le bâtiment principal : c'est
+                      ce qui empêche de fondre la loge du gardien dans la villa. */}
+                  {card.structure ? <em className="view-structure"> · {card.structure}</em> : ""}
+                  {(card.contributionAllowed?.length ?? 0) > 0 ? ` · apporte : ${card.contributionAllowed!.map((item) => CONTRIBUTION_LABELS[item] ?? item).join(", ")}` : " · n'alimente pas la géométrie"}
+                </small>}
+            <select className="documents-role" aria-label={`Rôle de la vue ${card.name}`} value={choice.value}
+              onChange={(event) => setChoices((current) => ({ ...current, [key]: { selected: true, value: event.target.value } }))}>
+              {/* Le vocabulaire des rôles ne contient ni « repérage menuiserie » ni « faux plafond » :
+                  plutôt que d'afficher « À préciser… » sur une page dont le rôle est parfaitement
+                  lu, on affiche CE rôle — et la liste reste ouverte pour le corriger. */}
+              <option value="" disabled>{card.pageTypeLabel ?? "À préciser…"}</option>
+              {LEVEL_CHOICES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select>
+          </li>;
+        })}
+      </ul>
+      <div className="views-footer">
+        <span>Le fichier d&apos;origine reste dans le dossier : rien n&apos;est supprimé, et aucune page n&apos;est perdue.</span>
+        <span className="views-buttons">
+          <Button type="button" variant="secondary" onClick={() => setPending((current) => current.filter((entry) => entry.documentId !== group.documentId))}>Plus tard</Button>
+          <Button type="button" onClick={() => void importViews(group)} data-testid="import-views">{group.pdf ? "Ajouter les pages au dossier" : "Importer les vues sélectionnées"}</Button>
+        </span>
+      </div>
+    </div>)}
+
+    {documents.length > 0 && <>
+      {uncertain.length > 0 && (
+        <p className="documents-notice" role="status">
+          Nous ne sommes pas certains du rôle de {uncertain.length} document{uncertain.length > 1 ? "s" : ""}. Confirmez-le ci-dessous : un plan mal classé produirait un bâtiment faux.
+        </p>
+      )}
+      <ul className="documents-list">
+        {documents.map((document, index) => {
+          const pendingViews = awaiting.has(document.id);
+          const unsure = !pendingViews && needsConfirmation(document);
+          return <li key={document.id} className={`documents-row${unsure ? " is-unsure" : ""}`} data-document={document.id}>
+            <span className="documents-order">{String(index + 1).padStart(2, "0")}</span>
+            <span className="documents-thumb" aria-hidden="true">
+              {DISPLAYABLE_THUMBNAILS.test(document.mimeType)
+                // eslint-disable-next-line @next/next/no-img-element -- fichier privé servi par une route authentifiée, jamais optimisable par next/image
+                ? <img src={`/api/projects/${document.projectId}/documents/${document.id}`} alt="" loading="lazy" />
+                : <Icon name="plan" size={20} />}
+            </span>
+            <span className="documents-name">
+              <strong>{document.filename}</strong>
+              <small>
+                {pendingViews
+                  ? <>Planche multi-vues — choisissez ci-dessus les dessins à importer</>
+                  : document.isViewSource
+                  // Le fichier d'origine d'une planche découpée : il reste là, mais ce sont ses vues
+                  // qui portent la géométrie — le dire évite de croire qu'il a été ignoré par erreur.
+                  ? <>Fichier source — ses vues sont listées ci-dessous, il n&apos;est pas analysé tel quel</>
+                  : unsure
+                    ? <>Nous pensons que c&apos;est&nbsp;: <em>{DOCUMENT_TYPE_LABELS[document.type]}</em> — confirmez</>
+                    : <>{document.viewName ? `Vue « ${document.viewName} » · ` : ""}{DOCUMENT_TYPE_LABELS[document.type]}{document.confirmedByUser ? " · confirmé" : ""}</>}
+                {" · "}{Math.max(1, Math.round(document.byteSize / 1024))} Ko
+              </small>
+            </span>
+            {document.isViewSource || pendingViews
+              ? <span className="documents-role documents-role-static">{pendingViews ? "Vues à choisir" : "Planche découpée"}</span>
+              : <select className="documents-role" aria-label={`Rôle de ${document.filename}`} value={LEVEL_VALUE(document)} onChange={(event) => setRole(document, event.target.value)}>
+                  <option value="" disabled>À préciser…</option>
+                  {LEVEL_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+                </select>}
+            <span className="documents-actions">
+              <button type="button" aria-label="Monter" disabled={index === 0} onClick={() => move(index, -1)}>↑</button>
+              <button type="button" aria-label="Descendre" disabled={index === documents.length - 1} onClick={() => move(index, 1)}>↓</button>
+              <button type="button" aria-label={`Supprimer ${document.filename}`} data-action="delete" onClick={() => void remove(document.id)}><Icon name="trash" size={14} /></button>
+            </span>
+          </li>;
+        })}
+      </ul>
+
+      {/* Résumé AVANT lancement (point 6) : ce que le dossier contient réellement. */}
+      <p className="documents-summary" data-field="summary">{describeDocumentSet(summary).join(" · ")}</p>
+
+      {/* Maquette BIM : ce que le MODÈLE contient, lu dans le fichier (ticket IFC). */}
+      {documents.filter((document) => bim[document.id]).map((document) => {
+        const model = bim[document.id];
+        return <p key={document.id} className="documents-bim" data-field="bim-summary">
+          <strong>{describeBim(model)}</strong>
+          <small>
+            {model.schema ? `${model.schema} · ` : ""}{model.project ? `${model.project} · ` : ""}
+            Niveaux lus : {model.levelNames.join(" → ")}
+            {model.elements > 0 ? ` · ${model.elements} objet${model.elements > 1 ? "s" : ""} (dalles, toiture, escaliers…)` : ""}
+          </small>
+          {/* Ce qui n'a pas pu être reconstruit, dit AVANT la création du projet. */}
+          {(model.notes ?? []).map((note) => <small key={note} className="documents-bim-note">{note}</small>)}
+        </p>;
+      })}
+
+      {/* Contrôle 2D de la géométrie RÉELLEMENT lue sur les pages vectorielles (ticket « PDF
+          VECTORIEL »), avant toute construction 3D. Ne s'affiche que s'il y a une page de plan PDF
+          à contrôler. */}
+      {activeId && <PlanGeometryViewer projectId={activeId} documents={documents} />}
+
+      <RebuildLauncher
+        projectId={activeId}
+        disabled={!readiness.ready || busy !== "idle"}
+        ctaLabel={ctaLabel}
+        busyLabel={busyLabel}
+        {...(onRebuilt ? { onRebuilt } : {})}
+        aside={readiness.ready
+          ? <p className="documents-ready">Dossier prêt : les plans de niveau seront analysés puis empilés en un seul bâtiment.</p>
+          : <p className="documents-blocked">{readiness.reason}</p>}
+      />
+    </>}
+  </section>;
+}

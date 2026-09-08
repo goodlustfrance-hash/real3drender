@@ -1,0 +1,434 @@
+.analysis-panel { margin-top: 68px; border-top: 1px solid var(--line); padding-top: 34px; }.analysis-panel-header { display: flex; align-items: start; justify-content: space-between; gap: 24px; }.analysis-panel h2 { margin-bottom: 10px; font-family: var(--font-dm-sans); font-size: 30px; font-weight: 500; }.analysis-status { padding: 8px 11px; border: 1px solid var(--line); color: var(--muted); font-size: 10px; font-weight: 800; white-space: nowrap; }.status-analyzing { background: #fff5e8; color: #98724b; }.status-completed { background: #e2f1df; color: #457557; }.status-failed { background: #fbe8e4; color: #9b554b; }.analysis-progress { height: 3px; margin: 25px 0 22px; background: #e7ece6; }.analysis-progress-fill { display: block; height: 100%; width: 0; background: #88a784; transition: width .3s; }.progress-imported { width: 28%; }.progress-analyzing { width: 62%; animation: analysis-pulse 1.4s ease-in-out infinite alternate; }.progress-completed { width: 100%; }.progress-failed { width: 100%; background: #c27b6e; }@keyframes analysis-pulse { from { opacity: .45; } to { opacity: 1; } }.analysis-dropzone { display: grid; min-height: 190px; place-items: center; border: 1px dashed #aebdb0; background: #f0f4ed; text-align: center; cursor: pointer; }.analysis-dropzone h3 { margin: 0 0 7px; font-family: var(--font-dm-sans); font-size: 21px; font-weight: 500; }.analysis-dropzone p { margin: 0; color: var(--muted); font-size: 12px; }.analysis-file, .analysis-loading { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 20px; border: 1px solid var(--line); background: white; }.analysis-file p, .analysis-loading p { margin: 6px 0 0; color: var(--muted); font-size: 11px; }.analysis-loading { justify-content: start; background: #f0f4ed; }.loader { width: 24px; height: 24px; border: 2px solid #c9d7ca; border-top-color: #54765d; border-radius: 50%; animation: spin .8s linear infinite; }@keyframes spin { to { transform: rotate(360deg); } }.analysis-error { margin-top: 14px; padding: 14px; background: #fbe8e4; color: #914d43; font-size: 12px; }.analysis-result { margin-top: 24px; }.analysis-summary { display: grid; grid-template-columns: repeat(4,1fr); gap: 1px; margin-bottom: 18px; border: 1px solid var(--line); background: var(--line); }.analysis-summary div { display: grid; gap: 6px; padding: 17px; background: white; }.analysis-summary strong { font-family: var(--font-dm-sans); font-size: 28px; font-weight: 500; }.analysis-summary span { color: var(--muted); font-size: 10px; }.plan-viewer { border: 1px solid var(--line); background: white; padding: 16px; }.plan-viewer-heading, .plan-legend { display: flex; justify-content: space-between; gap: 12px; color: #6e7c74; font-size: 10px; }.plan-viewer-heading { margin-bottom: 14px; font-weight: 800; }.plan-viewer-heading small { font-weight: 400; }.plan-viewer svg { display: block; width: 100%; height: min(430px, 50vw); min-height: 260px; border: 1px solid #d5dfd4; }.room-shape { fill: #dae9d8; stroke: #b2c8b2; stroke-width: .08; }.wall-line { stroke: #263a31; stroke-width: .18; stroke-linecap: round; }.door-mark { fill: #bd836b; }.window-mark { fill: #7198a0; }.room-label { fill: #637568; font-size: .65px; }.plan-legend { justify-content: start; margin-top: 12px; }.plan-legend span { display: inline-flex; align-items: center; gap: 5px; }.plan-legend i { display: inline-block; width: 12px; height: 7px; }.legend-room { background: #dae9d8; }.legend-wall { height: 2px !important; background: #263a31; }.legend-opening { border: 1px solid #7198a0; }.detected-rooms { margin-top: 25px; }.detected-rooms .subhead { padding-bottom: 12px; border-bottom: 1px solid var(--line); }.detected-rooms .subhead h3 { margin: 0; font-family: var(--font-dm-sans); font-size: 20px; font-weight: 500; }.detected-rooms .subhead span { color: var(--muted); font-size: 10px; }.detected-room { display: flex; align-items: center; gap: 13px; padding: 14px 0; border-bottom: 1px solid var(--line); }.room-index { color: #95a39a; font-size: 10px; }.detected-room div { flex: 1; }.detected-room small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }.room-confidence { color: #61806a; font-size: 10px; font-weight: 800; }
+@media (max-width: 800px) { .analysis-panel-header { display: block; }.analysis-status { display: inline-flex; margin-top: 18px; }.analysis-file, .analysis-loading { align-items: start; flex-direction: column; }.analysis-summary { grid-template-columns: repeat(2,1fr); }.plan-viewer svg { height: 70vw; min-height: 220px; }.plan-viewer-heading { display: block; }.plan-viewer-heading small { display: block; margin-top: 5px; } }
+.scene-demo { margin-top: 70px; border-top: 1px solid var(--line); padding-top: 34px; }.scene-demo .subhead { align-items: end; }.scene-demo h2 { margin: 8px 0 0; font-family: var(--font-dm-sans); font-size: 30px; font-weight: 500; }.scene-note { color: var(--muted); font-size: 10px; }
+
+/* Real3D Studio — workspace plein écran (Phase 3). Thème sombre du Design System (Phase 1),
+   volontairement distinct du reste de .analysis-panel/.detected-rooms ci-dessus (parcours
+   d'import, encore dans une page claire classique) : la scène et ses panneaux d'édition sont
+   partagés par les deux contextes (même Real3DScene, voir le composant), donc stylés une seule
+   fois ici, quel que soit l'endroit où ils apparaissent. */
+.studio { display: flex; flex-direction: column; height: 100dvh; background: var(--background); color: var(--text-primary); }
+.studio-topbar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 52px; flex: 0 0 auto; padding: 0 18px; border-bottom: 1px solid var(--border-subtle); background: linear-gradient(180deg, var(--r3d-nocturne-light), var(--background-elevated)); }
+.studio-topbar:after { position: absolute; right: 0; bottom: -1px; left: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--accent-bright) 50%, transparent); content: ""; opacity: .35; }
+.studio-topbar-left, .studio-topbar-right { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.studio-brand { display: flex; }
+.studio-back { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-sm); color: var(--text-secondary); font-size: 15px; transition: background .2s, color .2s; }
+.studio-back:hover { background: var(--surface-hover); color: var(--text-primary); }
+.studio-project-name { overflow: hidden; font-family: var(--font-dm-sans), sans-serif; font-size: 14px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.studio-save-status { flex: 0 0 auto; border-radius: 99px; padding: 4px 10px; color: var(--text-muted); font-size: 10px; font-weight: 700; white-space: nowrap; }
+.studio-save-status.status-saving { color: var(--warning); }
+.studio-save-status.status-saved { color: var(--success); }
+.studio-save-status.status-failed { color: var(--danger); }
+.studio-history { display: flex; gap: 4px; }
+.studio-icon-button { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-size: 15px; transition: background .2s, color .2s; }
+.studio-icon-button:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-primary); }
+.studio-icon-button:disabled { color: var(--text-muted); opacity: .4; cursor: not-allowed; }
+.studio-render-cta { min-height: 34px; padding-inline: 15px; font-size: 12px; transition: box-shadow .2s, transform .2s; }
+.studio-render-cta:hover { box-shadow: 0 8px 24px rgba(217, 138, 79, 0.3); }
+.studio-topbar .level-switcher { border-bottom: 0; background: transparent; padding: 0; }
+
+.studio-body { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
+/* Barre d'outils compacte (point 10) : icônes SVG cohérentes, survol lisible, actif marqué à la
+   fois par le fond, le liseré cuivré et la couleur de l'icône. */
+.scene-toolbar { display: flex; flex-direction: column; flex: 0 0 auto; gap: 3px; width: 72px; padding: 12px 8px; border-right: 1px solid var(--border-subtle); background: linear-gradient(180deg, var(--background-elevated), #15181e); overflow-y: auto; scrollbar-width: none; }
+.scene-toolbar::-webkit-scrollbar { display: none; }
+.scene-tool { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 9px 3px; border-radius: 8px; color: var(--text-muted); font-size: 9.5px; font-weight: 700; text-align: center; transition: background .18s, color .18s; }
+.scene-tool:hover:not(:disabled) { background: rgba(244, 241, 236, .06); color: var(--text-primary); }
+.scene-tool.is-active { background: linear-gradient(180deg, rgba(169, 138, 128, .22), rgba(169, 138, 128, .06)); color: var(--text-primary); }
+.scene-tool.is-active:before { position: absolute; top: 8px; bottom: 8px; left: -8px; width: 2px; border-radius: 99px; background: var(--accent-bright); content: ""; }
+.scene-tool.is-active .scene-tool-icon { color: var(--accent-bright); }
+.scene-tool:disabled { color: var(--text-muted); cursor: not-allowed; opacity: .5; }
+.scene-tool-icon { display: grid; place-items: center; height: 20px; opacity: .85; }
+.scene-tool:hover .scene-tool-icon, .scene-tool.is-active .scene-tool-icon { opacity: 1; }
+.scene-tool-label { line-height: 1.15; }
+.scene-tool .soon-tag { margin: 0; font-size: 8px; padding: 1px 5px; }
+
+.studio-stage { position: relative; flex: 1 1 auto; min-width: 0; background: #dfe1e4; }
+.real3d-scene { position: absolute; inset: 0; overflow: hidden; }
+/* Vignette de cadrage (étape "CONSOLIDATION PRODUIT", point 25) : un assombrissement radial très
+   léger AU-DESSUS du canvas, qui rattache la grande surface claire de la scène à l'identité sombre
+   du reste de l'application et concentre le regard au centre. Purement CSS et `pointer-events:
+   none` : il ne capte aucun clic, et surtout il n'entre JAMAIS dans une capture de rendu — celle-ci
+   est lue directement sur le canvas WebGL (voir SceneCapture.tsx), jamais sur le DOM. */
+.studio-stage::after { content: ""; position: absolute; z-index: 1; inset: 0; background: radial-gradient(ellipse at 50% 42%, transparent 38%, rgba(16, 24, 37, .2) 76%, rgba(16, 24, 37, .42) 100%); pointer-events: none; }
+
+/* Mini-barre de vues toujours accessible (étape "FINITION DU WORKFLOW CORE", point 3) : superposée
+   au coin de la scène, jamais dans le panneau latéral (qui reste réservé à Caméra/Matériaux/etc). */
+.view-controls { position: absolute; top: 14px; right: 14px; z-index: 5; display: flex; gap: 4px; padding: 4px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: color-mix(in srgb, var(--background-elevated) 88%, transparent); backdrop-filter: blur(6px); }
+.view-controls button { padding: 6px 10px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-family: inherit; font-size: 10px; font-weight: 600; letter-spacing: .02em; white-space: nowrap; cursor: pointer; transition: border-color .18s, color .18s, background .18s; }
+.view-controls button:hover { color: var(--text-primary); border-color: var(--border); }
+.view-controls button.is-active { background: var(--accent); border-color: var(--accent); color: var(--r3d-black); }
+.view-controls-separator { width: 1px; margin: 2px 2px; background: var(--border-subtle); }
+
+/* Cotes (étape "FINITION DU WORKFLOW CORE", point 4) : étiquettes discrètes, jamais un texte qui
+   grossit avec le zoom (voir Html de drei, taille écran constante) — legible sans surcharger. */
+.dimension-label { display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; border-radius: 3px; background: rgba(20, 20, 18, 0.72); color: #fff; font-size: 10px; font-weight: 600; letter-spacing: .01em; white-space: nowrap; pointer-events: none; }
+.dimension-label-room { background: color-mix(in srgb, var(--accent) 82%, black 18%); }
+.dimension-label.is-estimated { background: rgba(157, 108, 66, 0.85); }
+.dimension-badge { font-weight: 800; }
+.studio-stage .level-switcher { position: absolute; top: 14px; left: 14px; z-index: 2; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: rgba(23, 25, 31, 0.6); backdrop-filter: blur(6px); }
+
+/* Barre contextuelle du mobilier sélectionné (Direct Manipulation V1) : ancrée en bas de la scène,
+   jamais une modale, cohérente avec le glass foncé du sélecteur de niveau ci-dessus. */
+.furniture-toolbar { position: absolute; bottom: 16px; left: 50%; z-index: 2; display: flex; gap: 6px; padding: 6px; transform: translateX(-50%); border: 1px solid var(--border-subtle); border-radius: 99px; background: rgba(23, 25, 31, 0.72); backdrop-filter: blur(10px); box-shadow: var(--shadow-md); animation: panel-in .22s cubic-bezier(0.16, 1, 0.3, 1); }
+.furniture-toolbar-button { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border-radius: 99px; background: transparent; color: var(--text-secondary); font-family: inherit; font-size: 11px; font-weight: 700; letter-spacing: .01em; white-space: nowrap; transition: background .18s, color .18s; }
+.furniture-toolbar-button:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-primary); }
+.furniture-toolbar-button.is-active { background: var(--accent); color: var(--r3d-black); }
+.furniture-toolbar-button:disabled { color: var(--text-muted); cursor: not-allowed; opacity: .55; }
+.furniture-toolbar-button .soon-tag { margin-left: 2px; }
+.furniture-toolbar-danger:hover:not(:disabled) { background: rgba(201, 112, 102, 0.16); color: var(--danger); }
+@media (prefers-reduced-motion: reduce) { .furniture-toolbar { animation: none; } }
+@media (max-width: 560px) { .furniture-toolbar { left: 12px; right: 12px; bottom: 12px; transform: none; justify-content: center; flex-wrap: wrap; } .furniture-toolbar-button { flex: 1 1 auto; padding: 0 10px; } }
+
+.studio-inspector { flex: 0 0 348px; overflow: hidden; border-left: 1px solid var(--border-subtle); background: linear-gradient(180deg, var(--background-elevated), #15181e); }
+.studio-summary-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1px; margin-top: 18px; border: 1px solid var(--border); background: var(--border); }
+.studio-summary-stats div { display: grid; gap: 4px; padding: 14px; background: var(--surface); }
+.studio-summary-stats strong { font-family: var(--font-mono), monospace; font-size: 22px; color: var(--text-primary); }
+.studio-summary-stats span { color: var(--text-muted); font-size: 10px; }
+.studio-summary-rooms { margin: 16px 0 0; padding: 0; list-style: none; }
+.studio-summary-rooms li { padding: 8px 0; border-bottom: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: 12px; }
+.studio-onboarding { margin: 22px 0 0; padding: 14px 16px; border-radius: var(--radius-md); background: rgba(244, 241, 236, 0.04); color: var(--text-muted); font-size: 11px; line-height: 2; }
+
+/* Panneaux d'édition (EntityPropertiesPanel/AddFurniturePanel/MaterialPickerPanel/LightingPanel/
+   CameraPanel/RenderPanel) : tous rendus via .entity-panel, quel que soit l'outil actif. */
+/* Inspecteur repris au point 10 : en-tête en majuscules espacées, respiration plus généreuse,
+   défilement discret — le panneau doit se lire comme celui d'un logiciel d'architecture, pas
+   comme une colonne de champs empilés. */
+.entity-panel, .inspector-panel { display: flex; flex-direction: column; height: 100%; padding: 22px 20px; background: transparent; color: var(--text-primary); overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(244, 241, 236, .14) transparent; animation: panel-in .28s cubic-bezier(0.16, 1, 0.3, 1); }
+.entity-panel::-webkit-scrollbar, .inspector-panel::-webkit-scrollbar { width: 4px; }
+.entity-panel::-webkit-scrollbar-thumb, .inspector-panel::-webkit-scrollbar-thumb { border-radius: 99px; background: rgba(244, 241, 236, .14); }
+@keyframes panel-in { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: translateX(0); } }
+@media (prefers-reduced-motion: reduce) { .entity-panel, .inspector-panel { animation: none; } }
+.entity-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border-subtle); }
+.entity-panel-head .eyebrow { margin: 0; letter-spacing: .18em; }
+.entity-panel-clear { padding: 5px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; cursor: pointer; transition: border-color .2s, color .2s; }
+.entity-panel-clear:hover { border-color: var(--accent); color: var(--accent); }
+.entity-panel-empty { margin: 20px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
+.entity-panel-title { margin: 20px 0 6px; font-family: var(--font-dm-sans), sans-serif; font-size: 23px; font-weight: 500; letter-spacing: -0.02em; color: var(--text-primary); }
+.entity-panel-list { margin: 14px 0 0; }
+.entity-panel-row { display: grid; grid-template-columns: 104px minmax(0,1fr); gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--border-subtle); }
+.entity-panel-row dt { color: var(--text-muted); font-size: 10px; letter-spacing: .03em; }
+.entity-panel-row dd { margin: 0; color: var(--text-secondary); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.entity-edit { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border-subtle); }
+.edit-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; gap: 11px 9px; margin-top: 13px; }
+.edit-field { display: grid; gap: 4px; }
+.edit-field span { min-height: 12px; color: var(--text-muted); font-size: 9px; letter-spacing: .04em; text-transform: uppercase; }
+.edit-field input { width: 100%; padding: 7px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-primary); font-family: inherit; font-size: 12px; }
+.edit-field input:focus { outline: none; border-color: var(--accent); }
+.edit-hint { margin: 11px 0 0; color: var(--text-muted); font-size: 9px; line-height: 1.6; }
+.edit-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.edit-actions button { flex: 1 1 auto; padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-secondary); font-family: inherit; font-size: 10px; letter-spacing: .03em; cursor: pointer; transition: border-color .2s, color .2s, background .2s; }
+.edit-actions button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.edit-actions button.is-selected { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-hover); }
+.edit-actions button:disabled { opacity: .42; cursor: not-allowed; }
+.edit-rejected { margin: 11px 0 0; padding: 8px 9px; border-radius: var(--radius-sm); background: rgba(201, 112, 102, 0.16); color: var(--danger); font-size: 10px; }
+.edit-invalidation { margin: 9px 0 0; color: var(--text-muted); font-size: 9px; }
+.entity-panel-note { margin: auto 0 0; padding-top: 18px; color: var(--text-muted); font-size: 9px; line-height: 1.6; }
+
+/* Historique des rendus/vidéos (étape "FINITION DU WORKFLOW CORE", points 1 et 2) : cartes simples
+   (miniature + date + actions), même langage visuel que .catalog-card ci-dessous — jamais un
+   second système de mise en page pour un historique. */
+.render-history-list, .video-history-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: 1fr; gap: 10px; }
+.render-history-item, .video-history-item { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface); padding: 8px; }
+.render-history-item img { width: 100%; display: block; border-radius: var(--radius-sm); object-fit: cover; max-height: 160px; }
+.render-history-meta, .video-history-meta { margin: 8px 0 0; color: var(--text-muted); font-size: 10px; }
+.render-history-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.render-history-actions a, .render-history-actions button { padding: 5px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-family: inherit; font-size: 10px; letter-spacing: .02em; cursor: pointer; text-decoration: none; transition: border-color .2s, color .2s; }
+.render-history-actions a:hover, .render-history-actions button:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Catalogue visuel (AddFurniturePanel/ReplaceFurniturePanel, via AssetCard) : recherche + filtres
+   + grille de cartes, dans le même langage visuel discret (accent cuivre, cartes .surface) que le
+   reste du Studio — jamais un second système. */
+.catalog-search { margin-top: 16px; }
+.catalog-search input { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-primary); font-family: inherit; font-size: 12px; }
+.catalog-search input:focus { outline: none; border-color: var(--accent); }
+.catalog-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.catalog-filter { padding: 5px 10px; border: 1px solid var(--border); border-radius: 99px; background: transparent; color: var(--text-secondary); font-family: inherit; font-size: 10px; letter-spacing: .02em; white-space: nowrap; cursor: pointer; transition: border-color .2s, background .2s, color .2s; }
+.catalog-filter:hover:not(:disabled) { border-color: var(--accent-soft); color: var(--text-primary); }
+.catalog-filter.is-active { border-color: var(--accent); background: var(--accent); color: var(--r3d-black); }
+.catalog-filter:disabled { opacity: .4; cursor: not-allowed; }
+/* Renommé de .catalog-grid (bug réel confirmé, étape "PRIORITÉ ABSOLUE — REFONTE VISUELLE +
+   FONCTIONS RÉELLES") : ce nom collisionnait avec .catalog-grid de globals.css (grille 3 colonnes
+   du catalogue marketing/bibliothèque) — cette règle, chargée après, écrasait silencieusement la
+   grille marketing partout (elle aussi rendue à 1 colonne sur desktop, même à 1440px). */
+.panel-catalog-grid { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 14px; }
+.catalog-card { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface); cursor: grab; transition: border-color .18s, transform .18s; }
+.catalog-card:hover { border-color: var(--accent-soft); }
+.catalog-card:active { cursor: grabbing; }
+.catalog-thumb-image { width: 56px; height: 56px; border-radius: var(--radius-sm); object-fit: cover; flex: 0 0 auto; }
+.catalog-thumb-fallback { display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; flex: 0 0 auto; border-radius: var(--radius-sm); background: var(--accent-soft); font-family: var(--font-dm-sans), sans-serif; font-size: 18px; font-weight: 700; color: var(--accent-hover); }
+.catalog-card-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.catalog-card-name { color: var(--text-primary); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.catalog-card-category { color: var(--text-muted); font-size: 10px; letter-spacing: .02em; text-transform: uppercase; }
+.catalog-card-dims { color: var(--text-secondary); font-size: 10px; font-family: var(--font-mono), monospace; }
+.catalog-card-dims-unknown { font-family: inherit; font-style: italic; opacity: .7; }
+.catalog-card-pro { display: grid; gap: 2px; margin: 4px 0 0; }
+.catalog-card-pro div { display: flex; gap: 5px; font-size: 9px; }
+.catalog-card-pro dt { color: var(--text-muted); }
+.catalog-card-pro dd { margin: 0; color: var(--text-secondary); overflow-wrap: anywhere; }
+.catalog-card-action { flex: 0 0 auto; padding: 7px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-family: inherit; font-size: 10px; font-weight: 700; letter-spacing: .03em; cursor: pointer; transition: border-color .2s, background .2s, color .2s; }
+.catalog-card-action:hover { border-color: var(--accent); background: var(--accent); color: var(--r3d-black); }
+
+/* Imagine (ImaginePanel.tsx) : même langage visuel que le reste du Studio (accent cuivre,
+   .catalog-filter réutilisé tel quel pour la pièce ciblée et les inspirations). */
+.imagine-prompt { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-primary); font-family: inherit; font-size: 12px; line-height: 1.5; resize: vertical; }
+.imagine-prompt:focus { outline: none; border-color: var(--accent); }
+.design-variant-list { display: grid; gap: 8px; margin-top: 14px; }
+.design-variant-card { padding: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface); }
+.design-variant-name { margin: 0 0 4px; color: var(--text-primary); font-family: var(--font-dm-sans), sans-serif; font-size: 13px; font-weight: 600; }
+.design-variant-summary { margin: 0; color: var(--text-secondary); font-size: 11px; line-height: 1.5; }
+.design-variant-card .edit-actions { margin-top: 10px; }
+
+.level-switcher { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding: 11px 14px; border-bottom: 1px solid var(--border-subtle); background: var(--background-elevated); }
+.level-switcher-label { margin-right: 3px; color: var(--text-muted); font-size: 9px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.level-chip { padding: 5px 11px; border: 1px solid var(--border); border-radius: 99px; background: transparent; color: var(--text-secondary); font-family: inherit; font-size: 10px; letter-spacing: .02em; cursor: pointer; transition: border-color .2s, background .2s, color .2s; }
+.level-chip:hover { border-color: var(--accent-soft); color: var(--text-primary); }
+.level-chip.is-active { border-color: var(--accent); background: var(--accent); color: var(--r3d-black); }
+
+.scene-warning { display: block; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-hover); font-size: 10px; white-space: nowrap; }
+.furniture-marker { display: block; padding: 5px 9px; border: 1px solid rgba(244,241,236,.35); border-radius: var(--radius-sm); background: rgba(169, 138, 128, 0.85); color: var(--r3d-off-white); font-family: inherit; font-size: 9px; letter-spacing: .02em; white-space: nowrap; cursor: pointer; transition: transform .18s, box-shadow .18s; }
+.furniture-marker:hover { transform: scale(1.06); }
+.furniture-marker.is-selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.opening-marker { display: block; padding: 5px 8px; border: 1px solid rgba(244,241,236,.35); border-radius: var(--radius-sm); background: rgba(40, 44, 52, 0.85); color: var(--r3d-off-white); font-family: inherit; font-size: 9px; white-space: nowrap; cursor: pointer; transition: transform .18s, box-shadow .18s; }
+.opening-marker:hover { transform: scale(1.06); }
+.opening-marker.is-selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.opening-window { background: rgba(72, 83, 97, 0.85); }
+.opening-door { background: rgba(169, 138, 128, 0.85); }
+
+@media (max-width: 1200px) and (min-width: 901px) {
+  .studio-inspector { position: absolute; top: 14px; right: 14px; bottom: 14px; z-index: 3; flex-basis: 300px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: rgba(28, 32, 39, 0.9); backdrop-filter: blur(10px); box-shadow: var(--shadow-md); }
+  .entity-panel, .inspector-panel { background: transparent; }
+}
+
+@media (max-width: 900px) {
+  .studio-topbar-left { flex: 1 1 auto; }
+  .studio-project-name { max-width: 32vw; }
+  .studio-render-cta .studio-render-cta-label { display: none; }
+  .studio-body { flex-direction: column; }
+  .scene-toolbar { flex-direction: row; width: 100%; height: 60px; padding: 6px 10px; gap: 4px; border-right: 0; border-top: 1px solid var(--border-subtle); overflow-x: auto; overflow-y: hidden; order: 3; }
+  .scene-tool { flex: 1 1 auto; flex-direction: row; gap: 6px; padding: 8px 6px; }
+  .scene-tool-label { display: none; }
+  .studio-stage { order: 1; min-height: 260px; }
+  .studio-inspector { order: 2; flex-basis: auto; max-height: 42vh; border-left: 0; border-top: 1px solid var(--border-subtle); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+  .entity-panel, .inspector-panel { max-height: 42vh; }
+  /* Point 17 : au doigt, le bandeau d'étapes défile horizontalement au lieu d'être tassé. */
+  .workflow-bar { padding: 7px 10px; }
+  .workflow-step { padding: 7px 11px; font-size: 10.5px; }
+}
+
+@media (max-width: 560px) { .level-switcher { padding: 9px 11px; }.level-switcher-label { width: 100%; margin-bottom: 2px; } }
+@media (max-width: 800px) { .scene-demo .subhead { display: block; }.scene-note { display: block; margin-top: 14px; } }
+
+/* Bandeau de workflow (étape "AUTHORING 3D + BIBLIOTHÈQUE PRO", point 7 ; repris à l'étape
+   "REFONTE VISUELLE", point 10). Explicitement PAS un assistant bloquant : chaque étape reste
+   cliquable dans n'importe quel ordre.
+   Il ne flotte PLUS au-dessus de la scène — il occupait le bas du canvas et masquait le modèle,
+   y compris dans les captures. Il a désormais sa propre rangée sous le Studio ("aucun
+   chevauchement"), avec des étapes reliées par un filet qui donne le sens de lecture. */
+.workflow-bar { position: relative; z-index: 4; display: flex; flex: 0 0 auto; gap: 2px; padding: 9px 18px; overflow-x: auto; border-top: 1px solid var(--border-subtle); background: linear-gradient(180deg, var(--background-elevated), var(--r3d-nocturne)); scrollbar-width: none; }
+.workflow-bar::-webkit-scrollbar { display: none; }
+.workflow-step { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid transparent; border-radius: 99px; background: transparent; color: var(--text-muted); font-family: inherit; font-size: 11px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: color .18s, background .18s, border-color .18s; }
+/* Filet de liaison entre étapes : le sens de lecture Structure → … → Vidéo, sans jamais suggérer
+   qu'une étape en bloque une autre. */
+.workflow-step + .workflow-step:before { position: absolute; left: -3px; width: 6px; height: 1px; background: var(--border); content: ""; }
+.workflow-step:hover:not(:disabled) { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.workflow-step.is-active { border-color: var(--accent); color: var(--text-primary); background: var(--accent-soft); }
+.workflow-step:disabled { opacity: .42; cursor: not-allowed; }
+.workflow-step-index { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: color-mix(in srgb, var(--text-secondary) 18%, transparent); font-size: 9px; }
+.workflow-step.is-active .workflow-step-index { background: var(--accent-bright); color: var(--r3d-black); }
+
+/* Panneaux Structure / Extérieur : réutilisent .entity-panel (même colonne, même chrome) et
+   n'ajoutent que le regroupement et la grille de choix qui leur sont propres. */
+.structure-group { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border-subtle); }
+.structure-group:first-of-type { border-top: 0; }
+.structure-group-title { margin: 0 0 9px; color: var(--text-secondary); font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.structure-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.structure-actions .button { padding: 7px 11px; font-size: 11px; }
+/* Niveaux (ticket « NIVEAUX + TOITURE/TERRASSE ») : une carte par niveau dans le panneau
+   Structure. Grille à une colonne, donc identique et lisible du bureau au 390 px. */
+.level-list { display: grid; gap: 8px; margin-bottom: 10px; }
+.level-row { padding: 9px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-subtle, transparent); }
+.level-row.is-active { border-color: var(--accent, #b98a4a); box-shadow: inset 0 0 0 1px var(--accent, #b98a4a); }
+.level-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.level-row-name { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; font-size: 12px; text-align: left; cursor: pointer; }
+.level-row-name em { color: var(--text-secondary); font-style: normal; font-weight: 500; }
+.level-row-icon { flex: 0 0 auto; padding: 3px 8px; border: 1px solid var(--border-subtle); border-radius: 999px; background: none; color: var(--text-secondary); font: inherit; font-size: 10px; cursor: pointer; }
+.level-row-icon[aria-pressed="true"] { color: var(--text-primary); border-color: currentColor; }
+.level-row-fields { display: grid; gap: 8px; margin: 9px 0; }
+.level-row .structure-actions .button { padding: 5px 9px; font-size: 10px; }
+.structure-fields { display: grid; gap: 9px; margin-top: 12px; }
+.structure-field { display: grid; gap: 4px; font-size: 11px; }
+.structure-field > span:first-child { color: var(--text-secondary); font-size: 10px; font-weight: 700; }
+.structure-field-input { display: flex; align-items: center; gap: 6px; }
+.structure-field-input input, .structure-field-input select { flex: 1 1 auto; min-width: 0; padding: 7px 9px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--background); color: inherit; font-family: inherit; font-size: 12px; }
+.structure-field-input em { flex: 0 0 auto; color: var(--text-secondary); font-size: 10px; font-style: normal; }
+/* Assets réels de la bibliothèque dans le panneau Extérieur (ticket « ASSETS IMPORTÉS → STUDIO »),
+   regroupés par panneau d'appartenance : Végétation, Extérieur, Façade. */
+.exterior-library-group + .exterior-library-group { margin-top: 10px; }
+.exterior-library-label { margin: 0 0 5px; color: var(--text-secondary); font-size: 10px; font-weight: 700; }
+.exterior-choice-thumb { width: 100%; height: 46px; border-radius: 4px; object-fit: cover; }
+.exterior-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.exterior-choice { display: grid; gap: 3px; padding: 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--background); color: inherit; font-family: inherit; text-align: left; cursor: pointer; transition: border-color .18s, background .18s; }
+.exterior-choice:hover { border-color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+.exterior-choice strong { font-size: 12px; font-weight: 600; }
+.exterior-choice span { color: var(--text-secondary); font-size: 10px; }
+.exterior-list { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.exterior-list li { display: flex; align-items: center; gap: 4px; border: 1px solid transparent; border-radius: var(--radius-sm); }
+.exterior-list li.is-selected { border-color: var(--border-subtle); background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.exterior-list-name { flex: 1 1 auto; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 7px 9px; border: 0; background: transparent; color: inherit; font-family: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.exterior-list-name em { color: var(--text-secondary); font-size: 10px; font-style: normal; }
+.exterior-list-delete { flex: 0 0 auto; padding: 6px 9px; border: 0; background: transparent; color: var(--text-secondary); font-size: 14px; line-height: 1; cursor: pointer; }
+.exterior-list-delete:hover { color: #c27b6e; }
+
+/* Revêtements de sol extérieur (étape "PASSE CIBLÉE STUDIO 3D", point 2) : la pastille montre la
+   VRAIE carte de couleur du matériau (voir material-catalog.ts, textures.colorMapRef) plutôt qu'un
+   aplat inventé — ce que l'utilisateur voit dans la liste est ce que la scène affichera. */
+.ground-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ground-choice { display: grid; gap: 5px; justify-items: center; padding: 7px 4px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--background); color: var(--text-secondary); font-family: inherit; font-size: 10px; line-height: 1.25; text-align: center; cursor: pointer; transition: border-color .18s, color .18s; }
+.ground-choice:hover:not(:disabled) { border-color: var(--text-secondary); color: var(--text-primary); }
+.ground-choice.is-active { border-color: var(--accent); color: var(--text-primary); }
+.ground-choice:disabled { opacity: .45; cursor: not-allowed; }
+.ground-swatch { display: block; width: 100%; height: 34px; border-radius: 3px; background-size: cover; background-position: center; }
+
+/* Saisons (point 3) : la pastille est un dégradé des DEUX couleurs réellement appliquées par la
+   saison (feuillage + teinte de gazon), jamais une icône décorative sans rapport. */
+.season-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.season-choice { display: grid; gap: 5px; justify-items: center; padding: 8px 4px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--background); color: var(--text-secondary); font-family: inherit; cursor: pointer; transition: border-color .18s, color .18s; }
+.season-choice:hover { border-color: var(--text-secondary); color: var(--text-primary); }
+.season-choice.is-active { border-color: var(--accent); color: var(--text-primary); }
+.season-choice strong { font-size: 10.5px; font-weight: 600; }
+.season-swatch { display: block; width: 100%; height: 26px; border-radius: 3px; }
+
+/* Groupes de vues du panneau Rendu (point 4) */
+.render-view-group { margin: 6px 0 4px; color: var(--text-muted); font-size: 9.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+
+@media (max-width: 900px) {
+  .ground-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .season-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 900px) {
+  .workflow-bar { bottom: 8px; max-width: calc(100% - 16px); }
+  .workflow-step-label { display: none; }
+  .workflow-step { padding: 6px 8px; }
+}
+
+/* Render Studio (étape "REFONTE VISUELLE", point 13) : la logique n'est pas touchée, seule sa
+   présentation change — vraies cartes de qualité, CTA dominant, grande image de résultat et
+   actions groupées sous elle. */
+.render-quality-grid { display: grid; gap: 6px; }
+.render-quality { display: grid; gap: 3px; padding: 11px 13px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--background); color: inherit; font-family: inherit; text-align: left; cursor: pointer; transition: border-color .18s, background .18s; }
+.render-quality:hover:not(:disabled) { border-color: var(--text-secondary); }
+.render-quality.is-active { border-color: var(--accent); background: var(--accent-soft); }
+.render-quality:disabled { opacity: .5; cursor: not-allowed; }
+.render-quality strong { font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
+.render-quality small { color: var(--text-secondary); font-size: 10.5px; line-height: 1.45; }
+.render-generate { width: 100%; margin-top: 16px; min-height: 48px; font-size: 13px; }
+.render-result { margin-top: 18px; }
+.render-result-image { display: block; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-md); }
+.render-result-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 12px; }
+.render-result-actions .button { min-height: 38px; padding-inline: 10px; font-size: 11.5px; }
+
+/* --- Mise en situation / Source IA / Provider / Modèle -----------------------------------------
+   Étape "FINITION RENDU + CLÉS API UTILISATEURS" (points 2 et 4). Le Render Studio déroule
+   désormais Vue → Paysage → Saison → Ambiance → Source IA → Provider → Modèle → Qualité → Générer :
+   chaque bloc est une section visuelle distincte, jamais une liste de champs empilés. */
+.staging-block { margin-top: 10px; }
+.staging-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.staging-card { display: grid; gap: 3px; padding: 8px 9px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--background); color: inherit; font-family: inherit; text-align: left; cursor: pointer; transition: border-color .18s, background .18s, transform .18s; }
+.staging-card:hover { border-color: var(--text-secondary); transform: translateY(-1px); }
+.staging-card.is-active { border-color: var(--accent); background: var(--accent-soft); }
+.staging-card strong { font-size: 11.5px; font-weight: 600; color: var(--text-primary); }
+.staging-card small { color: var(--text-secondary); font-size: 10px; line-height: 1.4; }
+
+/* Vignette de preset : la MÊME villa de démonstration sous l'atmosphère du preset (point 16) —
+   une image réelle produite par le moteur, plus un dégradé décoratif. */
+.staging-thumb { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 4px; margin-bottom: 4px; border: 1px solid var(--border-subtle); }
+
+.render-source-grid { display: grid; gap: 6px; }
+.render-source { display: grid; gap: 3px; padding: 11px 13px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--background); color: inherit; font-family: inherit; text-align: left; cursor: pointer; transition: border-color .18s, background .18s; }
+.render-source:hover:not(:disabled) { border-color: var(--text-secondary); }
+.render-source.is-active { border-color: var(--accent); background: var(--accent-soft); }
+.render-source:disabled { opacity: .55; cursor: not-allowed; }
+.render-source strong { font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
+.render-source small { color: var(--text-secondary); font-size: 10.5px; line-height: 1.45; }
+
+.render-model-select { width: 100%; padding: 9px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--background); color: var(--text-primary); font-family: inherit; font-size: 11.5px; }
+.render-result-source { margin-top: 8px; font-size: 11px; color: var(--text-secondary); }
+.render-result-source[data-source="personal"] { color: var(--accent); }
+
+@media (max-width: 900px) {
+  /* Point 17 de l'étape précédente, maintenu : au doigt, deux cartes de paysage par ligne restent
+     cliquables, en dessous elles passent en pleine largeur plutôt qu'en colonnes illisibles. */
+  .staging-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .staging-card { padding: 10px; }
+  .staging-thumb { height: 40px; }
+}
+@media (max-width: 480px) { .staging-grid { grid-template-columns: 1fr; } }
+
+/* --- Panneau Matériaux (étape "FINAL PRODUCT PASS", points 13 et 14) ---------------------------
+   Une grille de pastilles qui montrent la MATIÈRE réelle (la carte de couleur du matériau), plus
+   un bloc de réglages qui n'apparaît qu'une fois une matière posée. */
+.material-categories { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 14px; }
+.material-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin-top: 12px; }
+.material-swatch { display: grid; gap: 5px; justify-items: center; padding: 7px 5px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--background); color: inherit; font-family: inherit; cursor: pointer; transition: border-color .18s, transform .18s; }
+.material-swatch:hover:not(:disabled) { border-color: var(--text-secondary); transform: translateY(-1px); }
+.material-swatch.is-active { border-color: var(--accent); background: var(--accent-soft); }
+.material-swatch:disabled { opacity: .45; cursor: not-allowed; }
+.material-swatch-visual { display: block; width: 100%; aspect-ratio: 1; border-radius: 5px; border: 1px solid var(--border-subtle); background-size: cover; background-position: center; }
+.material-swatch-name { font-size: 9.5px; line-height: 1.25; text-align: center; color: var(--text-secondary); }
+.material-swatch.is-active .material-swatch-name { color: var(--text-primary); }
+
+.material-tuning { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-subtle); display: grid; gap: 14px; }
+.material-tune-row { display: grid; gap: 6px; }
+.material-tune-row label { font-size: 9.5px; letter-spacing: .09em; text-transform: uppercase; color: var(--text-muted); }
+.material-tune-row input[type="range"] { width: 100%; accent-color: var(--accent); }
+.material-color-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.material-color-line input[type="color"] { width: 42px; height: 30px; padding: 0; border: 1px solid var(--border-subtle); border-radius: 5px; background: none; cursor: pointer; }
+.material-tints { display: flex; flex-wrap: wrap; gap: 4px; }
+.material-tint { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border-subtle); cursor: pointer; transition: transform .15s; }
+.material-tint:hover { transform: scale(1.12); }
+.material-tint.is-active { box-shadow: 0 0 0 2px var(--accent); }
+.material-steps { display: flex; flex-wrap: wrap; gap: 4px; }
+.material-reset, .material-reset-all { border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: none; color: var(--text-secondary); font-family: inherit; font-size: 10.5px; padding: 6px 10px; cursor: pointer; }
+.material-reset:hover, .material-reset-all:hover { border-color: var(--text-secondary); color: var(--text-primary); }
+.material-reset-all { justify-self: start; }
+
+@media (max-width: 900px) {
+  .material-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .material-tint { width: 26px; height: 26px; }
+}
+@media (max-width: 480px) { .material-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* --- Sélecteur Simple / Pro (correction, étape "FINAL PRODUCT PASS", point 25) ------------------
+   Classes propres, distinctes du sélecteur de NIVEAU dont il empruntait le style : la règle mobile
+   de ce dernier (libellé sur sa propre ligne) le rendait haut de deux lignes dans une barre
+   supérieure de 52 px, et « Pro » se retrouvait rogné puis recouvert par la barre de vues.
+   Ici : une seule ligne à toutes les largeurs, jamais de retour à la ligne. */
+.mode-toggle { display: inline-flex; align-items: center; gap: 5px; flex-wrap: nowrap; flex: 0 0 auto; }
+.mode-toggle-label { margin-right: 2px; color: var(--text-muted); font-size: 9px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.mode-chip { padding: 5px 11px; border: 1px solid var(--border); border-radius: 99px; background: transparent; color: var(--text-secondary); font-family: inherit; font-size: 10px; letter-spacing: .02em; white-space: nowrap; cursor: pointer; transition: border-color .2s, background .2s, color .2s; }
+.mode-chip:hover { border-color: var(--accent-soft); color: var(--text-primary); }
+.mode-chip.is-active { border-color: var(--accent); background: var(--accent); color: var(--r3d-black); font-weight: 700; }
+
+/* La barre supérieure ne rogne plus son contenu : sa hauteur devient un MINIMUM. Un contrôle
+   essentiel ne doit jamais être coupé, quelle que soit la largeur. */
+.studio-topbar { height: auto; min-height: 52px; }
+
+@media (max-width: 900px) {
+  /* Sur mobile, le libellé « Mode » disparaît — les deux boutons se suffisent — et la barre de vues
+     descend sous la barre supérieure au lieu de la chevaucher. */
+  .mode-toggle-label { display: none; }
+  .mode-chip { padding: 6px 12px; font-size: 10.5px; }
+  .studio-topbar { padding: 6px 8px; gap: 6px; }
+  .studio-topbar-right { gap: 6px; }
+  .studio-brand { display: none; }
+  .studio-project-name { max-width: 26vw; }
+  /* La barre supérieure ne doit rien pousser hors de l'écran (point 26). Le nom du projet cède la
+     place en premier — c'est la seule information non actionnable de la rangée — et le bouton de
+     rendu, réduit à son icône, garde une largeur fixe. Sans ces deux règles, le bouton dépassait de
+     5 px à 390 px et faisait défiler toute la page horizontalement. */
+  .studio-topbar-left { min-width: 0; overflow: hidden; }
+  .studio-project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .studio-render-cta { flex: none; min-width: 40px; padding-inline: 10px; }
+}

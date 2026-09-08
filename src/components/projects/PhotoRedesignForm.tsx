@@ -1,0 +1,376 @@
+"use client";
+import { CreditCost } from "@/components/credits/CreditCost";
+import Image from "next/image";
+import { DragEvent, PointerEvent, useRef, useState } from "react";
+import type { PhotoRedesignProposal } from "@/lib/projects/project-types";
+import type { PhotoProductChoice, PhotoRedesignStatus } from "@/components/projects/use-photo-redesign";
+import { OperationProgress } from "@/components/ui/OperationProgress";
+import { PIPELINE_STEPS } from "@/lib/ui/operation-progress";
+import { activeImageFor, downloadFileNameFor } from "@/lib/photo-redesign/photo-redesign-history";
+import { PHOTO_INSPIRATIONS, PHOTO_STUDIO_ACTIONS } from "@/lib/photo-redesign/photo-redesign-actions";
+import type { PhotoZone, PhotoZoneAction } from "@/lib/photo-redesign/photo-zone";
+import { PHOTO_ZONE_ACTION_LABELS, describePhotoZonePosition, zoneFromPointerDrag } from "@/lib/photo-redesign/photo-zone";
+import type { ZoneHandle, ZoneTarget } from "@/lib/photo-redesign/photo-zone-edit";
+import type { PhotoReferenceItem } from "@/components/projects/use-photo-redesign";
+import { MAX_PHOTO_REFERENCES, REFERENCE_ORIGIN_LABELS } from "@/lib/photo-redesign/photo-references";
+import { ZONE_HANDLES, ZONE_HANDLE_CURSOR, describeZoneSize, moveZone, resizeZone, scaleZone, zoneHandlePoint, zoneTargetAt } from "@/lib/photo-redesign/photo-zone-edit";
+import { CatalogPickerPanel } from "@/components/catalog/CatalogPickerPanel";
+
+const STATUS_LABEL: Record<PhotoRedesignStatus, string> = { idle: "Générer", generating: "Génération en cours…", done: "Générer une nouvelle version", failed: "Réessayer" };
+
+function formatProposalDate(iso: string): string { return new Date(iso).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }); }
+
+type DragPoint = { x: number; y: number };
+type ZoneGesture =
+  | { kind: "draw"; start: DragPoint; current: DragPoint }
+  | { kind: "move" | ZoneHandle; origin: DragPoint; last: DragPoint };
+
+// Rayon de préhension d'une poignée. Au doigt il faut nettement plus large qu'au curseur : viser
+// une poignée de 20 px est impossible en tactile (point 17, "ne simplement pas empiler la version
+// desktop"). Les boutons Agrandir/Réduire du bandeau restent le chemin garanti sans drag précis.
+const HANDLE_RADIUS_MOUSE = 15;
+const HANDLE_RADIUS_TOUCH = 30;
+
+/** Zone rectangulaire sur l'image ACTIVE — tracé ET édition (étape "REFONTE VISUELLE", point 2).
+ *  Ce composant est la seule partie qui touche le DOM : il convertit des pixels de pointeur en
+ *  fractions puis délègue à des fonctions pures déjà testées (zoneFromPointerDrag pour le tracé ;
+ *  moveZone/resizeZone pour l'édition, photo-zone-edit.ts). Déplacer ou redimensionner met donc à
+ *  jour la zone RÉELLEMENT envoyée au backend, pas un rectangle décoratif.
+ *  Aucune segmentation IA : un simple rectangle, jamais un masque pixel réel (limite documentée).
+ *  `disabled` pendant une génération : ni tracé ni édition tant qu'une réponse est en cours. */
+function PhotoZoneOverlay({ src, alt, zone, drawing, onZoneDrawn, onZoneChange, disabled }: { src: string; alt: string; zone: PhotoZone | null; drawing: boolean; onZoneDrawn: (zone: PhotoZone | null) => void; onZoneChange: (zone: PhotoZone) => void; disabled: boolean }) {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const [gesture, setGesture] = useState<ZoneGesture | null>(null);
+  const [hover, setHover] = useState<ZoneTarget>(null);
+
+  const boundsOf = () => wrapperRef.current?.getBoundingClientRect() ?? null;
+  const pointFromEvent = (event: PointerEvent<HTMLDivElement>): DragPoint | null => {
+    const rect = boundsOf();
+    if (!rect) return null;
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  };
+  const fractionOf = (point: DragPoint, rect: DOMRect): DragPoint => ({ x: point.x / rect.width, y: point.y / rect.height });
+
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (disabled) return;
+    const rect = boundsOf();
+    const point = pointFromEvent(event);
+    if (!rect || !point) return;
+    const radius = event.pointerType === "mouse" ? HANDLE_RADIUS_MOUSE : HANDLE_RADIUS_TOUCH;
+    const target = drawing ? null : zoneTargetAt(zone, fractionOf(point, rect), rect, radius);
+    if (!drawing && !target) return;
+    // Sans ce preventDefault (et le draggable={false} sur l'image ci-dessous), appuyer puis
+    // glisser SUR la photo démarre le glisser-déposer natif de l'image : le navigateur arrête
+    // alors d'émettre pointermove/pointerup et la zone n'était jamais tracée. Défaut constaté au
+    // navigateur — invisible en lecture de code et en test unitaire, puisque zoneFromPointerDrag
+    // n'était tout simplement jamais appelée.
+    event.preventDefault();
+    wrapperRef.current?.setPointerCapture?.(event.pointerId);
+    setGesture(target ? { kind: target, origin: point, last: point } : { kind: "draw", start: point, current: point });
+  };
+
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const rect = boundsOf();
+    const point = pointFromEvent(event);
+    if (!rect || !point) return;
+    if (!gesture) {
+      if (!drawing && !disabled) setHover(zoneTargetAt(zone, fractionOf(point, rect), rect, event.pointerType === "mouse" ? HANDLE_RADIUS_MOUSE : HANDLE_RADIUS_TOUCH));
+      return;
+    }
+    if (gesture.kind === "draw") { setGesture({ ...gesture, current: point }); return; }
+    if (!zone) return;
+    // Le delta est calculé depuis la POSITION PRÉCÉDENTE et appliqué à la zone courante : la zone
+    // reste ainsi cohérente même quand une borne l'a arrêtée contre un bord de l'image.
+    const deltaX = (point.x - gesture.last.x) / rect.width;
+    const deltaY = (point.y - gesture.last.y) / rect.height;
+    onZoneChange(gesture.kind === "move" ? moveZone(zone, deltaX, deltaY) : resizeZone(zone, gesture.kind, deltaX, deltaY));
+    setGesture({ ...gesture, last: point });
+  };
+
+  const handlePointerUp = () => {
+    if (gesture?.kind === "draw") {
+      const rect = boundsOf();
+      if (rect) onZoneDrawn(zoneFromPointerDrag(gesture.start, gesture.current, { width: rect.width, height: rect.height }));
+    }
+    setGesture(null);
+  };
+
+  const liveRect = gesture?.kind === "draw"
+    ? { left: Math.min(gesture.start.x, gesture.current.x), top: Math.min(gesture.start.y, gesture.current.y), width: Math.abs(gesture.current.x - gesture.start.x), height: Math.abs(gesture.current.y - gesture.start.y) }
+    : null;
+  const activeTarget = gesture && gesture.kind !== "draw" ? gesture.kind : hover;
+  const cursor = drawing ? "crosshair" : activeTarget === "move" ? "move" : activeTarget ? ZONE_HANDLE_CURSOR[activeTarget] : "default";
+
+  return <div
+    ref={wrapperRef}
+    className={`photo-zone-wrapper${drawing ? " is-drawing" : ""}${zone && !drawing ? " is-editable" : ""}`}
+    style={{ cursor }}
+    onPointerDown={handlePointerDown}
+    onPointerMove={handlePointerMove}
+    onPointerUp={handlePointerUp}
+    onPointerCancel={handlePointerUp}
+    onPointerLeave={() => { setHover(null); handlePointerUp(); }}
+  >
+    <Image src={src} alt={alt} width={960} height={640} unoptimized draggable={false} />
+    {drawing && <div className="photo-zone-hint">Tracez un rectangle sur la zone à modifier</div>}
+    {liveRect && <div className="photo-zone-rect" style={{ left: liveRect.left, top: liveRect.top, width: liveRect.width, height: liveRect.height }} />}
+    {!liveRect && zone && <div className={`photo-zone-rect${drawing ? "" : " is-editable"}`} style={{ left: `${zone.x * 100}%`, top: `${zone.y * 100}%`, width: `${zone.width * 100}%`, height: `${zone.height * 100}%` }}>
+      {!drawing && !disabled && ZONE_HANDLES.map((handle) => {
+        const point = zoneHandlePoint(zone, handle);
+        return <span
+          key={handle}
+          className={`photo-zone-handle photo-zone-handle-${handle}${activeTarget === handle ? " is-active" : ""}`}
+          data-handle={handle}
+          style={{ left: `${((point.x - zone.x) / zone.width) * 100}%`, top: `${((point.y - zone.y) / zone.height) * 100}%` }}
+        />;
+      })}
+    </div>}
+  </div>;
+}
+
+/** Formulaire de redesign photo — refondu à l'étape "CONSOLIDATION PRODUIT" (points 9-15) autour de
+ *  DEUX gestes visuels : choisir ce qu'on veut modifier (grandes actions), et choisir des produits
+ *  réels du catalogue (multi-sélection). Le champ libre n'est plus l'interface principale : il
+ *  devient une précision facultative, et la demande réellement envoyée (`composedPrompt`) est
+ *  affichée telle quelle sous le bouton — jamais une reformulation invisible. Partagé par le
+ *  parcours de création (NewProjectForm) et le studio d'un projet photo déjà sauvegardé
+ *  (PhotoStudio), entièrement piloté par usePhotoRedesign, jamais un second état. Chaque génération
+ *  part de la version ACTIVE : "Annuler" déplace ce curseur sans jamais rien supprimer. */
+export function PhotoRedesignForm({ photo, proposals, activeProposalId, status, error, prompt, onPromptChange, actionIds, onToggleAction, inspiration, onInspirationChange, composedPrompt, onSelectFile, onGenerate, onSelectProposal, onUndo, canUndo, zone, zoneAction, onZoneChange, onZoneActionChange, references, onAddUploadReference, onRemoveReference, onSetReferenceZone, selectedProducts, onToggleProduct }: {
+  photo: string | null;
+  proposals: PhotoRedesignProposal[];
+  activeProposalId: string | null;
+  status: PhotoRedesignStatus;
+  error: string;
+  prompt: string;
+  onPromptChange: (value: string) => void;
+  actionIds: string[];
+  onToggleAction: (id: string) => void;
+  inspiration: string | null;
+  onInspirationChange: (value: string | null) => void;
+  composedPrompt: string;
+  onSelectFile: (file: File | undefined) => void;
+  onGenerate: () => void;
+  onSelectProposal: (id: string | null) => void;
+  onUndo: () => void;
+  canUndo: boolean;
+  zone: PhotoZone | null;
+  zoneAction: PhotoZoneAction;
+  onZoneChange: (zone: PhotoZone | null) => void;
+  onZoneActionChange: (action: PhotoZoneAction) => void;
+  // Références multiples (ticket « PHOTO STUDIO MULTI-RÉFÉRENCES ») : UNE liste ordonnée, imports
+  // et produits catalogue mêlés. `zoneTarget` désigne la référence dont on trace la zone — `null`
+  // quand c'est la zone globale qui est en cours de tracé.
+  references: PhotoReferenceItem[];
+  onAddUploadReference: (file: File | undefined) => void;
+  onRemoveReference: (key: string) => void;
+  onSetReferenceZone: (key: string, zone: PhotoZone | null) => void;
+  /** Vue « produits catalogue » de la liste, pour cocher/décocher dans le sélecteur. */
+  selectedProducts: PhotoProductChoice[];
+  onToggleProduct: (choice: PhotoProductChoice) => void;
+}) {
+  const [zoneDrawing, setZoneDrawing] = useState(false);
+  // Référence dont on trace/édite la zone. `null` = la zone GLOBALE (comportement historique).
+  const [zoneTarget, setZoneTarget] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const handleDrop = (event: DragEvent<HTMLLabelElement>) => { event.preventDefault(); onSelectFile(event.dataTransfer.files[0]); };
+  const activeProposal = proposals.find((item) => item.id === activeProposalId) ?? null;
+  const activeIndex = activeProposal ? proposals.findIndex((item) => item.id === activeProposalId) : -1;
+  const activeImage = activeImageFor(photo, proposals, activeProposalId);
+  // La demande est obligatoire SAUF si un produit est fourni (voir use-photo-redesign.ts, même
+  // règle que le service côté serveur) : cocher une action OU choisir un produit suffit — écrire
+  // un prompt n'est jamais nécessaire.
+  const hasProduct = references.length > 0;
+  const canGenerate = Boolean(activeImage) && (composedPrompt.trim().length > 0 || hasProduct) && status !== "generating";
+  const isGenerating = status === "generating";
+
+  if (!photo) {
+    return <>
+      {/* Produits déjà choisis avant même la photo (ticket « PARCOURS VENDEUR ») : un vendeur qui
+         arrive depuis sa fiche produit doit VOIR que son produit l'a suivi, sinon la sélection est
+         invisible et il la refait. Il ne manque plus que la pièce du client. */}
+      {/* Style déjà choisi avant la photo (ticket « PARCOURS DESIGNER ») : les pastilles de style
+         vivent dans le panneau de pilotage, qui n'apparaît qu'une fois la photo posée — sans cette
+         ligne, un designer arrivé depuis une direction artistique ne voyait AUCUNE trace de son
+         choix et le refaisait. */}
+      {inspiration && <p className="photo-product-note" data-testid="preselected-style">Style choisi : <strong>{inspiration}</strong>. Ajoutez la photo de l&apos;espace pour l&apos;appliquer.</p>}
+      {references.length > 0 && <div className="photo-selection" data-testid="preselected-products">
+        <p className="photo-block-title">Vos produits ({references.length}/{MAX_PHOTO_REFERENCES})</p>
+        <ul className="photo-selection-list">
+          {references.map((reference) => (
+            <li key={reference.key} className="photo-selection-item">
+              <strong>{reference.name}</strong>
+              <small>{REFERENCE_ORIGIN_LABELS[reference.origin]}</small>
+            </li>
+          ))}
+        </ul>
+        <p className="photo-product-note">Il ne manque que la photo de la pièce du client.</p>
+      </div>}
+      <label className="upload-zone photo-upload-zone" htmlFor="photo-file" onDragOver={(event) => event.preventDefault()} onDrop={handleDrop}>
+        <div><span className="upload-icon">↑</span><h3>Déposez votre photo ici</h3><p>Glissez-déposez ou cliquez pour parcourir · JPG, PNG ou WebP</p></div>
+        <input id="photo-file" type="file" accept=".jpg,.jpeg,.png,.webp" hidden onChange={(event) => onSelectFile(event.target.files?.[0])} />
+      </label>
+    </>;
+  }
+
+  // Point 11 : l'écran est recomposé en DEUX colonnes — la scène (photo originale, version active,
+  // zone, édition de zone) à gauche, le panneau de pilotage (actions visuelles, catalogue,
+  // sélection, style, consigne facultative, génération) à droite. Le champ libre n'est plus
+  // qu'un élément parmi d'autres, en bas du panneau. La logique Catalogue → Photo Studio n'est pas
+  // reconstruite : seuls le placement et la hiérarchie changent.
+  // Les deux colonnes (scène collante + panneau de pilotage) vivent dans leur PROPRE grille, et
+  // l'historique en dessous : la scène en `position: sticky` restait sinon épinglée en haut de la
+  // fenêtre pendant que l'historique remontait sous elle — les vignettes passaient littéralement
+  // derrière la photo (chevauchement visible au défilement).
+  return <div className="photo-studio-body photo-studio-split">
+    <div className="photo-studio-columns">
+    <div className="photo-stage">
+    <div className="photo-toolbar">
+      <button type="button" className="button button-secondary button-quiet" disabled={!canUndo} onClick={onUndo}>↩ Annuler</button>
+      {activeImage && <a className="button button-secondary button-quiet" href={activeImage} download={downloadFileNameFor(activeImage, activeProposal ? `real3drender-version-${activeIndex + 1}` : "real3drender-original")}>⬇ Télécharger</a>}
+      {/* Une seule entrée en haut : tracer. Une fois la zone posée, tout se pilote depuis son
+         propre bandeau (Agrandir / Réduire / Redessiner / Supprimer), au plus près du rectangle. */}
+      <button type="button" className={`button button-secondary button-quiet${zoneDrawing && zoneTarget === null ? " is-active" : ""}`} disabled={isGenerating} onClick={() => { if (zone) onZoneChange(null); setZoneTarget(null); setZoneDrawing((current) => !(current && zoneTarget === null)); }}>▢ {zone ? "Redessiner la zone" : "Sélectionner une zone"}</button>
+      <label className="button button-secondary button-quiet photo-product-upload" data-testid="add-reference">↑ Ajouter une photo de référence<input type="file" accept=".jpg,.jpeg,.png,.webp" hidden disabled={isGenerating || references.length >= MAX_PHOTO_REFERENCES} onChange={(event) => { onAddUploadReference(event.target.files?.[0]); event.target.value = ""; }} /></label>
+    </div>
+
+    {zoneDrawing && zoneTarget !== null && <p className="photo-product-note" role="status">Tracez sur la photo la zone de destination de « {references.find((item) => item.key === zoneTarget)?.name} ». Les autres références gardent la leur.</p>}
+
+    <div className="photo-compare">
+      <div className="photo-compare-pane">
+        <p className="eyebrow">Original</p>
+        <Image src={photo} alt="Photo originale de la pièce" width={960} height={640} unoptimized className="photo-compare-image" />
+      </div>
+      <div className="photo-compare-pane">
+        <p className="eyebrow">{activeProposal ? `Version ${activeIndex + 1}` : "Version active — photo originale"}</p>
+        {activeImage && <PhotoZoneOverlay src={activeImage} alt={activeProposal ? `Version ${activeIndex + 1} : ${activeProposal.prompt}` : "Photo originale de la pièce"} zone={zoneTarget ? references.find((item) => item.key === zoneTarget)?.zone ?? null : zone} drawing={zoneDrawing} onZoneDrawn={(drawn) => { if (zoneTarget) { if (drawn) onSetReferenceZone(zoneTarget, drawn); setZoneTarget(null); } else onZoneChange(drawn); setZoneDrawing(false); }} onZoneChange={(next) => { if (zoneTarget) onSetReferenceZone(zoneTarget, next); else onZoneChange(next); }} disabled={isGenerating} />}
+      </div>
+    </div>
+
+    {/* Bandeau d'édition de la zone (point 2). Les trois actions sont écrites en toutes lettres —
+       aucune ne dépend d'un drag précis, ce qui les rend utilisables au doigt comme au curseur. */}
+    {zone && <div className="photo-zone-toolbar">
+      <div className="photo-zone-summary">
+        <span className="photo-zone-badge">Zone sélectionnée : {describePhotoZonePosition(zone)}</span>
+        <span className="photo-zone-size">{describeZoneSize(zone)}</span>
+      </div>
+      <div className="photo-zone-edit">
+        <span className="photo-zone-edit-hint">{zoneDrawing ? "Tracez la nouvelle zone sur la photo" : "Glissez la zone pour la déplacer, ses poignées pour la redimensionner"}</span>
+        <div className="photo-zone-edit-actions">
+          <button type="button" className="button button-secondary button-quiet" disabled={isGenerating} onClick={() => onZoneChange(scaleZone(zone, 1.2))} aria-label="Agrandir la zone">＋ Agrandir</button>
+          <button type="button" className="button button-secondary button-quiet" disabled={isGenerating} onClick={() => onZoneChange(scaleZone(zone, 0.8))} aria-label="Réduire la zone">－ Réduire</button>
+          <button type="button" className={`button button-secondary button-quiet photo-zone-redraw${zoneDrawing ? " is-active" : ""}`} disabled={isGenerating} onClick={() => { onZoneChange(null); setZoneDrawing(true); }}>✎ Redessiner</button>
+          <button type="button" className="button button-secondary button-quiet photo-zone-delete" disabled={isGenerating} onClick={() => { onZoneChange(null); setZoneDrawing(false); }}>🗑 Supprimer la zone</button>
+        </div>
+      </div>
+      <div className="catalog-filters">
+        {(Object.keys(PHOTO_ZONE_ACTION_LABELS) as PhotoZoneAction[]).map((action) => <button key={action} type="button" className={`catalog-filter${zoneAction === action ? " is-active" : ""}`} onClick={() => onZoneActionChange(action)}>{PHOTO_ZONE_ACTION_LABELS[action]}</button>)}
+      </div>
+    </div>}
+    </div>
+
+    <div className="photo-controls">
+      {/* Étape "CONSOLIDATION PRODUIT", point 9 : de grandes actions visuelles remplacent le
+         textarea comme point d'entrée. Cocher une action suffit à générer — aucun texte requis. */}
+      <div className="photo-actions-block">
+        <p className="photo-block-title">Que voulez-vous modifier ?</p>
+        <div className="photo-action-grid">
+          {PHOTO_STUDIO_ACTIONS.map((action) => (
+            <button key={action.id} type="button" className={`photo-action${actionIds.includes(action.id) ? " is-active" : ""}`} disabled={isGenerating} onClick={() => onToggleAction(action.id)}>
+              <span className="photo-action-icon" aria-hidden="true">{action.icon}</span>
+              <strong>{action.label}</strong>
+              <small>{action.hint}</small>
+            </button>
+          ))}
+          <button type="button" className={`photo-action photo-action-catalog${selectedProducts.length > 0 ? " is-active" : ""}`} disabled={isGenerating} onClick={() => setPickerOpen((open) => !open)}>
+            <span className="photo-action-icon" aria-hidden="true">▧</span>
+            <strong>Ajouter depuis le catalogue</strong>
+            <small>{selectedProducts.length > 0 ? `${selectedProducts.length} produit${selectedProducts.length > 1 ? "s" : ""} sélectionné${selectedProducts.length > 1 ? "s" : ""}` : "Collection Real3DRender ou mes produits"}</small>
+          </button>
+        </div>
+      </div>
+
+      {pickerOpen && <CatalogPickerPanel selected={selectedProducts} onToggle={onToggleProduct} onClose={() => setPickerOpen(false)} />}
+
+      {/* Mes références (ticket « PHOTO STUDIO MULTI-RÉFÉRENCES ») : UNE liste ordonnée, imports et
+         produits catalogue mêlés. Chaque ligne montre sa miniature, son nom, son ORIGINE réelle,
+         son bouton de retrait et sa propre zone — visible en permanence, pas seulement quand le
+         sélecteur est ouvert. */}
+      {references.length > 0 && <div className="photo-selection" data-testid="reference-list">
+        <p className="photo-block-title">Mes références ({references.length}/{MAX_PHOTO_REFERENCES})</p>
+        <div className="photo-selection-list">
+          {references.map((reference, index) => (
+            <div key={reference.key} className="photo-selection-item" data-reference={reference.key}>
+              {reference.thumbnail || reference.image
+                ? <Image src={(reference.thumbnail ?? reference.image) as string} alt="" width={56} height={56} unoptimized className="photo-selection-thumb" />
+                : <span className="photo-selection-thumb" aria-hidden="true" />}
+              <div className="photo-selection-body">
+                <strong>{index + 1}. {reference.name}</strong>
+                <small>{REFERENCE_ORIGIN_LABELS[reference.origin]}{reference.category ? ` · ${reference.category}` : ""}</small>
+                <span className="photo-reference-zone">
+                  {reference.zone
+                    ? <>Zone : {describePhotoZonePosition(reference.zone)} · {describeZoneSize(reference.zone)}</>
+                    : <>Placement automatique</>}
+                </span>
+                <span className="photo-reference-actions">
+                  <button type="button" className="button button-secondary button-quiet" data-action="zone" disabled={isGenerating} onClick={() => { onSetReferenceZone(reference.key, null); setZoneTarget(reference.key); setZoneDrawing(true); }}>
+                    {reference.zone ? "Redessiner sa zone" : "Définir sa zone"}
+                  </button>
+                  {reference.zone && <button type="button" className="button button-secondary button-quiet" data-action="clear-zone" disabled={isGenerating} onClick={() => { onSetReferenceZone(reference.key, null); if (zoneTarget === reference.key) { setZoneTarget(null); setZoneDrawing(false); } }}>Retirer sa zone</button>}
+                </span>
+              </div>
+              <button type="button" className="photo-selection-remove" data-action="remove" aria-label={`Retirer ${reference.name}`} onClick={() => { onRemoveReference(reference.key); if (zoneTarget === reference.key) { setZoneTarget(null); setZoneDrawing(false); } }}>✕</button>
+            </div>
+          ))}
+        </div>
+        <p className="page-description photo-note">Les images réelles de ces références sont envoyées au fournisseur : forme, couleur, matière et proportions sont préservées au maximum. Une référence sans zone est placée automatiquement, à un emplacement cohérent avec sa nature.</p>
+      </div>}
+
+      <div className="photo-actions-block">
+        <p className="photo-block-title">Style (facultatif)</p>
+        <div className="catalog-filters">
+          {PHOTO_INSPIRATIONS.map((label) => <button key={label} type="button" className={`catalog-filter${inspiration === label ? " is-active" : ""}`} onClick={() => onInspirationChange(inspiration === label ? null : label)}>{label}</button>)}
+        </div>
+      </div>
+
+      <div className="field"><label htmlFor="photo-prompt">Décrivez éventuellement votre demande… (facultatif)</label>
+        <textarea id="photo-prompt" rows={2} placeholder={zone ? "ex. parquet chêne clair à lames larges" : "ex. bois naturel, travertin, lumière indirecte"} value={prompt} onChange={(event) => onPromptChange(event.target.value)} />
+      </div>
+
+      {error && <p className="upload-error">{error}</p>}
+      {/* Coût AVANT le clic (ticket « CRÉDITS ») — même bloc que le Render Studio et le panneau
+         vidéo : un seul endroit décide de ce qui est écrit, et c'est le serveur qui décide du
+         montant. */}
+      <CreditCost capability="photo-redesign" refreshKey={status} />
+      <button type="button" className="button button-primary button-lg" disabled={!canGenerate} onClick={onGenerate}>{selectedProducts.length > 0 && status === "idle" ? "Générer avec cette sélection" : STATUS_LABEL[status]}</button>
+      {/* Le fournisseur d'image ne renvoie AUCUN avancement pendant la génération : on montre donc
+         ce qui est vrai — le temps écoulé et les étapes réelles du traitement — jamais un
+         pourcentage inventé (ticket « PROGRESSION RÉELLE »). */}
+      {isGenerating && <OperationProgress label="Génération de votre version" steps={PIPELINE_STEPS.photoRedesign} note="Comptez de quelques secondes à deux minutes. Laissez cette page ouverte : la nouvelle version s'affichera ici." compact />}
+      {composedPrompt.trim().length > 0 && <p className="photo-composed">Demande envoyée : <em>{composedPrompt}</em></p>}
+      <p className="page-description photo-note">La géométrie, la perspective, les ouvertures visibles et le cadrage de la photo originale sont toujours préservés. {zone ? "La zone sélectionnée ci-dessus est modifiée en priorité ; le reste de l'image est préservé autant que possible (aucun masque pixel garanti, approximation)." : "Seuls le mobilier, la décoration, les couleurs, les matériaux visibles, l'éclairage et l'ambiance sont transformés."}</p>
+    </div>
+    </div>
+
+    {proposals.length > 0 && <div className="photo-history">
+      <p className="eyebrow">Historique des versions</p>
+      <div className="photo-history-grid">
+        <button type="button" className={`photo-history-item${activeProposalId === null ? " is-active" : ""}`} onClick={() => onSelectProposal(null)}>
+          <Image src={photo} alt="Photo originale" width={160} height={120} unoptimized className="photo-history-thumb" />
+          <span className="photo-history-prompt">Original</span>
+        </button>
+        {proposals.map((proposal, index) => <button key={proposal.id} type="button" className={`photo-history-item${proposal.id === activeProposalId ? " is-active" : ""}`} onClick={() => onSelectProposal(proposal.id)}>
+          <Image src={proposal.image} alt={proposal.prompt} width={160} height={120} unoptimized className="photo-history-thumb" />
+          <span className="photo-history-prompt">Version {index + 1}{proposal.zone ? " (zone)" : ""}{proposal.product ? " (produit importé)" : ""} — {proposal.prompt || "sans consigne"}</span>
+          {/* Étape point 15 : ce qui a réellement servi à produire cette version — noms des
+             produits catalogue utilisés, jamais reconstitués après coup. */}
+          {/* Ce qui a RÉELLEMENT servi à produire cette version : ordre, identité, origine et zone
+             de chaque référence — relus des métadonnées persistées, jamais reconstitués après
+             coup. Aucune image n'y est stockée (voir photo-redesign-handler.ts). */}
+          {proposal.products && proposal.products.length > 0 && <span className="photo-history-products">{proposal.products.map((item, position) => `${position + 1}. ${item.name} (${REFERENCE_ORIGIN_LABELS[item.source]}${item.zone ? ", zone" : ""})`).join(" · ")}</span>}
+          <span className="photo-history-date">{formatProposalDate(proposal.createdAt)}</span>
+        </button>)}
+      </div>
+    </div>}
+  </div>;
+}

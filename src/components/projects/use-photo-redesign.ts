@@ -1,0 +1,276 @@
+import { newRequestId } from "@/lib/credits/request-id";
+import { useCallback, useMemo, useRef, useState } from "react";
+import type { PhotoRedesignProposal } from "@/lib/projects/project-types";
+import { messageForPhotoRedesignResponse } from "@/lib/photo-redesign/photo-redesign-messages";
+import { activeImageFor, previousVersionId } from "@/lib/photo-redesign/photo-redesign-history";
+import { composePhotoPrompt } from "@/lib/photo-redesign/photo-redesign-actions";
+import { type PhotoProductSource } from "@/lib/photo-redesign/photo-product-selection";
+import { MAX_PHOTO_REFERENCES, type PhotoReferenceOrigin } from "@/lib/photo-redesign/photo-references";
+import type { PhotoZone, PhotoZoneAction } from "@/lib/photo-redesign/photo-zone";
+import { createInFlightGuard, type InFlightGuard } from "@/components/projects/use-plan-analysis";
+
+// activeImageFor/previousVersionId (logique d'historique de versions, étape "Photo Studio V1"),
+// downloadFileNameFor (nom de fichier) et composePhotoPrompt (composition de la demande depuis les
+// actions cochées) vivent dans src/lib, PAS ici : ce module-ci importe `@/lib/...` en valeur
+// (messageForPhotoRedesignResponse, createInFlightGuard), ce qu'un test Node nu ne peut pas
+// résoudre (alias `@/`, propre à Next.js) — contrairement à ces modules-là, qui n'ont que des
+// imports relatifs et restent testables directement.
+
+const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_PROMPT_LENGTH = 600;
+
+export type PhotoRedesignStatus = "idle" | "generating" | "done" | "failed";
+
+/** Un produit CHOISI dans le sélecteur catalogue (étape "CONSOLIDATION PRODUIT", point 11). Seuls
+ *  `source` et `id` partent au serveur : `name`/`category`/`thumbnail` ne servent qu'à afficher la
+ *  sélection — c'est le serveur qui relit l'image réelle du produit (photo-product-resolver.ts). */
+export interface PhotoProductChoice { source: PhotoProductSource; id: string; name: string; category?: string; thumbnail?: string }
+
+export interface UsePhotoRedesignOptions {
+  // Photo/historique déjà sauvegardés pour ce projet (rechargement de /projets/[id]) : seed l'état
+  // initial du hook directement, sans appel réseau — même principe que usePlanAnalysis({initialPlan}).
+  initialPhoto?: string | null;
+  initialProposals?: PhotoRedesignProposal[];
+  /** Style pré-sélectionné (étape "CONSOLIDATION PRODUIT", point 35) : une inspiration choisie
+   *  depuis /inspirations arrive ici par l'URL — l'utilisateur trouve la case déjà cochée plutôt
+   *  que de devoir retrouver le style à la main. Reste entièrement modifiable ensuite. */
+  initialInspiration?: string | null;
+  /** Produits DÉJÀ sélectionnés à l'ouverture (ticket « PARCOURS VENDEUR ») : un vendeur qui clique
+   *  « Mettre en situation » depuis sa fiche produit arrive avec ce produit choisi, plutôt que de
+   *  devoir le retrouver dans le sélecteur. Ce sont les mêmes entrées que celles produites par
+   *  toggleProduct — jamais un second mécanisme de sélection. */
+  initialProducts?: PhotoProductChoice[];
+}
+
+export interface PhotoRedesignApi {
+  photo: string | null;
+  proposals: PhotoRedesignProposal[];
+  activeProposalId: string | null;
+  // Image actuellement affichée/comparée ET base envoyée à la PROCHAINE génération (voir
+  // activeImageFor) — jamais recalculée séparément par le composant d'affichage, pour ne jamais
+  // désynchroniser "ce qui est montré" de "ce qui sera transformé".
+  activeImage: string | null;
+  status: PhotoRedesignStatus;
+  error: string;
+  prompt: string;
+  setPrompt: (value: string) => void;
+  // Actions cochées + style d'inspiration (étape point 9) : ce sont eux, et non le champ libre,
+  // qui expriment la demande dans le parcours normal. `composedPrompt` est EXACTEMENT ce qui part
+  // au serveur — affiché tel quel dans l'interface, jamais une reconstruction approximative.
+  actionIds: string[];
+  toggleAction: (id: string) => void;
+  inspiration: string | null;
+  setInspiration: (value: string | null) => void;
+  composedPrompt: string;
+  selectFile: (candidate: File | undefined) => void;
+  generate: (projectId: string) => Promise<void>;
+  selectProposal: (id: string | null) => void;
+  // "Annuler" au niveau des versions (étape "Photo Studio V1") : déplace le curseur actif vers la
+  // version précédente (ou l'originale), sans jamais retirer quoi que ce soit de `proposals` —
+  // historique non destructif, voir previousVersionId.
+  undo: () => void;
+  canUndo: boolean;
+  // Sélection de zone (étape "édition ciblée par zone") : `zone` reste `null` tant que l'utilisateur
+  // n'a rien tracé — generate() n'inclut alors AUCUNE zone dans la requête (comportement historique
+  // "toute l'image", inchangé). `zoneAction` par défaut "change" (Changer), modifiable via la
+  // toolbar avant de générer. Effacée automatiquement après une génération réussie : une sélection
+  // de zone est une action ponctuelle, jamais persistante d'une génération à l'autre.
+  zone: PhotoZone | null;
+  zoneAction: PhotoZoneAction;
+  setZone: (zone: PhotoZone | null) => void;
+  setZoneAction: (action: PhotoZoneAction) => void;
+  // Références (ticket « PHOTO STUDIO MULTI-RÉFÉRENCES ») : UNE seule liste ordonnée pour les
+  // photos importées ET les produits des deux bibliothèques, plafonnée à MAX_PHOTO_REFERENCES.
+  // Chaque entrée porte sa propre zone, indépendante des autres et de la zone globale.
+  // Les références sont conservées d'une génération à l'autre (contrairement à la zone globale) :
+  // on compose souvent plusieurs variantes autour de la même sélection.
+  references: PhotoReferenceItem[];
+  addUploadReference: (candidate: File | undefined) => void;
+  removeReference: (key: string) => void;
+  setReferenceZone: (key: string, zone: PhotoZone | null) => void;
+  clearReferences: () => void;
+  /** Vue « produits catalogue » de la liste, pour le sélecteur (cases cochées). Dérivée, jamais un
+   *  second état : cocher/décocher passe toujours par la liste unique. */
+  selectedProducts: PhotoProductChoice[];
+  toggleProduct: (choice: PhotoProductChoice) => void;
+  removeProduct: (source: PhotoProductSource, id: string) => void;
+}
+
+/** Une référence telle que l'interface la manipule. `image` n'est renseignée que pour un import
+ *  (la seule origine dont le contenu voyage dans la requête) ; un produit catalogue n'a qu'une
+ *  miniature d'AFFICHAGE et son identifiant — son image réelle est lue côté serveur. */
+export interface PhotoReferenceItem {
+  key: string;
+  origin: PhotoReferenceOrigin;
+  id?: string;
+  image?: string;
+  thumbnail?: string;
+  name: string;
+  category?: string;
+  zone: PhotoZone | null;
+}
+
+// Logique partagée par le parcours de création (NewProjectForm, PHOTO) et le studio d'un projet
+// photo déjà sauvegardé (PhotoStudio) : un seul endroit pour la validation client, l'appel à
+// /api/projects/[id]/photo-redesign et la traduction des erreurs métier — même principe que
+// usePlanAnalysis pour le parcours PLAN. `photo` reste le SEUL point d'entrée de l'image
+// originale (fixée par selectFile ou initialPhoto, jamais réassignée ensuite qu'à cette même
+// valeur confirmée par le serveur) — mais la base envoyée à CHAQUE génération est `activeImage`
+// (étape "Photo Studio V1" : édition progressive/non destructive "Original → Version 1 →
+// Version 2...", voir activeImageFor/undo). `photo` reste dans tous les cas la seule référence
+// affichée dans le volet "Original" du comparateur.
+export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRedesignApi {
+  const [photo, setPhoto] = useState<string | null>(options.initialPhoto ?? null);
+  const [proposals, setProposals] = useState<PhotoRedesignProposal[]>(options.initialProposals ?? []);
+  const [activeProposalId, setActiveProposalId] = useState<string | null>(options.initialProposals && options.initialProposals.length > 0 ? options.initialProposals[options.initialProposals.length - 1].id : null);
+  const [status, setStatus] = useState<PhotoRedesignStatus>("idle");
+  const [error, setError] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [actionIds, setActionIds] = useState<string[]>([]);
+  const [inspiration, setInspiration] = useState<string | null>(options.initialInspiration ?? null);
+  const [zone, setZone] = useState<PhotoZone | null>(null);
+  const [zoneAction, setZoneAction] = useState<PhotoZoneAction>("change");
+  const [references, setReferences] = useState<PhotoReferenceItem[]>(() =>
+    (options.initialProducts ?? []).slice(0, MAX_PHOTO_REFERENCES).map((choice) => ({ key: `${choice.source}:${choice.id}`, origin: choice.source, id: choice.id, name: choice.name, category: choice.category, thumbnail: choice.thumbnail, zone: null })));
+  const guard = useRef<InFlightGuard>(createInFlightGuard());
+
+  const composedPrompt = useMemo(() => composePhotoPrompt(actionIds, inspiration, prompt), [actionIds, inspiration, prompt]);
+
+  const toggleAction = useCallback((id: string) => {
+    setActionIds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  }, []);
+
+  const toggleProduct = useCallback((choice: PhotoProductChoice) => {
+    setReferences((current) => {
+      const existing = current.findIndex((item) => item.origin === choice.source && item.id === choice.id);
+      if (existing >= 0) return current.filter((_, index) => index !== existing);
+      // Plafond appliqué ici ET côté serveur (voir isValidPhotoRedesignInput) : l'interface ne
+      // laisse jamais composer une sélection que le serveur refuserait ensuite.
+      if (current.length >= MAX_PHOTO_REFERENCES) return current;
+      return [...current, { key: `${choice.source}:${choice.id}`, origin: choice.source, id: choice.id, name: choice.name, category: choice.category, thumbnail: choice.thumbnail, zone: null }];
+    });
+  }, []);
+
+  const removeProduct = useCallback((source: PhotoProductSource, id: string) => {
+    setReferences((current) => current.filter((item) => !(item.origin === source && item.id === id)));
+  }, []);
+
+  const removeReference = useCallback((key: string) => { setReferences((current) => current.filter((item) => item.key !== key)); }, []);
+  const setReferenceZone = useCallback((key: string, zone: PhotoZone | null) => {
+    setReferences((current) => current.map((item) => (item.key === key ? { ...item, zone } : item)));
+  }, []);
+  const clearReferences = useCallback(() => setReferences([]), []);
+
+  // Vue dérivée pour le sélecteur de catalogue : jamais un second état à tenir synchronisé.
+  const selectedProducts = useMemo<PhotoProductChoice[]>(
+    () => references.filter((item) => item.origin !== "upload").map((item) => ({ source: item.origin as PhotoProductSource, id: item.id as string, name: item.name, category: item.category, thumbnail: item.thumbnail })),
+    [references],
+  );
+
+  /** Ajoute une PHOTO DE RÉFÉRENCE importée à la liste. Plusieurs sont possibles (ticket
+   *  « PHOTO STUDIO MULTI-RÉFÉRENCES ») — chacune est une entrée distincte, avec son nom de fichier
+   *  et sa zone éventuelle. Le contenu de l'image ne vit que dans la requête : il n'est jamais
+   *  enregistré dans l'historique (voir photo-redesign-handler.ts). */
+  const addUploadReference = useCallback((candidate: File | undefined) => {
+    if (!candidate) return;
+    if (!ACCEPTED_TYPES.includes(candidate.type) || candidate.size === 0 || candidate.size > MAX_BYTES) {
+      setError("Choisissez un JPG, PNG ou WebP de moins de 20 MB pour la référence.");
+      setStatus("failed");
+      return;
+    }
+    setError("");
+    const reader = new FileReader();
+    reader.onload = () => {
+      const image = String(reader.result);
+      setReferences((current) => {
+        if (current.length >= MAX_PHOTO_REFERENCES) {
+          setError(`Maximum ${MAX_PHOTO_REFERENCES} références. Retirez-en une avant d'en ajouter une autre.`);
+          return current;
+        }
+        return [...current, { key: `upload:${crypto.randomUUID()}`, origin: "upload", image, name: candidate.name || "Photo de référence", zone: null }];
+      });
+    };
+    reader.readAsDataURL(candidate);
+  }, []);
+
+  const selectFile = useCallback((candidate: File | undefined) => {
+    if (!candidate) return;
+    if (!ACCEPTED_TYPES.includes(candidate.type) || candidate.size === 0 || candidate.size > MAX_BYTES) {
+      setError("Choisissez un JPG, PNG ou WebP de moins de 20 MB.");
+      setStatus("failed");
+      return;
+    }
+    setError("");
+    setStatus("idle");
+    const reader = new FileReader();
+    reader.onload = () => setPhoto(String(reader.result));
+    reader.readAsDataURL(candidate);
+  }, []);
+
+  const activeImage = activeImageFor(photo, proposals, activeProposalId);
+
+  const generate = useCallback(async (projectId: string) => {
+    const trimmedPrompt = composedPrompt.trim();
+    // La base envoyée pour CETTE génération est l'image ACTIVE (une version déjà générée si
+    // l'utilisateur en a sélectionné une, sinon l'originale) : c'est ce qui rend l'édition
+    // progressive possible ("Original → Version 1 → Version 2..."), tout en restant non
+    // destructive — `photo` (l'originale) n'est, lui, jamais réassigné qu'avec la valeur que le
+    // serveur confirme comme originale (voir plus bas), quelle que soit l'image envoyée ici.
+    const baseImage = activeImageFor(photo, proposals, activeProposalId);
+    // La demande est obligatoire SAUF si au moins un produit est fourni (étape "Produit → Pièce" :
+    // "consigne facultative", le produit + la zone éventuelle suffisent à exprimer l'intention) —
+    // même règle que le service côté serveur (voir isValidPhotoRedesignInput).
+    const hasProduct = references.length > 0;
+    if (!baseImage || (trimmedPrompt.length === 0 && !hasProduct) || trimmedPrompt.length > MAX_PROMPT_LENGTH || !guard.current.tryEnter()) return;
+    setStatus("generating");
+    setError("");
+    try {
+      const response = await fetch(`/api/projects/${projectId}/photo-redesign`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          // Clé du clic (ticket « CRÉDITS ») : un rejeu technique ne peut pas débiter deux fois.
+          requestId: newRequestId(),
+          photo: baseImage, prompt: trimmedPrompt, basedOnVersionId: activeProposalId,
+          ...(zone ? { zone, zoneAction } : {}),
+          // UNE liste, dans l'ordre affiché : imports et produits catalogue mêlés, chacun avec sa
+          // zone propre s'il en a une. Un import transporte son image ; un produit catalogue n'a
+          // qu'un identifiant, son image réelle étant relue côté serveur.
+          ...(references.length > 0 ? { references: references.map((item) => item.origin === "upload"
+            ? { origin: "upload", image: item.image, name: item.name, ...(item.zone ? { zone: item.zone } : {}) }
+            : { origin: item.origin, id: item.id, ...(item.zone ? { zone: item.zone } : {}) }) } : {}),
+        }),
+      });
+      const payload = await response.json().catch(() => ({})) as { proposal?: PhotoRedesignProposal; photo?: string; code?: string };
+      if (!response.ok || !payload.proposal) throw new Error(messageForPhotoRedesignResponse(response.status, payload.code));
+      const proposal = payload.proposal;
+      setProposals((current) => [...current, proposal]);
+      setActiveProposalId(proposal.id);
+      if (payload.photo) setPhoto(payload.photo);
+      setZone(null);
+      setStatus("done");
+    } catch (redesignError) {
+      setError(redesignError instanceof Error ? redesignError.message : "Le redesign a échoué.");
+      setStatus("failed");
+    } finally {
+      guard.current.exit();
+    }
+  }, [photo, proposals, activeProposalId, composedPrompt, zone, zoneAction, references]);
+
+  const selectProposal = useCallback((id: string | null) => setActiveProposalId(id), []);
+
+  const undo = useCallback(() => {
+    const target = previousVersionId(proposals, activeProposalId);
+    if (target === undefined) return;
+    setActiveProposalId(target);
+  }, [proposals, activeProposalId]);
+
+  return {
+    photo, proposals, activeProposalId, activeImage, status, error, prompt, setPrompt,
+    actionIds, toggleAction, inspiration, setInspiration, composedPrompt,
+    selectFile, generate, selectProposal, undo, canUndo: activeProposalId !== null,
+    zone, zoneAction, setZone, setZoneAction,
+    references, addUploadReference, removeReference, setReferenceZone, clearReferences,
+    selectedProducts, toggleProduct, removeProduct,
+  };
+}

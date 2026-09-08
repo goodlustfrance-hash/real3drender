@@ -1,0 +1,213 @@
+import type { ExteriorDimensions, ExteriorKind, ExteriorObject, SeasonPreset } from "./types";
+
+// Catalogue des natures d'extérieur (étape "AUTHORING 3D + BIBLIOTHÈQUE PRO", point 2). Une seule
+// table décrit, pour chaque nature : son libellé, son gabarit par défaut et ses bornes RÉELLES.
+// Ces bornes sont appliquées à la validation (voir validateExteriorObject dans scene-edits.ts) et
+// affichées dans l'inspecteur — jamais un curseur qui laisserait saisir une piscine de 400 m de
+// profondeur puis planterait la géométrie.
+//
+// Rendu : toutes ces natures sont dessinées PROCÉDURALEMENT (boîtes, cylindres, sphères — voir
+// ExteriorMesh.tsx), à une exception près : "outdoor-furniture", qui référence un asset réel du
+// catalogue mobilier via `assetId`. Aucune de ces natures ne prétend donc être un modèle 3D
+// détaillé : un arbre est un tronc + une couronne, pas un GLTF photoréaliste qui n'existe pas.
+
+export interface ExteriorKindDefinition {
+  kind: ExteriorKind;
+  label: string;
+  /** Regroupement affiché dans le panneau Extérieur. */
+  group: "Terrain" | "Toiture" | "Eau" | "Végétation" | "Mobilier" | "Jardin";
+  defaultDimensions: ExteriorDimensions;
+  limits: { width: [number, number]; depth: [number, number]; height: [number, number] };
+  /** Matériau proposé par défaut (identifiant du catalogue matériaux réel, voir material-catalog.ts).
+   *  `null` quand la nature a sa propre couleur procédurale (végétation) et qu'aucun matériau du
+   *  catalogue n'aurait de sens. */
+  defaultMaterialId: string | null;
+  /** Libellé de la 3e dimension : « Hauteur » partout, sauf la piscine où c'est une PROFONDEUR
+   *  (creusée sous le niveau du sol) — l'inspecteur doit dire lequel des deux il édite. */
+  heightLabel: "Hauteur" | "Profondeur";
+  description: string;
+}
+
+export const EXTERIOR_KINDS: ExteriorKindDefinition[] = [
+  {
+    kind: "ground", label: "Terrain", group: "Terrain",
+    defaultDimensions: { width: 20, depth: 20, height: 0.1 },
+    limits: { width: [1, 200], depth: [1, 200], height: [0.02, 2] },
+    defaultMaterialId: null, heightLabel: "Hauteur",
+    description: "Une parcelle plane sous le bâtiment. Volontairement plate : aucun relief ni courbe de niveau n'est modélisé.",
+  },
+  {
+    kind: "terrace", label: "Dalle / terrasse", group: "Terrain",
+    defaultDimensions: { width: 5, depth: 3, height: 0.15 },
+    limits: { width: [0.5, 60], depth: [0.5, 60], height: [0.03, 1.5] },
+    defaultMaterialId: "wood-oak-natural", heightLabel: "Hauteur",
+    description: "Une dalle rectangulaire posée sur le terrain — terrasse bois, béton ou carrelage selon le matériau choisi.",
+  },
+  {
+    kind: "railing", label: "Garde-corps", group: "Toiture",
+    defaultDimensions: { width: 4, depth: 0.06, height: 1.1 },
+    limits: { width: [0.5, 40], depth: [0.03, 0.4], height: [0.5, 2] },
+    defaultMaterialId: "glass-clear", heightLabel: "Hauteur",
+    description: "Panneau de garde-corps, à poser en bord de terrasse ou de toiture. Volume plein : un panneau vitré ou plein selon le matériau, jamais une balustrade à barreaux modélisée barreau par barreau.",
+  },
+  {
+    kind: "pool", label: "Piscine", group: "Eau",
+    defaultDimensions: { width: 8, depth: 4, height: 1.5 },
+    limits: { width: [1, 40], depth: [1, 40], height: [0.4, 4] },
+    defaultMaterialId: "tile-ceramic-grey", heightLabel: "Profondeur",
+    description: "Bassin rectangulaire creusé sous le niveau du sol, avec une surface d'eau distincte du matériau de bassin.",
+  },
+  {
+    kind: "tree", label: "Arbre", group: "Végétation",
+    defaultDimensions: { width: 4, depth: 4, height: 6 },
+    limits: { width: [0.5, 20], depth: [0.5, 20], height: [1, 30] },
+    defaultMaterialId: null, heightLabel: "Hauteur",
+    description: "Tronc et couronne, dessinés procéduralement. Représentation de volume — jamais un arbre photoréaliste feuille par feuille.",
+  },
+  {
+    kind: "shrub", label: "Arbuste", group: "Végétation",
+    defaultDimensions: { width: 1.2, depth: 1.2, height: 1 },
+    limits: { width: [0.2, 8], depth: [0.2, 8], height: [0.2, 6] },
+    defaultMaterialId: null, heightLabel: "Hauteur",
+    description: "Massif arrondi bas, pour habiller un pied de mur ou border une allée.",
+  },
+  {
+    kind: "plant", label: "Plante", group: "Végétation",
+    defaultDimensions: { width: 0.6, depth: 0.6, height: 0.9 },
+    limits: { width: [0.1, 4], depth: [0.1, 4], height: [0.1, 4] },
+    defaultMaterialId: null, heightLabel: "Hauteur",
+    description: "Plante en pot, à poser sur une terrasse ou de part et d'autre d'une entrée.",
+  },
+  {
+    kind: "outdoor-furniture", label: "Mobilier extérieur", group: "Mobilier",
+    defaultDimensions: { width: 1.6, depth: 0.8, height: 0.75 },
+    limits: { width: [0.2, 12], depth: [0.2, 12], height: [0.1, 4] },
+    defaultMaterialId: "outdoor-deck-wood", heightLabel: "Hauteur",
+    description: "Table, banc ou transat d'extérieur. Peut porter un modèle réel du catalogue mobilier lorsqu'un asset est choisi.",
+  },
+
+  // Natures ajoutées à l'étape "PASSE CIBLÉE STUDIO 3D" (point 2) : haies, rochers, pots,
+  // pergolas et allées. Même mécanique que les précédentes — un volume paramétrique validé, jamais
+  // un GLTF inexistant : une haie est un prisme végétal, pas un buisson feuille par feuille.
+  // --- Ajouts de l'étape "FINAL PRODUCT PASS" (point 15) ---------------------------------------
+  {
+    kind: "palm", label: "Palmier", group: "Végétation",
+    defaultDimensions: { width: 5, depth: 5, height: 7 },
+    limits: { width: [1, 16], depth: [1, 16], height: [2, 25] },
+    defaultMaterialId: null, heightLabel: "Hauteur",
+    description: "Stipe élancé et couronne de palmes retombantes. La silhouette qui distingue immédiatement un extérieur méditerranéen ou tropical d'un jardin tempéré.",
+  },
+  {
+    kind: "grass-tuft", label: "Graminée", group: "Végétation",
+    defaultDimensions: { width: 0.7, depth: 0.7, height: 1.1 },
+    limits: { width: [0.2, 4], depth: [0.2, 4], height: [0.2, 3] },
+    defaultMaterialId: null, heightLabel: "Hauteur",
+    description: "Touffe de graminées légère et verticale, pour ponctuer une bordure ou un massif contemporain.",
+  },
+  {
+    kind: "flower-bed", label: "Massif fleuri", group: "Végétation",
+    defaultDimensions: { width: 3, depth: 1.2, height: 0.5 },
+    limits: { width: [0.4, 30], depth: [0.3, 12], height: [0.15, 2] },
+    defaultMaterialId: null, heightLabel: "Hauteur",
+    description: "Bande plantée basse et dense, aux volumes irréguliers — la transition entre une allée et une pelouse.",
+  },
+  {
+    // Mur végétal : posé CONTRE une façade, jamais à la place. Le mur reste un mur.
+    kind: "green-wall", label: "Mur végétal", group: "Végétation",
+    defaultDimensions: { width: 4, depth: 0.35, height: 2.6 },
+    limits: { width: [0.5, 40], depth: [0.15, 1.2], height: [0.5, 12] },
+    defaultMaterialId: null, heightLabel: "Hauteur",
+    description: "Panneau de végétation dense appliqué sur une façade. Il s'ajoute DEVANT le mur : la géométrie du bâtiment, ses ouvertures et ses proportions ne sont jamais modifiées.",
+  },
+  {
+    kind: "hedge", label: "Haie", group: "Végétation",
+    defaultDimensions: { width: 4, depth: 0.6, height: 1.4 },
+    limits: { width: [0.3, 60], depth: [0.2, 4], height: [0.2, 5] },
+    defaultMaterialId: null, heightLabel: "Hauteur",
+    description: "Bande végétale continue, pour délimiter une parcelle ou border une allée. Longueur, épaisseur et hauteur réglables.",
+  },
+  {
+    kind: "pot", label: "Pot / jardinière", group: "Végétation",
+    defaultDimensions: { width: 0.5, depth: 0.5, height: 0.55 },
+    limits: { width: [0.1, 4], depth: [0.1, 4], height: [0.1, 3] },
+    defaultMaterialId: null, heightLabel: "Hauteur",
+    description: "Contenant seul (sans plante) : bac ou jardinière à poser sur une terrasse. Ajoutez une plante par-dessus si vous voulez la garnir.",
+  },
+  {
+    kind: "rock", label: "Rocher", group: "Jardin",
+    defaultDimensions: { width: 1.1, depth: 0.9, height: 0.7 },
+    limits: { width: [0.1, 10], depth: [0.1, 10], height: [0.1, 6] },
+    defaultMaterialId: "outdoor-stone", heightLabel: "Hauteur",
+    description: "Bloc minéral irrégulier, pour un massif ou une rocaille. Volume simplifié, jamais un scan de rocher.",
+  },
+  {
+    kind: "pergola", label: "Pergola", group: "Jardin",
+    defaultDimensions: { width: 4, depth: 3, height: 2.4 },
+    limits: { width: [1, 20], depth: [1, 20], height: [1.8, 5] },
+    defaultMaterialId: "outdoor-deck-wood", heightLabel: "Hauteur",
+    description: "Structure ouverte à quatre poteaux et lames de couverture — l'élément de terrasse le plus courant.",
+  },
+  {
+    kind: "path", label: "Allée", group: "Jardin",
+    defaultDimensions: { width: 8, depth: 1.2, height: 0.06 },
+    limits: { width: [0.3, 80], depth: [0.3, 20], height: [0.02, 0.5] },
+    defaultMaterialId: "outdoor-gravel", heightLabel: "Hauteur",
+    description: "Bande de circulation posée sur le terrain — gravier, dallage ou béton selon le revêtement choisi.",
+  },
+];
+
+export function findExteriorKind(kind: string): ExteriorKindDefinition | undefined {
+  return EXTERIOR_KINDS.find((definition) => definition.kind === kind);
+}
+
+/** Couleurs procédurales de la végétation : elles ne viennent PAS du catalogue matériaux (aucun
+ *  matériau « feuillage » n'y existe, et en inventer un qui ne servirait qu'ici serait une seconde
+ *  source de vérité). Elles sont volontairement sobres, jamais saturées. */
+export const VEGETATION_COLORS = { trunk: "#6b533c", foliage: "#5f7f52", shrub: "#6d8f5c", plant: "#6f9160", pot: "#a8917a" };
+
+/** Palette de végétation RÉELLEMENT appliquée au rendu : celle de la saison active si une saison
+ *  est choisie, sinon la palette neutre par défaut (VEGETATION_COLORS) — c'est-à-dire exactement
+ *  l'aspect d'avant l'introduction des saisons pour tout projet qui n'en a jamais choisi une. */
+export function vegetationPalette(season: SeasonPreset | null | undefined): typeof VEGETATION_COLORS {
+  if (!season) return VEGETATION_COLORS;
+  return { trunk: season.trunk, foliage: season.foliage, shrub: season.shrub, plant: season.plant, pot: VEGETATION_COLORS.pot };
+}
+/** Eau de piscine : une couleur unie légèrement transparente, jamais une simulation de vagues. */
+export const POOL_WATER = { color: "#4f93a8", opacity: 0.72 };
+
+export function describeExteriorProblem(object: ExteriorObject): string | null {
+  const definition = findExteriorKind(object.kind);
+  if (!definition) return "nature d'extérieur inconnue";
+  if (typeof object.entityId !== "string" || object.entityId.length === 0) return "identifiant invalide";
+  if (typeof object.name !== "string" || object.name.length === 0) return "nom invalide";
+  if (!object.position || !Number.isFinite(object.position.x) || !Number.isFinite(object.position.y)) return "position non finie";
+  if (!Number.isFinite(object.elevationZ)) return "élévation non finie";
+  if (!Number.isFinite(object.rotationZ)) return "rotation non finie";
+  const dimensions = object.dimensions;
+  if (!dimensions) return "dimensions manquantes";
+  for (const axis of ["width", "depth", "height"] as const) {
+    const value = dimensions[axis];
+    const [min, max] = definition.limits[axis];
+    if (!Number.isFinite(value)) return "dimension non finie";
+    if (value < min || value > max) return `${axis === "width" ? "largeur" : axis === "depth" ? "longueur" : definition.heightLabel.toLowerCase()} attendue entre ${min} et ${max} m`;
+  }
+  if (object.materialId !== null && (typeof object.materialId !== "string" || object.materialId.length === 0)) return "identifiant de matériau invalide";
+  if (object.assetId !== undefined && (typeof object.assetId !== "string" || object.assetId.length === 0)) return "identifiant d'asset invalide";
+  return null;
+}
+
+/** Objet extérieur par défaut d'une nature donnée, prêt à être ajouté à la scène. La position est
+ *  décidée par l'appelant (point cliqué, ou centre du plan) — jamais devinée ici. */
+export function createExteriorObject(kind: ExteriorKind, entityId: string, position: { x: number; y: number }): ExteriorObject | null {
+  const definition = findExteriorKind(kind);
+  if (!definition) return null;
+  return {
+    entityId, kind, name: definition.label,
+    position: { x: position.x, y: position.y },
+    // Une piscine est CREUSÉE : son élévation reste 0 et sa profondeur descend sous le sol (voir
+    // ExteriorMesh, qui place le bassin sous le plan de sol) — jamais un bassin posé en surélévation.
+    elevationZ: 0, rotationZ: 0,
+    dimensions: { ...definition.defaultDimensions },
+    materialId: definition.defaultMaterialId,
+  };
+}

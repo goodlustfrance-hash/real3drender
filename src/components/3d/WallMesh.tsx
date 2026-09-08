@@ -1,0 +1,49 @@
+"use client";
+import { memo, type MouseEvent as ReactMouseEvent } from "react";
+import { Html } from "@react-three/drei";
+import type { ThreeEvent } from "@react-three/fiber";
+import { planToWorldCoordinate, toMeters } from "@/lib/3d/coordinates";
+import { openingWallFillers, segmentMidpoint, segmentOrientation, wallExtrusionDimensions } from "@/lib/3d/geometry";
+import { cachedWallSegmentation } from "@/lib/3d/geometry-cache";
+import { surfaceMaterial, openingMaterialKind, sceneMaterial } from "@/components/3d/materials";
+import { findMaterialDefinition } from "@/lib/3d/material-catalog";
+import type { SceneSelection , SurfaceMaterialOverride } from "@/lib/3d/types";
+import type { Opening, PlanUnit, Wall } from "@/types";
+
+// `showOpeningMarkers` (étape "FINAL PRODUCT PASS", finition visuelle) : les étiquettes « Porte » /
+// « Fenêtre » étaient affichées EN PERMANENCE sur chaque ouverture. Sur une villa qui en compte six,
+// elles couvraient la façade dans le Studio comme dans les captures, et donnaient à l'outil l'allure
+// d'une vue de débogage technique plutôt que d'une visualisation d'architecture. Elles restent
+// indispensables pour éditer une ouverture — elles sont donc affichées quand l'utilisateur travaille
+// réellement dessus : repère « Cotes » actif, ou ouverture sélectionnée. Le clic direct sur le
+// vitrage (le mesh) sélectionne toujours l'ouverture, dans tous les cas : aucune interaction perdue.
+function WallMeshComponent({ wall, openings, unit, selection, onSelect, materialId, showOpeningMarkers = false, materialOverride }: { wall: Wall; openings: Opening[]; unit: PlanUnit; selection: SceneSelection | null; onSelect: (selection: SceneSelection) => void; materialId?: string; showOpeningMarkers?: boolean; materialOverride?: SurfaceMaterialOverride }) {
+  const dimensions = wallExtrusionDimensions(wall, unit);
+  const segmented = cachedWallSegmentation(wall, openings, unit);
+  const angle = segmentOrientation(wall.start, wall.end);
+  const base = toMeters(wall.baseElevationZ, unit);
+  const fillers = segmented.validOpenings.flatMap((opening) => openingWallFillers(opening, dimensions.height));
+  const wallSelected = selection?.entityType === "wall" && selection.entityId === wall.id;
+  // Un materialId inconnu (catalogue rechargé sans cette entrée, document corrompu) retombe sur le
+  // matériau par défaut plutôt que de planter : findMaterialDefinition renvoie alors undefined.
+  const customDefinition = materialId ? findMaterialDefinition(materialId) : undefined;
+  const wallMaterial = wallSelected ? sceneMaterial("wall-selected") : customDefinition ? surfaceMaterial(customDefinition, materialOverride) : sceneMaterial("wall");
+  const selectedOpeningId = selection && selection.entityType !== "wall" ? selection.entityId : null;
+  const pickWall = (event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); onSelect({ entityId: wall.id, entityType: "wall", levelId: wall.levelId }); };
+  return <group name={wall.id} userData={{ entityId: wall.id, entityType: "wall", levelId: wall.levelId }}>
+    {segmented.segments.map((segment) => { const position = planToWorldCoordinate(segmentMidpoint(segment.start, segment.end), unit, base + dimensions.height / 2); return <mesh key={segment.id} name={segment.id} position={[position.x, position.y, position.z]} rotation={[0, -angle, 0]} material={wallMaterial} onClick={pickWall} userData={{ entityId: segment.id, sourceWallId: wall.id, entityType: "wall-segment", levelId: wall.levelId }}><boxGeometry args={[segment.length, dimensions.height, dimensions.thickness]} /></mesh>; })}
+    {fillers.map((filler) => { const position = planToWorldCoordinate(filler.position, unit, base + filler.elevationZ + filler.height / 2); return <mesh key={filler.id} name={filler.id} position={[position.x, position.y, position.z]} rotation={[0, -angle, 0]} material={wallMaterial} onClick={pickWall} userData={{ entityId: filler.id, sourceWallId: wall.id, sourceOpeningId: filler.sourceOpeningId, entityType: filler.kind === "sill" ? "wall-sill" : "wall-lintel", levelId: wall.levelId }}><boxGeometry args={[filler.width, filler.height, dimensions.thickness]} /></mesh>; })}
+    {segmented.validOpenings.map((opening) => {
+      const position = planToWorldCoordinate(opening.position, unit, base + opening.elevationZ + opening.height / 2);
+      const isSelected = selectedOpeningId === opening.id;
+      const select = () => onSelect({ entityId: opening.id, entityType: opening.type, levelId: wall.levelId });
+      const selectFromMarker = (event: ReactMouseEvent<HTMLButtonElement>) => { event.stopPropagation(); event.nativeEvent.stopPropagation(); select(); };
+      return <group key={opening.id} name={opening.id} position={[position.x, position.y, position.z]} rotation={[0, -angle, 0]} userData={{ entityId: opening.id, entityType: opening.type, hostWallId: opening.sourceWallId, levelId: wall.levelId }}>
+        <mesh name={`${opening.id}:pane`} material={sceneMaterial(openingMaterialKind(opening.type, isSelected))} onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); select(); }} userData={{ entityId: opening.id, entityType: opening.type, hostWallId: opening.sourceWallId, levelId: wall.levelId }}><boxGeometry args={[opening.width, opening.height, dimensions.thickness * 0.34]} /></mesh>
+        {(showOpeningMarkers || isSelected) && <Html center><button type="button" className={`opening-marker opening-${opening.type}${isSelected ? " is-selected" : ""}`} onClick={selectFromMarker} aria-pressed={isSelected} aria-label={`${opening.type === "door" ? "Porte" : "Fenêtre"} ${opening.id}`}>{opening.type === "door" ? "Porte" : "Fenêtre"}</button></Html>}
+      </group>;
+    })}
+  </group>;
+}
+
+export const WallMesh = memo(WallMeshComponent);

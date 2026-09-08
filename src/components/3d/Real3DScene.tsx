@@ -1,0 +1,958 @@
+"use client";
+import { newRequestId } from "@/lib/credits/request-id";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
+import Link from "next/link";
+import { Canvas } from "@react-three/fiber";
+import { Icon } from "@/components/ui/Icon";
+import { BrandTile } from "@/components/ui/Brand";
+import { SceneCamera } from "@/components/3d/SceneCamera";
+import { SceneControls, type SceneControlsHandle } from "@/components/3d/SceneControls";
+import { SceneGrid } from "@/components/3d/SceneGrid";
+import { SceneRendererConfig } from "@/components/3d/SceneRendererConfig";
+import { SceneCapture, type SceneCaptureHandle } from "@/components/3d/SceneCapture";
+import { SceneDropTarget, type SceneDropTargetHandle } from "@/components/3d/SceneDropTarget";
+import type { Coordinate, ProjectPlan } from "@/types";
+import type { AssetDefinition, CameraPreset, DesignVariant, ExteriorKind, ExteriorTransformOverride, FurnitureAssetRef, FurniturePlacement, FurnitureTransformOverride, LevelOverride, LevelVisibility, MaterialDefinition, OpeningTransformOverride, RoofDefinition, RoofKind, SceneEditOperation, SceneEdits, SceneSelection, SurfaceMaterialOverride, WallTransformOverride } from "@/lib/3d/types";
+import { ProjectPlanScene } from "@/components/3d/ProjectPlanScene";
+import { EntityPropertiesPanel, type BoundaryEditingApi, type ExteriorEditingApi, type FurnitureEditingApi, type OpeningEditingApi, type RoofEditingApi, type WallEditingApi } from "@/components/3d/EntityPropertiesPanel";
+import { StructurePanel } from "@/components/3d/StructurePanel";
+import { TourPanel } from "@/components/3d/TourPanel";
+import { SourcesPanel } from "@/components/3d/SourcesPanel";
+import { ExteriorPanel } from "@/components/3d/ExteriorPanel";
+import { WorkflowBar, type WorkflowStepId } from "@/components/3d/WorkflowBar";
+import { sortedTourPoints, type TourPoint } from "@/lib/3d/tour";
+import { defaultRoofForLevel } from "@/lib/3d/roof";
+import { duplicateLevelPayload, nextLevelTemplate, resolveLevels } from "@/lib/3d/levels";
+import { convertUnit, toMeters } from "@/lib/3d/coordinates";
+import { createExteriorObject } from "@/lib/3d/exterior-catalog";
+import { FurnitureGizmo } from "@/components/3d/FurnitureGizmo";
+import { ExteriorGizmo } from "@/components/3d/ExteriorGizmo";
+import { FurnitureContextToolbar } from "@/components/3d/FurnitureContextToolbar";
+import { ReplaceFurniturePanel } from "@/components/3d/ReplaceFurniturePanel";
+import type { GizmoMode } from "@/lib/3d/gizmo-config";
+import { DUPLICATE_OFFSET } from "@/lib/3d/simple-edit-actions";
+import { LevelSwitcher } from "@/components/3d/LevelSwitcher";
+import { SceneModeToggle } from "@/components/3d/SceneModeToggle";
+import { SceneActionBar, type SceneActionId } from "@/components/3d/SceneActionBar";
+import { AddFurniturePanel } from "@/components/3d/AddFurniturePanel";
+import { ASSET_DRAG_FORMAT } from "@/lib/3d/asset-catalog";
+import { useDynamicFurnitureCatalog } from "@/components/3d/use-dynamic-furniture-catalog";
+import { MaterialPickerPanel } from "@/components/3d/MaterialPickerPanel";
+import { LightingPanel } from "@/components/3d/LightingPanel";
+import { CameraPanel } from "@/components/3d/CameraPanel";
+import { ViewControls } from "@/components/3d/ViewControls";
+import { RenderPanel, type RenderPanelStatus } from "@/components/3d/RenderPanel";
+import { DimensionsOverlay } from "@/components/3d/DimensionsOverlay";
+import { VideoCreatePanel } from "@/components/video/VideoCreatePanel";
+import { ImaginePanel, type ImaginePanelStatus } from "@/components/3d/ImaginePanel";
+import { TYPE_LABEL, type SceneEditMode } from "@/lib/3d/entity-panel-view";
+import { planFraming } from "@/lib/3d/geometry";
+import { ALL_LEVELS, retainSelection } from "@/lib/3d/level-visibility";
+import { resolveSelection, sameSelection } from "@/lib/3d/selection";
+import { applyFurnitureEdits, applyOpeningEdits, applySceneEditOperation, applyWallEdits } from "@/lib/3d/scene-edits";
+import { resolveFurnitureAsset } from "@/lib/3d/furniture";
+import { planOpenings } from "@/lib/3d/scene-model";
+import { normalizeInitialEdits } from "@/lib/3d/edit-persistence";
+import { canRedo, canUndo, commitSceneEdit, createEditHistory, redo, undo } from "@/lib/3d/edit-history";
+import { buildSceneRegistry, invalidateEntity } from "@/lib/3d/scene-registry";
+import { AMBIANCE_PRESETS, type AmbianceChoice } from "@/lib/3d/ambiance-presets";
+import { environmentCatalog, findEnvironmentPreset } from "@/lib/3d/environment-catalog";
+import { findLightingPreset, lightingCatalog, temperatureToLightColor } from "@/lib/3d/lighting-catalog";
+import { availableCameraTemplates, resolveActiveCameraPreset } from "@/lib/3d/camera-catalog";
+import { materialCatalog } from "@/lib/3d/material-catalog";
+import { planCertainty } from "@/lib/3d/plan-certainty";
+import { buildRenderSnapshot } from "@/lib/3d/render-snapshot";
+import { buildImageRenderInput } from "@/lib/render/render-input";
+import { DEFAULT_RENDER_PROVIDER, type RenderSource } from "@/lib/render/render-key-selection";
+import type { RenderQuality } from "@/lib/render/types";
+import { messageForRenderResponse } from "@/lib/render/render-messages";
+import type { DesignSuggestionCatalog } from "@/lib/design/types";
+import { messageForDesignResponse } from "@/lib/design/design-messages";
+
+// Fond de scène par défaut (étape "REFONTE VISUELLE", point 10 : "fond plus premium"). Le vert
+// d'eau très clair d'origine (#e9eee7) faisait basculer tout le Studio dans un registre de
+// prototype ; ce gris perle légèrement froid tient de la maquette d'architecture — neutre, il ne
+// teinte plus les matériaux et laisse la vignette de cadrage faire son travail. Il ne s'applique
+// QU'À DÉFAUT : dès qu'une ambiance est choisie, c'est son propre fond qui prime (activeEnvironment
+// ci-dessous), comportement inchangé.
+const DEFAULT_BACKGROUND = "#dfe1e4";
+const DEFAULT_AMBIENT_INTENSITY = 1.1;
+const DEFAULT_SUN_INTENSITY = 1.5;
+
+const FIELD_OF_VIEW = 45;
+const NO_FURNITURE: FurniturePlacement[] = [];
+const NO_CATALOG: FurnitureAssetRef[] = [];
+
+const SAVE_STATUS_LABEL: Record<string, string> = { saving: "Enregistrement…", saved: "Enregistré", failed: "Échec de l'enregistrement" };
+
+// L'URL est une source EXTERNE à React : elle se lit avec useSyncExternalStore plutôt qu'avec un
+// setState dans un effet, qui déclencherait un second rendu de toute la scène au montage. Elle ne
+// change pas sans navigation, d'où un abonnement vide.
+const subscribeToUrl = () => () => {};
+const readSiteDebug = () => new URLSearchParams(window.location.search).has("site-debug");
+const readSiteDebugOnServer = () => false;
+
+export function Real3DScene({ plan, furniture = NO_FURNITURE, catalog: catalogProp = NO_CATALOG, initialEdits, onEditsChange, projectId, projectName, backHref, saveStatus, initialAction }: { plan?: ProjectPlan; furniture?: FurniturePlacement[]; catalog?: FurnitureAssetRef[]; initialEdits?: SceneEdits; onEditsChange?: (edits: SceneEdits) => void; projectId?: string; projectName?: string; backHref?: string; saveStatus?: "idle" | "saving" | "saved" | "failed"; initialAction?: SceneActionId | null }) {
+  // Fusion (étape "PASSE PRODUCT CREDIBILITY / PRO", point 2) : le catalogue RENDU (celui que
+  // consomme réellement furnitureRenderPlan, distinct du panneau de sélection — voir
+  // AddFurniturePanel.tsx) fusionne le catalogue fourni par la page appelante (`catalogProp`, voir
+  // ProjectStudio.tsx/PlanAnalysisResult.tsx — demoFurnitureCatalog) avec les produits catalogue
+  // réellement publiés ET pourvus d'un modèle 3D validé. Dédoublonné par id : `dynamicRefs` inclut
+  // déjà demoFurnitureCatalog (voir getDynamicCatalogSnapshot), jamais un placeholder dupliqué.
+  const { refs: dynamicRefs, definitions: dynamicDefinitions } = useDynamicFurnitureCatalog();
+  const catalog = useMemo(() => {
+    const propIds = new Set(catalogProp.map((asset) => asset.id));
+    return [...catalogProp, ...dynamicRefs.filter((asset) => !propIds.has(asset.id))];
+  }, [catalogProp, dynamicRefs]);
+  const [selection, setSelection] = useState<SceneSelection | null>(null);
+  const [activeLevelId, setActiveLevelId] = useState<LevelVisibility>(ALL_LEVELS);
+  // Mode Simple par défaut (étape "UX d'édition 3D intuitive") : un particulier ou un vendeur
+  // n'a jamais à activer quoi que ce soit pour obtenir le panneau simplifié. Le Mode Pro reste un
+  // choix explicite, jamais la valeur de départ.
+  const [mode, setMode] = useState<SceneEditMode>("simple");
+  // Panneau actif dans la colonne de droite : "add"/"materials" remplacent temporairement
+  // EntityPropertiesPanel, jamais simultanément (voir le rendu en bas de ce composant).
+  // `initialAction` : panneau demandé par l'URL (/projets/<id>?outil=materials), utilisé par les
+  // pages de détail d'outil pour arriver DIRECTEMENT sur le bon panneau plutôt que sur la liste
+  // des projets. C'est un état initial, pas un état contrôlé : refermer le panneau doit marcher.
+  const [activeAction, setActiveAction] = useState<SceneActionId | null>(initialAction ?? null);
+  // Cadrage TEMPORAIRE utilisé par « Voir dans le Studio » (panneau Visite) : il prime sur la vue
+  // enregistrée le temps de vérifier un point, sans jamais devenir la vue active du projet.
+  const [tourPreview, setTourPreview] = useState<CameraPreset | null>(null);
+  // ProjectPlan + SceneEdits -> scène. Le plan n'est jamais modifié : les overrides
+  // rechargés deviennent simplement l'état de départ de l'historique.
+  const [history, setHistory] = useState(() => createEditHistory(normalizeInitialEdits(initialEdits)));
+  const [rejected, setRejected] = useState<string | null>(null);
+  const [invalidatedNodes, setInvalidatedNodes] = useState<number | null>(null);
+
+  // Manipulation directe (Direct Manipulation V1) : le gizmo n'est monté que si un pointeur fin
+  // (souris/trackpad) est détecté — jamais sur tactile, où les commandes Simple existantes restent
+  // plus fiables (voir FurnitureContextToolbar.tsx). Calculé une fois à l'état initial (pas dans un
+  // effet) : le type de pointeur ne change pas en cours de session, ce n'est pas un système externe
+  // à observer. `typeof window` protège le rendu serveur, où matchMedia n'existe pas.
+  const [gizmoSupported] = useState(() => typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches);
+  const [gizmoMode, setGizmoMode] = useState<GizmoMode>("translate");
+  // Mini catalogue de remplacement (voir ReplaceFurniturePanel) : un état séparé de `activeAction`
+  // — "Remplacer" n'est pas un outil de la barre principale (SceneActionBar), seulement une action
+  // contextuelle au meuble sélectionné (FurnitureContextToolbar), jamais visible en même temps que
+  // les autres panneaux (voir le rendu de .studio-inspector plus bas).
+  const [replacingFurniture, setReplacingFurniture] = useState(false);
+
+  // Imagine (V1) : prompt/pièce ciblée/résultat de génération, entièrement séparés de `history`
+  // — générer ou prévisualiser une DesignVariant ne passe JAMAIS par commit()/SceneEdits tant que
+  // l'utilisateur n'a pas cliqué "Appliquer" (voir previewResult/displayEdits ci-dessous). Réinitialisés
+  // à la fermeture du panneau (closeImagine) : chaque ouverture repart d'un état propre, comme
+  // RenderPanel ne conserve pas non plus un résultat entre deux ouvertures.
+  const [imaginePrompt, setImaginePrompt] = useState("");
+  const [imagineRoomId, setImagineRoomId] = useState<string | null>(null);
+  const [designStatus, setDesignStatus] = useState<ImaginePanelStatus>("idle");
+  const [designError, setDesignError] = useState<string | null>(null);
+  const [designVariants, setDesignVariants] = useState<DesignVariant[]>([]);
+  const [previewVariantId, setPreviewVariantId] = useState<string | null>(null);
+
+  // Notifie l'appelant (persistance, voir use-scene-edits-autosave.ts) uniquement quand
+  // history.present change RÉELLEMENT — commit, undo ou redo, jamais un rendu sans effet (voir
+  // pushEdits/undo/redo dans edit-history.ts, qui renvoient la même référence si rien n'a changé).
+  // Le premier rendu (chargement de initialEdits) est explicitement ignoré : on ne re-sauvegarde
+  // jamais ce qui vient d'être chargé.
+  const skipNextEditsNotification = useRef(true);
+  useEffect(() => {
+    if (skipNextEditsNotification.current) { skipNextEditsNotification.current = false; return; }
+    onEditsChange?.(history.present);
+  }, [history.present, onEditsChange]);
+
+  // Une prévisualisation Imagine n'a de sens QUE pendant que son panneau est ouvert : basculer
+  // vers un autre outil de la barre (voir onSceneAction, seul point d'entrée qui active un panneau
+  // autre que celui déjà ouvert — voir son commentaire) l'abandonne aussitôt, jamais laissée active
+  // "en arrière-plan" pendant que l'utilisateur consulte Matériaux/Caméra/Lumière, où elle
+  // continuerait à modifier ce qui est affiché sans aucun bouton visible pour l'annuler.
+  // `designVariants`/`imaginePrompt` survivent en revanche à ce changement d'onglet : seule
+  // closeImagine() (le bouton "Fermer" du panneau) les réinitialise.
+  const onSceneAction = useCallback((action: SceneActionId) => { setPreviewVariantId(null); setActiveAction((current) => action === "select" ? null : current === action ? null : action); }, []);
+
+
+
+  // Résumé affiché par l'inspecteur quand rien n'est sélectionné (workspace plein écran, Phase 3) :
+  // exactement les chiffres déjà montrés par PlanAnalysisResult (analysis-summary), jamais un
+  // second calcul — juste une lecture directe du même ProjectPlan.
+  const planSummary = useMemo(() => plan ? {
+    rooms: plan.rooms.map((room) => ({ id: room.id, name: room.name, estimatedArea: room.estimatedArea })),
+    wallsCount: plan.walls.length,
+    openingsCount: plan.doors.length + plan.windows.length,
+    // La confiance affichée est celle des éléments RÉELLEMENT reconstruits, pas `plan.confidence`
+    // qui vaut 1 quoi qu'il arrive — voir plan-certainty.ts.
+    certainty: planCertainty(plan),
+    // Les constats de vraisemblance voyagent avec le plan enregistré : le Studio les affiche au-
+    // dessus des chiffres plutôt que de laisser croire à une reconstruction fidèle.
+    reliability: plan.reliability ?? null,
+  } : null, [plan]);
+
+  // Étendue de la toiture et des objets extérieurs (étape "AUTHORING 3D") : ni l'une ni les autres
+  // n'existent dans `plan.walls`, le cadrage automatique les ignorerait donc — un arbre ou une
+  // piscine posés à côté du bâtiment resteraient hors champ, y compris après « Recentrer ».
+  const extraExtent = useMemo(() => {
+    if (!plan) return null;
+    const xs: number[] = [], zs: number[] = [];
+    let top = 0;
+    for (const object of history.present.exterior) {
+      const x = toMeters(object.position.x, plan.unit), z = toMeters(object.position.y, plan.unit);
+      const halfWidth = object.dimensions.width / 2, halfDepth = object.dimensions.depth / 2;
+      xs.push(x - halfWidth, x + halfWidth);
+      zs.push(z - halfDepth, z + halfDepth);
+      // Une piscine est creusée : sa profondeur ne relève jamais la hauteur à cadrer.
+      if (object.kind !== "pool") top = Math.max(top, object.elevationZ + object.dimensions.height);
+    }
+    // L'AMÉNAGEMENT EXTÉRIEUR lu sur le plan de masse s'étend bien au-delà des murs : sans lui dans
+    // le cadrage, la piscine et le jardin restaient hors champ, y compris après « Recentrer »
+    // (ticket « PLAN DE MASSE / AMÉNAGEMENT », point 11).
+    if (plan.site) {
+      const points = [
+        // La PARCELLE est le plus grand contour du site : sans elle, « Recentrer » coupait le
+        // terrain sur lequel tout repose (ticket « TERRAIN / PARCELLE RÉELLE »).
+        ...(plan.site.parcel?.polygon ?? []),
+        ...plan.site.pools.flatMap((pool) => pool.polygon),
+        ...plan.site.surfaces.flatMap((surface) => surface.polygon),
+        ...plan.site.landscape.flatMap((zone) => zone.polygon),
+      ];
+      for (const point of points) {
+        xs.push(toMeters(point.x, plan.unit));
+        zs.push(toMeters(point.y, plan.unit));
+      }
+      // Un arbre monte : sa couronne compte dans la hauteur à cadrer, jamais le creux d'un bassin.
+      for (const zone of plan.site.landscape) if (zone.kind === "tree") top = Math.max(top, toMeters(zone.spread, plan.unit) * 1.6);
+    }
+    const roof = history.present.roof;
+    if (roof) {
+      xs.push(toMeters(roof.footprint.minX, plan.unit) - roof.overhang, toMeters(roof.footprint.maxX, plan.unit) + roof.overhang);
+      zs.push(toMeters(roof.footprint.minY, plan.unit) - roof.overhang, toMeters(roof.footprint.maxY, plan.unit) + roof.overhang);
+      top = Math.max(top, roof.baseElevationZ + roof.ridgeHeight + roof.thickness);
+    }
+    if (xs.length === 0) return null;
+    return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), top };
+  }, [plan, history.present.exterior, history.present.roof]);
+
+  const framing = useMemo(() => plan ? planFraming(plan.walls, plan.levels, plan.unit, FIELD_OF_VIEW, undefined, extraExtent) : null, [plan, extraExtent]);
+  // committedWalls/committedOpenings reflètent UNIQUEMENT l'état RÉELLEMENT commité
+  // (history.present, jamais une prévisualisation) : c'est sur cette base, et elle seule, que
+  // editContext valide toute édition et que commit() écrit réellement — voir displayEdits
+  // ci-dessous pour la version AFFICHÉE (potentiellement enrichie d'une DesignVariant prévisualisée,
+  // voir Imagine), volontairement distincte pour qu'une prévisualisation ne puisse jamais
+  // influencer ce qu'un commit valide ou écrit.
+  const committedWalls = useMemo(() => plan ? applyWallEdits(plan.walls, history.present) : [], [plan, history.present]);
+  const committedOpenings = useMemo(() => plan ? applyOpeningEdits(planOpenings(plan), history.present) : [], [plan, history.present]);
+  // walls/openings du contexte reflètent l'état déjà édité (et non le plan brut) : valider une
+  // édition de mur doit tenir compte des ouvertures déjà déplacées, et réciproquement. `placements`
+  // inclut addedFurniture : un meuble ajouté doit être "connu" pour rester déplaçable/supprimable
+  // (mais reste la donnée D'ORIGINE, non transformée — merge/override s'appliquent par-dessus,
+  // exactement comme pour tout meuble issu de la prop `furniture`).
+  // Niveaux RÉSOLUS (ticket « NIVEAUX ») : le plan importé plus les niveaux ajoutés, renommés,
+  // déplacés ou supprimés par l'utilisateur. C'est cette liste — jamais plan.levels — qui pilote la
+  // scène, le sélecteur de niveaux, les validations et le rendu.
+  const levels = useMemo(() => resolveLevels(plan?.levels ?? [], history.present), [plan, history.present]);
+  const editContext = useMemo(() => ({ placements: [...furniture, ...history.present.addedFurniture], levelIds: levels.map((level) => level.id), levels, catalog, walls: committedWalls, openings: committedOpenings, rooms: plan?.rooms ?? [], unit: plan?.unit ?? "m" as const }), [furniture, history.present.addedFurniture, levels, plan, catalog, committedWalls, committedOpenings]);
+
+  // Prévisualisation Imagine (V1) : `applySceneEditOperation` est la MÊME fonction pure que
+  // celle utilisée par un commit réel (voir commit() plus bas), appelée ici SANS jamais passer par
+  // commitSceneEdit/setHistory — aucune entrée d'historique n'est créée, `history` reste
+  // strictement inchangé (donc aucune pollution undo/redo pendant la preview, voir l'étape).
+  // `displayEdits` (la variante prévisualisée fusionnée si `previewResult.ok`, sinon
+  // `history.present` tel quel) est ensuite la SEULE source utilisée pour tout ce qui est AFFICHÉ
+  // ci-dessous (mobilier, matériaux, ambiance) — jamais pour editContext/commit() ci-dessus, qui
+  // restent basés sur `history.present`/committedWalls/committedOpenings : un commit pendant une
+  // preview ne peut donc jamais s'appuyer sur un état non validé. "Annuler" côté UI n'est que
+  // `setPreviewVariantId(null)` (voir cancelPreviewVariant plus bas) : `displayEdits` retombe alors
+  // instantanément sur `history.present`, un retour EXACT à l'original puisqu'aucune écriture n'a
+  // jamais eu lieu.
+  const previewVariant = useMemo(() => designVariants.find((variant) => variant.id === previewVariantId) ?? null, [designVariants, previewVariantId]);
+  const previewResult = useMemo(() => previewVariant ? applySceneEditOperation(history.present, { kind: "design-variant-apply", variant: previewVariant }, editContext) : null, [previewVariant, history.present, editContext]);
+  const displayEdits = previewResult?.ok ? previewResult.edits : history.present;
+
+  const editedFurniture = useMemo(() => applyFurnitureEdits(furniture, displayEdits), [furniture, displayEdits]);
+  const editedWalls = useMemo(() => plan ? applyWallEdits(plan.walls, displayEdits) : [], [plan, displayEdits]);
+  const editedOpenings = useMemo(() => plan ? applyOpeningEdits(planOpenings(plan), displayEdits) : [], [plan, displayEdits]);
+  // editedFurniture (et non la seule prop furniture) : le compteur "nœuds recalculés" (Mode Pro)
+  // et les dépendances d'entité doivent connaître les meubles ajoutés/supprimés par l'utilisateur.
+  const registry = useMemo(() => plan ? buildSceneRegistry(plan, editedFurniture, displayEdits) : null, [plan, editedFurniture, displayEdits]);
+  const resolved = useMemo(() => plan ? resolveSelection(plan, selection, { furniture: editedFurniture, catalog, openings: editedOpenings, walls: editedWalls, wallMaterials: displayEdits.wallMaterials, roomMaterials: displayEdits.roomMaterials, furnitureVariants: displayEdits.furnitureVariants, roof: displayEdits.roof, exterior: displayEdits.exterior, boundary: plan?.site?.boundary ?? null }) : null, [plan, selection, editedFurniture, catalog, editedOpenings, editedWalls, displayEdits]);
+  // Placement COURANT (overrides déjà appliqués) du meuble sélectionné, pour le gizmo : jamais
+  // `resolved` (une vue aplatie pour l'affichage/l'édition numérique), on a besoin ici de la
+  // structure FurniturePlacement complète que consomme furnitureWorldTransform.
+  const selectedFurniturePlacement = useMemo(() => selection?.entityType === "furniture" ? editedFurniture.find((item) => item.entityId === selection.entityId) ?? null : null, [selection, editedFurniture]);
+  // Objet extérieur sélectionné (étape "PASSE CIBLÉE STUDIO 3D", point 1) : même rôle exactement que
+  // `selectedFurniturePlacement` ci-dessus — c'est lui qui monte le gizmo et la barre contextuelle.
+  // Lu dans `displayEdits` (et non `history.present`) pour rester cohérent avec ce qui est AFFICHÉ
+  // pendant une prévisualisation Imagine.
+  const selectedExteriorObject = useMemo(() => selection?.entityType === "exterior" ? displayEdits.exterior.find((item) => item.entityId === selection.entityId) ?? null : null, [selection, displayEdits]);
+
+  // Ambiance (environnement + lumière) et vue caméra actives : un id inconnu (preset retiré du
+  // catalogue, document corrompu) retombe sur `null`/le rendu par défaut, jamais un plantage — même
+  // principe de repli sûr que wallMaterials/materialId (voir WallMesh.tsx).
+  const activeEnvironment = useMemo(() => displayEdits.environmentId ? findEnvironmentPreset(displayEdits.environmentId) ?? null : null, [displayEdits.environmentId]);
+  const activeLighting = useMemo(() => displayEdits.lightingId ? findLightingPreset(displayEdits.lightingId) ?? null : null, [displayEdits.lightingId]);
+  const activeAmbianceId = useMemo(() => AMBIANCE_PRESETS.find((choice) => choice.environmentId === displayEdits.environmentId && choice.lightingId === displayEdits.lightingId)?.id ?? null, [displayEdits.environmentId, displayEdits.lightingId]);
+  // Les vues "piscine"/"jardin" visent des objets extérieurs dont la position est exprimée dans
+  // l'unité du plan : le convertisseur est passé ici, seul endroit qui connaisse cette unité.
+  const planUnit = plan?.unit ?? "m";
+  const activeCameraPreset = useMemo(() => resolveActiveCameraPreset(displayEdits, framing, FIELD_OF_VIEW, (value) => toMeters(value, planUnit)), [displayEdits, framing, planUnit]);
+  // Vues réellement proposables pour CETTE scène (étape "PASSE CIBLÉE STUDIO 3D", point 4) : une
+  // "Vue piscine" n'apparaît que si la scène contient réellement un bassin ou une terrasse.
+  const cameraTemplates = useMemo(() => availableCameraTemplates(displayEdits.exterior), [displayEdits.exterior]);
+  const activeViewName = useMemo(() => activeCameraPreset?.name ?? "Vue par défaut", [activeCameraPreset]);
+  const backgroundColor = activeEnvironment?.background ?? DEFAULT_BACKGROUND;
+  // MODE DEBUG du plan de masse (ticket « VRAIE VÉGÉTATION 3D », point 8) : `?site-debug` restitue
+  // les repères sphériques aux positions extraites du dossier, pour vérifier qu'aucun arbre n'a
+  // bougé. Lu après le montage plutôt qu'au rendu, pour ne pas faire diverger le HTML serveur.
+  const siteDebug = useSyncExternalStore(subscribeToUrl, readSiteDebug, readSiteDebugOnServer);
+  const ambientIntensity = activeLighting?.ambientIntensity ?? DEFAULT_AMBIENT_INTENSITY;
+  const sunIntensity = activeLighting?.sunIntensity ?? DEFAULT_SUN_INTENSITY;
+  const sunColor = temperatureToLightColor(activeLighting?.temperature);
+  // Exposition par défaut relevée à 1,25 (étape "FINAL PRODUCT PASS") : le tone mapping ACES
+  // comprime fortement les tons moyens, ce qui rendait les grandes surfaces à faible albédo — une
+  // pelouse, un enrobé, un parement sombre — nettement plus ternes à l'écran que dans la réalité.
+  // Une vue caméra qui porte sa propre exposition continue de primer.
+  const exposure = activeCameraPreset?.exposure ?? 1.25;
+  const controlsRef = useRef<SceneControlsHandle>(null);
+  const captureRef = useRef<SceneCaptureHandle>(null);
+  const dropTargetRef = useRef<SceneDropTargetHandle>(null);
+
+  // État du rendu photoréaliste (étape "ImageRenderProvider") : entièrement séparé de `history` —
+  // un rendu ne passe jamais par commit()/SceneEdits, il ne peut donc structurellement jamais
+  // altérer l'architecture, les matériaux, le mobilier ou la caméra du projet (voir le rapport
+  // d'étape, point 9). renderInFlight évite une double soumission pendant un appel déjà en cours.
+  const [renderQuality, setRenderQuality] = useState<RenderQuality>("preview");
+  // Mise en situation et choix « Source IA / Provider / Modèle » (étape "FINITION RENDU + CLÉS API
+  // UTILISATEURS", points 2 et 4). Ces réglages pilotent UNE génération : contrairement à la saison
+  // ou à l'ambiance, ils ne modifient pas la scène et ne sont donc pas persistés dans SceneEdits.
+  const [renderStagingId, setRenderStagingId] = useState<string | null>(null);
+  const [renderSource, setRenderSource] = useState<RenderSource>("credits");
+  const [renderProvider, setRenderProvider] = useState<string>(DEFAULT_RENDER_PROVIDER);
+  const [renderModel, setRenderModel] = useState<string>("");
+  const [renderResultSource, setRenderResultSource] = useState<"personal" | "platform" | null>(null);
+  const [renderStatus, setRenderStatus] = useState<RenderPanelStatus>("idle");
+  const [renderImage, setRenderImage] = useState<string | null>(null);
+  const [renderId, setRenderId] = useState<string | null>(null);
+  /** Versions produites pendant cette session d'édition (points 18 et 19). Le lignage complet vit
+   *  côté serveur (RenderMetadata.basedOn) ; cette liste est ce que le panneau affiche pour
+   *  comparer et repartir d'une version, sans relire le disque à chaque génération. */
+  const [renderVersions, setRenderVersions] = useState<Array<{ id: string; image: string; basedOn: string | null; instruction: string | null; createdAt: string }>>([]);
+  const [renderError, setRenderError] = useState<string | null>(null);
+  // Rendu source de Video Studio (étape "FINITION DU WORKFLOW CORE", point 2) : soit le rendu qui
+  // vient d'être généré (voir "🎬 Créer une vidéo depuis ce rendu"), soit un rendu plus ancien
+  // choisi dans l'historique (voir RenderPanel, onUseForVideo) — un seul état, jamais deux chemins
+  // séparés pour la même action.
+  const [videoSourceRenderId, setVideoSourceRenderId] = useState<string | null>(null);
+  const renderInFlight = useRef(false);
+  // Décalage cumulatif des objets extérieurs ajoutés à la suite : deux arbres posés d'affilée ne
+  // doivent pas se superposer exactement. Un ref (et non un état) — cela ne pilote aucun rendu.
+  const exteriorOffset = useRef(0);
+
+
+
+  const select = useCallback((next: SceneSelection) => { setReplacingFurniture(false); setSelection((current) => sameSelection(current, next) ? current : next); }, []);
+  const clear = useCallback(() => { setReplacingFurniture(false); setSelection(null); }, []);
+  const changeLevel = useCallback((next: LevelVisibility) => { setActiveLevelId(next); setSelection((current) => retainSelection(current, next)); }, []);
+
+  const commit = useCallback((operation: SceneEditOperation): boolean => {
+    const result = commitSceneEdit(history, operation, editContext);
+    setRejected(result.rejected);
+    if (result.rejected) return false;
+    setHistory(result.history);
+    // ambiance-set/camera-select/camera-save ne correspondent à aucun SceneNode (ce ne sont pas des
+    // murs/meubles/ouvertures) : rien à invalider dans le registre pour ces opérations.
+    const entityId = operation.kind === "furniture-add" ? operation.placement.entityId
+      : operation.kind === "wall-add" ? operation.wall.id
+      : operation.kind === "opening-add" ? operation.opening.id
+      : operation.kind === "exterior-add" ? operation.object.entityId
+      : operation.kind === "ambiance-set" || operation.kind === "camera-select" || operation.kind === "camera-save" || operation.kind === "design-variant-apply" || operation.kind === "roof-set" || operation.kind === "season-set" || operation.kind === "level-add" || operation.kind === "level-update" || operation.kind === "level-delete" || operation.kind === "level-duplicate" || operation.kind === "roof-terrace-create" || operation.kind === "tour-point-add" || operation.kind === "tour-point-update" || operation.kind === "tour-point-delete" || operation.kind === "tour-point-move" || operation.kind === "boundary-set" ? null
+      : operation.entityId;
+    setInvalidatedNodes(entityId && registry ? invalidateEntity(registry, entityId).length : null);
+    return true;
+  }, [history, editContext, registry]);
+
+  const historyControls = {
+    onUndo: () => { setRejected(null); setHistory((current) => undo(current)); },
+    onRedo: () => { setRejected(null); setHistory((current) => redo(current)); },
+    canUndo: canUndo(history),
+    canRedo: canRedo(history),
+    rejected,
+    invalidatedNodes,
+  };
+
+  const furnitureEditing: FurnitureEditingApi | undefined = selection?.entityType === "furniture" ? {
+    ...historyControls,
+    onTransform: (patch: FurnitureTransformOverride) => commit({ kind: "furniture-transform", entityId: selection.entityId, patch }),
+    onReset: () => commit({ kind: "furniture-reset", entityId: selection.entityId }),
+    onDelete: () => commit({ kind: "furniture-delete", entityId: selection.entityId }),
+    onVariantChange: (variantId: string | null) => commit({ kind: "furniture-variant", entityId: selection.entityId, variantId }),
+  } : undefined;
+
+  const openingEditing: OpeningEditingApi | undefined = selection && (selection.entityType === "door" || selection.entityType === "window") ? {
+    ...historyControls,
+    onTransform: (patch: OpeningTransformOverride) => commit({ kind: "opening-transform", entityId: selection.entityId, patch }),
+    onReset: () => commit({ kind: "opening-reset", entityId: selection.entityId }),
+  } : undefined;
+
+  const wallEditing: WallEditingApi | undefined = selection?.entityType === "wall" ? {
+    ...historyControls,
+    onTransform: (patch: WallTransformOverride) => commit({ kind: "wall-transform", entityId: selection.entityId, patch }),
+    onReset: () => commit({ kind: "wall-reset", entityId: selection.entityId }),
+  } : undefined;
+
+  // `dropPosition` (catalogue visuel premium — glisser-déposer) : quand fourni, remplace le point de
+  // départ par défaut avec le point RÉEL du sol résolu par lancer de rayon sous le curseur (voir
+  // SceneDropTarget.tsx, handleAssetDrop ci-dessous) — jamais une position devinée en plus de la
+  // position par défaut déjà validée (coin de la première pièce du niveau ciblé, sinon l'origine).
+  const addFurniture = useCallback((asset: AssetDefinition, dropPosition?: Coordinate) => {
+    // Niveau cible : le niveau actuellement filtré, sinon le premier niveau du plan — jamais
+    // `levelId` indéfini, qui ferait apparaître le meuble sur TOUS les niveaux à la fois (voir
+    // furnitureForLevel dans furniture.ts : un levelId absent correspond à "tout niveau").
+    const levelId = (activeLevelId !== ALL_LEVELS ? activeLevelId : levels[0]?.id) ?? undefined;
+    // Position de départ raisonnable : le coin de la première pièce du niveau ciblé, sinon
+    // l'origine du plan. L'utilisateur repositionne ensuite avec "Déplacer" (déjà disponible en
+    // Mode Simple).
+    const position = dropPosition ?? plan?.rooms.find((room) => !room.levelId || room.levelId === levelId)?.position ?? { x: 0, y: 0 };
+    const placement: FurniturePlacement = { entityId: `furniture-${crypto.randomUUID()}`, entityType: "furniture", levelId, assetId: asset.id, transform: { position, elevationZ: 0, rotationZ: 0, scale: { x: 1, y: 1, z: 1 } }, provenance: { source: "user" } };
+    const result = commitSceneEdit(history, { kind: "furniture-add", placement }, editContext);
+    setRejected(result.rejected);
+    if (result.rejected) return;
+    setHistory(result.history);
+    setActiveAction(null);
+    setSelection({ entityId: placement.entityId, entityType: "furniture", levelId: placement.levelId });
+  }, [history, editContext, activeLevelId, levels, plan?.rooms]);
+
+  // Glisser-déposer catalogue -> scène : réutilise EXACTEMENT addFurniture/furniture-add ci-dessus
+  // (même validation, même historique, même autosave) — la seule différence avec un clic "Ajouter"
+  // est la position de départ, résolue par SceneDropTarget. Un asset inconnu (dataTransfer altéré,
+  // catalogue désynchronisé) est ignoré silencieusement plutôt que d'ajouter un meuble inventé ;
+  // `commitSceneEdit`/`resolveFurnitureAsset` referaient de toute façon barrage même si on tentait.
+  const handleAssetDrop = useCallback((event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const assetId = event.dataTransfer.getData(ASSET_DRAG_FORMAT);
+    if (!assetId) return;
+    // dynamicDefinitions inclut déjà le catalogue statique (voir use-dynamic-furniture-catalog.ts) :
+    // plus besoin de chercher séparément dans assetCatalog (asset-catalog.ts).
+    const asset = dynamicDefinitions.find((item) => item.id === assetId) ?? null;
+    if (!asset) return;
+    const point = dropTargetRef.current?.planPointAt(event.clientX, event.clientY) ?? undefined;
+    addFurniture(asset, point);
+  }, [addFurniture, dynamicDefinitions]);
+
+  const handleDragOverScene = useCallback((event: DragEvent<HTMLDivElement>) => {
+    if (event.dataTransfer.types.includes(ASSET_DRAG_FORMAT)) event.preventDefault();
+  }, []);
+
+  // Dupliquer (Smart Placement + Duplication + Replace) : réutilise EXACTEMENT l'opération
+  // furniture-add déjà validée/undoable/autosaved (aucune nouvelle opération SceneEdits) — la copie
+  // part de `selectedFurniturePlacement`, qui porte déjà l'assetId et la transformation EFFECTIFS
+  // (overrides de position/rotation/échelle et de remplacement d'asset déjà appliqués, voir
+  // applyFurnitureEdits) : seule la variante de couleur/matière n'y est jamais fusionnée (elle ne
+  // vit que dans furnitureVariants, appliquée uniquement au rendu) et doit donc être relue ici pour
+  // que la copie ait exactement le même aspect que l'original au moment de la duplication.
+  const duplicateFurniture = useCallback(() => {
+    if (!selectedFurniturePlacement) return;
+    const effectiveVariant = history.present.furnitureVariants[selectedFurniturePlacement.entityId] ?? selectedFurniturePlacement.variant;
+    const placement: FurniturePlacement = {
+      ...selectedFurniturePlacement,
+      entityId: `furniture-${crypto.randomUUID()}`,
+      transform: { ...selectedFurniturePlacement.transform, position: { x: selectedFurniturePlacement.transform.position.x + DUPLICATE_OFFSET, y: selectedFurniturePlacement.transform.position.y + DUPLICATE_OFFSET } },
+      variant: effectiveVariant,
+      provenance: { source: "user" },
+    };
+    if (commit({ kind: "furniture-add", placement })) setSelection({ entityId: placement.entityId, entityType: "furniture", levelId: placement.levelId });
+  }, [commit, selectedFurniturePlacement, history.present.furnitureVariants]);
+
+  const openReplace = useCallback(() => { setActiveAction(null); setReplacingFurniture(true); }, []);
+
+  const replaceFurniture = useCallback((asset: AssetDefinition) => {
+    if (!selection || selection.entityType !== "furniture") return;
+    if (commit({ kind: "furniture-replace", entityId: selection.entityId, assetId: asset.id })) setReplacingFurniture(false);
+  }, [commit, selection]);
+
+  // pickMaterial (Phase 4 — Asset & Material Foundation) : le même panneau/le même catalogue sert
+  // désormais un mur OU le sol d'une pièce sélectionnée, jamais deux systèmes de matériaux
+  // distincts — seule l'opération commitée diffère (wall-material / room-material).
+  const pickMaterial = useCallback((material: MaterialDefinition) => {
+    if (selection?.entityType === "wall") commit({ kind: "wall-material", entityId: selection.entityId, materialId: material.id });
+    else if (selection?.entityType === "room") commit({ kind: "room-material", entityId: selection.entityId, materialId: material.id });
+    // Toit et objets extérieurs réutilisent le MÊME catalogue de matériaux que les murs et les sols
+    // (voir MaterialPickerPanel) : un seul système de matériaux dans tout le produit, jamais un
+    // second catalogue « extérieur » parallèle.
+    else if (selection?.entityType === "roof" && history.present.roof) commit({ kind: "roof-set", roof: { ...history.present.roof, materialId: material.id } });
+    else if (selection?.entityType === "exterior") commit({ kind: "exterior-transform", entityId: selection.entityId, patch: { materialId: material.id } });
+  }, [selection, commit, history]);
+  const materialTarget: "wall" | "room" | null = selection?.entityType === "wall" || selection?.entityType === "roof" || selection?.entityType === "exterior" ? "wall" : selection?.entityType === "room" ? "room" : null;
+
+  // Réglages fins de la surface sélectionnée (étape "FINAL PRODUCT PASS", point 14). Le matériau
+  // courant est lu là où il est RÉELLEMENT stocké selon le type de surface — mur, sol, toit ou objet
+  // extérieur — pour que le panneau montre toujours la matière effectivement posée.
+  const currentSurfaceMaterialId = useMemo(() => {
+    if (!selection) return null;
+    if (selection.entityType === "wall") return displayEdits.wallMaterials[selection.entityId] ?? null;
+    if (selection.entityType === "room") return displayEdits.roomMaterials[selection.entityId] ?? null;
+    if (selection.entityType === "roof") return displayEdits.roof?.materialId ?? null;
+    if (selection.entityType === "exterior") return displayEdits.exterior.find((object) => object.entityId === selection.entityId)?.materialId ?? null;
+    return null;
+  }, [selection, displayEdits]);
+
+  const setMaterialOverride = useCallback((patch: SurfaceMaterialOverride | null) => {
+    if (!selection) return;
+    commit({ kind: "material-override", entityId: selection.entityId, patch });
+  }, [commit, selection]);
+
+  // --- Structure (étape "AUTHORING 3D", point 1) ------------------------------------------------
+  // Le niveau ciblé par un ajout est le niveau filtré, sinon le premier du plan — jamais `undefined`,
+  // qui ferait apparaître le mur sur TOUS les niveaux (même règle que addFurniture).
+  const targetLevelId = (activeLevelId !== ALL_LEVELS ? activeLevelId : levels[0]?.id) ?? undefined;
+  const levelWalls = useMemo(() => committedWalls.filter((wall) => !wall.levelId || wall.levelId === targetLevelId), [committedWalls, targetLevelId]);
+
+  /** Nouveau mur : dans le PROLONGEMENT du mur sélectionné (on repart de son extrémité, en tournant
+   *  d'un quart de tour — le geste naturel pour fermer un contour), sinon posé au bord de l'emprise
+   *  existante, sinon à l'origine. Jamais une position aléatoire. */
+  const addWall = useCallback(() => {
+    const selected = selection?.entityType === "wall" ? committedWalls.find((wall) => wall.id === selection.entityId) : undefined;
+    const reference = selected ?? levelWalls[levelWalls.length - 1];
+    const height = reference?.height ?? plan?.levels.find((level) => level.id === targetLevelId)?.height ?? 2.5;
+    const thickness = reference?.thickness ?? 0.2;
+    let start = { x: 0, y: 0 };
+    let end = { x: 4, y: 0 };
+    if (selected) {
+      const dx = selected.end.x - selected.start.x;
+      const dy = selected.end.y - selected.start.y;
+      const length = Math.hypot(dx, dy) || 4;
+      start = { x: selected.end.x, y: selected.end.y };
+      end = { x: start.x - dy / length * length, y: start.y + dx / length * length };
+    } else if (levelWalls.length > 0) {
+      const minX = Math.min(...levelWalls.flatMap((wall) => [wall.start.x, wall.end.x]));
+      const maxY = Math.max(...levelWalls.flatMap((wall) => [wall.start.y, wall.end.y]));
+      const maxX = Math.max(...levelWalls.flatMap((wall) => [wall.start.x, wall.end.x]));
+      start = { x: minX, y: maxY + 1 };
+      end = { x: maxX, y: maxY + 1 };
+    }
+    const wall = { id: `wall-${crypto.randomUUID()}`, start, end, thickness, thicknessStatus: "known" as const, height, heightStatus: "known" as const, baseElevationZ: reference?.baseElevationZ ?? 0, levelId: targetLevelId, confidence: 1, provenance: { source: "user" as const } };
+    if (commit({ kind: "wall-add", wall })) setSelection({ entityId: wall.id, entityType: "wall", levelId: targetLevelId });
+  }, [selection, committedWalls, levelWalls, plan, targetLevelId, commit]);
+
+  /** Nouvelle ouverture sur le mur sélectionné (sinon le premier mur du niveau). La position de
+   *  départ est cherchée parmi quelques emplacements réels du mur : la première qui passe la
+   *  validation géométrique est retenue, plutôt qu'une position fixe qui échouerait dès qu'une
+   *  ouverture existe déjà au milieu du mur. */
+  const addOpening = useCallback((type: "door" | "window") => {
+    const host = (selection?.entityType === "wall" ? committedWalls.find((wall) => wall.id === selection.entityId) : undefined) ?? levelWalls[0];
+    if (!host) return;
+    const width = type === "door" ? 0.9 : 1.2;
+    const height = type === "door" ? 2.1 : 1.2;
+    const elevationZ = type === "door" ? 0 : 0.9;
+    for (const positionOnWall of [0.5, 0.25, 0.75, 0.12, 0.88, 0.38, 0.62]) {
+      const id = `${type}-${crypto.randomUUID()}`;
+      const midX = host.start.x + (host.end.x - host.start.x) * positionOnWall;
+      const midY = host.start.y + (host.end.y - host.start.y) * positionOnWall;
+      const opening = { id, type, hostWallId: host.id, levelId: host.levelId, position: { x: midX, y: midY }, positionOnWall, width, height, elevationZ, ...(type === "window" ? { sillHeight: elevationZ } : {}), confidence: 1, provenance: { source: "user" as const } };
+      if (commit({ kind: "opening-add", opening })) { setSelection({ entityId: id, entityType: type, levelId: host.levelId }); return; }
+    }
+  }, [selection, committedWalls, levelWalls, commit]);
+
+  const deleteStructureSelection = useCallback(() => {
+    if (!selection) return;
+    if (selection.entityType === "wall") { if (commit({ kind: "wall-delete", entityId: selection.entityId })) clear(); return; }
+    if (selection.entityType === "door" || selection.entityType === "window") { if (commit({ kind: "opening-delete", entityId: selection.entityId })) clear(); }
+  }, [selection, commit, clear]);
+
+  const targetLevel = useMemo(() => levels.find((level) => level.id === targetLevelId) ?? null, [levels, targetLevelId]);
+  // Le toit est dessiné en repère MONDE, hors du groupe de niveau : son élévation de base doit donc
+  // inclure celle du niveau qu'il couvre, sans quoi le toit d'un étage se poserait au sol.
+  const levelElevationMeters = useCallback((level: { elevationZ: number } | null) => level ? toMeters(level.elevationZ, plan?.unit ?? "m") : 0, [plan]);
+  // --- Visite virtuelle 360° (ticket « VISITE VIRTUELLE ») ------------------------------------
+  //
+  // Un point de visite est posé là où l'utilisateur REGARDE : la cible de la caméra du Studio, pas
+  // sa position (la caméra orbite au-dessus/à l'extérieur, alors que la cible est le point cadré,
+  // typiquement au milieu de la pièce). L'orientation initiale reprend la direction du regard, si
+  // bien que la visite démarre exactement sur le cadrage composé dans le Studio.
+  const tourPoints = useMemo(() => sortedTourPoints(history.present.tour), [history.present.tour]);
+
+  /** Position/orientation RÉELLES de la caméra, converties en données de point de visite. */
+  const tourPlacementFromCamera = useCallback(() => {
+    const view = controlsRef.current?.captureView();
+    if (!view) return null;
+    const dx = view.target.x - view.position.x;
+    const dz = view.target.z - view.position.z;
+    // yaw 0 = vers -Z, sens horaire vu de dessus (même convention que le lecteur de visite).
+    const yaw = Math.atan2(dx, -dz) * (180 / Math.PI);
+    return { x: view.target.x, z: view.target.z, yaw };
+  }, []);
+
+  const tourLevelId = targetLevelId ?? levels[0]?.id ?? null;
+
+  const addTourPointHere = useCallback((name: string, eyeHeight: number): string | null => {
+    if (!tourLevelId) return "Aucun niveau dans la scène : impossible de poser un point.";
+    const placement = tourPlacementFromCamera();
+    if (!placement) return "La scène n'est pas prête : réessayez dans un instant.";
+    const point: TourPoint = { id: `tour-${crypto.randomUUID()}`, name, levelId: tourLevelId, position: { x: placement.x, z: placement.z }, eyeHeight, yaw: placement.yaw, pitch: 0, order: 0 };
+    return commit({ kind: "tour-point-add", point }) ? null : "Ce point n'a pas pu être ajouté.";
+  }, [commit, tourLevelId, tourPlacementFromCamera]);
+
+  const relocateTourPoint = useCallback((pointId: string) => {
+    const placement = tourPlacementFromCamera();
+    if (!placement) return;
+    commit({ kind: "tour-point-update", pointId, patch: { position: { x: placement.x, z: placement.z }, yaw: placement.yaw, ...(tourLevelId ? { levelId: tourLevelId } : {}) } });
+  }, [commit, tourLevelId, tourPlacementFromCamera]);
+
+  /** Amène la caméra du Studio SUR le point, regardant dans sa direction : c'est littéralement ce
+   *  que verra le visiteur en arrivant, vérifiable sans quitter le Studio. */
+  const previewTourPoint = useCallback((pointId: string) => {
+    const point = history.present.tour.find((entry) => entry.id === pointId);
+    if (!point) return;
+    const level = levels.find((entry) => entry.id === point.levelId) ?? null;
+    const y = levelElevationMeters(level) + point.eyeHeight;
+    const radians = point.yaw * (Math.PI / 180);
+    const target = { x: point.position.x + Math.sin(radians) * 4, y, z: point.position.z - Math.cos(radians) * 4 };
+    setTourPreview({ id: `tour-preview-${pointId}`, name: point.name, position: { x: point.position.x, y, z: point.position.z }, target, fov: 70 });
+  }, [history.present.tour, levels, levelElevationMeters]);
+
+  const roofTemplate = useCallback((kind: RoofKind) => targetLevelId ? defaultRoofForLevel(levelWalls, targetLevelId, kind, levelElevationMeters(targetLevel)) : null, [levelWalls, targetLevelId, targetLevel, levelElevationMeters]);
+  const setRoof = useCallback((roof: RoofDefinition | null) => { if (commit({ kind: "roof-set", roof }) && roof) setSelection({ entityId: "roof", entityType: "roof", levelId: roof.levelId }); }, [commit]);
+
+  // --- Extérieur (étape "AUTHORING 3D", point 2) ------------------------------------------------
+  // Chaque objet est posé au CENTRE de l'emprise existante, décalé au-delà du bâtiment pour ne pas
+  // apparaître à l'intérieur des murs — l'utilisateur le repositionne ensuite dans l'inspecteur.
+  const addExterior = useCallback((kind: ExteriorKind) => {
+    const bounds = levelWalls.length > 0 ? {
+      centerX: (Math.min(...levelWalls.flatMap((w) => [w.start.x, w.end.x])) + Math.max(...levelWalls.flatMap((w) => [w.start.x, w.end.x]))) / 2,
+      maxY: Math.max(...levelWalls.flatMap((w) => [w.start.y, w.end.y])),
+    } : { centerX: 0, maxY: 0 };
+    // Le terrain est l'exception : il est CENTRÉ sous le bâtiment, jamais posé à côté de lui.
+    const position = kind === "ground" ? { x: bounds.centerX, y: bounds.maxY / 2 } : { x: bounds.centerX + exteriorOffset.current, y: bounds.maxY + 4 };
+    exteriorOffset.current += 3;
+    const object = createExteriorObject(kind, `exterior-${crypto.randomUUID()}`, position);
+    // Un objet posé alors qu'on travaille sur un niveau surélevé (typiquement la terrasse de toit)
+    // se place À CETTE HAUTEUR, et non au sol : c'est ce qui rend la terrasse réellement
+    // aménageable avec les objets extérieurs existants, sans créer de catalogue parallèle.
+    if (object && targetLevel && targetLevel.elevationZ !== 0) object.elevationZ = levelElevationMeters(targetLevel);
+    if (object && commit({ kind: "exterior-add", object })) setSelection({ entityId: object.entityId, entityType: "exterior" });
+  }, [levelWalls, commit, targetLevel, levelElevationMeters]);
+  // --- Niveaux (objectif 1) ---------------------------------------------------------------------
+  const addLevel = useCallback((kind: "floor" | "roof-terrace") => {
+    const level = nextLevelTemplate(levels, kind, `level-${crypto.randomUUID()}`);
+    if (commit({ kind: "level-add", level })) changeLevel(level.id);
+  }, [levels, commit, changeLevel]);
+  const updateLevel = useCallback((levelId: string, patch: LevelOverride) => { commit({ kind: "level-update", levelId, patch }); }, [commit]);
+  // Dupliquer RECOPIE les murs et les ouvertures du niveau, pas seulement sa ligne dans la liste :
+  // sans cela, « dupliquer un étage » obligerait à tout redessiner, ce qu'il doit justement éviter.
+  const duplicateLevel = useCallback((levelId: string) => {
+    const source = levels.find((level) => level.id === levelId);
+    if (!source) return;
+    const payload = duplicateLevelPayload(source, levels, committedWalls, committedOpenings, (prefix) => `${prefix}-${crypto.randomUUID()}`);
+    if (commit({ kind: "level-duplicate", sourceLevelId: levelId, level: payload.level, walls: payload.walls, openings: payload.openings })) changeLevel(payload.level.id);
+  }, [levels, committedWalls, committedOpenings, commit, changeLevel]);
+  const deleteLevel = useCallback((levelId: string) => { if (commit({ kind: "level-delete", levelId })) changeLevel(ALL_LEVELS); }, [commit, changeLevel]);
+
+  // --- Terrasse sur toit (objectif 3) ------------------------------------------------------------
+  // Un seul commit pose la toiture plate ET le niveau qui repose dessus (voir "roof-terrace-create",
+  // scene-edits.ts). Le niveau créé n'est pas un système parallèle : c'est un niveau ordinaire, sur
+  // lequel les objets du panneau Extérieur (revêtement, garde-corps, pergola, mobilier, plantes,
+  // piscine) se posent à la bonne hauteur.
+  const roofTerraceBase = useMemo(() => {
+    const floors = levels.filter((level) => level.kind === "floor");
+    const candidate = floors.length > 0 ? floors[floors.length - 1] : null;
+    if (!candidate) return null;
+    const walls = committedWalls.filter((wall) => !wall.levelId || wall.levelId === candidate.id);
+    return walls.length > 0 ? { level: candidate, walls } : null;
+  }, [levels, committedWalls]);
+  const createRoofTerrace = useCallback(() => {
+    if (!roofTerraceBase || !plan) return;
+    const template = defaultRoofForLevel(roofTerraceBase.walls, roofTerraceBase.level.id, "flat", levelElevationMeters(roofTerraceBase.level));
+    if (!template) return;
+    const current = history.present.roof;
+    const roof: RoofDefinition = current
+      ? { ...current, kind: "flat", ridgeHeight: 0, levelId: roofTerraceBase.level.id, footprint: template.footprint, baseElevationZ: template.baseElevationZ }
+      : template;
+    // Élévation du niveau terrasse : le dessus de la dalle de toiture. `baseElevationZ`/`thickness`
+    // sont en mètres, `Level.elevationZ` dans l'unité du plan — la conversion est explicite.
+    const topMeters = roof.baseElevationZ + roof.thickness;
+    const level = { ...nextLevelTemplate(levels, "roof-terrace", `level-${crypto.randomUUID()}`), elevationZ: convertUnit(topMeters, "m", plan.unit), index: roofTerraceBase.level.index + 1 };
+    if (commit({ kind: "roof-terrace-create", level, roof })) changeLevel(level.id);
+  }, [roofTerraceBase, plan, levels, history.present.roof, commit, changeLevel, levelElevationMeters]);
+
+  /** Pose un asset RÉEL de la bibliothèque comme objet d'extérieur (ticket « ASSETS IMPORTÉS →
+   *  STUDIO ») : même opération, même validation et même persistance qu'un objet procédural — seul
+   *  `assetId` change, et c'est lui qui fait rendre le modèle 3D importé plutôt que la primitive
+   *  (voir ExteriorMesh). Les dimensions par défaut de la nature servent d'emprise : l'utilisateur
+   *  les ajuste ensuite dans l'inspecteur, comme pour tout autre objet.
+   *  Le niveau actif surélève l'objet exactement comme un ajout ordinaire (terrasse de toit). */
+  const addExteriorAsset = useCallback((assetId: string, kind: ExteriorKind, name: string) => {
+    const bounds = levelWalls.length > 0 ? {
+      centerX: (Math.min(...levelWalls.flatMap((w) => [w.start.x, w.end.x])) + Math.max(...levelWalls.flatMap((w) => [w.start.x, w.end.x]))) / 2,
+      maxY: Math.max(...levelWalls.flatMap((w) => [w.start.y, w.end.y])),
+    } : { centerX: 0, maxY: 0 };
+    const position = { x: bounds.centerX + exteriorOffset.current, y: bounds.maxY + 4 };
+    exteriorOffset.current += 3;
+    const object = createExteriorObject(kind, `exterior-${crypto.randomUUID()}`, position);
+    if (!object) return;
+    object.assetId = assetId;
+    object.name = name;
+    if (targetLevel && targetLevel.elevationZ !== 0) object.elevationZ = levelElevationMeters(targetLevel);
+    if (commit({ kind: "exterior-add", object })) setSelection({ entityId: object.entityId, entityType: "exterior" });
+  }, [levelWalls, commit, targetLevel, levelElevationMeters]);
+  const deleteExterior = useCallback((entityId: string) => { if (commit({ kind: "exterior-delete", entityId })) clear(); }, [commit, clear]);
+
+  const exteriorEditing: ExteriorEditingApi | undefined = selection?.entityType === "exterior" ? {
+    ...historyControls,
+    onTransform: (patch: ExteriorTransformOverride) => commit({ kind: "exterior-transform", entityId: selection.entityId, patch }),
+    onDelete: () => deleteExterior(selection.entityId),
+  } : undefined;
+
+  // Clôture : seule la hauteur manquante et la visibilité sont modifiables. Le tracé et les
+  // ouvertures viennent du plan de masse et n'ont pas d'éditeur — ce sont des mesures.
+  const boundaryEditing: BoundaryEditingApi | undefined = selection?.entityType === "boundary" && plan?.site?.boundary ? {
+    ...historyControls,
+    hidden: displayEdits.boundary?.hidden === true,
+    onChange: (patch) => commit({ kind: "boundary-set", patch }),
+  } : undefined;
+  const roofEditing: RoofEditingApi | undefined = selection?.entityType === "roof" && history.present.roof ? {
+    ...historyControls,
+    onChange: (patch: Partial<RoofDefinition>) => commit({ kind: "roof-set", roof: { ...history.present.roof, ...patch } as RoofDefinition }),
+    onDelete: () => { if (commit({ kind: "roof-set", roof: null })) clear(); },
+  } : undefined;
+
+  const pickAmbiance = useCallback((choice: AmbianceChoice) => {
+    commit({ kind: "ambiance-set", environmentId: choice.environmentId, lightingId: choice.lightingId });
+  }, [commit]);
+
+  // Saison (étape "PASSE CIBLÉE STUDIO 3D", point 3) : UNE SEULE opération, qui applique à la fois
+  // la saison et l'ambiance lumineuse qu'elle propose (voir scene-edits.ts, "season-set"). Deux
+  // `commit` enchaînés ici partiraient tous deux du même `history` capturé par la closure : le
+  // second écraserait le premier et la saison serait perdue — c'est exactement le bug observé en
+  // navigateur lors de la vérification de cette étape.
+  const pickSeason = useCallback((seasonId: string | null) => { commit({ kind: "season-set", seasonId }); }, [commit]);
+
+  const selectCamera = useCallback((presetId: string | null) => {
+    commit({ kind: "camera-select", presetId });
+  }, [commit]);
+
+  // Recentrage (ViewControls) : incrémenté à chaque clic, jamais réutilisé comme un simple booléen
+  // — voir SceneControls.tsx, qui a besoin d'un jeton changeant à CHAQUE clic (même quand la vue
+  // active est déjà `null`) pour re-déclencher une animation de retour au cadrage par défaut.
+  const [recenterToken, setRecenterToken] = useState(0);
+  const recenterCamera = useCallback(() => setRecenterToken((token) => token + 1), []);
+
+  // "Afficher les cotes" (ViewControls) : désactivé par défaut — un calque d'affichage pur, jamais
+  // une valeur persistée dans SceneEdits (ce n'est pas une modification du projet).
+  const [dimensionsVisible, setDimensionsVisible] = useState(false);
+
+  // Bandeau de workflow (étape "AUTHORING 3D", point 7) : chaque étape ouvre simplement l'outil
+  // correspondant — la même action que la barre latérale, jamais un second chemin d'édition.
+  // "Mesures" est le seul cas particulier : il n'a pas de panneau, il bascule l'affichage des cotes.
+  const WORKFLOW_ACTION: Record<Exclude<WorkflowStepId, "mesures" | "video">, SceneActionId> = useMemo(() => ({ structure: "structure", mobilier: "add", materiaux: "materials", exterieur: "exterior", ambiance: "light", imagine: "imagine", rendu: "render" }), []);
+  const onWorkflowStep = useCallback((step: WorkflowStepId) => {
+    if (step === "mesures") { setActiveAction(null); setDimensionsVisible(true); return; }
+    if (step === "video") { if (projectId && renderId) setVideoSourceRenderId(renderId); return; }
+    onSceneAction(WORKFLOW_ACTION[step]);
+  }, [onSceneAction, WORKFLOW_ACTION, projectId, renderId]);
+
+  const saveCurrentView = useCallback(() => {
+    const captured = controlsRef.current?.captureView();
+    if (!captured) return;
+    const preset: CameraPreset = { id: `camera-view-${crypto.randomUUID()}`, name: `Vue personnalisée ${history.present.cameraViews.length + 1}`, ...captured };
+    commit({ kind: "camera-save", preset });
+  }, [commit, history.present.cameraViews.length]);
+
+  const renderDisabledReason = !plan ? "Aucune scène 3D à rendre pour le moment." : !projectId ? "Le rendu réaliste nécessite un projet enregistré." : null;
+
+  // « Modifier ce rendu » (points 18, 19 et 20) : quand `baseRenderId` est fourni, la génération
+  // repart de CE rendu au lieu de la capture de la scène, et l'image produite devient une VERSION
+  // de plus (lignage `basedOn`) plutôt qu'un remplacement. Le snapshot de la scène est transmis
+  // dans les deux cas : c'est lui qui verrouille l'architecture (point 20), donc ajouter un palmier
+  // à un rendu ne peut pas redessiner le bâtiment.
+  const generateRender = useCallback(async (baseRenderId?: string, instruction?: string) => {
+    if (renderInFlight.current || renderDisabledReason || !plan || !projectId) return;
+    const frame = captureRef.current?.captureFrame();
+    if (!frame) { setRenderStatus("failed"); setRenderError("Impossible de capturer la vue actuelle. Réessayez."); return; }
+    const snapshot = buildRenderSnapshot({ projectId, plan, edits: history.present, furniture, framing, activeLevelId, defaultFov: FIELD_OF_VIEW });
+    const input = buildImageRenderInput({ referenceImage: frame.dataUrl, captureWidth: frame.width, captureHeight: frame.height, snapshot, quality: renderQuality, ...(renderStagingId ? { stagingId: renderStagingId } : {}), ...(instruction && instruction.trim().length > 0 ? { instruction: instruction.trim() } : {}) });
+    renderInFlight.current = true;
+    setRenderStatus("loading");
+    setRenderError(null);
+    setRenderResultSource(null);
+    try {
+      // `source`/`provider`/`model` accompagnent l'entrée de rendu : c'est le serveur qui résout la
+      // clé correspondante (voir resolveImageRenderCredentials) — le navigateur ne voit jamais
+      // aucune clé API, ni celle de l'utilisateur ni celle de la plateforme.
+      const response = await fetch(`/api/projects/${projectId}/renders`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, requestId: newRequestId(), source: renderSource, provider: renderProvider, ...(renderModel ? { model: renderModel } : {}), ...(baseRenderId ? { baseRenderId } : {}) }) });
+      const payload = await response.json().catch(() => ({})) as { render?: { id?: string | null; image?: string; source?: "personal" | "platform"; basedOn?: string | null }; code?: string };
+      if (!response.ok || !payload.render?.image) { setRenderStatus("failed"); setRenderError(messageForRenderResponse(response.status, payload.code)); return; }
+      setRenderImage(payload.render.image);
+      // Video Studio (étape "VIDEO STUDIO V1") : un rendu réussi mais dont la PERSISTANCE a
+      // échoué (voir render-handler.ts, saved=false) n'a pas d'id réel — la source "Rendu" reste
+      // alors indisponible pour Video Studio (jamais un id inventé), même si l'image s'affiche ici.
+      setRenderId(payload.render.id ?? null);
+      // Historique de versions (point 19) : chaque génération s'ajoute, aucune ne remplace la
+      // précédente. L'utilisateur peut donc comparer, rouvrir et repartir de n'importe laquelle.
+      if (payload.render.id) {
+        setRenderVersions((current) => [...current, { id: payload.render!.id as string, image: payload.render!.image as string, basedOn: payload.render!.basedOn ?? null, instruction: instruction?.trim() || null, createdAt: new Date().toISOString() }]);
+      }
+      setRenderResultSource(payload.render.source ?? null);
+      setRenderStatus("done");
+    } catch {
+      setRenderStatus("failed");
+      setRenderError(messageForRenderResponse(0, undefined));
+    } finally {
+      renderInFlight.current = false;
+    }
+  }, [renderDisabledReason, plan, projectId, history.present, furniture, framing, activeLevelId, renderQuality, renderStagingId, renderSource, renderProvider, renderModel]);
+
+  // Imagine (V1) : pièce ciblée par défaut = la pièce déjà sélectionnée dans la scène (voir
+  // l'étape : "Sélectionner une pièce -> décrire une ambiance"), sinon la première pièce du plan —
+  // jamais imposée sans qu'aucune ne soit choisissable.
+  const imagineRooms = useMemo(() => plan?.rooms.map((room) => ({ id: room.id, name: room.name })) ?? [], [plan]);
+  const effectiveImagineRoomId = imagineRoomId ?? (selection?.entityType === "room" ? selection.entityId : imagineRooms[0]?.id) ?? null;
+  const imagineDisabledReason = !plan ? "Aucun plan analysé : Imagine a besoin d'au moins une pièce." : imagineRooms.length === 0 ? "Ce plan ne contient encore aucune pièce détectée." : !projectId ? "Imagine nécessite un projet enregistré." : null;
+
+  // Construit l'entrée transmise au fournisseur Imagine (voir design-suggestion-service.ts) : QUE
+  // des identifiants réellement disponibles (materialCatalog/catalog/lighting-catalog/
+  // environment-catalog, jamais le ProjectPlan complet, jamais murs/portes/fenêtres/dimensions/
+  // caméra — Imagine ne propose jamais l'architecture). `existingFurniture` reste approximatif :
+  // FurniturePlacement n'a pas de roomId (aucune association mur/meuble -> pièce n'existe dans le
+  // modèle de données actuel, voir le rapport d'étape), on retient donc le mobilier du MÊME NIVEAU
+  // que la pièce ciblée, même principe que furnitureForLevel (furniture.ts) — jamais une précision
+  // inventée que le modèle ne peut pas garantir.
+  const generateDesignVariants = useCallback(async () => {
+    if (imagineDisabledReason || !plan || !effectiveImagineRoomId || !projectId) return;
+    const room = plan.rooms.find((candidate) => candidate.id === effectiveImagineRoomId);
+    const trimmedPrompt = imaginePrompt.trim();
+    if (!room || trimmedPrompt.length === 0) return;
+    const wallIds = committedWalls.filter((wall) => !wall.levelId || wall.levelId === room.levelId).map((wall) => wall.id);
+    const existingFurniture = editedFurniture.filter((item) => !item.levelId || item.levelId === room.levelId).map((item) => {
+      const asset = resolveFurnitureAsset(catalog, item).asset;
+      return { entityId: item.entityId, assetId: item.assetId, variants: asset?.variants?.map((variant) => ({ id: variant.id, name: variant.name })) ?? [] };
+    });
+    const catalogInput: DesignSuggestionCatalog = {
+      wallMaterials: materialCatalog.map((material) => ({ id: material.id, name: material.name, category: material.category })),
+      roomMaterials: materialCatalog.map((material) => ({ id: material.id, name: material.name, category: material.category })),
+      furnitureAssets: catalog.map((asset) => ({ id: asset.id, name: asset.name, category: asset.category ?? "", variants: asset.variants?.map((variant) => ({ id: variant.id, name: variant.name })) ?? [] })),
+      lightingPresets: lightingCatalog.map((preset) => ({ id: preset.id, name: preset.name })),
+      environmentPresets: environmentCatalog.map((preset) => ({ id: preset.id, name: preset.name })),
+      existingFurniture,
+      wallIds,
+    };
+    setDesignStatus("loading");
+    setDesignError(null);
+    setPreviewVariantId(null);
+    try {
+      const response = await fetch(`/api/projects/${projectId}/design-variants`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ room: { roomId: room.id, roomName: room.name, roomType: room.type, estimatedArea: room.estimatedArea }, catalog: catalogInput, prompt: trimmedPrompt, count: 3 }) });
+      const payload = await response.json().catch(() => ({})) as { variants?: DesignVariant[]; code?: string };
+      if (!response.ok || !payload.variants) { setDesignStatus("failed"); setDesignError(messageForDesignResponse(response.status, payload.code)); return; }
+      setDesignVariants(payload.variants);
+      setDesignStatus("done");
+    } catch {
+      setDesignStatus("failed");
+      setDesignError(messageForDesignResponse(0, undefined));
+    }
+  }, [imagineDisabledReason, plan, effectiveImagineRoomId, projectId, imaginePrompt, committedWalls, editedFurniture, catalog]);
+
+  const previewDesignVariant = useCallback((variantId: string) => setPreviewVariantId(variantId), []);
+  const cancelPreviewVariant = useCallback(() => setPreviewVariantId(null), []);
+  // Appliquer = UN commit propre (voir commit() plus haut, la même fonction que toute autre
+  // édition) vers l'état réel : undoable/redoable/autosauvé exactement comme n'importe quelle autre
+  // opération, jamais une seconde persistance de scène.
+  const applyDesignVariant = useCallback(() => {
+    if (!previewVariant) return;
+    if (commit({ kind: "design-variant-apply", variant: previewVariant })) { setPreviewVariantId(null); setDesignVariants([]); setDesignStatus("idle"); setActiveAction(null); }
+  }, [commit, previewVariant]);
+  const closeImagine = useCallback(() => { setActiveAction(null); setPreviewVariantId(null); setDesignVariants([]); setDesignStatus("idle"); setDesignError(null); }, []);
+
+  return <div className="studio">
+    <header className="studio-topbar">
+      <div className="studio-topbar-left">
+        <Link href="/" className="studio-brand" aria-label="Real3DRender"><BrandTile size={34} /></Link>
+        {backHref && <Link href={backHref} className="studio-back" aria-label="Retour aux projets">←</Link>}
+        {projectName && <span className="studio-project-name">{projectName}</span>}
+        {saveStatus && saveStatus !== "idle" && <span className={`studio-save-status status-${saveStatus}`}>{SAVE_STATUS_LABEL[saveStatus]}</span>}
+      </div>
+      <div className="studio-topbar-right">
+        <div className="studio-history" role="group" aria-label="Historique">
+          <button type="button" className="studio-icon-button" onClick={historyControls.onUndo} disabled={!historyControls.canUndo} aria-label="Annuler"><Icon name="undo" size={16} /></button>
+          <button type="button" className="studio-icon-button" onClick={historyControls.onRedo} disabled={!historyControls.canRedo} aria-label="Refaire"><Icon name="redo" size={16} /></button>
+        </div>
+        <SceneModeToggle mode={mode} onChange={setMode} />
+        <button type="button" className="button button-primary studio-render-cta" onClick={() => setActiveAction("render")}><Icon name="render" size={16} /> <span className="studio-render-cta-label">Rendu réaliste</span></button>
+      </div>
+    </header>
+    <div className="studio-body">
+      <SceneActionBar activeAction={activeAction} onAction={onSceneAction} />
+      <div className="studio-stage">
+        {plan && <LevelSwitcher levels={levels} active={activeLevelId} onChange={changeLevel} />}
+        <div className="real3d-scene" aria-label="Scène 3D interactive du plan" onDragOver={handleDragOverScene} onDrop={handleAssetDrop}>
+          <Canvas dpr={[1, 2]} onPointerMissed={clear} gl={{ preserveDrawingBuffer: true }}>
+            <color attach="background" args={[backgroundColor]} />
+            <SceneCamera position={framing?.position} fieldOfView={FIELD_OF_VIEW} />
+            <ambientLight intensity={ambientIntensity * 0.4} />
+            {/* Lumière du ciel (correction, étape "FINAL PRODUCT PASS") : une lumière ambiante pure
+               éclaire toutes les faces de façon identique, ce qui laissait les grandes surfaces
+               HORIZONTALES — pelouse, terrasse, dallage — nettement plus sombres que les volumes
+               verticaux, alors qu'en extérieur ce sont justement elles qui reçoivent le plus de ciel.
+               Une hémisphérique apporte cette lumière descendante : la couleur du ciel vient du fond
+               d'ambiance RÉELLEMENT choisi (golden hour, nuit douce…), la couleur du sol reste une
+               terre neutre. Une partie de l'ambiante lui est transférée plutôt qu'ajoutée, pour ne
+               pas surexposer les scènes intérieures existantes. */}
+            <hemisphereLight args={[backgroundColor, "#8d8577", ambientIntensity * 2.6]} />
+            <directionalLight position={[5, 8, 4]} intensity={sunIntensity * 1.6} color={sunColor} />
+            <SceneRendererConfig exposure={exposure} />
+            <SceneCapture ref={captureRef} />
+            <SceneDropTarget ref={dropTargetRef} unit={plan?.unit ?? "m"} />
+            <SceneGrid />
+            {plan && <ProjectPlanScene plan={plan} furniture={editedFurniture} catalog={catalog} selection={selection} activeLevelId={activeLevelId} onSelect={select} edits={displayEdits} showOpeningMarkers={dimensionsVisible || activeAction === "structure" || activeAction === "add"} siteDebug={siteDebug} />}
+            {plan && dimensionsVisible && <DimensionsOverlay plan={plan} walls={editedWalls} openings={editedOpenings} mode={mode} selection={selection} activeLevelId={activeLevelId} />}
+            {/* Gizmo/barre contextuelle masqués pendant une prévisualisation Imagine : un meuble
+                SUGGÉRÉ (pas encore committé) resterait sinon sélectionnable/déplaçable alors qu'il
+                n'existe pas encore réellement dans editContext.placements — tout commit dessus
+                serait rejeté ("meuble inconnu"), une confusion évitée en amont plutôt que corrigée
+                après coup. */}
+            {!previewVariant && gizmoSupported && selectedFurniturePlacement && <FurnitureGizmo placement={selectedFurniturePlacement} mode={gizmoMode} unit={plan?.unit ?? "m"} walls={editedWalls} onCommit={(patch) => commit({ kind: "furniture-transform", entityId: selectedFurniturePlacement.entityId, patch })} />}
+            {/* Même règle que pour le mobilier : aucun gizmo pendant une prévisualisation Imagine,
+                et uniquement sur un pointeur fin (le gizmo 3D n'est pas utilisable au doigt). */}
+            {!previewVariant && gizmoSupported && selectedExteriorObject && <ExteriorGizmo object={selectedExteriorObject} mode={gizmoMode} unit={plan?.unit ?? "m"} onCommit={(patch) => commit({ kind: "exterior-transform", entityId: selectedExteriorObject.entityId, patch })} />}
+            <SceneControls ref={controlsRef} framing={framing} activePreset={tourPreview ?? activeCameraPreset} recenterToken={recenterToken} />
+          </Canvas>
+          {plan && <ViewControls activeId={history.present.activeCameraViewId} onPerspective={() => selectCamera(null)} onTop={() => selectCamera("top")} onAxonometric={() => selectCamera("axonometric")} onRecenter={recenterCamera} dimensionsVisible={dimensionsVisible} onToggleDimensions={() => setDimensionsVisible((value) => !value)} />}
+        </div>
+        {!previewVariant && selectedFurniturePlacement && furnitureEditing && <FurnitureContextToolbar mode={gizmoMode} onModeChange={setGizmoMode} gizmoSupported={gizmoSupported} onDuplicate={duplicateFurniture} onReplace={openReplace} onDelete={furnitureEditing.onDelete} />}
+        {!previewVariant && selectedExteriorObject && <FurnitureContextToolbar label="Actions sur l'élément extérieur sélectionné" mode={gizmoMode} onModeChange={setGizmoMode} gizmoSupported={gizmoSupported} onDelete={() => deleteExterior(selectedExteriorObject.entityId)} />}
+      </div>
+      <div className="studio-inspector">
+        {videoSourceRenderId && projectId ? (
+          <VideoCreatePanel projectId={projectId} sources={[{ id: "render", label: "Rendu", source: { kind: "render", projectId, renderId: videoSourceRenderId }, mode: "produit", previewUrl: renderImage ?? undefined }]} viewName={activeViewName} onClose={() => setVideoSourceRenderId(null)} />
+        ) : replacingFurniture && selectedFurniturePlacement ? <ReplaceFurniturePanel currentAssetId={selectedFurniturePlacement.assetId} mode={mode} unit={plan?.unit ?? "m"} onPick={replaceFurniture} onClose={() => setReplacingFurniture(false)} /> : <>
+          {activeAction === "structure" && <StructurePanel onClose={() => setActiveAction(null)} api={{ onAddWall: addWall, onAddDoor: () => addOpening("door"), onAddWindow: () => addOpening("window"), onDeleteSelection: deleteStructureSelection, onSetRoof: setRoof, roofTemplate, roof: history.present.roof, selection, selectionLabel: resolved ? (resolved.name ?? TYPE_LABEL[resolved.entityType]).toLowerCase() : null, hasWalls: levelWalls.length > 0, levels, activeLevelId, onSelectLevel: changeLevel, onAddLevel: addLevel, onUpdateLevel: updateLevel, onDuplicateLevel: duplicateLevel, onDeleteLevel: deleteLevel, onCreateRoofTerrace: roofTerraceBase ? createRoofTerrace : null, unit: plan?.unit ?? "m" }} />}
+          {activeAction === "exterior" && <ExteriorPanel onClose={() => setActiveAction(null)} api={{ objects: history.present.exterior, selection, onAdd: addExterior, onAddAsset: addExteriorAsset, onSelect: (entityId) => setSelection({ entityId, entityType: "exterior" }), onDelete: deleteExterior, onPickGround: selectedExteriorObject ? (material) => { commit({ kind: "exterior-transform", entityId: selectedExteriorObject.entityId, patch: { materialId: material.id } }); } : null, selectedMaterialId: selectedExteriorObject?.materialId ?? null }} />}
+          {activeAction === "add" && <AddFurniturePanel mode={mode} unit={plan?.unit ?? "m"} onPick={addFurniture} onClose={() => setActiveAction(null)} />}
+          {activeAction === "materials" && <MaterialPickerPanel target={materialTarget} onPick={pickMaterial} onClose={() => setActiveAction(null)} currentMaterialId={currentSurfaceMaterialId} override={selection ? displayEdits.materialOverrides?.[selection.entityId] : undefined} onOverride={setMaterialOverride} />}
+          {activeAction === "light" && <LightingPanel activeAmbianceId={activeAmbianceId} onPick={pickAmbiance} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} onClose={() => setActiveAction(null)} />}
+          {activeAction === "camera" && <CameraPanel templates={cameraTemplates} savedViews={history.present.cameraViews} activeId={history.present.activeCameraViewId} onSelectTemplate={selectCamera} onSelectSaved={selectCamera} onDefault={() => selectCamera(null)} onSave={saveCurrentView} onClose={() => setActiveAction(null)} />}
+          {activeAction === "render" && <RenderPanel projectId={projectId} status={renderStatus} quality={renderQuality} onQualityChange={setRenderQuality} onGenerate={() => void generateRender()} onEditRender={(baseId, instruction) => void generateRender(baseId, instruction)} versions={renderVersions} activeRenderId={renderId} onSelectVersion={(version) => { setRenderImage(version.image); setRenderId(version.id); }} image={renderImage} error={renderError} disabledReason={renderDisabledReason} views={cameraTemplates} activeViewId={history.present.activeCameraViewId} activeViewName={activeViewName} onSelectView={selectCamera} onRecenter={recenterCamera} onSaveView={saveCurrentView} onClose={() => setActiveAction(null)} onCreateVideo={projectId && renderId ? () => setVideoSourceRenderId(renderId) : undefined} onUseForVideo={projectId ? (id) => setVideoSourceRenderId(id) : undefined} stagingId={renderStagingId} onStagingChange={setRenderStagingId} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} activeAmbianceId={activeAmbianceId} onPickAmbiance={pickAmbiance} source={renderSource} onSourceChange={setRenderSource} provider={renderProvider} onProviderChange={setRenderProvider} model={renderModel} onModelChange={setRenderModel} resultSource={renderResultSource} />}
+          {activeAction === "imagine" && <ImaginePanel rooms={imagineRooms} selectedRoomId={effectiveImagineRoomId} onSelectRoom={setImagineRoomId} prompt={imaginePrompt} onPromptChange={setImaginePrompt} status={designStatus} error={designError} disabledReason={imagineDisabledReason} variants={designVariants} previewingVariantId={previewVariantId} onGenerate={generateDesignVariants} onPreview={previewDesignVariant} onApply={applyDesignVariant} onCancelPreview={cancelPreviewVariant} onClose={closeImagine} />}
+          {activeAction === "tour" && <TourPanel onClose={() => { setActiveAction(null); setTourPreview(null); }} api={{
+            points: tourPoints, levels, activeLevelId: tourLevelId,
+            onAddHere: addTourPointHere,
+            onUpdate: (pointId, patch) => { commit({ kind: "tour-point-update", pointId, patch }); },
+            onDelete: (pointId) => { commit({ kind: "tour-point-delete", pointId }); },
+            onMove: (pointId, direction) => { commit({ kind: "tour-point-move", pointId, direction }); },
+            onRelocate: relocateTourPoint,
+            onPreview: previewTourPoint,
+            // La visite n'a d'URL que si le projet est enregistré : elle lit le projet du serveur.
+            tourHref: projectId ? `/projets/${projectId}/visite` : null,
+          }} />}
+          {activeAction === "sources" && <SourcesPanel projectId={projectId ?? null} onClose={() => setActiveAction(null)} />}
+          {activeAction === null && <EntityPropertiesPanel entity={resolved} onClear={clear} furnitureEditing={furnitureEditing} openingEditing={openingEditing} wallEditing={wallEditing} roofEditing={roofEditing} exteriorEditing={exteriorEditing} boundaryEditing={boundaryEditing} mode={mode} planSummary={resolved ? null : planSummary} />}
+        </>}
+      </div>
+    </div>
+    {/* Le bandeau de workflow a QUITTÉ la scène (étape "REFONTE VISUELLE", point 10 : "aucun
+        chevauchement") : il flottait au-dessus du canvas et masquait le bas du modèle — y compris
+        dans les captures. Il occupe maintenant sa propre rangée sous le Studio, où il reste la
+        seule navigation d'étapes réellement exploitable. */}
+    <WorkflowBar
+      activeId={activeAction === "structure" ? "structure" : activeAction === "add" ? "mobilier" : activeAction === "materials" ? "materiaux" : activeAction === "exterior" ? "exterieur" : activeAction === "light" ? "ambiance" : activeAction === "imagine" ? "imagine" : activeAction === "render" ? "rendu" : videoSourceRenderId ? "video" : dimensionsVisible ? "mesures" : null}
+      onSelect={onWorkflowStep}
+      videoDisabledReason={!projectId ? "Enregistrez d'abord le projet." : !renderId ? "Générez d'abord un rendu : la vidéo part d'une image rendue." : undefined}
+    />
+  </div>;
+}
