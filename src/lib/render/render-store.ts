@@ -1,3 +1,6 @@
+import type { ArchitectureValidation } from "./shadow-validation.ts";
+type ValidationSummary = Omit<ArchitectureValidation, "comparison">;
+import { createRenderEvidenceStore } from "./render-evidence-store.ts";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile, readFile, readdir, rename, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
@@ -13,7 +16,7 @@ import type { RenderQuality } from "./types";
  *  qui rend l'édition NON DESTRUCTIVE : chaque modification crée une version de plus, l'originale
  *  reste ouvrable et téléchargeable. Absent des rendus produits avant cette étape — lus comme des
  *  racines de lignage, jamais migrés. */
-export interface RenderMetadata { id: string; projectId: string; userId: string; createdAt: string; quality: RenderQuality; mimeType: string; providerName?: string; model?: string; basedOn?: string; }
+export interface RenderMetadata { id: string; projectId: string; userId: string; createdAt: string; quality: RenderQuality; mimeType: string; providerName?: string; model?: string; basedOn?: string; renderJobId?: string; sourceHash?: string; architectureValidation?: ValidationSummary; }
 
 // Interfaces minimales (même principe que ProjectPlanSaver/ProjectEditsSaver/ProjectPhotoSaver,
 // project-store.ts) : render-handler.ts ne dépend que de RenderSaver (jamais get(), inchangé) ;
@@ -23,7 +26,7 @@ export interface RenderMetadata { id: string; projectId: string; userId: string;
 // provider vidéo. get() est un ajout PUREMENT additif : save() et son usage existant
 // (render-handler.ts) restent inchangés.
 export interface RenderSaver {
-  save(params: { userId: string; projectId: string; image: string; quality: RenderQuality; providerName?: string; model?: string; basedOn?: string }): Promise<RenderMetadata>;
+  save(params: { userId: string; projectId: string; image: string; quality: RenderQuality; providerName?: string; model?: string; basedOn?: string; renderJobId?: string; sourceHash?: string; architectureValidation?: ValidationSummary }): Promise<RenderMetadata>;
 }
 export interface RenderReader {
   get(params: { userId: string; projectId: string; renderId: string }): Promise<{ metadata: RenderMetadata; image: string } | null>;
@@ -69,13 +72,13 @@ export function createFileRenderStore(dataDir: string): RenderStore {
   }
 
   return {
-    async save({ userId, projectId, image, quality, providerName, model, basedOn }) {
+    async save({ userId, projectId, image, quality, providerName, model, basedOn, renderJobId, sourceHash, architectureValidation }) {
       const { mimeType, bytes } = decodeDataUrl(image);
       const projectDir = join(dataDir, userId, projectId);
       await mkdir(projectDir, { recursive: true });
       const id = randomUUID();
       const extension = EXTENSION_BY_MIME[mimeType] ?? "png";
-      const metadata: RenderMetadata = { id, projectId, userId, createdAt: new Date().toISOString(), quality, mimeType, ...(providerName ? { providerName } : {}), ...(model ? { model } : {}), ...(basedOn ? { basedOn } : {}) };
+      const metadata: RenderMetadata = { id, projectId, userId, createdAt: new Date().toISOString(), quality, mimeType, ...(providerName ? { providerName } : {}), ...(model ? { model } : {}), ...(basedOn ? { basedOn } : {}), ...(renderJobId ? { renderJobId, sourceHash } : {}), ...(architectureValidation ? { architectureValidation } : {}) };
       await writeAtomic(join(projectDir, `${id}.${extension}`), bytes);
       await writeAtomic(join(projectDir, `${id}.json`), JSON.stringify(metadata));
       return metadata;
@@ -144,3 +147,5 @@ function resolveRendersDataDir(): string {
 // tests construisent leur propre store via createFileRenderStore(tmpDir) pour rester isolés du
 // disque de développement (même principe que project-store.ts).
 export const renderStore: RenderStore = createFileRenderStore(resolveRendersDataDir());
+
+export const renderEvidenceStore = createRenderEvidenceStore(resolveRendersDataDir());

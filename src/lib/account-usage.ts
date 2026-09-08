@@ -21,6 +21,15 @@ async function countAndSizeMedia(root: string, userId: string, fileExtension: st
     let entries: string[];
     try { entries = await readdir(projectDir); } catch { continue; }
     for (const entry of entries) {
+      if (entry === ".jobs") {
+        // Source/output evidence is storage, never a successful render count.
+        const jobs = await readdir(join(projectDir, entry)).catch(() => []);
+        for (const job of jobs) {
+          const files = await readdir(join(projectDir, entry, job)).catch(() => []);
+          for (const file of files) bytes += await stat(join(projectDir, entry, job, file)).then(s => s.isFile() ? s.size : 0).catch(() => 0);
+        }
+        continue;
+      }
       if (!entry.endsWith(fileExtension)) continue;
       count += 1;
       try { bytes += (await stat(join(projectDir, entry))).size; } catch { /* fichier disparu entre readdir et stat : ignoré, jamais une exception qui casserait tout le calcul */ }

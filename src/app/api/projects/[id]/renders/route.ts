@@ -6,7 +6,7 @@ import { listModelsForProvider } from "../../../../../lib/ai-guard/provider-cata
 import { resolvePersonalProviderKey, resolvePlatformProviderKey } from "../../../../../lib/ai-guard/provider-config-store.ts";
 import { createRenderHandler, createRenderListHandler } from "../../../../../lib/render/render-handler.ts";
 import { projectStore } from "../../../../../lib/projects/project-store.ts";
-import { renderStore } from "../../../../../lib/render/render-store.ts";
+import { renderStore, renderEvidenceStore } from "../../../../../lib/render/render-store.ts";
 import { consumeQuota } from "../../../../../lib/quota/quota-store.ts";
 import { getUserStorageBytes } from "../../../../../lib/account-usage.ts";
 import { creditGate } from "../../../../../lib/credits/credit-service.ts";
@@ -42,6 +42,7 @@ export const POST = createRenderHandler({
   log: createAiCallLogger(),
   projects: projectStore,
   renders: renderStore,
+  evidence: renderEvidenceStore,
 });
 // Historique des rendus (étape "FINITION DU WORKFLOW CORE", point 2) : simple lecture, aucune
 // vérification d'email requise (même principe que GET .../videos).

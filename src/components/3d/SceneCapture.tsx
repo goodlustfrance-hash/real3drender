@@ -1,9 +1,11 @@
 "use client";
 import { forwardRef, useImperativeHandle } from "react";
+import { captureGeometryGuides } from "@/lib/3d/capture-guides";
+import type { GeometryGuides, GUIDE_CLASSES } from "@/lib/render/geometry-lock";
 import { useStore } from "@react-three/fiber";
 
-export interface CapturedFrame { dataUrl: string; width: number; height: number; }
-export interface SceneCaptureHandle { captureFrame(): CapturedFrame | null; }
+export interface CapturedFrame { dataUrl: string; width: number; height: number; geometryGuides?: GeometryGuides; }
+export interface SceneCaptureHandle { captureFrame(named?: Record<string, keyof typeof GUIDE_CLASSES>): CapturedFrame | null; }
 
 // Capture de référence pour le rendu photoréaliste (étape "ImageRenderProvider", point 6) :
 // gl.domElement.toDataURL() ne lit QUE les pixels déjà composités dans le framebuffer WebGL —
@@ -18,13 +20,16 @@ export interface SceneCaptureHandle { captureFrame(): CapturedFrame | null; }
 export const SceneCapture = forwardRef<SceneCaptureHandle, object>(function SceneCapture(_props, ref) {
   const store = useStore();
   useImperativeHandle(ref, () => ({
-    captureFrame() {
+    captureFrame(named) {
       const { gl, scene, camera, size } = store.getState();
       if (size.width === 0 || size.height === 0) return null;
       gl.render(scene, camera);
       const dataUrl = gl.domElement.toDataURL("image/jpeg", 0.85);
       if (!dataUrl.startsWith("data:image/jpeg")) return null;
-      return { dataUrl, width: gl.domElement.width, height: gl.domElement.height };
+      let geometryGuides: GeometryGuides | undefined;
+      try { geometryGuides = captureGeometryGuides(gl, scene, camera, named); }
+      catch { /* Shadow collection cannot hide a valid RGB capture. */ }
+      return { dataUrl, width: gl.domElement.width, height: gl.domElement.height, ...(geometryGuides ? { geometryGuides } : {}) };
     },
   }), [store]);
   return null;

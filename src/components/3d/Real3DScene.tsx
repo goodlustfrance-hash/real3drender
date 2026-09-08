@@ -329,6 +329,9 @@ export function Real3DScene({ plan, furniture = NO_FURNITURE, catalog: catalogPr
   const [renderProvider, setRenderProvider] = useState<string>(DEFAULT_RENDER_PROVIDER);
   const [renderModel, setRenderModel] = useState<string>("");
   const [renderResultSource, setRenderResultSource] = useState<"personal" | "platform" | null>(null);
+  const [renderArchitectureValidation, setRenderArchitectureValidation] = useState<import("@/lib/render/shadow-validation").ArchitectureValidation | null>(null);
+  const [renderEvidenceJobId, setRenderEvidenceJobId] = useState<string | null>(null);
+  const [renderComparison, setRenderComparison] = useState<import("@/lib/render/geometry-validation").GeometryComparison | null>(null);
   const [renderStatus, setRenderStatus] = useState<RenderPanelStatus>("idle");
   const [renderImage, setRenderImage] = useState<string | null>(null);
   const [renderId, setRenderId] = useState<string | null>(null);
@@ -758,29 +761,45 @@ export function Real3DScene({ plan, furniture = NO_FURNITURE, catalog: catalogPr
 
   const renderDisabledReason = !plan ? "Aucune scène 3D à rendre pour le moment." : !projectId ? "Le rendu réaliste nécessite un projet enregistré." : null;
 
-  // « Modifier ce rendu » (points 18, 19 et 20) : quand `baseRenderId` est fourni, la génération
-  // repart de CE rendu au lieu de la capture de la scène, et l'image produite devient une VERSION
-  // de plus (lignage `basedOn`) plutôt qu'un remplacement. Le snapshot de la scène est transmis
-  // dans les deux cas : c'est lui qui verrouille l'architecture (point 20), donc ajouter un palmier
-  // à un rendu ne peut pas redessiner le bâtiment.
+  // Une reprise conserve son lignage, mais repart toujours de la caméra et du RGB Studio.
   const generateRender = useCallback(async (baseRenderId?: string, instruction?: string) => {
     if (renderInFlight.current || renderDisabledReason || !plan || !projectId) return;
-    const frame = captureRef.current?.captureFrame();
+    const namedGuides: Record<string, keyof typeof import("@/lib/render/geometry-lock").GUIDE_CLASSES> = Object.fromEntries((plan.site?.surfaces ?? []).map(surface => [surface.id, "terrace"]));
+    for (const object of history.present.exterior) {
+      if (object.kind === "pool") namedGuides[object.entityId] = "pool";
+      else if (object.kind === "railing") namedGuides[object.entityId] = "fence";
+      else if (object.kind === "terrace" || object.kind === "path") namedGuides[object.entityId] = "terrace";
+      else if (["tree", "palm", "shrub", "hedge", "plant"].includes(object.kind)) namedGuides[object.entityId] = "vegetation";
+    }
+    let frame;
+    try { frame = captureRef.current?.captureFrame(namedGuides); }
+    catch { setRenderStatus("failed"); setRenderError("Impossible de capturer les guides géométriques de cette vue."); return; }
     if (!frame) { setRenderStatus("failed"); setRenderError("Impossible de capturer la vue actuelle. Réessayez."); return; }
     const snapshot = buildRenderSnapshot({ projectId, plan, edits: history.present, furniture, framing, activeLevelId, defaultFov: FIELD_OF_VIEW });
-    const input = buildImageRenderInput({ referenceImage: frame.dataUrl, captureWidth: frame.width, captureHeight: frame.height, snapshot, quality: renderQuality, ...(renderStagingId ? { stagingId: renderStagingId } : {}), ...(instruction && instruction.trim().length > 0 ? { instruction: instruction.trim() } : {}) });
+    const actualCamera = controlsRef.current?.captureView();
+    if (!actualCamera) { setRenderStatus("failed"); setRenderError("La caméra actuelle ne peut pas être capturée."); return; }
+    snapshot.camera = { ...snapshot.camera, ...actualCamera, name: "Vue actuelle du Studio" };
+    const input = buildImageRenderInput({ geometryGuides: frame.geometryGuides, referenceImage: frame.dataUrl, captureWidth: frame.width, captureHeight: frame.height, snapshot, quality: renderQuality, ...(renderStagingId ? { stagingId: renderStagingId } : {}), ...(instruction && instruction.trim().length > 0 ? { instruction: instruction.trim() } : {}) });
     renderInFlight.current = true;
     setRenderStatus("loading");
     setRenderError(null);
+    setRenderComparison(null);
+    setRenderEvidenceJobId(null);
+    setRenderArchitectureValidation(null);
+    setRenderImage(null);
+    setRenderId(null);
     setRenderResultSource(null);
     try {
       // `source`/`provider`/`model` accompagnent l'entrée de rendu : c'est le serveur qui résout la
       // clé correspondante (voir resolveImageRenderCredentials) — le navigateur ne voit jamais
       // aucune clé API, ni celle de l'utilisateur ni celle de la plateforme.
       const response = await fetch(`/api/projects/${projectId}/renders`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, requestId: newRequestId(), source: renderSource, provider: renderProvider, ...(renderModel ? { model: renderModel } : {}), ...(baseRenderId ? { baseRenderId } : {}) }) });
-      const payload = await response.json().catch(() => ({})) as { render?: { id?: string | null; image?: string; source?: "personal" | "platform"; basedOn?: string | null }; code?: string };
-      if (!response.ok || !payload.render?.image) { setRenderStatus("failed"); setRenderError(messageForRenderResponse(response.status, payload.code)); return; }
+      const payload = await response.json().catch(() => ({})) as { render?: { id?: string | null; image?: string; source?: "personal" | "platform"; basedOn?: string | null; renderJobId?: string; architectureValidation?: import("@/lib/render/shadow-validation").ArchitectureValidation }; code?: string; renderJobId?: string; comparison?: import("@/lib/render/geometry-validation").GeometryComparison };
+      if (!response.ok || !payload.render?.image) { setRenderStatus("failed"); setRenderError(messageForRenderResponse(response.status, payload.code)); setRenderComparison(payload.comparison ?? null); setRenderEvidenceJobId(payload.renderJobId ?? null); return; }
       setRenderImage(payload.render.image);
+      setRenderArchitectureValidation(payload.render.architectureValidation ?? null);
+      setRenderEvidenceJobId(payload.render.renderJobId ?? null);
+      setRenderComparison(payload.render.architectureValidation?.comparison ?? null);
       // Video Studio (étape "VIDEO STUDIO V1") : un rendu réussi mais dont la PERSISTANCE a
       // échoué (voir render-handler.ts, saved=false) n'a pas d'id réel — la source "Rendu" reste
       // alors indisponible pour Video Studio (jamais un id inventé), même si l'image s'affiche ici.
@@ -928,7 +947,7 @@ export function Real3DScene({ plan, furniture = NO_FURNITURE, catalog: catalogPr
           {activeAction === "materials" && <MaterialPickerPanel target={materialTarget} onPick={pickMaterial} onClose={() => setActiveAction(null)} currentMaterialId={currentSurfaceMaterialId} override={selection ? displayEdits.materialOverrides?.[selection.entityId] : undefined} onOverride={setMaterialOverride} />}
           {activeAction === "light" && <LightingPanel activeAmbianceId={activeAmbianceId} onPick={pickAmbiance} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} onClose={() => setActiveAction(null)} />}
           {activeAction === "camera" && <CameraPanel templates={cameraTemplates} savedViews={history.present.cameraViews} activeId={history.present.activeCameraViewId} onSelectTemplate={selectCamera} onSelectSaved={selectCamera} onDefault={() => selectCamera(null)} onSave={saveCurrentView} onClose={() => setActiveAction(null)} />}
-          {activeAction === "render" && <RenderPanel projectId={projectId} status={renderStatus} quality={renderQuality} onQualityChange={setRenderQuality} onGenerate={() => void generateRender()} onEditRender={(baseId, instruction) => void generateRender(baseId, instruction)} versions={renderVersions} activeRenderId={renderId} onSelectVersion={(version) => { setRenderImage(version.image); setRenderId(version.id); }} image={renderImage} error={renderError} disabledReason={renderDisabledReason} views={cameraTemplates} activeViewId={history.present.activeCameraViewId} activeViewName={activeViewName} onSelectView={selectCamera} onRecenter={recenterCamera} onSaveView={saveCurrentView} onClose={() => setActiveAction(null)} onCreateVideo={projectId && renderId ? () => setVideoSourceRenderId(renderId) : undefined} onUseForVideo={projectId ? (id) => setVideoSourceRenderId(id) : undefined} stagingId={renderStagingId} onStagingChange={setRenderStagingId} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} activeAmbianceId={activeAmbianceId} onPickAmbiance={pickAmbiance} source={renderSource} onSourceChange={setRenderSource} provider={renderProvider} onProviderChange={setRenderProvider} model={renderModel} onModelChange={setRenderModel} resultSource={renderResultSource} />}
+          {activeAction === "render" && <RenderPanel architectureValidation={renderArchitectureValidation} evidenceJobId={renderEvidenceJobId} comparison={renderComparison} projectId={projectId} status={renderStatus} quality={renderQuality} onQualityChange={setRenderQuality} onGenerate={() => void generateRender()} onEditRender={(baseId, instruction) => void generateRender(baseId, instruction)} versions={renderVersions} activeRenderId={renderId} onSelectVersion={(version) => { setRenderImage(version.image); setRenderId(version.id); }} image={renderImage} error={renderError} disabledReason={renderDisabledReason} views={cameraTemplates} activeViewId={history.present.activeCameraViewId} activeViewName={activeViewName} onSelectView={selectCamera} onRecenter={recenterCamera} onSaveView={saveCurrentView} onClose={() => setActiveAction(null)} onCreateVideo={projectId && renderId ? () => setVideoSourceRenderId(renderId) : undefined} onUseForVideo={projectId ? (id) => setVideoSourceRenderId(id) : undefined} stagingId={renderStagingId} onStagingChange={setRenderStagingId} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} activeAmbianceId={activeAmbianceId} onPickAmbiance={pickAmbiance} source={renderSource} onSourceChange={setRenderSource} provider={renderProvider} onProviderChange={setRenderProvider} model={renderModel} onModelChange={setRenderModel} resultSource={renderResultSource} />}
           {activeAction === "imagine" && <ImaginePanel rooms={imagineRooms} selectedRoomId={effectiveImagineRoomId} onSelectRoom={setImagineRoomId} prompt={imaginePrompt} onPromptChange={setImaginePrompt} status={designStatus} error={designError} disabledReason={imagineDisabledReason} variants={designVariants} previewingVariantId={previewVariantId} onGenerate={generateDesignVariants} onPreview={previewDesignVariant} onApply={applyDesignVariant} onCancelPreview={cancelPreviewVariant} onClose={closeImagine} />}
           {activeAction === "tour" && <TourPanel onClose={() => { setActiveAction(null); setTourPreview(null); }} api={{
             points: tourPoints, levels, activeLevelId: tourLevelId,

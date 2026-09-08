@@ -1,3 +1,4 @@
+import { LOCK_SYSTEM } from "./geometry-lock.ts";
 // Adapters de RENDU PHOTORÉALISTE pour les fournisseurs directs (ticket « PROVIDERS IA »).
 //
 // Depuis le ticket « MULTI-PROVIDER PHOTO / IMAGINE / VIDÉO », l'appel HTTP lui-même ne vit plus
@@ -38,23 +39,40 @@ class RenderAdapter implements ImageRenderProvider {
   readonly model: string;
   private readonly client: ImageEditClient;
   private readonly credentials: ResolvedRenderCredentials;
+  private readonly fetchImpl: typeof fetch;
   constructor(provider: string, credentials: ResolvedRenderCredentials, fetchImpl: typeof fetch = fetch) {
     const client = createImageEditClient(provider, RENDER_ERROR_PREFIX, fetchImpl);
     if (!client) throw new Error("RENDER_PROVIDER_NOT_CONFIGURED");
+    this.fetchImpl = fetchImpl;
     this.client = client;
     this.credentials = credentials;
     this.providerName = client.providerName;
     this.model = credentials.model;
   }
   async render(input: ImageRenderInput): Promise<ImageRenderResult> {
+    if (this.providerName === "fal" && this.model === "fal-ai/flux-control-lora-depth/image-to-image") {
+      if (!input.geometryGuides) throw new Error("RENDER_INVALID_INPUT");
+      const response = await this.fetchImpl(`https://fal.run/${this.model}`, {
+        method: "POST", headers: { Authorization: `Key ${this.credentials.apiKey}`, "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(renderTimeout()),
+        body: JSON.stringify({ prompt: LOCK_SYSTEM + "\n" + buildRenderInstruction(input.snapshot, input.instruction, input.stagingId), image_url: input.referenceImage,
+          control_lora_image_url: input.geometryGuides.depth, control_lora_strength: 1, strength: 0.2, guidance_scale: 3.5,
+          image_size: { width: input.width, height: input.height }, num_images: 1, output_format: "png", sync_mode: true }),
+      });
+      if (!response.ok) throw new Error("RENDER_PROVIDER_FAILED");
+      const data = await response.json() as { images?: Array<{ url?: string }> };
+      if (!data.images?.[0]?.url) throw new Error("RENDER_INVALID_RESULT");
+      return { image: await toDataUri(data.images[0].url, this.fetchImpl), providerName: this.providerName, model: this.model, guideUsage: { sentToProvider: ["rgb", "depth"], nativeConditioning: ["depth"], validationOnly: ["normals", "segmentation"] } };
+    }
     const outcome = await this.client.edit({
+      systemPrompt: LOCK_SYSTEM,
       prompt: buildRenderInstruction(input.snapshot, input.instruction, input.stagingId),
       images: [input.referenceImage],
       model: this.model,
       apiKey: this.credentials.apiKey,
       timeoutMs: renderTimeout(),
     });
-    return { image: outcome.image, providerName: this.providerName, model: this.model, ...(outcome.costUsd !== undefined ? { costUsd: outcome.costUsd } : {}) };
+    return { image: outcome.image, providerName: this.providerName, model: this.model, guideUsage: { sentToProvider: ["rgb"], nativeConditioning: [], validationOnly: ["depth", "normals", "segmentation"] }, ...(outcome.costUsd !== undefined ? { costUsd: outcome.costUsd } : {}) };
   }
 }
 

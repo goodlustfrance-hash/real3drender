@@ -16,6 +16,7 @@
 export interface ImageEditRequest {
   /** Instruction déjà construite par la capacité appelante. */
   prompt: string;
+  systemPrompt?: string;
   /** Images de référence, en data URI. La première est l'image PRINCIPALE (capture 3D ou photo de
    *  la pièce) ; les suivantes sont des références additionnelles (produits, ambiances). */
   images: string[];
@@ -71,7 +72,7 @@ class OpenRouterImageEditClient implements ImageEditClient {
       body: JSON.stringify({
         model: request.model,
         modalities: ["image", "text"],
-        messages: [{ role: "user", content: [
+        messages: [...(request.systemPrompt ? [{ role: "system", content: request.systemPrompt }] : []), { role: "user", content: [
           { type: "text", text: request.prompt },
           ...request.images.map((image) => ({ type: "image_url", image_url: { url: image } })),
         ] }],
@@ -110,6 +111,7 @@ class GoogleImageEditClient implements ImageEditClient {
       headers: { "x-goog-api-key": request.apiKey, "Content-Type": "application/json" },
       signal: AbortSignal.timeout(request.timeoutMs),
       body: JSON.stringify({
+        ...(request.systemPrompt ? { systemInstruction: { parts: [{ text: request.systemPrompt }] } } : {}),
         contents: [{ role: "user", parts: [{ text: request.prompt }, ...parts] }],
         generationConfig: { responseModalities: ["IMAGE"] },
       }),

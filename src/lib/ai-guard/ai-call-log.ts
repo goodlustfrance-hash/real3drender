@@ -8,6 +8,7 @@
 // courte ("1024x683") sans rapport avec le contenu généré ou transmis.
 export interface AiCallLogEntry {
   capability: string;
+  architectureValidation?: { mode: "shadow"; potentialVerdict: "ACCEPTED" | "REJECTED" | null; status: "measured" | "unavailable"; archiveErrors: Array<"source" | "output" | "metrics"> };
   provider?: string;
   model?: string;
   durationMs: number;

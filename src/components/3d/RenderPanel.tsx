@@ -37,7 +37,10 @@ const AMBIANCE_GROUPS: Array<AmbianceChoice["group"]> = ["Intérieur", "Extérie
 // le panneau Lumière (mêmes catalogues, mêmes callbacks remontant au même SceneEdits) — les
 // afficher aussi dans le Render Studio évite d'avoir à quitter l'écran de rendu pour les changer,
 // mais il n'existe toujours qu'un seul état.
-export function RenderPanel({ projectId, status, quality, onQualityChange, onGenerate, onEditRender, versions, activeRenderId, onSelectVersion, image, error, disabledReason, views, activeViewId, activeViewName, onSelectView, onRecenter, onSaveView, onClose, onCreateVideo, onUseForVideo, stagingId, onStagingChange, activeSeasonId, onPickSeason, activeAmbianceId, onPickAmbiance, source, onSourceChange, provider, onProviderChange, model, onModelChange, resultSource }: {
+export function RenderPanel({ architectureValidation, evidenceJobId, comparison, projectId, status, quality, onQualityChange, onGenerate, onEditRender, versions, activeRenderId, onSelectVersion, image, error, disabledReason, views, activeViewId, activeViewName, onSelectView, onRecenter, onSaveView, onClose, onCreateVideo, onUseForVideo, stagingId, onStagingChange, activeSeasonId, onPickSeason, activeAmbianceId, onPickAmbiance, source, onSourceChange, provider, onProviderChange, model, onModelChange, resultSource }: {
+  architectureValidation?: import("@/lib/render/shadow-validation").ArchitectureValidation | null;
+  evidenceJobId?: string | null;
+  comparison?: import("@/lib/render/geometry-validation").GeometryComparison | null;
   projectId?: string;
   status: RenderPanelStatus;
   quality: RenderQuality;
@@ -156,7 +159,7 @@ export function RenderPanel({ projectId, status, quality, onQualityChange, onGen
          CONTEXTE (environnement, végétation, ciel, lumière, ambiance) et porte lui-même une clause
          interdisant toute modification du bâtiment (voir staging-catalog.ts). */}
       <div className="structure-group" data-section="staging">
-        <p className="structure-group-title">Paysage — mise en situation</p>
+        <p className="structure-group-title">Ambiance — architecture conservée</p>
         <div className="staging-grid">
           <button type="button" className={`staging-card${stagingId === null ? " is-active" : ""}`} aria-pressed={stagingId === null} onClick={() => onStagingChange(null)} data-staging="none">
             <strong>Aucune</strong><small>Garder le contexte tel qu&apos;il est dans la scène.</small>
@@ -175,7 +178,7 @@ export function RenderPanel({ projectId, status, quality, onQualityChange, onGen
                      rend visible la promesse « le paysage change, l'architecture ne change pas ». */}
                   {/* eslint-disable-next-line @next/next/no-img-element -- vignette locale servie depuis public/, jamais optimisée par next/image dans un panneau 3D monté à la volée */}
                   <img className="staging-thumb" src={preset.thumbnail} alt="" loading="lazy" width={240} height={150} />
-                  <strong>{preset.name}</strong><small>{preset.summary}</small>
+                  <strong>{preset.name}</strong><small>{"Lumière et matériaux uniquement ; implantation conservée."}</small>
                 </button>
               ))}
             </div>
@@ -273,7 +276,15 @@ export function RenderPanel({ projectId, status, quality, onQualityChange, onGen
         {status === "loading" ? "Génération en cours…" : "Générer le rendu"}
       </button>
       {status === "loading" && <OperationProgress label="Création de votre rendu" steps={PIPELINE_STEPS.imageRender} note="Laissez cette page ouverte : le rendu s'affiche ici dès qu'il est prêt." compact />}
+      {architectureValidation?.mode === "shadow" && <p data-architecture-validation-mode="shadow">Validation architecturale : shadow — observation uniquement, sans effet sur votre rendu.</p>}
       {status === "failed" && error && <p className="edit-rejected" role="status">{error}</p>}
+      {architectureValidation?.mode === "shadow" && comparison && <details><summary>Voir les mesures et la frame source</summary>
+        <p>Mesures expérimentales, sans validation ni rejet du résultat.</p>
+        {projectId && evidenceJobId && <a href={`/api/projects/${projectId}/renders/jobs/${evidenceJobId}`} download>Télécharger la frame source, la proposition et les mesures</a>}
+        <ul>{comparison.groups.map(group => <li key={group.name}>{({ silhouette: "Silhouette bâtiment", building: "RDC", upper: "Étage", opening: "Ouvertures", pool: "Piscine", terrace: "Terrasses", fence: "Clôture", vegetation: "Végétation", stairs: "Escalier", roof: "Toiture" } as Record<string,string>)[group.name] ?? group.name} : {group.samples ? `${(group.missingFraction * 100).toFixed(1)} % de contours manquants ; écart moyen ${group.meanDistancePixels.toFixed(2)} px` : "non mesurable dans cette frame"}</li>)}</ul>
+        {comparison.overlay && <img src={comparison.overlay} alt="Superposition Studio et proposition : contours concordants en cyan, écarts en rouge. Comparaison en observation." style={{ width: "100%" }} />}
+        <p>Comparaison à {comparison.width} × {comparison.height} pixels ; tolérance {comparison.tolerancePixels} pixels. Cette mesure ne certifie pas la fidélité architecturale.</p>
+      </details>}
       {/* Résultat : grande image centrale + actions groupées (point 13). */}
       {status === "done" && image && <div className="render-result">
         {/* eslint-disable-next-line @next/next/no-img-element -- data URL générée côté client, jamais une ressource statique du site */}

@@ -1,3 +1,5 @@
+import type { ArchitectureValidation } from "./shadow-validation.ts";
+import type { GeometryGuides } from "./geometry-lock";
 import type { RenderSnapshot } from "../3d/types";
 
 // Abstraction du rendu photoréaliste (étape "ImageRenderProvider + premier rendu photoréaliste
@@ -16,16 +18,17 @@ export type RenderQuality = "preview" | "high";
 // `stagingId` (facultatif) : identifiant d'une mise en situation du catalogue (voir
 // staging-catalog.ts, étape "FINITION RENDU + CLÉS API UTILISATEURS", point 4). Il décrit le
 // CONTEXTE — environnement, végétation, ciel, lumière, ambiance — jamais le bâtiment lui-même.
-export interface ImageRenderInput { referenceImage: string; snapshot: RenderSnapshot; quality: RenderQuality; width: number; height: number; instruction?: string; stagingId?: string; }
+export interface ImageRenderInput { geometryGuides?: GeometryGuides; referenceImage: string; snapshot: RenderSnapshot; quality: RenderQuality; width: number; height: number; instruction?: string; stagingId?: string; }
 
 // costUsd (facultatif) : coût réel en dollars renvoyé par le fournisseur pour CET appel précis
 // (voir OpenRouterImageRenderProvider, response.usage.cost) — jamais un tarif catalogue estimé.
 // Absent si le fournisseur ne le communique pas ; jamais inventé.
-export interface ImageRenderResult { image: string; providerName?: string; model?: string; costUsd?: number; }
+export interface RenderGuideUsage { sentToProvider: Array<"rgb" | "depth">; nativeConditioning: Array<"depth">; validationOnly: Array<"depth" | "normals" | "segmentation">; }
+export interface ImageRenderResult { guideUsage?: RenderGuideUsage; architectureValidation?: ArchitectureValidation; image: string; providerName?: string; model?: string; costUsd?: number; }
 
 export interface ImageRenderProvider { render(input: ImageRenderInput): Promise<ImageRenderResult>; readonly providerName?: string; readonly model?: string; }
 
 // RENDER_PERSONAL_KEY_MISSING : la source « Ma clé API » a été demandée alors qu'aucune clé
 // personnelle utilisable n'existe pour cette capacité. Code distinct et volontairement explicite —
 // c'est exactement le cas où il ne faut PAS retomber sur la clé plateforme (point 2).
-export type RenderErrorCode = "RENDER_INVALID_INPUT" | "RENDER_PROVIDER_NOT_CONFIGURED" | "RENDER_PROVIDER_FAILED" | "RENDER_PROVIDER_TIMEOUT" | "RENDER_INVALID_RESULT" | "RENDER_PERSONAL_KEY_MISSING";
+export type RenderErrorCode = "RENDER_GEOMETRY_REJECTED" | "RENDER_GEOMETRY_UNVERIFIED" | "RENDER_INVALID_INPUT" | "RENDER_PROVIDER_NOT_CONFIGURED" | "RENDER_PROVIDER_FAILED" | "RENDER_PROVIDER_TIMEOUT" | "RENDER_INVALID_RESULT" | "RENDER_PERSONAL_KEY_MISSING";

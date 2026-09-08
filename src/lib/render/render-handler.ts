@@ -1,3 +1,4 @@
+import { inputFromEvidence, type RenderEvidenceStore, type RenderJobScope } from "./render-evidence-store.ts";
 // Logique de la route POST /api/projects/[id]/renders, même principe que
 // plan-analyze-handler.ts/save-edits-handler.ts : aucune dépendance à next/headers, testable en
 // Node nu. route.ts se contente d'assembler les implémentations réelles.
@@ -39,9 +40,10 @@ export const IMAGE_RENDER_MAX_CONCURRENT = 1;
 // de proxy — voir le rapport d'étape pour l'audit de client_max_body_size (Nginx).
 export const MAX_REFERENCE_IMAGE_BYTES = 8 * 1024 * 1024;
 
-const statuses = { RENDER_INVALID_INPUT: 400, RENDER_PROVIDER_NOT_CONFIGURED: 503, RENDER_INVALID_RESULT: 502, RENDER_PROVIDER_TIMEOUT: 504, RENDER_PROVIDER_FAILED: 502, RENDER_PERSONAL_KEY_MISSING: 400 } as const;
+const statuses = { RENDER_GEOMETRY_REJECTED: 422, RENDER_GEOMETRY_UNVERIFIED: 422, RENDER_INVALID_INPUT: 400, RENDER_PROVIDER_NOT_CONFIGURED: 503, RENDER_INVALID_RESULT: 502, RENDER_PROVIDER_TIMEOUT: 504, RENDER_PROVIDER_FAILED: 502, RENDER_PERSONAL_KEY_MISSING: 400 } as const;
 
 export interface RenderRouteDependencies {
+  evidence?: RenderEvidenceStore;
   requireUser: () => Promise<AuthenticatedUser>;
   rateLimit: (params: RateLimitParams) => RateLimitDecision;
   consumeQuota: (params: ConsumeQuotaParams) => Promise<QuotaConsumeResult>;
@@ -75,7 +77,7 @@ export interface RenderRouteDependencies {
 
 export type RenderProviderResolution = { provider: ImageRenderProvider; source: "personal" | "platform" } | { error: "PERSONAL_KEY_MISSING" | "NOT_CONFIGURED" };
 
-interface RenderRequestBody { referenceImage?: unknown; snapshot?: unknown; quality?: unknown; width?: unknown; height?: unknown; instruction?: unknown; stagingId?: unknown; source?: unknown; provider?: unknown; model?: unknown; baseRenderId?: unknown; requestId?: unknown; }
+interface RenderRequestBody { geometryGuides?: unknown; referenceImage?: unknown; snapshot?: unknown; quality?: unknown; width?: unknown; height?: unknown; instruction?: unknown; stagingId?: unknown; source?: unknown; provider?: unknown; model?: unknown; baseRenderId?: unknown; requestId?: unknown; }
 
 /** Clé d'IDEMPOTENCE du clic (ticket « CRÉDITS ») : stable si la requête est rejouée, ce qui rend
  *  un retry technique incapable de débiter deux fois. Absente (client antérieur, appel direct) :
@@ -92,6 +94,7 @@ function referenceImageTooLarge(referenceImage: unknown): boolean {
 
 export function createRenderHandler(deps: RenderRouteDependencies): (request: Request, context: { params: Promise<{ id: string }> }) => Promise<Response> {
   return async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+    let evidenceIdentity: { renderJobId: string; sourceHash: string } | undefined;
     try {
       const user = await deps.requireUser();
       const { id } = await context.params;
@@ -132,21 +135,19 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
           }
         }
 
-        // « Modifier ce rendu » (point 18) : l'image de départ n'est plus la capture de la scène
-        // mais UN RENDU DÉJÀ PRODUIT. Le `snapshot` reste celui de la scène : c'est lui qui porte
-        // la contrainte ARCHITECTURE LOCKED (point 20), donc le bâtiment reste celui du projet
-        // même quand on repart d'une image. Le rendu de base doit appartenir à CE projet et à CET
-        // utilisateur — il est relu par le chemin isolé du store, jamais depuis le corps.
-        let referenceImage = body.referenceImage as string;
+        // Le lignage est vérifié, mais une image IA ne remplace jamais la capture Studio.
+        const referenceImage = body.referenceImage as string;
         let basedOn: string | undefined;
         if (typeof body.baseRenderId === "string" && body.baseRenderId.length > 0) {
           if (!deps.readRender) return Response.json({ error: "La reprise d'un rendu n'est pas disponible.", code: "RENDER_BASE_UNSUPPORTED" }, { status: 400 });
           const base = await deps.readRender({ userId: user.userId, projectId: id, renderId: body.baseRenderId });
           if (!base) return Response.json({ error: "Le rendu à modifier est introuvable.", code: "RENDER_BASE_NOT_FOUND" }, { status: 404 });
-          referenceImage = `data:${base.metadata.mimeType};base64,${base.bytes.toString("base64")}`;
+          // A previous generated image must never replace the current Studio geometry source.
           basedOn = body.baseRenderId;
         }
-        const input = { referenceImage, snapshot: body.snapshot as RenderSnapshot, quality, width: body.width as number, height: body.height as number, ...(instruction ? { instruction } : {}), ...(staging ? { stagingId: staging.id } : {}) };
+        let input = { geometryGuides: body.geometryGuides as import("./geometry-lock.ts").GeometryGuides, referenceImage, snapshot: body.snapshot as RenderSnapshot, quality, width: body.width as number, height: body.height as number, ...(instruction ? { instruction } : {}), ...(staging ? { stagingId: staging.id } : {}) };
+
+        if (input.snapshot?.projectId !== id) return Response.json({ error: "Projet de capture invalide.", code: "RENDER_INVALID_INPUT" }, { status: 400 });
 
         // Quota de STOCKAGE vérifié avant le quota d'appel (moins coûteux à vérifier, et un
         // dépassement de stockage est indépendant du nombre d'appels restants) — jamais consommé
@@ -164,6 +165,23 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
           return Response.json({ error: "Le rendu photoréaliste n'est pas encore configuré.", code: "RENDER_PROVIDER_NOT_CONFIGURED" }, { status: 503 });
         }
         const provider = resolution.provider;
+
+        let jobScope: RenderJobScope | undefined;
+        let sourceArchiveFailed = false;
+        try {
+          if (!deps.evidence) throw new Error("SOURCE_ARCHIVE_UNAVAILABLE");
+          const job = await deps.evidence.begin({ userId: user.userId, projectId: id }, renderReference, input, selection);
+          jobScope = { userId: user.userId, projectId: id, jobId: job.source.jobId };
+          const persisted = await deps.evidence.read(jobScope);
+          evidenceIdentity = { renderJobId: persisted.source.jobId, sourceHash: persisted.sourceHash };
+          // The provider and comparison receive the persisted source, never a later frame.
+          input = inputFromEvidence(persisted) as typeof input;
+        } catch (error) {
+          const duplicate = (error as NodeJS.ErrnoException).code === "EEXIST";
+          if (duplicate) return Response.json({ error: "Cette demande de rendu possède déjà une frame source.", code: "RENDER_JOB_EXISTS" }, { status: 409 });
+          jobScope = undefined;
+          sourceArchiveFailed = true; // Collection failures are observable, never a geometric rejection.
+        }
 
         // Quota mensuel d'appels (étape "FINAL LAUNCH BLOCKERS") : voir plan-analyze-handler.ts
         // pour le même principe — consommé juste avant le déclenchement réel de l'appel. Il ne
@@ -188,7 +206,11 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
 
         const startedAt = Date.now();
         try {
-          const result = await new ImageRenderService(() => provider).render(input);
+          const result = await new ImageRenderService(() => provider).render(input, jobScope && deps.evidence ? {
+            output: result => deps.evidence!.output(jobScope!, result),
+            comparison: result => deps.evidence!.comparison(jobScope!, result),
+          } : undefined);
+          if (sourceArchiveFailed) result.architectureValidation?.archiveErrors.push("source");
           if (hold?.status === "reserved" && deps.credits) {
             await deps.credits.commit({ userId: user.userId, reservationId: hold.reservationId, capability: "image-render", provider: result.providerName, ...(result.model ? { model: result.model } : {}) });
           }
@@ -196,15 +218,15 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
           // coût EXACT si le fournisseur le renvoie (voir image-render-provider.ts,
           // response.usage.cost) — jamais l'image de référence, le base64 généré, le prompt
           // complet ou une clé API (voir AiCallLogEntry, liste blanche stricte).
-          deps.log({ capability: AI_CAPABILITY, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: true, resolution: `${input.width}x${input.height}`, keySource: resolution.source, ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) });
+          deps.log({ capability: AI_CAPABILITY, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: true, resolution: `${input.width}x${input.height}`, keySource: resolution.source, architectureValidation: result.architectureValidation ? { mode: "shadow", potentialVerdict: result.architectureValidation.potentialVerdict, status: result.architectureValidation.status, archiveErrors: result.architectureValidation.archiveErrors } : undefined, ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) });
           // Un rendu réussi est retourné à l'utilisateur même si sa PERSISTANCE échoue (disque
           // indisponible) : même principe que trySavePlan dans plan-analyze-handler.ts — un échec
           // d'écriture ne doit jamais transformer un rendu réussi en échec affiché au particulier.
-          const metadata = await deps.renders.save({ userId: user.userId, projectId: id, image: result.image, quality, providerName: result.providerName, model: result.model, ...(basedOn ? { basedOn } : {}) }).catch(() => null);
+          const metadata = await deps.renders.save({ userId: user.userId, projectId: id, image: result.image, quality, providerName: result.providerName, model: result.model, ...(basedOn ? { basedOn } : {}), ...evidenceIdentity, ...(result.architectureValidation ? { architectureValidation: { mode: result.architectureValidation.mode, potentialVerdict: result.architectureValidation.potentialVerdict, calibrated: result.architectureValidation.calibrated, status: result.architectureValidation.status, archiveErrors: result.architectureValidation.archiveErrors } } : {}) }).catch(() => null);
           // `source`/`model` renvoyés au client : le Render Studio affiche noir sur blanc quelle
           // clé a produit l'image (point 2, « vérifier que la clé utilisateur est utilisée ») —
           // jamais la clé, seulement son origine.
-          return Response.json({ render: { id: metadata?.id ?? null, image: result.image, quality, createdAt: metadata?.createdAt ?? new Date().toISOString(), saved: metadata !== null, source: resolution.source, model: result.model ?? null, basedOn: basedOn ?? null } }, { headers: rateLimitHeaders(decision) });
+          return Response.json({ render: { id: metadata?.id ?? null, image: result.image, quality, createdAt: metadata?.createdAt ?? new Date().toISOString(), saved: metadata !== null, source: resolution.source, model: result.model ?? null, basedOn: basedOn ?? null, ...evidenceIdentity, architectureValidation: result.architectureValidation } }, { headers: rateLimitHeaders(decision) });
         } catch (error) {
           const errorCode = error instanceof RenderError ? error.code : "UNKNOWN_ERROR";
           deps.log({ capability: AI_CAPABILITY, provider: provider?.providerName, model: provider?.model, durationMs: Date.now() - startedAt, success: false, errorCode, resolution: `${input.width}x${input.height}`, keySource: resolution.source });
@@ -218,7 +240,7 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
     } catch (error) {
       if (error instanceof EmailNotVerifiedError) return Response.json({ error: "Adresse email non vérifiée.", code: "EMAIL_NOT_VERIFIED" }, { status: 403 });
       if (error instanceof AuthError) return Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 });
-      if (error instanceof RenderError) return Response.json({ error: error.message, code: error.code }, { status: statuses[error.code] });
+      if (error instanceof RenderError) return Response.json({ error: error.message, code: error.code, ...evidenceIdentity, ...(error.comparison ? { comparison: error.comparison } : {}) }, { status: statuses[error.code] });
       return Response.json({ error: "La demande de rendu a échoué.", code: "RENDER_FAILED" }, { status: 500 });
     }
   };

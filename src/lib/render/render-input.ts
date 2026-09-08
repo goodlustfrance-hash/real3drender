@@ -1,3 +1,4 @@
+import type { GeometryGuides } from "./geometry-lock";
 import type { ImageRenderInput, RenderQuality } from "./types";
 import type { RenderSnapshot } from "../3d/types";
 
@@ -19,9 +20,9 @@ function targetDimensions(captureWidth: number, captureHeight: number, quality: 
  *  RÉELLES du canvas capturé (voir SceneCapture.tsx), jamais une valeur arbitraire : la résolution
  *  demandée au provider respecte toujours le ratio de ce qui a été effectivement vu par
  *  l'utilisateur. */
-export function buildImageRenderInput(params: { referenceImage: string; captureWidth: number; captureHeight: number; snapshot: RenderSnapshot; quality: RenderQuality; instruction?: string; stagingId?: string }): ImageRenderInput {
+export function buildImageRenderInput(params: { geometryGuides?: GeometryGuides; referenceImage: string; captureWidth: number; captureHeight: number; snapshot: RenderSnapshot; quality: RenderQuality; instruction?: string; stagingId?: string }): ImageRenderInput {
   const { width, height } = targetDimensions(params.captureWidth, params.captureHeight, params.quality);
-  return { referenceImage: params.referenceImage, snapshot: params.snapshot, quality: params.quality, width, height, ...(params.instruction ? { instruction: params.instruction } : {}), ...(params.stagingId ? { stagingId: params.stagingId } : {}) };
+  return { ...(params.geometryGuides ? { geometryGuides: params.geometryGuides } : {}), referenceImage: params.referenceImage, snapshot: params.snapshot, quality: params.quality, width, height, ...(params.instruction ? { instruction: params.instruction } : {}), ...(params.stagingId ? { stagingId: params.stagingId } : {}) };
 }
 
 const isDataImageUrl = (value: unknown): value is string => typeof value === "string" && /^data:image\/(png|jpeg);base64,/.test(value);

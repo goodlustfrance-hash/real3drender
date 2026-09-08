@@ -1,3 +1,4 @@
+import { LOCK_SYSTEM } from "./geometry-lock.ts";
 import type { ImageRenderInput, ImageRenderProvider, ImageRenderResult } from "./types";
 import { buildRenderInstruction } from "./render-instruction.ts";
 import { platformCapabilityOverride, resolveConfiguredApiKey, resolvePersonalProviderKey, resolvePlatformProviderKey } from "../ai-guard/provider-config-store.ts";
@@ -81,8 +82,8 @@ export class OpenRouterImageRenderProvider implements ImageRenderProvider {
       body: JSON.stringify({
         model: configured.model,
         modalities: ["image", "text"],
-        messages: [{ role: "user", content: [
-          { type: "text", text: buildRenderInstruction(input.snapshot, input.instruction, input.stagingId) },
+        messages: [{ role: "system", content: LOCK_SYSTEM }, { role: "user", content: [
+          { type: "text", text: buildRenderInstruction(input.snapshot, input.instruction, input.stagingId) + `\nThe reference is the actual Studio RGB frame. Requested output ${input.width} x ${input.height}; preserve the exact source aspect ratio.` },
           { type: "image_url", image_url: { url: input.referenceImage } },
         ] }],
       }),
@@ -92,7 +93,7 @@ export class OpenRouterImageRenderProvider implements ImageRenderProvider {
     const image = result.choices?.[0]?.message?.images?.[0]?.image_url?.url;
     if (typeof image !== "string" || !image.startsWith("data:image/")) throw new Error("RENDER_INVALID_RESULT");
     const costUsd = typeof result.usage?.cost === "number" ? result.usage.cost : undefined;
-    return { image, providerName: this.providerName, model: configured.model, ...(costUsd !== undefined ? { costUsd } : {}) };
+    return { image, providerName: this.providerName, model: configured.model, guideUsage: { sentToProvider: ["rgb"], nativeConditioning: [], validationOnly: ["depth", "normals", "segmentation"] }, ...(costUsd !== undefined ? { costUsd } : {}) };
   }
 }
 

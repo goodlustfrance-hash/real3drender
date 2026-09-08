@@ -1,3 +1,4 @@
+import { LOCK_SYSTEM } from "./geometry-lock.ts";
 import type { RenderSnapshot } from "../3d/types";
 import { findStagingPreset } from "./staging-catalog.ts";
 
@@ -72,14 +73,14 @@ function levelsSummary(snapshot: RenderSnapshot): string {
 
 function roofSummary(snapshot: RenderSnapshot): string {
   const roof = snapshot.roof;
-  if (!roof) return "Aucune toiture n'a été modélisée : ne fabrique pas de toit qui n'existe pas sur l'image de référence.";
+  if (!roof) return "Aucune toiture ajoutée manuellement n'est décrite ici. La capture RGB reste prioritaire : conserve toute couverture visible et n'en invente aucune.";
   const shape = roof.kind === "gable" ? `toiture à deux pans (faîtage parallèle à l'axe ${roof.ridgeAxis.toUpperCase()}, hauteur de faîtage ${roof.ridgeHeight.toFixed(2)} m)` : "toiture plate";
   const material = roof.materialId ? `, matériau assigné : ${roof.materialId}` : "";
   return `Toiture présente dans la scène : ${shape}, débord de ${roof.overhang.toFixed(2)} m, épaisseur ${roof.thickness.toFixed(2)} m${material}. Conserve exactement sa forme, sa pente et son débord.`;
 }
 
 function exteriorSummary(snapshot: RenderSnapshot): string {
-  if (snapshot.exterior.length === 0) return "Aucun aménagement extérieur (terrain, piscine, végétation) n'a été modélisé : n'en ajoute aucun.";
+  if (snapshot.exterior.length === 0) return "La liste des objets ajoutés manuellement est vide ; elle ne décrit pas le site reconstruit. Conserve tous les éléments extérieurs visibles dans la capture RGB.";
   const byKind = new Map<string, number>();
   for (const object of snapshot.exterior) byKind.set(object.kind, (byKind.get(object.kind) ?? 0) + 1);
   const inventory = Array.from(byKind.entries()).map(([kind, count]) => `${count} × ${kind}`).join(", ");
@@ -106,7 +107,7 @@ function ambianceSummary(snapshot: RenderSnapshot): string {
 function stagingSummary(stagingId?: string): string {
   const staging = findStagingPreset(stagingId);
   if (!staging) return "";
-  return `Mise en situation demandée — ${staging.name} : ${staging.instruction}`;
+  return `Ambiance demandée — ${staging.name}. Applique uniquement une nuance de lumière et de matériaux aux objets déjà visibles. Ne crée, supprime ou réorganise aucun paysage, arbre, clôture, terrasse ou accessoire.`;
 }
 
 /** Construit l'instruction envoyée au provider pour un RenderSnapshot donné — fonction pure,
@@ -117,6 +118,7 @@ function stagingSummary(stagingId?: string): string {
 export function buildRenderInstruction(snapshot: RenderSnapshot, userInstruction?: string, stagingId?: string): string {
   const sections = [
     ARCHITECTURE_LOCK,
+    LOCK_SYSTEM,
     FIDELITY_PREAMBLE,
     `Murs visibles dans le cadrage : ${snapshot.visibleWalls.length > 0 ? snapshot.visibleWalls.join(", ") : "aucun identifiant disponible, fie-toi à l'image de référence."}`,
     materialsSummary(snapshot),

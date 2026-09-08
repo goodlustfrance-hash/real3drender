@@ -5,6 +5,8 @@
 const GENERIC_RENDER_FAILURE_MESSAGE = "Nous n'avons pas réussi à créer ce rendu. Réessayez dans quelques instants.";
 
 export function messageForRenderResponse(status: number, code: string | undefined): string {
+  if (code === "RENDER_GEOMETRY_REJECTED") return "Rendu rejeté — le modèle a modifié l’architecture.";
+  if (code === "RENDER_GEOMETRY_UNVERIFIED") return "Rendu non validé — fidélité architecturale non démontrée";
   if (status === 401) return "Vous devez être connecté pour générer un rendu.";
   if (status === 429) return "Trop de rendus demandés pour le moment. Réessayez dans quelques minutes.";
   // 402, distinct du 429 : le compte n'est pas freiné, il manque des crédits (ticket « CRÉDITS »).
