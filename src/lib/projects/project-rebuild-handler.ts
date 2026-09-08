@@ -1,3 +1,4 @@
+import { validatedSectionReading } from "../architecture/validated-section-reading.ts";
 import { canonicalizeArchitecture } from "../architecture/canonical-architecture.ts";
 // Reconstruction MULTI-ÉTAGES à partir du dossier (ticket « PATCH PRODUIT COMPLET », points 6 et 7).
 //
@@ -63,7 +64,7 @@ function describeSite(site: SitePlan): string[] {
 
 export interface ProjectRebuildDeps {
   requireUser: () => Promise<AuthenticatedUser>;
-  getProject: (id: string, userId: string) => Promise<{ id: string; documents: ProjectDocument[] } | null>;
+  getProject: (id: string, userId: string) => Promise<{ id: string; documents: ProjectDocument[]; architecture?: ArchitectureAnalysis | null } | null>;
   getFile: (params: { userId: string; projectId: string; documentId: string }) => Promise<Buffer | null>;
   /** Le pipeline d'analyse EXISTANT (vision IA), un document à la fois. `page` désigne la page de
    *  la liasse PDF dont vient ce document logique (ticket « PDF MULTIPAGE ») : sans elle, c'est la
@@ -361,6 +362,13 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           }
         }
         if (readDirectly) continue;
+        const reused = validatedSectionReading(project.architecture, project.documents, document, levelsForReading.map(level => level.key));
+        if (reused) {
+          sections.push(reused);
+          if (marks) altitudeMarks.push(...marks);
+          statuses.set(document.id, "analyzed");
+          continue;
+        }
 
         if (document.type === "section" ? !deps.readSection : !deps.readElevation) { statuses.set(document.id, "skipped"); continue; }
         // Même règle que pour les plans : la lecture par vision est payante, elle ne part pas sans

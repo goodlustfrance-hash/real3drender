@@ -1,3 +1,4 @@
+import type { ArchitectureAnalysis } from "../architecture/architecture-analysis.ts";
 import { AuthError } from "../auth/errors.ts";
 import type { AuthenticatedUser } from "../auth/users.ts";
 import type { ProjectDocument } from "./project-document.ts";
@@ -12,7 +13,7 @@ import { inspectRebuildAiUsage, type RebuildPreflight, type RebuildPreflightDeps
 
 export interface RebuildPreflightHandlerDeps extends Omit<RebuildPreflightDeps, "documents" | "getFile" | "documentReadingConfigured"> {
   requireUser: () => Promise<AuthenticatedUser>;
-  getProject: (id: string, userId: string) => Promise<{ id: string; documents: ProjectDocument[] } | null>;
+  getProject: (id: string, userId: string) => Promise<{ id: string; documents: ProjectDocument[]; architecture?: ArchitectureAnalysis | null } | null>;
   getFile: (params: { userId: string; projectId: string; documentId: string }) => Promise<Buffer | null>;
   /** Résolu à CHAQUE requête, jamais au chargement du module : une clé configurée depuis l'admin
    *  change la réponse sans redémarrage. */
@@ -28,6 +29,7 @@ export function createRebuildPreflightHandler(deps: RebuildPreflightHandlerDeps)
       if (!project) return Response.json({ error: "Projet introuvable.", code: "PROJECT_NOT_FOUND" }, { status: 404 });
       const preflight: RebuildPreflight = await inspectRebuildAiUsage({
         documents: project.documents,
+        architecture: project.architecture,
         getFile: async (documentId) => {
           const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId });
           return bytes ? (new Uint8Array(bytes).buffer as ArrayBuffer) : null;

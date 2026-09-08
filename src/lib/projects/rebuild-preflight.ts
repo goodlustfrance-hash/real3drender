@@ -1,3 +1,5 @@
+import type { ArchitectureAnalysis } from "../architecture/architecture-analysis.ts";
+import { validatedSectionReading } from "../architecture/validated-section-reading.ts";
 // CE QU'UNE RECONSTRUCTION VA RÉELLEMENT COÛTER, AVANT DE LA LANCER (ticket « STUDIO : RELANCER LA
 // RECONSTRUCTION DU DOSSIER », point 5).
 //
@@ -54,6 +56,7 @@ export interface RebuildPreflight {
 
 export interface RebuildPreflightDeps {
   documents: ProjectDocument[];
+  architecture?: ArchitectureAnalysis | null;
   getFile: (documentId: string) => Promise<ArrayBuffer | null>;
   /** La MÊME lecture vectorielle que la reconstruction. Elle LÈVE quand la page n'est pas
    *  mesurable : c'est son message qui devient la raison affichée. */
@@ -134,6 +137,7 @@ export async function inspectRebuildAiUsage(deps: RebuildPreflightDeps): Promise
     if (floors.length === 0) break;
     const marks = marksByDocument.get(document.id);
     if (marks && elevationLevelsOf(associateAltitudes(marks, levelKeys, { knownSlabs }), DEFAULT_SLAB_M).length > 0) { local += 1; continue; }
+    if (validatedSectionReading(deps.architecture, deps.documents, document, levelKeys)) { local += 1; continue; }
     if (!deps.documentReadingConfigured) continue;
     needsAi.push({
       documentId: document.id,
