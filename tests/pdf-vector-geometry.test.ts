@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  buildVectorGeometry, masonryStrokeWidth, metresPerPoint, parseScaleLabel, verifyScale,
+  buildVectorGeometry, masonryStrokeWidth, metresPerPoint, pairRuns, parseScaleLabel, verifyScale,
   MIN_STROKES_PER_CLASS, MAX_WALL_THICKNESS_M, type VectorSegment,
 } from "../src/lib/plan-import/pdf-vector-walls.ts";
 import { classifySource, readVectorPlanPage, VectorPlanError } from "../src/lib/plan-import/pdf-vector-plan.ts";
@@ -47,6 +47,22 @@ test("la plume de la maçonnerie est reconnue, les annotations et la végétatio
   const isolated = [...edge(0, 0, 400, 0, 40, 1), ...edge(0, 5, 10, 5, MIN_STROKES_PER_CLASS - 1, 9)];
   assert.equal(masonryStrokeWidth(isolated), 1, "une poignée de traits épais ne remplace pas la plume dominante");
   assert.equal(masonryStrokeWidth([]), null);
+});
+
+test("une face courte ne capture jamais la longue face d'un mur mieux appariée", () => {
+  // Mesures du conflit P-2 sur la vraie planche : le bout de 0,35 m arrive avant une face de
+  // 3,22 m, mais cette face possède un vis-à-vis de même longueur à 20 cm. L'ancien parcours
+  // glouton consommait la longue face avec le petit segment situé à 9 cm.
+  const read = pairRuns([
+    { fixed: 13.32, lo: 35.96, hi: 36.31 },
+    { fixed: 13.41, lo: 35.96, hi: 39.18 },
+    { fixed: 13.61, lo: 35.96, hi: 39.18 },
+  ], 0.07, 0.6, 0.25);
+
+  assert.equal(read.bands.length, 1, "la paire longue reste entière");
+  assert.ok(Math.abs(read.bands[0].thickness - 0.2) < 1e-9, `épaisseur ${read.bands[0].thickness} m`);
+  assert.ok(Math.abs((read.bands[0].hi - read.bands[0].lo) - 3.22) < 1e-9, "recouvrement longitudinal complet");
+  assert.equal(read.unpaired, 1, "le petit segment reste sans paire au lieu de fragmenter le mur");
 });
 
 test("un mur est une BANDE : deux bords en vis-à-vis, épaisseur mesurée, jamais une ligne seule", () => {
