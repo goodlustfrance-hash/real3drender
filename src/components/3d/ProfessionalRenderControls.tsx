@@ -16,14 +16,14 @@ export function ProfessionalRenderControls({projectId,basePrompt,onPromptChange}
  useEffect(()=>{if(ready)try{localStorage.setItem(key,JSON.stringify(presets));}catch{setStorageError(true);}},[presets,ready,key]);
  useEffect(()=>{onPromptChange(prompt);},[prompt,onPromptChange]);
  const update=(patch:Partial<ProfessionalPreset>)=>{setPresets(ps=>ps.map(p=>p.id===current.id?{...p,...patch}:p));setOverride(null);};
- return <section className="structure-group" aria-label="Presets professionnels">
+ return <section className="structure-group professional-render-controls" aria-label="Presets professionnels">
  <p className="structure-group-title">Preset professionnel</p>
  <select aria-label="Preset professionnel" value={current.id} onChange={e=>{setSelected(e.target.value);setOverride(null);}}>{presets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
  <label>Nom du preset<input value={current.name} maxLength={100} onChange={e=>update({name:e.target.value})}/></label>
  <button type="button" onClick={()=>{const p=duplicatePreset(current,crypto.randomUUID());setPresets(ps=>[...ps,p]);setSelected(p.id);setOverride(null);}}>Dupliquer</button>
  <button type="button" onClick={()=>{update(resetPreset(current));}}>Réinitialiser le preset</button>
- {(['positive','negative','ambiance','materials','fidelity'] as const).map((field,i)=><label key={field} style={{display:'block'}}>{['Prompt positif','Contraintes négatives','Ambiance du rendu','Matériaux','Niveau de fidélité (architecture toujours stricte)'][i]}<textarea rows={2} maxLength={2000} value={current[field]} onChange={e=>update({[field]:e.target.value})}/></label>)}
- {([['landscape','Paysage',LANDSCAPES],['ground','Sol',GROUNDS],['facade','Façade',FACADES]] as const).map(([field,label,options])=><label key={field} style={{display:'block'}}>{label}<select value={current[field]} onChange={e=>update({[field]:e.target.value})}>{options.map(x=><option key={x}>{x}</option>)}</select></label>)}
+ {(['positive','negative','ambiance','materials','fidelity'] as const).map((field,i)=><label key={field}>{['Prompt positif','Contraintes négatives','Ambiance du rendu','Matériaux','Niveau de fidélité (architecture toujours stricte)'][i]}<textarea rows={2} maxLength={2000} value={current[field]} onChange={e=>update({[field]:e.target.value})}/></label>)}
+ {([['landscape','Paysage',LANDSCAPES],['ground','Sol',GROUNDS],['facade','Façade',FACADES]] as const).map(([field,label,options])=><label key={field}>{label}<select value={current[field]} onChange={e=>update({[field]:e.target.value})}>{options.map(x=><option key={x}>{x}</option>)}</select></label>)}
  <p className="edit-hint">Presets enregistrés dans ce navigateur pour ce projet. Les choix portent sur l’apparence des surfaces existantes. Modifier un réglage de preset recalcule le prompt.</p>
  {storageError&&<p role="status">Enregistrement local indisponible : modifications conservées uniquement pendant cette ouverture.</p>}
  <details><summary>Instruction système permanente — architecture verrouillée</summary><pre style={{whiteSpace:'pre-wrap'}}>{LOCK_SYSTEM}</pre></details>

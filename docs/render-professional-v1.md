@@ -78,4 +78,28 @@ Cinq tests ciblés : les trois tests shadow existants et deux tests professionne
 (presets/prompt/provider simulé ; rejeu de la vraie paire locale). Aucun appel IA,
 aucune modification d’archive, aucune reconstruction, aucun déploiement.
 Le test réel est volontairement local et nécessite cette archive ; il n’est pas ajouté
-à la suite portable. Les interactions navigateur n’ont pas été exécutées en navigateur.
+à la suite portable. Les interactions navigateur ont ensuite été vérifiées (voir ci-dessous).
+
+
+## Validation navigateur avant déploiement — 08/09/2026
+
+Chromium réel, copie isolée de l’application et de Villa Mimoun, compte local de test,
+sans clés fournisseur. Trois tests ciblés passent :
+1. Six presets, sélection et prompt, édition, duplication indépendante, renommage,
+   reset et conservation des presets après rechargement.
+2. Les quatre valeurs de chaque contrôle paysage/sol/façade sont retrouvées dans
+   les POST réels du navigateur, interceptés avant le backend. Prompt final édité,
+   modèle et qualité transmis ; RGB/caméra/guides présents. Le provider réel avec
+   transport simulé réinjecte LOCK_SYSTEM même après suppression de ce texte du
+   prompt utilisateur. Cinq POST interceptés, zéro appel réseau au fournisseur.
+3. Champs et boutons lisibles à 1440, 390 et 320 px, sans débordement horizontal
+   du panneau. Captures inspectées ; aucune exception JavaScript navigateur.
+
+Bug UI constaté avant correction : champs/boutons des presets sans styles dédiés,
+libellés et contrôles confondus, particulièrement sur mobile. Correction limitée
+à la disposition, aux bordures, à l’espacement, au focus et à la taille du texte
+sous .professional-render-controls. Aucun changement de fonctionnement du rendu.
+TypeScript validé. Script de preuve local : /tmp/r3d-ui-validation/browser-tests.cjs.
+Captures : /tmp/r3d-ui-1440-after.png, /tmp/r3d-ui-390-after.png,
+/tmp/r3d-ui-320-after.png. L’indicateur d’échec de sauvegarde visible dans le compte
+local provient de l’interception volontaire de tous les POST du test.
