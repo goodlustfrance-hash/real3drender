@@ -33,11 +33,12 @@ export type JoineryKind = "porte" | "fenetre" | "baie";
 
 /** Un vantail d'un ensemble composé (« Composée : - Porte 280/160 - Fenêtres fixe 280/60 »).
  *  Conservé tel quel : le trou dans le mur est l'ensemble, mais la composition reste vérifiable. */
-export interface JoineryPart { height: number; width: number }
+export interface JoineryPart { height: number; width: number; sill?: number; leaves?: number; operation?: string }
 
 /** UNE FICHE du repérage. Toutes les longueurs sont en MÈTRES. Un champ absent reste absent : le
  *  tableau ne le disait pas, et une valeur par défaut se ferait passer pour une lecture. */
 export interface JoineryItem {
+  documentId?: string;
   reference: string;
   kind: JoineryKind;
   /** Niveau tel que la colonne « Niveau » le nomme. `null` = la cellule ne le dit pas. */
@@ -231,7 +232,14 @@ export function readMenuiserieSchedule(input: {
       const band = { y0: bounds[row], y1: bounds[row + 1] };
       const parts: JoineryPart[] = [];
       for (const found of (grid.textIn(dimension, band.y0, band.y1)?.text ?? "").matchAll(DIMENSION)) {
-        parts.push({ height: Number(found[1]) / 100, width: Number(found[2]) / 100 });
+        const token = grid.textIn(dimension, band.y0, band.y1)?.items.find(t => t.text.replace(/\s/g, "").includes(`${found[1]}/${found[2]}`));
+        const componentSill = token ? readLength(grid.cellAt(sill, token.y)?.text ?? "") : null;
+        const componentOperation = token ? grid.cellAt(operation, token.y)?.text.trim() : undefined;
+        const componentLeaves = componentOperation ? /(\d+)\s*(vantaux|vantail|railles?|chassis|châssis)/i.exec(componentOperation) : null;
+        parts.push({ height: Number(found[1]) / 100, width: Number(found[2]) / 100,
+          ...(componentSill !== null ? { sill: componentSill } : {}),
+          ...(componentOperation ? { operation: componentOperation } : {}),
+          ...(componentLeaves ? { leaves: Number(componentLeaves[1]) } : {}) });
       }
       if (parts.length === 0) { unreadable.push({ reference: label, reason: "Aucune dimension lisible dans la colonne « Dimension »." }); continue; }
       // UN ENSEMBLE COMPOSÉ PERCE UN SEUL TROU, et le sens de la composition se lit dans les cotes
@@ -282,6 +290,7 @@ export function readMenuiserieSchedule(input: {
       const operationText = grid.textIn(operation, band.y0, band.y1)?.text.trim() ?? "";
       const leaves = /(\d+)\s*(vantaux|vantail|railles?|chassis|châssis)/i.exec(operationText);
       items.push({
+        documentId: input.documentId,
         reference: label,
         kind,
         level,

@@ -1,0 +1,18 @@
+[
+  {
+    "id": "level-0:level-0-wh78-o0",
+    "present": true,
+    "width": 8.07,
+    "height": 7,
+    "samples": 40,
+    "blocked": []
+  },
+  {
+    "id": "level-0:level-0-wh76-o0",
+    "present": true,
+    "width": 4.1,
+    "height": 3,
+    "samples": 15,
+    "blocked": []
+  }
+]

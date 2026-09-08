@@ -47,6 +47,13 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Palmiers premium déterministes déjà optimisés.
 - Ne jamais déplacer/recréer ces éléments pour faire passer un test.
 
+### Candidat local façades (non appliqué en production)
+
+- `docs/evidence/villa-mimoun-facade-resolution.json` prépare une couche documentaire : composant bas B-4 de 3 m, représentation B-5, escalier extérieur, garde-corps et finitions.
+- Cette couche porte le candidat à 31 découpes et deux escaliers ; les 204/186 murs, 39 ouvertures canoniques, l'escalier intérieur et le site source restent inchangés.
+- La couche `multiSourceOpeningEvidence` réconcilie maintenant B-4 (3 + 4 m, nomenclature 7 m prioritaire sur façade 7,05 m) et B-5 (largeur 4,10 m, jambages documentaires). Les mesures source restent conservées ; la représentation composée traverse les hôtes RDC/étage sans modifier leurs axes.
+- Ces données sont candidates : les vues et sondes de maçonnerie sont contrôlées dans une copie locale isolée. Aucun déploiement ni remplacement du projet de production n'est implicite. La complétude globale du dossier reste distincte de la validation des ouvertures.
+
 ## Villa Oasis
 
 - Vrai PDF raster : 33 pages.

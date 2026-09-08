@@ -1,0 +1,505 @@
+{
+  "entries": [
+    {
+      "id": "b065a1a156674b449f3524b57d00bae2:1:17:wood",
+      "category": "wood",
+      "label": "Lamelles de bois",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 1,
+        "text": "Lamelles de bois",
+        "x": 361.44,
+        "y": 233.72000000000003
+      },
+      "state": "unresolved",
+      "classification": "documented_finish",
+      "reason": "Mention documentaire détectée — emplacement et correspondance 3D à réconcilier entre plans, façades, coupes et nomenclature."
+    },
+    {
+      "id": "b065a1a156674b449f3524b57d00bae2:1:26:colour",
+      "category": "colour",
+      "label": "Couleur",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 1,
+        "text": "Couleur",
+        "x": 1112.1599999999999,
+        "y": 395.84000000000003
+      },
+      "state": "unresolved",
+      "classification": "documented_finish",
+      "reason": "Mention documentaire détectée — emplacement et correspondance 3D à réconcilier entre plans, façades, coupes et nomenclature."
+    },
+    {
+      "id": "b065a1a156674b449f3524b57d00bae2:1:29:wood",
+      "category": "wood",
+      "label": "Habillage en Bois",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 1,
+        "text": "Habillage en Bois",
+        "x": 860.16,
+        "y": 246.92000000000007
+      },
+      "state": "unresolved",
+      "classification": "documented_finish",
+      "reason": "Mention documentaire détectée — emplacement et correspondance 3D à réconcilier entre plans, façades, coupes et nomenclature."
+    },
+    {
+      "id": "b065a1a156674b449f3524b57d00bae2:1:30:colour",
+      "category": "colour",
+      "label": "Couleur Rouge Marrakech",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 1,
+        "text": "Couleur Rouge Marrakech",
+        "x": 845.04,
+        "y": 292.28
+      },
+      "state": "unresolved",
+      "classification": "documented_finish",
+      "reason": "Mention documentaire détectée — emplacement et correspondance 3D à réconcilier entre plans, façades, coupes et nomenclature."
+    },
+    {
+      "id": "b065a1a156674b449f3524b57d00bae2:1:32:stone",
+      "category": "stone",
+      "label": "en Pierre",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 1,
+        "text": "en Pierre",
+        "x": 49.32,
+        "y": 413.72
+      },
+      "state": "unresolved",
+      "classification": "documented_finish",
+      "reason": "Mention documentaire détectée — emplacement et correspondance 3D à réconcilier entre plans, façades, coupes et nomenclature."
+    },
+    {
+      "id": "b065a1a156674b449f3524b57d00bae2:1:74:pergola",
+      "category": "pergola",
+      "label": "Pergola en",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 1,
+        "text": "Pergola en",
+        "x": 681.24,
+        "y": 375.32
+      },
+      "state": "unresolved",
+      "classification": "geometry",
+      "reason": "Mention documentaire détectée — emplacement et correspondance 3D à réconcilier entre plans, façades, coupes et nomenclature."
+    },
+    {
+      "id": "b065a1a156674b449f3524b57d00bae2:3:21:colour",
+      "category": "colour",
+      "label": "Couleur Rouge Marrakech",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 3,
+        "text": "Couleur Rouge Marrakech",
+        "x": 973.92,
+        "y": 432.56
+      },
+      "state": "unresolved",
+      "classification": "documented_finish",
+      "reason": "Mention documentaire détectée — emplacement et correspondance 3D à réconcilier entre plans, façades, coupes et nomenclature."
+    },
+    {
+      "id": "b065a1a156674b449f3524b57d00bae2:3:22:wood",
+      "category": "wood",
+      "label": "Habillage en Bois",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 3,
+        "text": "Habillage en Bois",
+        "x": 373.32,
+        "y": 178.64
+      },
+      "state": "unresolved",
+      "classification": "documented_finish",
+      "reason": "Mention documentaire détectée — emplacement et correspondance 3D à réconcilier entre plans, façades, coupes et nomenclature."
+    },
+    {
+      "id": "b065a1a156674b449f3524b57d00bae2:3:23:colour",
+      "category": "colour",
+      "label": "Couleur Rouge Marrakech",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 3,
+        "text": "Couleur Rouge Marrakech",
+        "x": 975,
+        "y": 178.27999999999997
+      },
+      "state": "unresolved",
+      "classification": "documented_finish",
+      "reason": "Mention documentaire détectée — emplacement et correspondance 3D à réconcilier entre plans, façades, coupes et nomenclature."
+    },
+    {
+      "id": "b065a1a156674b449f3524b57d00bae2:3:25:stone",
+      "category": "stone",
+      "label": "Traitement en Pierre",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 3,
+        "text": "Traitement en Pierre",
+        "x": 974.88,
+        "y": 358.28000000000003
+      },
+      "state": "unresolved",
+      "classification": "documented_finish",
+      "reason": "Mention documentaire détectée — emplacement et correspondance 3D à réconcilier entre plans, façades, coupes et nomenclature."
+    },
+    {
+      "id": "b065a1a156674b449f3524b57d00bae2:4:15:stone",
+      "category": "stone",
+      "label": "pierre",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 4,
+        "text": "pierre",
+        "x": 1117.2,
+        "y": 514.1600000000001
+      },
+      "state": "unresolved",
+      "classification": "documented_finish",
+      "reason": "Mention documentaire détectée — emplacement et correspondance 3D à réconcilier entre plans, façades, coupes et nomenclature."
+    },
+    {
+      "id": "b065a1a156674b449f3524b57d00bae2:4:17:guardrail",
+      "category": "guardrail",
+      "label": "Garde corps en verre",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 4,
+        "text": "Garde corps en verre",
+        "x": 201.72,
+        "y": 359.12
+      },
+      "state": "unresolved",
+      "classification": "geometry",
+      "reason": "Mention documentaire détectée — emplacement et correspondance 3D à réconcilier entre plans, façades, coupes et nomenclature."
+    },
+    {
+      "id": "b065a1a156674b449f3524b57d00bae2:4:19:sunshade",
+      "category": "sunshade",
+      "label": "Brise soleil",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 4,
+        "text": "Brise soleil",
+        "x": 325.08,
+        "y": 335.48
+      },
+      "state": "unresolved",
+      "classification": "geometry",
+      "reason": "Mention documentaire détectée — emplacement et correspondance 3D à réconcilier entre plans, façades, coupes et nomenclature."
+    },
+    {
+      "id": "b065a1a156674b449f3524b57d00bae2:4:21:wood",
+      "category": "wood",
+      "label": "Habillage en Bois",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 4,
+        "text": "Habillage en Bois",
+        "x": 309.96,
+        "y": 282.44000000000005
+      },
+      "state": "unresolved",
+      "classification": "documented_finish",
+      "reason": "Mention documentaire détectée — emplacement et correspondance 3D à réconcilier entre plans, façades, coupes et nomenclature."
+    },
+    {
+      "id": "b065a1a156674b449f3524b57d00bae2:4:26:colour",
+      "category": "colour",
+      "label": "Couleur Rouge",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 4,
+        "text": "Couleur Rouge",
+        "x": 1093.44,
+        "y": 426.8
+      },
+      "state": "unresolved",
+      "classification": "documented_finish",
+      "reason": "Mention documentaire détectée — emplacement et correspondance 3D à réconcilier entre plans, façades, coupes et nomenclature."
+    },
+    {
+      "id": "b065a1a156674b449f3524b57d00bae2:4:28:guardrail",
+      "category": "guardrail",
+      "label": "Garde corps en",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 4,
+        "text": "Garde corps en",
+        "x": 1092.6,
+        "y": 376.16
+      },
+      "state": "unresolved",
+      "classification": "geometry",
+      "reason": "Mention documentaire détectée — emplacement et correspondance 3D à réconcilier entre plans, façades, coupes et nomenclature."
+    },
+    {
+      "id": "rear-b4",
+      "category": "window",
+      "label": "Baie centrale B-4",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 4
+      },
+      "reason": "Façade : partie basse 3 m ; nomenclature : ensemble composé 7 m ; hôte RDC 4,20 m. Refus 3D maintenu. Décomposition et correspondance avec B-3 étage à résoudre.",
+      "entityIds": [],
+      "state": "unresolved",
+      "classification": "geometry"
+    },
+    {
+      "id": "rear-b5",
+      "category": "window",
+      "label": "Baie B-5",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 4
+      },
+      "reason": "Baie découpée ; largeur plan 3,722 m contre 4,10 m en nomenclature. Cadre non qualifié.",
+      "entityIds": [
+        "level-0:level-0-wh76-o0"
+      ],
+      "state": "partially_reconstructed",
+      "classification": "geometry"
+    },
+    {
+      "id": "rear-b6",
+      "category": "window",
+      "label": "Baie B-6",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 4
+      },
+      "reason": "Découpe 4,102 × 3 m propagée aux trois bandes canoniques ; cadre qualifié.",
+      "entityIds": [
+        "level-0:level-0-wh80-o0"
+      ],
+      "state": "reconstructed",
+      "classification": "geometry"
+    },
+    {
+      "id": "rear-b1",
+      "category": "window",
+      "label": "Baie B-1 RDC",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 4
+      },
+      "reason": "Découpe 4,098 × 3 m propagée aux trois bandes canoniques ; cadre qualifié.",
+      "entityIds": [
+        "level-0:level-0-wh83-o0"
+      ],
+      "state": "reconstructed",
+      "classification": "geometry"
+    },
+    {
+      "id": "rear-b2",
+      "category": "window",
+      "label": "Travée B-2 RDC",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 4
+      },
+      "reason": "Vitrage de façade sans mur, 5,53 × 3 m ; menuiserie documentée.",
+      "entityIds": [
+        "level-0:level-0-sh8"
+      ],
+      "state": "reconstructed",
+      "classification": "geometry"
+    },
+    {
+      "id": "rear-upper",
+      "category": "window",
+      "label": "Baie étage B-2",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 4
+      },
+      "reason": "Travée 4,80 × 2,60 m ; linteau nomenclature 3 m contradictoire et 1,60 m visible au-dessus du garde-corps sur façade.",
+      "entityIds": [],
+      "state": "unresolved",
+      "classification": "geometry"
+    },
+    {
+      "id": "front-openings",
+      "category": "window",
+      "label": "Façade principale : six fenêtres RDC, porte principale et baie étage visibles",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 1
+      },
+      "reason": "Ouvertures du plan qualifiées majoritairement présentes ; allèges/hauteurs du dossier de façade 2022 diffèrent de la nomenclature 2023. Recalage orthographique et contrôle individuel restent nécessaires.",
+      "entityIds": [],
+      "state": "partially_reconstructed",
+      "classification": "geometry"
+    },
+    {
+      "id": "left-openings",
+      "category": "window",
+      "label": "Façade latérale gauche : deux ouvertures verticales",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 3
+      },
+      "reason": "Correspondances plan/façade et allèges à confirmer ; ne pas percer le grand panneau central plein dessiné.",
+      "entityIds": [],
+      "state": "unresolved",
+      "classification": "geometry"
+    },
+    {
+      "id": "external-stair",
+      "category": "exterior_stair",
+      "label": "Escalier extérieur côté gauche de la vue arrière",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 4
+      },
+      "reason": "Absent. Plan étage p.4 : largeur 1,27 m, flèche de montée, 26 traits avec coupure graphique ; façade arrière : 27 horizontales incluant départ/arrivée. La coupure empêche de qualifier les girons centraux et la correspondance des marches. Niveaux +0,20 / +4,65 m connus ; aucun garde-corps ou matériau extrapolé.",
+      "entityIds": [],
+      "state": "unresolved",
+      "classification": "geometry"
+    },
+    {
+      "id": "roof-current",
+      "category": "roof",
+      "label": "Toiture centrale et acrotère",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 4
+      },
+      "reason": "Contour du plan Terrasse p.5 et altitudes des façades ; détails des saillies et habillages encore incomplets.",
+      "entityIds": [
+        "documented-roof-main",
+        "documented-roof-parapet"
+      ],
+      "state": "partially_reconstructed",
+      "classification": "geometry"
+    },
+    {
+      "id": "integrated-planting",
+      "category": "planting",
+      "label": "Jardinières et végétation intégrée en toiture",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 3
+      },
+      "reason": "Dessins présents sur les trois façades et terrasse ; emprise et altitude de chaque bac non réconciliées.",
+      "entityIds": [],
+      "state": "unresolved",
+      "classification": "geometry"
+    }
+  ],
+  "coverage": [
+    {
+      "category": "wall",
+      "status": "requires_review"
+    },
+    {
+      "category": "opening",
+      "status": "requires_review"
+    },
+    {
+      "category": "door",
+      "status": "requires_review"
+    },
+    {
+      "category": "window",
+      "status": "requires_review"
+    },
+    {
+      "category": "interior_stair",
+      "status": "requires_review"
+    },
+    {
+      "category": "exterior_stair",
+      "status": "requires_review"
+    },
+    {
+      "category": "terrace",
+      "status": "requires_review"
+    },
+    {
+      "category": "roof",
+      "status": "requires_review"
+    },
+    {
+      "category": "parapet",
+      "status": "requires_review"
+    },
+    {
+      "category": "guardrail",
+      "status": "requires_review"
+    },
+    {
+      "category": "pergola",
+      "status": "requires_review"
+    },
+    {
+      "category": "pool",
+      "status": "requires_review"
+    },
+    {
+      "category": "boundary",
+      "status": "requires_review"
+    },
+    {
+      "category": "wood",
+      "status": "requires_review"
+    },
+    {
+      "category": "stone",
+      "status": "requires_review"
+    },
+    {
+      "category": "plaster",
+      "status": "requires_review"
+    },
+    {
+      "category": "colour",
+      "status": "requires_review"
+    },
+    {
+      "category": "sunshade",
+      "status": "requires_review"
+    },
+    {
+      "category": "attachment",
+      "status": "requires_review"
+    },
+    {
+      "category": "joinery",
+      "status": "requires_review"
+    },
+    {
+      "category": "parking",
+      "status": "requires_review"
+    },
+    {
+      "category": "path",
+      "status": "requires_review"
+    },
+    {
+      "category": "planting",
+      "status": "requires_review"
+    },
+    {
+      "category": "vegetated",
+      "status": "requires_review"
+    },
+    {
+      "category": "tree",
+      "status": "requires_review"
+    },
+    {
+      "category": "exterior_level",
+      "status": "requires_review"
+    }
+  ],
+  "ready": false
+}

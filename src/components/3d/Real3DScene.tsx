@@ -184,6 +184,7 @@ export function Real3DScene({ plan, furniture = NO_FURNITURE, catalog: catalogPr
     // La confiance affichée est celle des éléments RÉELLEMENT reconstruits, pas `plan.confidence`
     // qui vaut 1 quoi qu'il arrive — voir plan-certainty.ts.
     certainty: planCertainty(plan),
+    completeness: plan.architecturalCompleteness,
     // Les constats de vraisemblance voyagent avec le plan enregistré : le Studio les affiche au-
     // dessus des chiffres plutôt que de laisser croire à une reconstruction fidèle.
     reliability: plan.reliability ?? null,

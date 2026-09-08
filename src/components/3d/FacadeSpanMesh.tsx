@@ -4,6 +4,8 @@ import { planToWorldCoordinate, toMeters } from "@/lib/3d/coordinates";
 import { segmentMidpoint, segmentOrientation } from "@/lib/3d/geometry";
 import { sceneMaterial } from "@/components/3d/materials";
 import type { FacadeSpan, PlanUnit } from "@/types";
+import { JoineryMesh } from './JoineryMesh';
+import { joineryRepresentation } from '@/lib/3d/joinery-representation';
 
 // UNE TRAVÉE DE FAÇADE, ET RIEN D'AUTRE (ticket « BAIES DE FAÇADE SANS MUR MAÇONNÉ »).
 //
@@ -26,6 +28,10 @@ function FacadeSpanMeshComponent({ span, unit }: { span: FacadeSpan; unit: PlanU
   const thickness = toMeters(span.thickness, unit);
   const angle = segmentOrientation(span.start, span.end);
   const position = planToWorldCoordinate(segmentMidpoint(span.start, span.end), unit, sill + height / 2);
+  const joinery = joineryRepresentation({ id: span.id, type: 'window', position: segmentMidpoint(span.start, span.end), joinery: span.joinery, confidence: span.confidence }, length, height);
+  if (joinery) return <group name={span.id} position={[position.x, position.y, position.z]} rotation={[0, -angle, 0]} userData={{ entityId: span.id, entityType: 'facade-span', reference: span.reference, levelId: span.levelId }}>
+    <JoineryMesh model={joinery} selected={false} onSelect={() => {}} />
+  </group>;
   return <mesh
     name={span.id}
     position={[position.x, position.y, position.z]}

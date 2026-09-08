@@ -1,3 +1,5 @@
+import { elementsFromDocumentaryMentions } from "../architecture/element-parser.ts";
+import { buildArchitecturalCompleteness, type ArchitecturalEvidence } from "../architecture/completeness.ts";
 import { validatedSectionReading } from "../architecture/validated-section-reading.ts";
 import { canonicalizeArchitecture } from "../architecture/canonical-architecture.ts";
 // Reconstruction MULTI-ÉTAGES à partir du dossier (ticket « PATCH PRODUIT COMPLET », points 6 et 7).
@@ -203,6 +205,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       }
       const floors = orderedFloorDocuments(project.documents);
       const sources: LevelSource[] = [];
+      const architecturalEvidence: ArchitecturalEvidence[] = [];
       /** Identifiant du DOCUMENT dont vient chaque source, dans le même ordre : un plan illisible
        *  est absent de `sources`, les deux listes ne peuvent donc pas être indexées l'une par
        *  l'autre — d'où cette liste tenue en parallèle plutôt qu'un index partagé. */
@@ -253,6 +256,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           // échelle — donc directement comparables aux ouvertures qui viennent d'en sortir.
           if (deps.readPageMarks && pageNumber !== null && document.mimeType === "application/pdf") {
             const marks = await deps.readPageMarks({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber, documentId: document.id, documentName: document.filename, pageType: document.pageType }).catch(() => null);
+            if (marks) architecturalEvidence.push(...(marks.architecturalEvidence ?? []));
             if (marks) planPages.set(sources.length - 1, { documentId: document.id, page: pageNumber, marks: marks.planMarks, voids: marks.voids });
           }
         } catch {
@@ -289,6 +293,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           if (!bytes) { statuses.set(document.id, "failed"); continue; }
           const read = await deps.readPageMarks({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber: pageNumberOf(document.viewId) ?? 1, documentId: document.id, documentName: document.filename, pageType: document.pageType }).catch(() => null);
           if (!read) { statuses.set(document.id, "failed"); continue; }
+          architecturalEvidence.push(...(read.architecturalEvidence ?? []));
           if (read.schedule) scheduleReadings.push(read.schedule);
           if (read.ceilings.length > 0) ceilingReads.push({ levelKey: String(document.level ?? "0"), marks: read.ceilings, bounds: read.wallBounds, voids: read.voids });
           statuses.set(document.id, read.schedule || read.ceilings.length > 0 ? "analyzed" : "skipped");
@@ -321,6 +326,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.sourceDocumentId ?? document.id });
           if (!bytes) continue;
           const read = await deps.readPageMarks({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber: page, documentId: document.id, documentName: document.filename, pageType: document.pageType }).catch(() => null);
+          if (read) architecturalEvidence.push(...(read.architecturalEvidence ?? []));
           if (read && read.altitudes.length > 0) marksByDocument.set(document.id, read.altitudes);
         }
       }
@@ -526,6 +532,8 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       const finalPlan = canonicalizeArchitecture(site ? { ...plan, site } : plan, sources.map((source, index) => ({
         levelId: assembled.levels[index].id, offset: assembled.alignment[index].offset, plan: source.plan,
       })));
+      finalPlan.canonicalArchitecture = { version: 1, elements: elementsFromDocumentaryMentions(architecturalEvidence) };
+      finalPlan.architecturalCompleteness = buildArchitecturalCompleteness(finalPlan, architecturalEvidence);
       progress("saving", `${finalPlan.walls.length} murs, ${planOpeningCount(finalPlan)} ouvertures`);
       await deps.savePlan(id, user.userId, finalPlan);
 

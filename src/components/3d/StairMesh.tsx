@@ -1,4 +1,5 @@
 "use client";
+import { Edges } from "@react-three/drei";
 import * as THREE from "three";
 import { memo, useMemo } from "react";
 import type { ThreeEvent } from "@react-three/fiber";
@@ -39,7 +40,7 @@ function StairMeshComponent({ stair, unit, isSelected, onSelect }: { stair: Stai
     const built: Slab[] = [];
     for (const step of stair.steps ?? []) {
       const shape = shapeOf(step.polygon, unit);
-      if (shape) built.push({ key: `${stair.id}:m${step.index}`, shape, top: toMeters(step.treadElevationZ, unit), thickness: toMeters(rise, unit) });
+      if (shape) built.push({ key: `${stair.id}:m${step.index}`, shape, top: toMeters(step.treadElevationZ, unit), thickness: toMeters(step.riserHeight ?? rise, unit) });
     }
     for (const landing of stair.landings ?? []) {
       const shape = shapeOf(landing.polygon, unit);
@@ -68,6 +69,7 @@ function StairMeshComponent({ stair, unit, isSelected, onSelect }: { stair: Stai
       userData={{ entityId: stair.id, entityType: "stair", levelId: stair.levelId }}
     >
       <extrudeGeometry args={[slab.shape, { depth: slab.thickness, bevelEnabled: false }]} />
+      {stair.location === "exterior" && <Edges color="#68655f" />}
     </mesh>)}
   </group>;
 }

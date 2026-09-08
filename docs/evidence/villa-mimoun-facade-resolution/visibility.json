@@ -1,0 +1,190 @@
+[
+  {
+    "id": "level-0:level-0-wh78-o0",
+    "present": true,
+    "visible": true,
+    "firstHitIds": [
+      "level-0:level-0-wh78-o0",
+      "level-0:level-0-wh78",
+      "level-0"
+    ],
+    "center": [
+      27.939499999999995,
+      1.5,
+      23.08
+    ]
+  },
+  {
+    "id": "level-0:level-0-wh76-o0",
+    "present": true,
+    "visible": true,
+    "firstHitIds": [
+      "level-0:level-0-wh76-o0",
+      "level-0:level-0-wh76",
+      "level-0"
+    ],
+    "center": [
+      18.869999999999997,
+      1.5,
+      23.08
+    ]
+  },
+  {
+    "id": "documented-exterior-stair",
+    "present": true,
+    "visible": true,
+    "firstHitIds": [
+      "documented-exterior-stair",
+      "documented-exterior-stair",
+      "level-0"
+    ],
+    "center": [
+      10.671179294586182,
+      2.115435604480185,
+      19.5547456741333
+    ]
+  },
+  {
+    "id": "rear-west-glass-a",
+    "present": true,
+    "visible": true,
+    "firstHitIds": [
+      "rear-west-glass-a"
+    ],
+    "center": [
+      14.012999999999998,
+      4.95,
+      24.454
+    ]
+  },
+  {
+    "id": "rear-west-glass-b",
+    "present": true,
+    "visible": true,
+    "firstHitIds": [
+      "rear-west-glass-b"
+    ],
+    "center": [
+      18.813499999999998,
+      4.95,
+      23.604
+    ]
+  },
+  {
+    "id": "rear-upper-glass",
+    "present": true,
+    "visible": true,
+    "firstHitIds": [
+      "rear-upper-glass"
+    ],
+    "center": [
+      35.0425,
+      4.95,
+      24.67
+    ]
+  },
+  {
+    "id": "front-wood-screen",
+    "present": true,
+    "visible": true,
+    "firstHitIds": [
+      "front-wood-screen"
+    ],
+    "center": [
+      34.909499999999994,
+      5.949999999999999,
+      9.832
+    ]
+  },
+  {
+    "id": "front-wood-band",
+    "present": true,
+    "visible": true,
+    "firstHitIds": [
+      "front-wood-band"
+    ],
+    "center": [
+      26.430999999999997,
+      7.675000000000001,
+      12.63
+    ]
+  },
+  {
+    "id": "rear-wood-band",
+    "present": true,
+    "visible": true,
+    "firstHitIds": [
+      "rear-wood-band"
+    ],
+    "center": [
+      29.567500000000003,
+      7.675000000000001,
+      24.68
+    ]
+  },
+  {
+    "id": "rear-wood-screen",
+    "present": true,
+    "visible": true,
+    "firstHitIds": [
+      "rear-wood-screen"
+    ],
+    "center": [
+      27.904,
+      5.025,
+      23.324500000000004
+    ]
+  },
+  {
+    "id": "east-stone-front",
+    "present": true,
+    "visible": true,
+    "firstHitIds": [
+      "east-stone-front"
+    ],
+    "center": [
+      42.896,
+      3.2249999999999996,
+      13.407
+    ]
+  },
+  {
+    "id": "east-stone-rear",
+    "present": true,
+    "visible": true,
+    "firstHitIds": [
+      "east-stone-rear"
+    ],
+    "center": [
+      42.896,
+      3.2249999999999996,
+      24.303
+    ]
+  },
+  {
+    "id": "east-stone-beam",
+    "present": true,
+    "visible": true,
+    "firstHitIds": [
+      "east-stone-beam"
+    ],
+    "center": [
+      42.896,
+      6.2,
+      18.855
+    ]
+  },
+  {
+    "id": "east-upper-enclosure",
+    "present": true,
+    "visible": true,
+    "firstHitIds": [
+      "east-upper-enclosure"
+    ],
+    "center": [
+      42.896,
+      5.075,
+      18.855
+    ]
+  }
+]

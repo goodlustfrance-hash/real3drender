@@ -3,6 +3,10 @@ import { useMemo } from "react";
 import type { ProjectPlan } from "@/types";
 import type { FurnitureAssetRef, FurniturePlacement, LevelVisibility, SceneEdits, SceneSelection } from "@/lib/3d/types";
 import { LevelGroup } from "@/components/3d/LevelGroup";
+import { resolvedFacadeElements } from "@/lib/architecture/documented-presentation";
+import { DocumentedFacadeElements } from "./DocumentedFacadeElements";
+import { ReconciledOpeningJoinery } from "./ReconciledOpeningJoinery";
+import { CanonicalElements } from "./CanonicalElements";
 import { DocumentedSurfaces } from "./DocumentedSurfaces";
 import { RoofMesh } from "@/components/3d/RoofMesh";
 import { ExteriorMesh } from "@/components/3d/ExteriorMesh";
@@ -20,6 +24,7 @@ export function ProjectPlanScene({ plan, furniture, catalog, selection, activeLe
   // ajoutés par l'utilisateur, moins ceux qu'il a supprimés, avec ses renommages, hauteurs et
   // élévations appliqués. Le ProjectPlan lui-même n'est jamais réécrit.
   const levels = useMemo(() => resolveLevels(plan.levels, edits), [plan.levels, edits]);
+  const openingPlan = useMemo(() => ({ ...plan, levels }), [plan, levels]);
   const hidden = useMemo(() => hiddenLevelIds(levels), [levels]);
   const building = useMemo(() => buildSceneModel(plan, [], levels), [plan, levels]);
   // La structure ajoutée/supprimée est réinjectée AVANT les overrides : un mur créé par
@@ -43,6 +48,9 @@ export function ProjectPlanScene({ plan, furniture, catalog, selection, activeLe
   const season = useMemo(() => (edits.seasonId ? findSeasonPreset(edits.seasonId) ?? null : null), [edits.seasonId]);
   return <group name="project-plan" userData={{ schemaVersion: plan.schemaVersion }}>
     {visible.map((view) => <LevelGroup key={view.level.id} view={view} unit={plan.unit} catalog={catalog} selection={selection} selectedWallId={selectedWallId} onSelect={onSelect} wallMaterials={edits.wallMaterials} roomMaterials={edits.roomMaterials} furnitureVariants={edits.furnitureVariants} showOpeningMarkers={showOpeningMarkers} materialOverrides={edits.materialOverrides} />)}
+    <DocumentedFacadeElements elements={resolvedFacadeElements(plan).filter(e => !e.levelId || (isLevelVisible(e.levelId, activeLevelId) && isLevelShown(e.levelId, hidden)))} finishes={plan.surfaceFinishes ?? []} unit={plan.unit} />
+    <ReconciledOpeningJoinery plan={openingPlan} visibleLevelIds={visible.map(v => v.level.id)} onSelect={onSelect} />
+    <CanonicalElements elements={(plan.canonicalArchitecture?.elements ?? []).filter(e => !e.levelId || (isLevelVisible(e.levelId, activeLevelId) && isLevelShown(e.levelId, hidden)))} />
     <DocumentedSurfaces surfaces={(plan.documentedSurfaces ?? []).filter(s => !s.levelId || (isLevelVisible(s.levelId, activeLevelId) && isLevelShown(s.levelId, hidden)))} unit={plan.unit} />
     {edits.roof && roofVisible && <RoofMesh roof={edits.roof} unit={plan.unit} isSelected={selection?.entityType === "roof"} onSelect={onSelect} />}
     {/* L'aménagement extérieur LU SUR LE PLAN DE MASSE (ticket « PLAN DE MASSE / AMÉNAGEMENT ») :

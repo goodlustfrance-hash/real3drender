@@ -1,5 +1,6 @@
 "use client";
-import { memo, type MouseEvent as ReactMouseEvent } from "react";
+import { memo, useMemo, useEffect, type MouseEvent as ReactMouseEvent } from "react";
+import { MeshStandardMaterial } from "three";
 import { JoineryMesh } from "./JoineryMesh";
 import { joineryRepresentation } from "@/lib/3d/joinery-representation";
 import { Html } from "@react-three/drei";
@@ -29,13 +30,15 @@ function WallMeshComponent({ wall, openings, unit, selection, onSelect, material
   // Un materialId inconnu (catalogue rechargé sans cette entrée, document corrompu) retombe sur le
   // matériau par défaut plutôt que de planter : findMaterialDefinition renvoie alors undefined.
   const customDefinition = materialId ? findMaterialDefinition(materialId) : undefined;
-  const wallMaterial = wallSelected ? sceneMaterial("wall-selected") : customDefinition ? surfaceMaterial(customDefinition, materialOverride) : sceneMaterial("wall");
+  const finishMaterial = useMemo(() => wall.documentaryFinish ? new MeshStandardMaterial({ color: wall.documentaryFinish.presentationColour, roughness: .8 }) : null, [wall.documentaryFinish]);
+  useEffect(() => () => finishMaterial?.dispose(), [finishMaterial]);
+  const wallMaterial = wallSelected ? sceneMaterial("wall-selected") : customDefinition ? surfaceMaterial(customDefinition, materialOverride) : finishMaterial ?? sceneMaterial("wall");
   const selectedOpeningId = selection && selection.entityType !== "wall" ? selection.entityId : null;
   const pickWall = (event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); onSelect({ entityId: wall.id, entityType: "wall", levelId: wall.levelId }); };
-  return <group name={wall.id} userData={{ entityId: wall.id, entityType: "wall", levelId: wall.levelId }}>
+  return <group name={wall.id} userData={{ entityId: wall.id, entityType: "wall", levelId: wall.levelId, surfaceFinish: wall.documentaryFinish }}>
     {segmented.segments.map((segment) => { const position = planToWorldCoordinate(segmentMidpoint(segment.start, segment.end), unit, base + dimensions.height / 2); return <mesh key={segment.id} name={segment.id} position={[position.x, position.y, position.z]} rotation={[0, -angle, 0]} material={wallMaterial} onClick={pickWall} userData={{ entityId: segment.id, sourceWallId: wall.id, entityType: "wall-segment", levelId: wall.levelId }}><boxGeometry args={[segment.length, dimensions.height, dimensions.thickness]} /></mesh>; })}
     {fillers.map((filler) => { const position = planToWorldCoordinate(filler.position, unit, base + filler.elevationZ + filler.height / 2); return <mesh key={filler.id} name={filler.id} position={[position.x, position.y, position.z]} rotation={[0, -angle, 0]} material={wallMaterial} onClick={pickWall} userData={{ entityId: filler.id, sourceWallId: wall.id, sourceOpeningId: filler.sourceOpeningId, entityType: filler.kind === "sill" ? "wall-sill" : "wall-lintel", levelId: wall.levelId }}><boxGeometry args={[filler.width, filler.height, dimensions.thickness]} /></mesh>; })}
-    {segmented.validOpenings.filter(opening => openings.find(o => o.id === opening.id)?.hostWallId === wall.id).map((opening) => {
+    {segmented.validOpenings.filter(opening => openings.find(o => o.id === opening.id)?.hostWallId === wall.id && !openings.find(o => o.id === opening.id)?.suppressJoinery).map((opening) => {
       const position = planToWorldCoordinate(opening.position, unit, base + opening.elevationZ + opening.height / 2);
       const source = openings.find(o => o.id === opening.id)!;
       const joinery = joineryRepresentation(source, opening.width, opening.height);

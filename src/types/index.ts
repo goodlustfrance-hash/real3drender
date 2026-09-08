@@ -19,13 +19,13 @@ export type DetectedElementType = "furniture" | "sanitary" | "kitchen" | "outlet
  *  FAÇADES + COUPES + HSP », point 7). */
 export interface Level { id: string; name: string; index: number; elevationZ: number; height: number; heightStatus?: "known" | "preview-default"; slabThickness?: number; commercialName?: string; unit: PlanUnit; provenance?: Provenance; }
 export interface Room { id: string; name: string; type: string; estimatedArea?: number; position: Coordinate; dimensions?: Dimensions; polygon?: Coordinate[]; levelId?: string; ceilingHeight?: number; confidence: number; provenance?: Provenance; }
-export interface Wall { canonical?: CanonicalMapping; id: string; start: Coordinate; end: Coordinate; thickness?: number; estimatedThickness?: number; thicknessStatus: "known" | "unknown"; height: number; heightStatus?: "known" | "derived-from-level" | "preview-default"; baseElevationZ: number; levelId?: string; connectedWallIds?: string[]; confidence: number; provenance?: Provenance; }
+export interface Wall { documentaryFinish?: import("../lib/architecture/documented-presentation").SurfaceFinish; canonical?: CanonicalMapping; id: string; start: Coordinate; end: Coordinate; thickness?: number; estimatedThickness?: number; thicknessStatus: "known" | "unknown"; height: number; heightStatus?: "known" | "derived-from-level" | "preview-default"; baseElevationZ: number; levelId?: string; connectedWallIds?: string[]; confidence: number; provenance?: Provenance; }
 /** La FICHE MENUISERIE d'une ouverture, quand le repérage du dossier a pu lui être rapproché
  *  (ticket « MENUISERIES + FAÇADES + COUPES + HSP », points 2 et 3). Elle porte ce qu'un plan ne
  *  peut pas dire — nature, hauteur, allège, matériau — et garde d'où elle vient : sans `method` ni
  *  `confidence`, une donnée lue et une donnée rapprochée au jugé seraient indiscernables. */
-export interface JoinerySpec { reference: string; kind: "porte" | "fenetre" | "baie"; material?: string; operation?: string; leaves?: number; lintel?: number; method: "reference-mark" | "width-unique"; confidence: number; documentId: string; page: number; warnings?: string[]; }
-export interface Opening { canonical?: CanonicalMapping; hostBindings?: OpeningHostBinding[]; id: string; type: "opening" | "door" | "window"; hostWallId?: string; levelId?: string; position: Coordinate; positionStatus?: "known" | "derived-from-host-wall"; positionOnWall?: number; width?: number; estimatedWidth?: number; height?: number; heightStatus?: "known" | "preview-default"; depth?: number; elevationZ?: number; orientation?: number; roomId?: string; joinery?: JoinerySpec; confidence: number; provenance?: Provenance; }
+export interface JoinerySpec { representationEvidence?: import("../lib/architecture/documented-presentation").DocumentaryReference[]; reference: string; kind: "porte" | "fenetre" | "baie"; material?: string; operation?: string; leaves?: number; lintel?: number; method: "reference-mark" | "width-unique"; confidence: number; documentId: string; page: number; warnings?: string[]; }
+export interface Opening { documentaryOpening?: import("../lib/architecture/opening-reconciliation").OpeningEvidence; suppressJoinery?: boolean; canonical?: CanonicalMapping; hostBindings?: OpeningHostBinding[]; id: string; type: "opening" | "door" | "window"; hostWallId?: string; levelId?: string; position: Coordinate; positionStatus?: "known" | "derived-from-host-wall"; positionOnWall?: number; width?: number; estimatedWidth?: number; height?: number; heightStatus?: "known" | "preview-default"; depth?: number; elevationZ?: number; orientation?: number; roomId?: string; joinery?: JoinerySpec; confidence: number; provenance?: Provenance; }
 export interface Door extends Opening { type: "door"; swing?: "left" | "right" | "double" | "unknown"; }
 export interface Window extends Opening { type: "window"; sillHeight?: number; }
 /** UNE MARCHE RÉELLE, telle qu'elle est dessinée (ticket « ESCALIERS ARCHITECTURAUX RÉELS ») : son
@@ -33,7 +33,7 @@ export interface Window extends Opening { type: "window"; sillHeight?: number; }
  *  — et l'altitude de sa SURFACE au-dessus du plancher de départ. `printedNumber` est le numéro que
  *  le plan imprime dans la marche, quand il a pu être lu : c'est lui, et non un comptage supposé,
  *  qui donne l'ordre de montée. */
-export interface StairStep { index: number; kind: "straight" | "winder"; polygon: Coordinate[]; treadElevationZ: number; printedNumber?: number; }
+export interface StairStep { riserHeight?: number; index: number; kind: "straight" | "winder"; polygon: Coordinate[]; treadElevationZ: number; printedNumber?: number; }
 /** UNE VOLÉE : une suite de marches droites de même sens de montée. `direction` est le vecteur
  *  unitaire de la montée dans le repère du plan, `tread` le giron MESURÉ entre deux nez de marche. */
 export interface StairFlight { id: string; steps: number; direction: Coordinate; width: number; tread: number; }
@@ -50,7 +50,7 @@ export type StairMeasureStatus = "measured" | "derived";
  *  d'origine ; tout le reste décrit un ouvrage RECONSTRUIT depuis le dessin, et chaque cote dit d'où
  *  elle vient. Une propriété absente n'a pas été démontrée : elle n'est jamais remplacée par une
  *  valeur plausible. */
-export interface Stair {
+export interface Stair { location?: "interior" | "exterior"; documentarySources?: import("../lib/architecture/documented-presentation").DocumentaryReference[];
   id: string; position: Coordinate; dimensions?: Dimensions; roomId?: string; levelId?: string; connectsToLevelId?: string; confidence: number; provenance?: Provenance;
   /** Nom affiché — « Escalier », tel que le plan le nomme. */
   name?: string;
@@ -263,5 +263,5 @@ export interface SitePlan {
   /** Ce qui a été VU mais pas retenu, et pourquoi. */
   refused: Array<{ label: string; reason: string }>;
 }
-export interface ProjectPlan { documentedSurfaces?: import("../lib/3d/documented-surfaces").DocumentedSurface[]; pdfEvidence?: PdfArchitectureEvidence; architecturalSources?: ArchitecturalSources; schemaVersion: "1.0"; facadeSpans?: FacadeSpan[]; site?: SitePlan; ceilingZones?: CeilingZone[]; dimensions?: Dimensions; coordinateSystem: CoordinateSystem; unit: PlanUnit; levels: Level[]; rooms: Room[]; walls: Wall[]; doors: Door[]; windows: Window[]; openings: Opening[]; stairs: Stair[]; detectedElements: DetectedElement[]; revisions?: Revision[]; confidence: number; provenance?: Provenance; source?: PlanSource; reliability?: PlanReliability; }
+export interface ProjectPlan { canonicalArchitecture?: import("../lib/architecture/canonical-elements").CanonicalArchitecture; openingRepresentations?: import("../lib/architecture/documented-presentation").OpeningRepresentation[]; facadeElements?: import("../lib/architecture/documented-presentation").FacadeElement[]; surfaceFinishes?: import("../lib/architecture/documented-presentation").SurfaceFinish[]; architecturalCompleteness?: import("../lib/architecture/completeness").ArchitecturalCompleteness; documentedSurfaces?: import("../lib/3d/documented-surfaces").DocumentedSurface[]; pdfEvidence?: PdfArchitectureEvidence; architecturalSources?: ArchitecturalSources; schemaVersion: "1.0"; facadeSpans?: FacadeSpan[]; site?: SitePlan; ceilingZones?: CeilingZone[]; dimensions?: Dimensions; coordinateSystem: CoordinateSystem; unit: PlanUnit; levels: Level[]; rooms: Room[]; walls: Wall[]; doors: Door[]; windows: Window[]; openings: Opening[]; stairs: Stair[]; detectedElements: DetectedElement[]; revisions?: Revision[]; confidence: number; provenance?: Provenance; source?: PlanSource; reliability?: PlanReliability; }
 export type PlanAnalysisStatus = "none" | "imported" | "analyzing" | "completed" | "failed";

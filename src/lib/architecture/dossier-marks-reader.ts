@@ -9,6 +9,7 @@
 // fois pour toutes par la classification — le ticket interdit de reclasser les PDF). Une page ne se
 // voit jamais demander ce qu'elle ne porte pas : une façade n'a pas de repérage à lire, un repérage
 // n'a pas d'altitude à donner.
+import { detectArchitecturalMentions, type ArchitecturalEvidence } from "./completeness.ts";
 import { extractPdfVectorPage } from "../plan-import/pdf-vector-extract.ts";
 import { buildVectorGeometry, metresPerPoint, parseScaleLabel } from "../plan-import/pdf-vector-walls.ts";
 import type { PdfPageType } from "../projects/pdf-page-classification.ts";
@@ -17,6 +18,7 @@ import { readMenuiserieSchedule, type MenuiserieScheduleReading } from "./menuis
 import { readPlanMarks, type PlanMark } from "./joinery-matching.ts";
 
 export interface PageEnrichmentRead {
+  architecturalEvidence?: ArchitecturalEvidence[];
   /** Repères d'altitude d'une façade ou d'une coupe. */
   altitudes: AltitudeMark[];
   /** Hauteurs sous plafond, POSITIONS DÉJÀ EN MÈTRES quand la page porte son échelle. */
@@ -55,31 +57,32 @@ export async function readPageEnrichment(input: {
   if (!wanted) return EMPTY;
 
   const page = await extractPdfVectorPage(input.bytes, input.pageNumber);
+  const empty = { ...EMPTY, architecturalEvidence: detectArchitecturalMentions(page.texts, input.documentId, input.pageNumber) };
   const denominator = parseScaleLabel(page.texts.map((entry) => entry.text).join(" "));
   const perPoint = denominator ? metresPerPoint(denominator) : null;
   const meta = { documentId: input.documentId, documentName: input.documentName, page: input.pageNumber };
 
   if (FACADE_OR_SECTION.has(role)) {
-    return { ...EMPTY, metresPerPoint: perPoint, altitudes: readAltitudeMarks({ texts: page.texts, ...meta }) };
+    return { ...empty, metresPerPoint: perPoint, altitudes: readAltitudeMarks({ texts: page.texts, ...meta }) };
   }
   if (role === "menuiserie_schedule") {
-    return { ...EMPTY, metresPerPoint: perPoint, schedule: readMenuiserieSchedule({ segments: page.segments, texts: page.texts, ...meta }) };
+    return { ...empty, metresPerPoint: perPoint, schedule: readMenuiserieSchedule({ segments: page.segments, texts: page.texts, ...meta }) };
   }
   if (role === "plan_faux_plafond") {
     const ceilings = readCeilingHeights({ texts: page.texts, ...meta });
     // Les positions ne sont converties que si l'échelle de la page a été LUE. Sans elle, les
     // hauteurs restent exploitables (ce sont des cotes écrites) mais leur emplacement ne l'est pas.
-    if (perPoint === null) return { ...EMPTY, ceilings: ceilings.map((mark) => ({ ...mark, x: Number.NaN, y: Number.NaN })), voids: readVoidLabels(page.texts) };
+    if (perPoint === null) return { ...empty, ceilings: ceilings.map((mark) => ({ ...mark, x: Number.NaN, y: Number.NaN })), voids: readVoidLabels(page.texts) };
     const geometry = buildVectorGeometry(page.segments, perPoint, "ceiling-plan");
     return {
-      ...EMPTY,
+      ...empty,
       metresPerPoint: perPoint,
       voids: readVoidLabels(page.texts),
       ceilings: ceilings.map((mark) => ({ ...mark, x: mark.x * perPoint, y: mark.y * perPoint })),
       wallBounds: geometry ? boundsOf(geometry.walls) : null,
     };
   }
-  return { ...EMPTY, metresPerPoint: perPoint, voids: readVoidLabels(page.texts), planMarks: perPoint === null ? [] : readPlanMarks(page.texts, perPoint) };
+  return { ...empty, metresPerPoint: perPoint, voids: readVoidLabels(page.texts), planMarks: perPoint === null ? [] : readPlanMarks(page.texts, perPoint) };
 }
 
 

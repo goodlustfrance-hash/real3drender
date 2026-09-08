@@ -1,0 +1,2910 @@
+{
+  "projectId": "df4cf40c-5d1a-49fb-81b2-f545bd06fd7c",
+  "parentPlanSha256": "4d518a2c31ca1b490729f494ab9b2362d74d0f005be9de85023ceb51d2e138ee",
+  "openingRepresentations": [
+    {
+      "openingId": "level-0:level-0-wh78-o0",
+      "component": {
+        "width": 8.249,
+        "height": 3,
+        "sill": 0,
+        "lintel": 3,
+        "leaves": 4
+      },
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 4,
+          "label": "Baies RDC : hauteur imprimée 3.00",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Repère B-4 et vide du plan",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 8,
+          "label": "B-4 composée 400/810 + 300/810 ; composant bas coulissant 4 vantaux",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "reason": "Composant bas de 3 m confirmé en façade et dans la composition ; la fiche de 7 m reste inchangée. Composant fixe supérieur non qualifié avec le B-3 étage."
+    },
+    {
+      "openingId": "level-0:level-0-wh76-o0",
+      "component": {
+        "width": 3.722,
+        "height": 3,
+        "sill": 0,
+        "lintel": 3,
+        "leaves": 2
+      },
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 4,
+          "label": "Baies RDC : hauteur imprimée 3.00",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Repère B-5 et vide du plan",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 8,
+          "label": "B-5 coulissante 2 vantaux 300/410",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "reason": "Conserver le vide XY mesuré 3.722 m et sa hauteur 3 m ; la divergence avec la largeur de fiche 4.10 m reste ouverte. Les deux vantaux sont explicitement écrits."
+    }
+  ],
+  "externalStair": {
+    "id": "documented-exterior-stair",
+    "name": "Escalier extérieur documenté",
+    "location": "exterior",
+    "levelId": "level-0",
+    "connectsToLevelId": "level-1",
+    "position": {
+      "x": 10.671179257362354,
+      "y": 19.55474519846351
+    },
+    "footprint": [
+      {
+        "x": 10.036224071702943,
+        "y": 23.654439180537775
+      },
+      {
+        "x": 11.306134443021765,
+        "y": 23.654439180537775
+      },
+      {
+        "x": 11.306134443021765,
+        "y": 15.455051216389245
+      },
+      {
+        "x": 10.036224071702943,
+        "y": 15.455051216389245
+      }
+    ],
+    "width": 1.2699103713188222,
+    "widthStatus": "measured",
+    "tread": 0.30054545454545334,
+    "treadStatus": "measured",
+    "steps": [
+      {
+        "index": 1,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 23.654439180537775
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 23.654439180537775
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 23.353893725992318
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 23.353893725992318
+          }
+        ],
+        "treadElevationZ": 0.16856060606060835,
+        "riserHeight": 0.16856060606060835
+      },
+      {
+        "index": 2,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 23.353893725992318
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 23.353893725992318
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 23.05334827144686
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 23.05334827144686
+          }
+        ],
+        "treadElevationZ": 0.341335227272728,
+        "riserHeight": 0.17277462121211967
+      },
+      {
+        "index": 3,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 23.05334827144686
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 23.05334827144686
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 22.752802816901408
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 22.752802816901408
+          }
+        ],
+        "treadElevationZ": 0.5098958333333363,
+        "riserHeight": 0.1685606060606083
+      },
+      {
+        "index": 4,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 22.752802816901408
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 22.752802816901408
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 22.45649039692702
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 22.45649039692702
+          }
+        ],
+        "treadElevationZ": 0.6784564393939406,
+        "riserHeight": 0.1685606060606043
+      },
+      {
+        "index": 5,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 22.45649039692702
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 22.45649039692702
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 22.155944942381563
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 22.155944942381563
+          }
+        ],
+        "treadElevationZ": 0.847017045454547,
+        "riserHeight": 0.1685606060606064
+      },
+      {
+        "index": 6,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 22.155944942381563
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 22.155944942381563
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 21.85539948783611
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 21.85539948783611
+          }
+        ],
+        "treadElevationZ": 1.0155776515151536,
+        "riserHeight": 0.16856060606060652
+      },
+      {
+        "index": 7,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 21.85539948783611
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 21.85539948783611
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 21.554854033290656
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 21.554854033290656
+          }
+        ],
+        "treadElevationZ": 1.18413825757576,
+        "riserHeight": 0.1685606060606064
+      },
+      {
+        "index": 8,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 21.554854033290656
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 21.554854033290656
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 21.254308578745196
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 21.254308578745196
+          }
+        ],
+        "treadElevationZ": 1.3526988636363662,
+        "riserHeight": 0.1685606060606062
+      },
+      {
+        "index": 9,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 21.254308578745196
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 21.254308578745196
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 20.953763124199742
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 20.953763124199742
+          }
+        ],
+        "treadElevationZ": 1.5254734848484859,
+        "riserHeight": 0.17277462121211973
+      },
+      {
+        "index": 10,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 20.953763124199742
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 20.953763124199742
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 20.653217669654293
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 20.653217669654293
+          }
+        ],
+        "treadElevationZ": 1.6940340909090923,
+        "riserHeight": 0.1685606060606064
+      },
+      {
+        "index": 11,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 20.653217669654293
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 20.653217669654293
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 20.356905249679897
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 20.356905249679897
+          }
+        ],
+        "treadElevationZ": 1.8625946969696987,
+        "riserHeight": 0.1685606060606064
+      },
+      {
+        "index": 12,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 20.356905249679897
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 20.356905249679897
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 20.056359795134444
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 20.056359795134444
+          }
+        ],
+        "treadElevationZ": 2.031155303030305,
+        "riserHeight": 0.1685606060606062
+      },
+      {
+        "index": 13,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 20.056359795134444
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 20.056359795134444
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 19.057363636363636
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 19.057363636363636
+          }
+        ],
+        "treadElevationZ": 2.1997159090909113,
+        "riserHeight": 0.1685606060606064
+      },
+      {
+        "index": 14,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 19.057363636363636
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 19.057363636363636
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 18.756818181818183
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 18.756818181818183
+          }
+        ],
+        "treadElevationZ": 2.3682765151515155,
+        "riserHeight": 0.1685606060606042
+      },
+      {
+        "index": 15,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 18.756818181818183
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 18.756818181818183
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 18.456272727272726
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 18.456272727272726
+          }
+        ],
+        "treadElevationZ": 2.541051136363637,
+        "riserHeight": 0.17277462121212173
+      },
+      {
+        "index": 16,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 18.456272727272726
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 18.456272727272726
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 18.155727272727276
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 18.155727272727276
+          }
+        ],
+        "treadElevationZ": 2.7096117424242436,
+        "riserHeight": 0.1685606060606064
+      },
+      {
+        "index": 17,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 18.155727272727276
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 18.155727272727276
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 17.85518181818182
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 17.85518181818182
+          }
+        ],
+        "treadElevationZ": 2.87817234848485,
+        "riserHeight": 0.1685606060606064
+      },
+      {
+        "index": 18,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 17.85518181818182
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 17.85518181818182
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 17.554636363636362
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 17.554636363636362
+          }
+        ],
+        "treadElevationZ": 3.0467329545454542,
+        "riserHeight": 0.1685606060606042
+      },
+      {
+        "index": 19,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 17.554636363636362
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 17.554636363636362
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 17.254090909090912
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 17.254090909090912
+          }
+        ],
+        "treadElevationZ": 3.2152935606060606,
+        "riserHeight": 0.1685606060606064
+      },
+      {
+        "index": 20,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 17.254090909090912
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 17.254090909090912
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 16.95777848911652
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 16.95777848911652
+          }
+        ],
+        "treadElevationZ": 3.383854166666667,
+        "riserHeight": 0.1685606060606064
+      },
+      {
+        "index": 21,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 16.95777848911652
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 16.95777848911652
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 16.657233034571064
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 16.657233034571064
+          }
+        ],
+        "treadElevationZ": 3.5524147727272735,
+        "riserHeight": 0.1685606060606064
+      },
+      {
+        "index": 22,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 16.657233034571064
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 16.657233034571064
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 16.356687580025607
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 16.356687580025607
+          }
+        ],
+        "treadElevationZ": 3.725189393939395,
+        "riserHeight": 0.17277462121212173
+      },
+      {
+        "index": 23,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 16.356687580025607
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 16.356687580025607
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 16.056142125480157
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 16.056142125480157
+          }
+        ],
+        "treadElevationZ": 3.8937499999999994,
+        "riserHeight": 0.1685606060606042
+      },
+      {
+        "index": 24,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 16.056142125480157
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 16.056142125480157
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 15.7555966709347
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 15.7555966709347
+          }
+        ],
+        "treadElevationZ": 4.062310606060605,
+        "riserHeight": 0.16856060606060597
+      },
+      {
+        "index": 25,
+        "kind": "straight",
+        "polygon": [
+          {
+            "x": 10.036224071702943,
+            "y": 15.7555966709347
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 15.7555966709347
+          },
+          {
+            "x": 11.306134443021765,
+            "y": 15.455051216389245
+          },
+          {
+            "x": 10.036224071702943,
+            "y": 15.455051216389245
+          }
+        ],
+        "treadElevationZ": 4.230871212121212,
+        "riserHeight": 0.1685606060606064
+      }
+    ],
+    "stepCount": 25,
+    "riserCount": 26,
+    "totalRise": 4.45,
+    "totalRiseStatus": "measured",
+    "riserHeight": 0.17115384615384616,
+    "riserHeightStatus": "derived",
+    "ascent": {
+      "from": {
+        "x": 10.671179257362354,
+        "y": 23.654439180537775
+      },
+      "to": {
+        "x": 10.671179257362354,
+        "y": 15.455051216389245
+      }
+    },
+    "landings": [],
+    "incomplete": false,
+    "confidence": 0.9,
+    "documentarySources": [
+      {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 5,
+        "label": "26 nez dessinés : 36 pt = 1.27 m, flèche de montée vers le nord ; surface élargie centrale conservée",
+        "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+      },
+      {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 4,
+        "label": "Même escalier extérieur, largeur imprimée 1.27, plan étage",
+        "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+      },
+      {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 4,
+        "label": "27 horizontales incluant niveaux départ +0.20 et arrivée +4.65 ; correspondance avec 26 nez",
+        "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+      }
+    ],
+    "provenance": {
+      "source": "imported",
+      "provider": "cross-document-vector-review"
+    },
+    "warnings": [
+      "Marches issues des traits correspondants plan/façade. L’intervalle élargi reste sa surface dessinée, sans marches interpolées ni qualification de palier non écrite. Matériau et garde-corps non documentés : aucun ajouté."
+    ]
+  },
+  "facadeElements": [
+    {
+      "id": "front-wood-band",
+      "kind": "cladding",
+      "start": {
+        "x": 20.907,
+        "y": 12.63
+      },
+      "end": {
+        "x": 31.955,
+        "y": 12.63
+      },
+      "bottomZ": 7.05,
+      "topZ": 8.3,
+      "thickness": 0.02,
+      "thicknessStatus": "presentation",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Habillage en Bois — bandeau haut, hauteur 1.25",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 5,
+          "label": "Contour toiture / terrasses recalé sur les niveaux",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ]
+    },
+    {
+      "id": "rear-wood-band",
+      "kind": "cladding",
+      "start": {
+        "x": 20.907,
+        "y": 24.68
+      },
+      "end": {
+        "x": 38.228,
+        "y": 24.68
+      },
+      "bottomZ": 7.05,
+      "topZ": 8.3,
+      "thickness": 0.02,
+      "thicknessStatus": "presentation",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 4,
+          "label": "Habillage en Bois — bandeau haut, hauteur 1.25",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 5,
+          "label": "Contour toiture / terrasses recalé sur les niveaux",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ]
+    },
+    {
+      "id": "front-wood-screen",
+      "kind": "screen",
+      "start": {
+        "x": 31.955,
+        "y": 9.832
+      },
+      "end": {
+        "x": 37.864,
+        "y": 9.832
+      },
+      "bottomZ": 3.6,
+      "topZ": 8.3,
+      "thickness": 0.02,
+      "thicknessStatus": "presentation",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Lamelles de bois — hauteur dessinée 4.70, +3.80 à +8.50",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 5,
+          "label": "Contour toiture / terrasses recalé sur les niveaux",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ]
+    },
+    {
+      "id": "rear-wood-screen",
+      "kind": "screen",
+      "start": {
+        "x": 23.853,
+        "y": 23.19
+      },
+      "end": {
+        "x": 31.955,
+        "y": 23.19
+      },
+      "bottomZ": 3,
+      "topZ": 7.05,
+      "thickness": 0.02,
+      "thicknessStatus": "presentation",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 4,
+          "label": "Brise soleil vertical au-dessus du composant bas vitré",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 5,
+          "label": "Contour toiture / terrasses recalé sur les niveaux",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "mount": {
+        "wallId": "level-1:level-1-wh19",
+        "side": "left"
+      }
+    },
+    {
+      "id": "rear-west-glass-a",
+      "kind": "guardrail",
+      "start": {
+        "x": 11.306,
+        "y": 24.454
+      },
+      "end": {
+        "x": 16.72,
+        "y": 24.454
+      },
+      "bottomZ": 4.45,
+      "topZ": 5.45,
+      "thickness": 0.012,
+      "thicknessStatus": "presentation",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 4,
+          "label": "Garde corps en verre ; hauteur imprimée 1.00, +4.65 à +5.65",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Rives des terrasses à l’étage",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ]
+    },
+    {
+      "id": "rear-west-glass-b",
+      "kind": "guardrail",
+      "start": {
+        "x": 16.72,
+        "y": 23.604
+      },
+      "end": {
+        "x": 20.907,
+        "y": 23.604
+      },
+      "bottomZ": 4.45,
+      "topZ": 5.45,
+      "thickness": 0.012,
+      "thicknessStatus": "presentation",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 4,
+          "label": "Garde corps en verre ; hauteur imprimée 1.00, +4.65 à +5.65",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Rives des terrasses à l’étage",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ]
+    },
+    {
+      "id": "rear-upper-glass",
+      "kind": "guardrail",
+      "start": {
+        "x": 32.221,
+        "y": 24.67
+      },
+      "end": {
+        "x": 37.864,
+        "y": 24.67
+      },
+      "bottomZ": 4.45,
+      "topZ": 5.45,
+      "thickness": 0.012,
+      "thicknessStatus": "presentation",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 4,
+          "label": "Garde corps en verre ; hauteur imprimée 1.00, +4.65 à +5.65",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Rives des terrasses à l’étage",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ]
+    },
+    {
+      "id": "east-stone-front",
+      "kind": "cladding",
+      "start": {
+        "x": 42.896,
+        "y": 13.157
+      },
+      "end": {
+        "x": 42.896,
+        "y": 13.657
+      },
+      "bottomZ": 0,
+      "topZ": 6.45,
+      "thickness": 0.262,
+      "thicknessStatus": "documented",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Traitement en Pierre ; couronnement +6.65 et épaisseur dessinée 0.50",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Rive orientale des murs du RDC",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ]
+    },
+    {
+      "id": "east-stone-rear",
+      "kind": "cladding",
+      "start": {
+        "x": 42.896,
+        "y": 24.053
+      },
+      "end": {
+        "x": 42.896,
+        "y": 24.553
+      },
+      "bottomZ": 0,
+      "topZ": 6.45,
+      "thickness": 0.262,
+      "thicknessStatus": "documented",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Traitement en Pierre ; couronnement +6.65 et épaisseur dessinée 0.50",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Rive orientale des murs du RDC",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ]
+    },
+    {
+      "id": "east-stone-beam",
+      "kind": "cladding",
+      "start": {
+        "x": 42.896,
+        "y": 13.157
+      },
+      "end": {
+        "x": 42.896,
+        "y": 24.553
+      },
+      "bottomZ": 5.95,
+      "topZ": 6.45,
+      "thickness": 0.262,
+      "thicknessStatus": "documented",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Traitement en Pierre ; couronnement +6.65 et épaisseur dessinée 0.50",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Rive orientale des murs du RDC",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ]
+    },
+    {
+      "id": "east-upper-enclosure",
+      "kind": "parapet",
+      "start": {
+        "x": 42.896,
+        "y": 13.657
+      },
+      "end": {
+        "x": 42.896,
+        "y": 24.053
+      },
+      "bottomZ": 4.2,
+      "topZ": 5.95,
+      "thickness": 0.02,
+      "thicknessStatus": "presentation",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Couleur Rouge Marrakech — panneau plein entre les rives pierre",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 5,
+          "label": "Contour toiture / terrasses recalé sur les niveaux",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ]
+    }
+  ],
+  "surfaceFinishes": [
+    {
+      "id": "front-wood-band-finish",
+      "type": "wood",
+      "targetSurface": {
+        "kind": "facade-element",
+        "id": "front-wood-band"
+      },
+      "sourceLabel": "Habillage en Bois — bandeau haut, hauteur 1.25",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Habillage en Bois — bandeau haut, hauteur 1.25",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 5,
+          "label": "Contour toiture / terrasses recalé sur les niveaux",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#8a6040",
+      "confidence": 0.9
+    },
+    {
+      "id": "rear-wood-band-finish",
+      "type": "wood",
+      "targetSurface": {
+        "kind": "facade-element",
+        "id": "rear-wood-band"
+      },
+      "sourceLabel": "Habillage en Bois — bandeau haut, hauteur 1.25",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 4,
+          "label": "Habillage en Bois — bandeau haut, hauteur 1.25",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 5,
+          "label": "Contour toiture / terrasses recalé sur les niveaux",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#8a6040",
+      "confidence": 0.9
+    },
+    {
+      "id": "front-wood-screen-finish",
+      "type": "wood",
+      "targetSurface": {
+        "kind": "facade-element",
+        "id": "front-wood-screen"
+      },
+      "sourceLabel": "Lamelles de bois — hauteur dessinée 4.70, +3.80 à +8.50",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Lamelles de bois — hauteur dessinée 4.70, +3.80 à +8.50",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 5,
+          "label": "Contour toiture / terrasses recalé sur les niveaux",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#795334",
+      "confidence": 0.9
+    },
+    {
+      "id": "rear-wood-screen-finish",
+      "type": "wood",
+      "targetSurface": {
+        "kind": "facade-element",
+        "id": "rear-wood-screen"
+      },
+      "sourceLabel": "Brise soleil vertical au-dessus du composant bas vitré",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 4,
+          "label": "Brise soleil vertical au-dessus du composant bas vitré",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 5,
+          "label": "Contour toiture / terrasses recalé sur les niveaux",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#795334",
+      "confidence": 0.9
+    },
+    {
+      "id": "east-stone-front-finish",
+      "type": "stone",
+      "targetSurface": {
+        "kind": "facade-element",
+        "id": "east-stone-front"
+      },
+      "sourceLabel": "Traitement en Pierre",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Traitement en Pierre ; couronnement +6.65 et épaisseur dessinée 0.50",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Rive orientale des murs du RDC",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#b7b0a2",
+      "confidence": 0.9
+    },
+    {
+      "id": "east-stone-rear-finish",
+      "type": "stone",
+      "targetSurface": {
+        "kind": "facade-element",
+        "id": "east-stone-rear"
+      },
+      "sourceLabel": "Traitement en Pierre",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Traitement en Pierre ; couronnement +6.65 et épaisseur dessinée 0.50",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Rive orientale des murs du RDC",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#b7b0a2",
+      "confidence": 0.9
+    },
+    {
+      "id": "east-stone-beam-finish",
+      "type": "stone",
+      "targetSurface": {
+        "kind": "facade-element",
+        "id": "east-stone-beam"
+      },
+      "sourceLabel": "Traitement en Pierre",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Traitement en Pierre ; couronnement +6.65 et épaisseur dessinée 0.50",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Rive orientale des murs du RDC",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#b7b0a2",
+      "confidence": 0.9
+    },
+    {
+      "id": "east-upper-enclosure-finish",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "facade-element",
+        "id": "east-upper-enclosure"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech — panneau plein entre les rives pierre",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Couleur Rouge Marrakech — panneau plein entre les rives pierre",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 5,
+          "label": "Contour toiture / terrasses recalé sur les niveaux",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-0:level-0-wh0",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-0:level-0-wh0"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-0:level-0-wh11",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-0:level-0-wh11"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-0:level-0-wh12",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-0:level-0-wh12"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-0:level-0-wh2",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-0:level-0-wh2"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-0:level-0-wh28",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-0:level-0-wh28"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-0:level-0-wh29",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-0:level-0-wh29"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-0:level-0-wh3",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-0:level-0-wh3"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-0:level-0-wh33",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-0:level-0-wh33"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-0:level-0-wh35",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-0:level-0-wh35"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-0:level-0-wh6",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-0:level-0-wh6"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-0:level-0-wh83",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-0:level-0-wh83"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 4,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-0:level-0-wh84",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-0:level-0-wh84"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 4,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-0:level-0-wh85",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-0:level-0-wh85"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 4,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-0:level-0-wv72",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-0:level-0-wv72"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-0:level-0-wv73",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-0:level-0-wv73"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 3,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-1:level-1-wh10",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-1:level-1-wh10"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-1:level-1-wh11",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-1:level-1-wh11"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-1:level-1-wh12",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-1:level-1-wh12"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-1:level-1-wh17",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-1:level-1-wh17"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-1:level-1-wh21",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-1:level-1-wh21"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-1:level-1-wh3",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-1:level-1-wh3"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-1:level-1-wh4",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-1:level-1-wh4"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-1:level-1-wh8",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-1:level-1-wh8"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-1:level-1-wh9",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-1:level-1-wh9"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 1,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-1:level-1-wv15",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-1:level-1-wv15"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-1:level-1-wv16",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-1:level-1-wv16"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-1:level-1-wv17",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-1:level-1-wv17"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-1:level-1-wv18",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-1:level-1-wv18"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-1:level-1-wv20",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-1:level-1-wv20"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    },
+    {
+      "id": "colour-level-1:level-1-wv21",
+      "type": "documented-colour",
+      "targetSurface": {
+        "kind": "wall",
+        "id": "level-1:level-1-wv21"
+      },
+      "sourceLabel": "Couleur Rouge Marrakech",
+      "sources": [
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 3,
+          "label": "Couleur Rouge Marrakech — flèche vers ce panneau",
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+        },
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 4,
+          "label": "Position du panneau dans le plan de niveau",
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+        }
+      ],
+      "presentationColour": "#a34e40",
+      "confidence": 0.9
+    }
+  ],
+  "additionalSurfaces": [
+    {
+      "id": "documented-upper-front-terrace",
+      "kind": "roof-terrace",
+      "label": "Terrasse devant la baie étage",
+      "polygon": [
+        {
+          "x": 32.221,
+          "y": 21.39
+        },
+        {
+          "x": 37.864,
+          "y": 21.39
+        },
+        {
+          "x": 37.864,
+          "y": 24.67
+        },
+        {
+          "x": 32.221,
+          "y": 24.67
+        }
+      ],
+      "elevationZ": 4.45,
+      "thickness": 0.25,
+      "levelId": "level-1",
+      "presentationMaterialId": "paint-warm-white",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 4,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "cross-document-reviewed-terrace",
+        "notes": [
+          "Terrasse dessinée devant B-2 étage ; départ à la baie existante et rive arrière sur le contour Terrasse p.5. Épaisseur comme le niveau validé."
+        ]
+      }
+    }
+  ],
+  "stairCorrespondence": {
+    "planNosings": [
+      {
+        "ax": 138.24,
+        "ay": 596.36,
+        "bx": 174.23999999999998,
+        "by": 596.36,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 587.84,
+        "bx": 174.23999999999998,
+        "by": 587.84,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 579.3199999999999,
+        "bx": 174.23999999999998,
+        "by": 579.3199999999999,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 570.8,
+        "bx": 174.23999999999998,
+        "by": 570.8,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 562.4000000000001,
+        "bx": 174.23999999999998,
+        "by": 562.4000000000001,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 553.88,
+        "bx": 174.23999999999998,
+        "by": 553.88,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 545.36,
+        "bx": 174.23999999999998,
+        "by": 545.36,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 536.84,
+        "bx": 174.23999999999998,
+        "by": 536.84,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 528.3199999999999,
+        "bx": 174.23999999999998,
+        "by": 528.3199999999999,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 519.8,
+        "bx": 174.23999999999998,
+        "by": 519.8,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 511.28000000000003,
+        "bx": 174.23999999999998,
+        "by": 511.28000000000003,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 502.88,
+        "bx": 174.23999999999998,
+        "by": 502.88,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 494.36,
+        "bx": 174.23999999999998,
+        "by": 494.36,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 466.04,
+        "bx": 174.23999999999998,
+        "by": 466.04,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 457.52000000000004,
+        "bx": 174.23999999999998,
+        "by": 457.52000000000004,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 449,
+        "bx": 174.23999999999998,
+        "by": 449,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 440.48,
+        "bx": 174.23999999999998,
+        "by": 440.48,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 431.96000000000004,
+        "bx": 174.23999999999998,
+        "by": 431.96000000000004,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 423.44,
+        "bx": 174.23999999999998,
+        "by": 423.44,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 414.92,
+        "bx": 174.23999999999998,
+        "by": 414.92,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 406.52000000000004,
+        "bx": 174.23999999999998,
+        "by": 406.52000000000004,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 398,
+        "bx": 174.23999999999998,
+        "by": 398,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 389.48,
+        "bx": 174.23999999999998,
+        "by": 389.48,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 380.96000000000004,
+        "bx": 174.23999999999998,
+        "by": 380.96000000000004,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 372.44,
+        "bx": 174.23999999999998,
+        "by": 372.44,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 138.24,
+        "ay": 363.92,
+        "bx": 174.23999999999998,
+        "by": 363.92,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      }
+    ],
+    "elevationLines": [
+      {
+        "ax": 141.96,
+        "ay": 523.4000000000001,
+        "bx": 179.64,
+        "by": 523.4000000000001,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 518.6,
+        "bx": 179.64,
+        "by": 518.6,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 513.6800000000001,
+        "bx": 179.64,
+        "by": 513.6800000000001,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 508.88,
+        "bx": 179.64,
+        "by": 508.88,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 504.08000000000004,
+        "bx": 179.64,
+        "by": 504.08000000000004,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 499.28000000000003,
+        "bx": 179.64,
+        "by": 499.28000000000003,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 494.48,
+        "bx": 179.64,
+        "by": 494.48,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 489.68,
+        "bx": 179.64,
+        "by": 489.68,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 484.88,
+        "bx": 179.64,
+        "by": 484.88,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 479.96000000000004,
+        "bx": 179.64,
+        "by": 479.96000000000004,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 475.16,
+        "bx": 179.64,
+        "by": 475.16,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 470.36,
+        "bx": 179.64,
+        "by": 470.36,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 465.56,
+        "bx": 179.64,
+        "by": 465.56,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 460.76,
+        "bx": 179.64,
+        "by": 460.76,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 455.96000000000004,
+        "bx": 179.64,
+        "by": 455.96000000000004,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 451.04,
+        "bx": 179.64,
+        "by": 451.04,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 446.24,
+        "bx": 179.64,
+        "by": 446.24,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 441.44,
+        "bx": 179.64,
+        "by": 441.44,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 436.64000000000004,
+        "bx": 179.64,
+        "by": 436.64000000000004,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 431.84000000000003,
+        "bx": 179.64,
+        "by": 431.84000000000003,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 427.04,
+        "bx": 179.64,
+        "by": 427.04,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 422.24,
+        "bx": 179.64,
+        "by": 422.24,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 417.32,
+        "bx": 179.64,
+        "by": 417.32,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 412.52000000000004,
+        "bx": 179.64,
+        "by": 412.52000000000004,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 407.72,
+        "bx": 179.64,
+        "by": 407.72,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 402.92,
+        "bx": 179.64,
+        "by": 402.92,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      },
+      {
+        "ax": 141.96,
+        "ay": 396.68,
+        "bx": 179.64,
+        "by": 396.68,
+        "width": 0.24,
+        "colour": "#000000",
+        "paint": 20
+      }
+    ],
+    "registration": {
+      "metresPerPoint": 0.0352752880921895,
+      "offsetX": 5.159768245838667,
+      "offsetY": 2.617668373879642
+    }
+  },
+  "multiSourceOpeningEvidence": [
+    {
+      "openingId": "level-0:level-0-wh78-o0",
+      "evidence": {
+        "sourceRefs": [
+          {
+            "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+            "page": 3,
+            "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+            "documentType": "plan",
+            "label": "Cotes spécifiques de baie et pointes de cotation du plan RDC",
+            "confidence": 1
+          },
+          {
+            "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+            "page": 8,
+            "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+            "documentType": "schedule",
+            "label": "Nomenclature : composition, largeur, hauteur, allège et linteau",
+            "confidence": 1
+          },
+          {
+            "documentId": "b065a1a156674b449f3524b57d00bae2",
+            "page": 4,
+            "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa",
+            "documentType": "facade",
+            "label": "Façade arrière : vitrage inférieur et partie haute",
+            "confidence": 1
+          }
+        ],
+        "sourceMeasurements": [
+          {
+            "property": "width",
+            "value": 8.07,
+            "unit": "m",
+            "method": "element-dimension",
+            "source": {
+              "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+              "page": 3,
+              "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+              "documentType": "plan",
+              "label": "Cotes spécifiques de baie et pointes de cotation du plan RDC",
+              "confidence": 1
+            }
+          },
+          {
+            "property": "width",
+            "value": 8.1,
+            "unit": "m",
+            "method": "schedule",
+            "source": {
+              "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+              "page": 8,
+              "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+              "documentType": "schedule",
+              "label": "Nomenclature : composition, largeur, hauteur, allège et linteau",
+              "confidence": 1
+            }
+          },
+          {
+            "property": "width",
+            "value": 8.249,
+            "unit": "m",
+            "method": "vector",
+            "source": {
+              "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+              "page": 3,
+              "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+              "documentType": "plan",
+              "label": "Cotes spécifiques de baie et pointes de cotation du plan RDC",
+              "confidence": 1
+            }
+          },
+          {
+            "property": "height",
+            "value": 7,
+            "unit": "m",
+            "method": "schedule",
+            "source": {
+              "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+              "page": 8,
+              "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+              "documentType": "schedule",
+              "label": "Nomenclature : composition, largeur, hauteur, allège et linteau",
+              "confidence": 1
+            }
+          },
+          {
+            "property": "sill",
+            "value": 0,
+            "unit": "m",
+            "method": "schedule",
+            "source": {
+              "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+              "page": 8,
+              "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+              "documentType": "schedule",
+              "label": "Nomenclature : composition, largeur, hauteur, allège et linteau",
+              "confidence": 1
+            }
+          },
+          {
+            "property": "lintel",
+            "value": 7,
+            "unit": "m",
+            "method": "schedule",
+            "source": {
+              "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+              "page": 8,
+              "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+              "documentType": "schedule",
+              "label": "Nomenclature : composition, largeur, hauteur, allège et linteau",
+              "confidence": 1
+            }
+          },
+          {
+            "property": "height",
+            "value": 7.05,
+            "unit": "m",
+            "method": "view-dimension",
+            "source": {
+              "documentId": "b065a1a156674b449f3524b57d00bae2",
+              "page": 4,
+              "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa",
+              "documentType": "facade",
+              "label": "Façade arrière : vitrage inférieur et partie haute",
+              "confidence": 1
+            }
+          }
+        ],
+        "axis": {
+          "start": {
+            "x": 23.81673333333333,
+            "y": 23.08
+          },
+          "end": {
+            "x": 31.885466666666666,
+            "y": 23.08
+          }
+        },
+        "parts": [
+          {
+            "id": "sliding-lower",
+            "sill": 0,
+            "height": 3,
+            "leaves": 4,
+            "operation": "Coulisse 4 vantaux 4 rails"
+          },
+          {
+            "id": "fixed-upper",
+            "sill": 3,
+            "height": 4,
+            "leaves": 4,
+            "operation": "4 châssis fixes"
+          }
+        ]
+      },
+      "registration": {
+        "metresPerPoint": 0.035277777777777776,
+        "offsetX": 0,
+        "axisYFromHost": true,
+        "sourceDimensionTips": [
+          675.12,
+          903.84
+        ]
+      }
+    },
+    {
+      "openingId": "level-0:level-0-wh76-o0",
+      "evidence": {
+        "sourceRefs": [
+          {
+            "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+            "page": 3,
+            "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+            "documentType": "plan",
+            "label": "Cotes spécifiques de baie et pointes de cotation du plan RDC",
+            "confidence": 1
+          },
+          {
+            "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+            "page": 8,
+            "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+            "documentType": "schedule",
+            "label": "Nomenclature : composition, largeur, hauteur, allège et linteau",
+            "confidence": 1
+          },
+          {
+            "documentId": "b065a1a156674b449f3524b57d00bae2",
+            "page": 4,
+            "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa",
+            "documentType": "facade",
+            "label": "Façade arrière : vitrage inférieur et partie haute",
+            "confidence": 1
+          }
+        ],
+        "sourceMeasurements": [
+          {
+            "property": "width",
+            "value": 4.1,
+            "unit": "m",
+            "method": "element-dimension",
+            "source": {
+              "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+              "page": 3,
+              "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+              "documentType": "plan",
+              "label": "Cotes spécifiques de baie et pointes de cotation du plan RDC",
+              "confidence": 1
+            }
+          },
+          {
+            "property": "width",
+            "value": 4.1,
+            "unit": "m",
+            "method": "schedule",
+            "source": {
+              "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+              "page": 8,
+              "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+              "documentType": "schedule",
+              "label": "Nomenclature : composition, largeur, hauteur, allège et linteau",
+              "confidence": 1
+            }
+          },
+          {
+            "property": "width",
+            "value": 3.722,
+            "unit": "m",
+            "method": "vector",
+            "source": {
+              "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+              "page": 3,
+              "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+              "documentType": "plan",
+              "label": "Cotes spécifiques de baie et pointes de cotation du plan RDC",
+              "confidence": 1
+            }
+          },
+          {
+            "property": "height",
+            "value": 3,
+            "unit": "m",
+            "method": "schedule",
+            "source": {
+              "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+              "page": 8,
+              "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+              "documentType": "schedule",
+              "label": "Nomenclature : composition, largeur, hauteur, allège et linteau",
+              "confidence": 1
+            }
+          },
+          {
+            "property": "sill",
+            "value": 0,
+            "unit": "m",
+            "method": "schedule",
+            "source": {
+              "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+              "page": 8,
+              "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+              "documentType": "schedule",
+              "label": "Nomenclature : composition, largeur, hauteur, allège et linteau",
+              "confidence": 1
+            }
+          },
+          {
+            "property": "lintel",
+            "value": 3,
+            "unit": "m",
+            "method": "schedule",
+            "source": {
+              "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+              "page": 8,
+              "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+              "documentType": "schedule",
+              "label": "Nomenclature : composition, largeur, hauteur, allège et linteau",
+              "confidence": 1
+            }
+          }
+        ],
+        "axis": {
+          "start": {
+            "x": 17.026466666666664,
+            "y": 23.08
+          },
+          "end": {
+            "x": 21.12433333333333,
+            "y": 23.08
+          }
+        },
+        "parts": [
+          {
+            "id": "sliding",
+            "sill": 0,
+            "height": 3,
+            "leaves": 2,
+            "operation": "Coulisse 2 vantaux"
+          }
+        ],
+        "jambs": [
+          {
+            "side": "right",
+            "width": 0.3248999999999995,
+            "depth": 0.2963333333333325,
+            "normalOffset": 0.0763333333333378,
+            "height": 4.2,
+            "sourceRefs": [
+              {
+                "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+                "page": 3,
+                "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+                "documentType": "plan",
+                "label": "Jambage droit : limite x=608.04, y=652.2..660.6 points PDF ; nu intérieur par cote de baie 4.10 m.",
+                "confidence": 1
+              },
+              {
+                "documentId": "b065a1a156674b449f3524b57d00bae2",
+                "page": 4,
+                "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa",
+                "documentType": "facade",
+                "label": "Façade arrière : hauteur de maçonnerie RDC 4.20 m.",
+                "confidence": 1
+              }
+            ]
+          }
+        ]
+      },
+      "registration": {
+        "metresPerPoint": 0.035277777777777776,
+        "offsetX": 0,
+        "axisYFromHost": true,
+        "sourceDimensionTips": [
+          482.64,
+          598.8
+        ],
+        "jambSourceBounds": {
+          "xRight": 608.04,
+          "yMin": 652.2,
+          "yMax": 660.6,
+          "xLeftMethod": "specific opening width overrides graphic jamb face",
+          "heightMethod": "documented ground level wall height"
+        }
+      }
+    }
+  ]
+}

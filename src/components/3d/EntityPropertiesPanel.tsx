@@ -1,4 +1,5 @@
 "use client";
+import { ArchitecturalCompletenessPanel } from "./ArchitecturalCompletenessPanel";
 import type { BoundaryOverride, ExteriorTransformOverride, FurnitureTransformOverride, OpeningTransformOverride, ResolvedEntity, RoofDefinition, WallTransformOverride } from "@/lib/3d/types";
 import type { Coordinate, PlanReliability, PlanUnit, StairMeasureStatus } from "@/types";
 import { ReconstructionAlert } from "@/components/projects/ReconstructionAlert";
@@ -456,7 +457,7 @@ function rows(entity: ResolvedEntity): Array<[string, string]> {
   return candidates.filter((row): row is [string, string] => row[1] !== null && row[1] !== undefined);
 }
 
-export interface ProjectPlanSummary { rooms: Array<{ id: string; name: string; estimatedArea?: number }>; wallsCount: number; openingsCount: number; certainty: PlanCertainty; reliability?: PlanReliability | null }
+export interface ProjectPlanSummary { completeness?: import("@/lib/architecture/completeness").ArchitecturalCompleteness; rooms: Array<{ id: string; name: string; estimatedArea?: number }>; wallsCount: number; openingsCount: number; certainty: PlanCertainty; reliability?: PlanReliability | null }
 
 // Résumé + aide courte affichés quand rien n'est sélectionné (workspace plein écran, Phase 3) :
 // remplace la liste "Pièces détectées" qui vivait auparavant sous la scène (voir
@@ -468,6 +469,7 @@ function ProjectSummary({ summary }: { summary: ProjectPlanSummary }) {
     {/* C'est ICI que « 0 ouverture · 85 % de confiance » était affiché sur un dossier faux : le
         constat mesuré passe donc avant les chiffres, jamais après. */}
     <ReconstructionAlert reliability={summary.reliability} />
+    <ArchitecturalCompletenessPanel report={summary.completeness} />
     <div className="studio-summary-stats">
       <div><strong>{summary.rooms.length}</strong><span>pièce{summary.rooms.length > 1 ? "s" : ""}</span></div>
       <div><strong>{summary.wallsCount}</strong><span>mur{summary.wallsCount > 1 ? "s" : ""}</span></div>

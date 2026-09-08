@@ -51,6 +51,7 @@ const close = (first: number | undefined, second: number | undefined, tolerance:
  * l'emmarchement, le giron, et le VECTEUR de montée — la même géométrie, dessinée deux fois.
  */
 export function sameStair(first: Stair, second: Stair): boolean {
+  if (first.location && second.location && first.location !== second.location) return false;
   if (distance(first, second) <= STAIR_MERGE_DISTANCE_M && (first.width === undefined || second.width === undefined || close(first.width, second.width, STAIR_MERGE_WIDTH_M))) return true;
   if (first.stepCount === undefined || first.stepCount !== second.stepCount) return false;
   if (!close(first.width, second.width, STAIR_MERGE_WIDTH_M) || !close(first.tread, second.tread, STAIR_MERGE_TREAD_M)) return false;

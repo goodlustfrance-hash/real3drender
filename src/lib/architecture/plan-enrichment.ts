@@ -23,6 +23,7 @@
 import type { CeilingZone, Door, FacadeSpan, Level, Opening, ProjectPlan, Window } from "../../types";
 import type { CeilingHeightMark } from "./document-marks.ts";
 import type { JoineryItem } from "./menuiserie-schedule.ts";
+import { openingEvidenceFromSchedule } from "./opening-reconciliation.ts";
 import type { JoineryMatch } from "./joinery-matching.ts";
 
 export interface LevelEnrichment {
@@ -121,6 +122,7 @@ export function applyJoinery(plan: ProjectPlan, enrichments: LevelEnrichment[]):
     const { match, item } = found;
     const base: Opening = {
       ...opening,
+      ...(match.method === 'reference-mark' ? { documentaryOpening: openingEvidenceFromSchedule(opening,item,{documentId:match.documentId,page:match.page,documentType:'plan',label:match.reference,confidence:match.confidence},plan.unit) } : {}),
       // La LARGEUR et la POSITION restent celles du plan : ce sont des mesures. Voir l'en-tête.
       height: item.height,
       heightStatus: "known",
