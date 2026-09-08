@@ -115,7 +115,8 @@ function stagingSummary(stagingId?: string): string {
  *  formulaire technique) ne peut qu'AJOUTER une nuance d'ambiance, jamais lever la contrainte de
  *  fidélité architecturale ci-dessus (voir le rappel final). `stagingId` désigne une mise en
  *  situation du catalogue (staging-catalog.ts) : elle habille le CONTEXTE, jamais le bâtiment. */
-export function buildRenderInstruction(snapshot: RenderSnapshot, userInstruction?: string, stagingId?: string): string {
+export function buildRenderInstruction(snapshot: RenderSnapshot, userInstruction?: string, stagingId?: string, finalPrompt?: string): string {
+  if (finalPrompt !== undefined) return finalPrompt + (userInstruction?.trim() ? `\nModification demandée : ${userInstruction.trim()}` : "");
   const sections = [
     ARCHITECTURE_LOCK,
     LOCK_SYSTEM,

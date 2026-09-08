@@ -1,10 +1,11 @@
 "use client";
+import { ProfessionalRenderControls } from "./ProfessionalRenderControls";
+import { fidelityLabel } from "@/lib/render/professional-presets";
 import { CreditCost } from "@/components/credits/CreditCost";
 import { useCallback, useEffect, useState } from "react";
 import type { RenderQuality } from "@/lib/render/types";
 import type { RenderMetadata } from "@/lib/render/render-store";
 import type { CameraPresetTemplate } from "@/lib/3d/camera-catalog";
-import { STAGING_GROUPS, STAGING_PRESETS } from "@/lib/render/staging-catalog";
 import { SEASON_PRESETS } from "@/lib/3d/season-catalog";
 import { AMBIANCE_PRESETS, type AmbianceChoice } from "@/lib/3d/ambiance-presets";
 import type { RenderSource } from "@/lib/render/render-key-selection";
@@ -37,7 +38,8 @@ const AMBIANCE_GROUPS: Array<AmbianceChoice["group"]> = ["Intérieur", "Extérie
 // le panneau Lumière (mêmes catalogues, mêmes callbacks remontant au même SceneEdits) — les
 // afficher aussi dans le Render Studio évite d'avoir à quitter l'écran de rendu pour les changer,
 // mais il n'existe toujours qu'un seul état.
-export function RenderPanel({ architectureValidation, evidenceJobId, comparison, projectId, status, quality, onQualityChange, onGenerate, onEditRender, versions, activeRenderId, onSelectVersion, image, error, disabledReason, views, activeViewId, activeViewName, onSelectView, onRecenter, onSaveView, onClose, onCreateVideo, onUseForVideo, stagingId, onStagingChange, activeSeasonId, onPickSeason, activeAmbianceId, onPickAmbiance, source, onSourceChange, provider, onProviderChange, model, onModelChange, resultSource }: {
+export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId, comparison, projectId, status, quality, onQualityChange, onGenerate, onEditRender, versions, activeRenderId, onSelectVersion, image, error, disabledReason, views, activeViewId, activeViewName, onSelectView, onRecenter, onSaveView, onClose, onCreateVideo, onUseForVideo, activeSeasonId, onPickSeason, activeAmbianceId, onPickAmbiance, source, onSourceChange, provider, onProviderChange, model, onModelChange, resultSource }: {
+  basePrompt: string;
   architectureValidation?: import("@/lib/render/shadow-validation").ArchitectureValidation | null;
   evidenceJobId?: string | null;
   comparison?: import("@/lib/render/geometry-validation").GeometryComparison | null;
@@ -45,10 +47,10 @@ export function RenderPanel({ architectureValidation, evidenceJobId, comparison,
   status: RenderPanelStatus;
   quality: RenderQuality;
   onQualityChange: (quality: RenderQuality) => void;
-  onGenerate: () => void;
+  onGenerate: (prompt: string) => void;
   /** « Modifier ce rendu » (points 18 à 20) : relance une génération EN PARTANT du rendu choisi,
    *  avec l'instruction saisie. L'architecture reste verrouillée par le snapshot de la scène. */
-  onEditRender: (baseRenderId: string, instruction: string) => void;
+  onEditRender: (baseRenderId: string, instruction: string, prompt: string) => void;
   versions: Array<{ id: string; image: string; basedOn: string | null; instruction: string | null; createdAt: string }>;
   activeRenderId: string | null;
   onSelectVersion: (version: { id: string; image: string }) => void;
@@ -64,8 +66,6 @@ export function RenderPanel({ architectureValidation, evidenceJobId, comparison,
   onClose: () => void;
   onCreateVideo?: () => void;
   onUseForVideo?: (renderId: string) => void;
-  stagingId: string | null;
-  onStagingChange: (id: string | null) => void;
   activeSeasonId: string | null;
   onPickSeason: (seasonId: string | null) => void;
   activeAmbianceId: string | null;
@@ -78,6 +78,7 @@ export function RenderPanel({ architectureValidation, evidenceJobId, comparison,
   onModelChange: (model: string) => void;
   resultSource: "personal" | "platform" | null;
 }) {
+  const [finalPrompt, setFinalPrompt] = useState(basePrompt);
   const [history, setHistory] = useState<RenderMetadata[] | null>(null);
   // `refreshKey` (plutôt qu'une fonction loadHistory() appelée depuis l'effet) : même principe que
   // use-dynamic-furniture-catalog.ts — un effet ne fait QUE dériver l'état depuis ses dépendances,
@@ -155,38 +156,6 @@ export function RenderPanel({ architectureValidation, evidenceJobId, comparison,
         <p className="edit-hint">Le rendu part exactement du cadrage affiché : choisir une vue déplace la caméra, et c&apos;est cette image-là qui est envoyée. « Vues piscine / jardin » n&apos;apparaissent que si la scène contient réellement ces éléments.</p>
       </div>
 
-      {/* 2 — Paysage / Mise en situation (point 4) : cartes visuelles. Un preset habille le
-         CONTEXTE (environnement, végétation, ciel, lumière, ambiance) et porte lui-même une clause
-         interdisant toute modification du bâtiment (voir staging-catalog.ts). */}
-      <div className="structure-group" data-section="staging">
-        <p className="structure-group-title">Ambiance — architecture conservée</p>
-        <div className="staging-grid">
-          <button type="button" className={`staging-card${stagingId === null ? " is-active" : ""}`} aria-pressed={stagingId === null} onClick={() => onStagingChange(null)} data-staging="none">
-            <strong>Aucune</strong><small>Garder le contexte tel qu&apos;il est dans la scène.</small>
-          </button>
-        </div>
-        {STAGING_GROUPS.map((group) => {
-          const presets = STAGING_PRESETS.filter((preset) => preset.group === group);
-          if (presets.length === 0) return null;
-          return <div key={group} className="staging-block">
-            <p className="render-view-group">{group}</p>
-            <div className="staging-grid">
-              {presets.map((preset) => (
-                <button key={preset.id} type="button" data-staging={preset.id} className={`staging-card${stagingId === preset.id ? " is-active" : ""}`} aria-pressed={stagingId === preset.id} onClick={() => onStagingChange(preset.id === stagingId ? null : preset.id)}>
-                  {/* Vignette RÉELLE : la même villa de démonstration sous l'atmosphère du preset
-                     (point 16). Le bâtiment est identique d'une carte à l'autre — c'est ce qui
-                     rend visible la promesse « le paysage change, l'architecture ne change pas ». */}
-                  {/* eslint-disable-next-line @next/next/no-img-element -- vignette locale servie depuis public/, jamais optimisée par next/image dans un panneau 3D monté à la volée */}
-                  <img className="staging-thumb" src={preset.thumbnail} alt="" loading="lazy" width={240} height={150} />
-                  <strong>{preset.name}</strong><small>{"Lumière et matériaux uniquement ; implantation conservée."}</small>
-                </button>
-              ))}
-            </div>
-          </div>;
-        })}
-        <p className="edit-hint">Une mise en situation ne touche jamais l&apos;architecture : ni les murs, ni les ouvertures, ni la toiture, ni la piscine ou la terrasse. Elle décrit uniquement le décor autour du bâtiment — c&apos;est pourquoi la même villa apparaît sur toutes les vignettes, seule l&apos;ambiance change. Ces vignettes indiquent l&apos;atmosphère demandée, elles ne sont pas des exemples de rendus.</p>
-      </div>
-
       {/* 3 — Saison, et 4 — Ambiance : mêmes réglages que le panneau Lumière, accessibles sans
          quitter l'écran de rendu. Ils sont transmis au fournisseur via le RenderSnapshot. */}
       <div className="structure-group" data-section="season">
@@ -212,6 +181,7 @@ export function RenderPanel({ architectureValidation, evidenceJobId, comparison,
         ))}
       </div>
 
+      <ProfessionalRenderControls key={projectId} projectId={projectId} basePrompt={basePrompt} onPromptChange={setFinalPrompt} />
       {/* 5 — Source IA, 6 — Provider, 7 — Modèle (point 2). « Ma clé API » n'utilise QUE la clé de
          l'utilisateur : si elle manque ou échoue, le rendu échoue en le disant — il ne bascule
          jamais silencieusement sur la clé de la plateforme (garanti côté serveur, voir
@@ -259,20 +229,21 @@ export function RenderPanel({ architectureValidation, evidenceJobId, comparison,
         <p className="structure-group-title">Qualité</p>
         <div className="render-quality-grid">
           <button type="button" className={`render-quality${quality === "preview" ? " is-active" : ""}`} aria-pressed={quality === "preview"} onClick={() => onQualityChange("preview")} disabled={status === "loading"}>
-            <strong>Aperçu</strong><small>Rapide, pour valider un cadrage.</small>
+            <strong>Aperçu</strong><small>Demande un grand côté de 1024 px.</small>
           </button>
           <button type="button" className={`render-quality${quality === "high" ? " is-active" : ""}`} aria-pressed={quality === "high"} onClick={() => onQualityChange("high")} disabled={status === "loading"}>
-            <strong>Haute qualité</strong><small>Image finale, exploitable en présentation.</small>
+            <strong>Haute qualité</strong><small>Demande un grand côté de 1536 px.</small>
           </button>
         </div>
       </div>
+      <p className="edit-hint">La résolution demandée et le format source sont transmis ; la taille effective dépend du modèle. Gemini peut retourner la même taille pour les deux qualités.</p>
       {/* Coût AVANT le clic (ticket « CRÉDITS ») : ce que la génération va coûter en crédits
          Real3DRender, et le solde qu'il restera. Avec « Ma clé API », le bloc dit à la place
          qu'aucun crédit n'est consommé — la source choisie ici est la même que celle envoyée au
          serveur, qui la revérifie de son côté. */}
       <CreditCost capability="image-render" refreshKey={status} personalOverride={source === "personal"} />
       {/* CTA dominant (point 13) : c'est l'action du panneau, elle ne ressemble plus aux autres. */}
-      <button type="button" className="button button-primary render-generate" onClick={onGenerate} disabled={status === "loading"}>
+      <button type="button" className="button button-primary render-generate" onClick={() => onGenerate(finalPrompt)} disabled={status === "loading"}>
         {status === "loading" ? "Génération en cours…" : "Générer le rendu"}
       </button>
       {status === "loading" && <OperationProgress label="Création de votre rendu" steps={PIPELINE_STEPS.imageRender} note="Laissez cette page ouverte : le rendu s'affiche ici dès qu'il est prêt." compact />}
@@ -302,7 +273,7 @@ export function RenderPanel({ architectureValidation, evidenceJobId, comparison,
         <div className="render-result-actions">
           <a className="button button-secondary" href={projectId && latestRenderId ? `/api/projects/${projectId}/renders/${latestRenderId}` : image} download={`rendu-real3drender-${latestRenderId ?? "apercu"}.png`}>Télécharger</a>
           {projectId && latestRenderId && <a className="button button-secondary" href={`/api/projects/${projectId}/renders/${latestRenderId}`} target="_blank" rel="noreferrer">Ouvrir en grand</a>}
-          <button type="button" className="button button-secondary" onClick={onGenerate}>Variante</button>
+          <button type="button" className="button button-secondary" onClick={() => onGenerate(finalPrompt)}>Variante</button>
           {onCreateVideo && <button type="button" className="button button-primary" onClick={onCreateVideo}>Créer une vidéo ↗</button>}
         </div>
 
@@ -317,17 +288,17 @@ export function RenderPanel({ architectureValidation, evidenceJobId, comparison,
             rows={2}
             maxLength={400}
             aria-label="Ce que vous voulez ajouter ou changer"
-            placeholder="Ajouter un palmier à gauche, deux fauteuils sur la terrasse, un éclairage extérieur chaud…"
+            placeholder="Enduit blanc, éclairage chaud, eau plus réaliste…"
             value={editInstruction}
             onChange={(event) => setEditInstruction(event.target.value)}
           />
           <div className="render-edit-actions">
             <button type="button" className="button button-primary" data-testid="apply-render-edit" disabled={editInstruction.trim().length === 0}
-              onClick={() => { onEditRender(latestRenderId, editInstruction); setEditInstruction(""); }}>
+              onClick={() => { onEditRender(activeRenderId ?? latestRenderId, editInstruction, finalPrompt); setEditInstruction(""); }}>
               Appliquer la modification
             </button>
           </div>
-          <p className="edit-hint">Mobilier, plantes, lumière, décoration, matières : seul ce que vous demandez change. Volumes, murs, toiture, ouvertures, terrasse, piscine et perspective sont conservés à l&apos;identique.</p>
+          <p className="edit-hint">La modification repart de la vue Studio actuelle. Les consignes demandent de préserver la géométrie ; le contrôle shadow ne garantit pas encore sa conformité.</p>
         </div>}
 
         {versions.length > 1 && <div className="render-versions" data-section="versions">
@@ -348,6 +319,7 @@ export function RenderPanel({ architectureValidation, evidenceJobId, comparison,
           <p className="edit-hint">Chaque modification crée une version : aucune n&apos;écrase la précédente. Choisissez-en une pour la rouvrir, la télécharger, la modifier à nouveau ou en faire une vidéo.</p>
         </div>}
       </div>}
+      <p className="edit-hint">Le verdict shadow reste expérimental : « À vérifier » ne signifie pas « Conforme ». Les choix du preset précisent l’apparence demandée ; la scène reste la référence géométrique.</p>
       <p className="entity-panel-note">Le rendu est une image générée à partir de la vue actuelle : il ne modifie jamais l&apos;architecture, les matériaux, le mobilier ou la caméra du projet. La toiture, la terrasse, la piscine, la végétation, les revêtements extérieurs et la saison choisie sont transmis au moteur de rendu.</p>
 
       {projectId && history && history.length > 0 && <div className="render-history" style={{ marginTop: 20 }}>
@@ -359,6 +331,7 @@ export function RenderPanel({ architectureValidation, evidenceJobId, comparison,
               {/* eslint-disable-next-line @next/next/no-img-element -- servie par notre propre route (octets bruts), jamais un asset statique */}
               <img src={fileUrl} alt={`Rendu du ${DATE_FORMATTER.format(new Date(item.createdAt))}`} loading="lazy" />
               <p className="render-history-meta">{DATE_FORMATTER.format(new Date(item.createdAt))} · {QUALITY_LABEL[item.quality]}</p>
+              <p data-architecture-verdict={item.architectureValidation?.potentialVerdict === "REJECTED" ? "ARCHITECTURE_DERIVED" : "UNVERIFIED"}>Fidélité architecture : {fidelityLabel(item.architectureValidation)}{item.architectureValidation?.mode === "shadow" ? " (shadow)" : ""}</p>
               <div className="render-history-actions">
                 <a href={fileUrl} target="_blank" rel="noreferrer">Ouvrir</a>
                 <a href={fileUrl} download={`rendu-${item.id}`}>Télécharger</a>

@@ -20,9 +20,9 @@ function targetDimensions(captureWidth: number, captureHeight: number, quality: 
  *  RÉELLES du canvas capturé (voir SceneCapture.tsx), jamais une valeur arbitraire : la résolution
  *  demandée au provider respecte toujours le ratio de ce qui a été effectivement vu par
  *  l'utilisateur. */
-export function buildImageRenderInput(params: { geometryGuides?: GeometryGuides; referenceImage: string; captureWidth: number; captureHeight: number; snapshot: RenderSnapshot; quality: RenderQuality; instruction?: string; stagingId?: string }): ImageRenderInput {
+export function buildImageRenderInput(params: { geometryGuides?: GeometryGuides; referenceImage: string; captureWidth: number; captureHeight: number; snapshot: RenderSnapshot; quality: RenderQuality; finalPrompt?: string; instruction?: string; stagingId?: string }): ImageRenderInput {
   const { width, height } = targetDimensions(params.captureWidth, params.captureHeight, params.quality);
-  return { ...(params.geometryGuides ? { geometryGuides: params.geometryGuides } : {}), referenceImage: params.referenceImage, snapshot: params.snapshot, quality: params.quality, width, height, ...(params.instruction ? { instruction: params.instruction } : {}), ...(params.stagingId ? { stagingId: params.stagingId } : {}) };
+  return { ...(params.finalPrompt !== undefined ? { finalPrompt: params.finalPrompt } : {}), ...(params.geometryGuides ? { geometryGuides: params.geometryGuides } : {}), referenceImage: params.referenceImage, snapshot: params.snapshot, quality: params.quality, width, height, ...(params.instruction ? { instruction: params.instruction } : {}), ...(params.stagingId ? { stagingId: params.stagingId } : {}) };
 }
 
 const isDataImageUrl = (value: unknown): value is string => typeof value === "string" && /^data:image\/(png|jpeg);base64,/.test(value);
@@ -40,6 +40,7 @@ export function isValidImageRenderInput(value: unknown): value is ImageRenderInp
   if (!candidate.snapshot || typeof candidate.snapshot !== "object") return false;
   const snapshot = candidate.snapshot as Record<string, unknown>;
   if (typeof snapshot.projectId !== "string" || !snapshot.camera || !Array.isArray(snapshot.visibleWalls) || !Array.isArray(snapshot.furnitureAssets) || typeof snapshot.materials !== "object" || typeof snapshot.roomMaterials !== "object") return false;
+  if (candidate.finalPrompt !== undefined && (typeof candidate.finalPrompt !== "string" || candidate.finalPrompt.length > 30000)) return false;
   if (candidate.instruction !== undefined && typeof candidate.instruction !== "string") return false;
   if (candidate.stagingId !== undefined && typeof candidate.stagingId !== "string") return false;
   return true;

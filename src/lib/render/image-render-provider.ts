@@ -83,7 +83,7 @@ export class OpenRouterImageRenderProvider implements ImageRenderProvider {
         model: configured.model,
         modalities: ["image", "text"],
         messages: [{ role: "system", content: LOCK_SYSTEM }, { role: "user", content: [
-          { type: "text", text: buildRenderInstruction(input.snapshot, input.instruction, input.stagingId) + `\nThe reference is the actual Studio RGB frame. Requested output ${input.width} x ${input.height}; preserve the exact source aspect ratio.` },
+          { type: "text", text: buildRenderInstruction(input.snapshot, input.instruction, input.stagingId, input.finalPrompt) + `\nThe reference is the actual Studio RGB frame. Requested output ${input.width} x ${input.height}; preserve the exact source aspect ratio.` },
           { type: "image_url", image_url: { url: input.referenceImage } },
         ] }],
       }),

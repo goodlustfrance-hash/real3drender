@@ -55,7 +55,7 @@ class RenderAdapter implements ImageRenderProvider {
       const response = await this.fetchImpl(`https://fal.run/${this.model}`, {
         method: "POST", headers: { Authorization: `Key ${this.credentials.apiKey}`, "Content-Type": "application/json" },
         signal: AbortSignal.timeout(renderTimeout()),
-        body: JSON.stringify({ prompt: LOCK_SYSTEM + "\n" + buildRenderInstruction(input.snapshot, input.instruction, input.stagingId), image_url: input.referenceImage,
+        body: JSON.stringify({ prompt: LOCK_SYSTEM + "\n" + buildRenderInstruction(input.snapshot, input.instruction, input.stagingId, input.finalPrompt), image_url: input.referenceImage,
           control_lora_image_url: input.geometryGuides.depth, control_lora_strength: 1, strength: 0.2, guidance_scale: 3.5,
           image_size: { width: input.width, height: input.height }, num_images: 1, output_format: "png", sync_mode: true }),
       });
@@ -66,7 +66,7 @@ class RenderAdapter implements ImageRenderProvider {
     }
     const outcome = await this.client.edit({
       systemPrompt: LOCK_SYSTEM,
-      prompt: buildRenderInstruction(input.snapshot, input.instruction, input.stagingId),
+      prompt: LOCK_SYSTEM + "\n" + buildRenderInstruction(input.snapshot, input.instruction, input.stagingId, input.finalPrompt) + `\nRequested output ${input.width} x ${input.height}; preserve the source aspect ratio.`,
       images: [input.referenceImage],
       model: this.model,
       apiKey: this.credentials.apiKey,

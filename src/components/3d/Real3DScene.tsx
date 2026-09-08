@@ -1,4 +1,5 @@
 "use client";
+import { buildRenderInstruction } from "@/lib/render/render-instruction";
 import { newRequestId } from "@/lib/credits/request-id";
 import { countCutOpenings } from "@/lib/3d/opening-cut-count";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
@@ -324,7 +325,6 @@ export function Real3DScene({ plan, furniture = NO_FURNITURE, catalog: catalogPr
   // Mise en situation et choix « Source IA / Provider / Modèle » (étape "FINITION RENDU + CLÉS API
   // UTILISATEURS", points 2 et 4). Ces réglages pilotent UNE génération : contrairement à la saison
   // ou à l'ambiance, ils ne modifient pas la scène et ne sont donc pas persistés dans SceneEdits.
-  const [renderStagingId, setRenderStagingId] = useState<string | null>(null);
   const [renderSource, setRenderSource] = useState<RenderSource>("credits");
   const [renderProvider, setRenderProvider] = useState<string>(DEFAULT_RENDER_PROVIDER);
   const [renderModel, setRenderModel] = useState<string>("");
@@ -762,7 +762,7 @@ export function Real3DScene({ plan, furniture = NO_FURNITURE, catalog: catalogPr
   const renderDisabledReason = !plan ? "Aucune scène 3D à rendre pour le moment." : !projectId ? "Le rendu réaliste nécessite un projet enregistré." : null;
 
   // Une reprise conserve son lignage, mais repart toujours de la caméra et du RGB Studio.
-  const generateRender = useCallback(async (baseRenderId?: string, instruction?: string) => {
+  const generateRender = useCallback(async (baseRenderId?: string, instruction?: string, finalPrompt?: string) => {
     if (renderInFlight.current || renderDisabledReason || !plan || !projectId) return;
     const namedGuides: Record<string, keyof typeof import("@/lib/render/geometry-lock").GUIDE_CLASSES> = Object.fromEntries((plan.site?.surfaces ?? []).map(surface => [surface.id, "terrace"]));
     for (const object of history.present.exterior) {
@@ -779,7 +779,7 @@ export function Real3DScene({ plan, furniture = NO_FURNITURE, catalog: catalogPr
     const actualCamera = controlsRef.current?.captureView();
     if (!actualCamera) { setRenderStatus("failed"); setRenderError("La caméra actuelle ne peut pas être capturée."); return; }
     snapshot.camera = { ...snapshot.camera, ...actualCamera, name: "Vue actuelle du Studio" };
-    const input = buildImageRenderInput({ geometryGuides: frame.geometryGuides, referenceImage: frame.dataUrl, captureWidth: frame.width, captureHeight: frame.height, snapshot, quality: renderQuality, ...(renderStagingId ? { stagingId: renderStagingId } : {}), ...(instruction && instruction.trim().length > 0 ? { instruction: instruction.trim() } : {}) });
+    const input = buildImageRenderInput({ finalPrompt, geometryGuides: frame.geometryGuides, referenceImage: frame.dataUrl, captureWidth: frame.width, captureHeight: frame.height, snapshot, quality: renderQuality, ...(instruction && instruction.trim().length > 0 ? { instruction: instruction.trim() } : {}) });
     renderInFlight.current = true;
     setRenderStatus("loading");
     setRenderError(null);
@@ -817,7 +817,7 @@ export function Real3DScene({ plan, furniture = NO_FURNITURE, catalog: catalogPr
     } finally {
       renderInFlight.current = false;
     }
-  }, [renderDisabledReason, plan, projectId, history.present, furniture, framing, activeLevelId, renderQuality, renderStagingId, renderSource, renderProvider, renderModel]);
+  }, [renderDisabledReason, plan, projectId, history.present, furniture, framing, activeLevelId, renderQuality, renderSource, renderProvider, renderModel]);
 
   // Imagine (V1) : pièce ciblée par défaut = la pièce déjà sélectionnée dans la scène (voir
   // l'étape : "Sélectionner une pièce -> décrire une ambiance"), sinon la première pièce du plan —
@@ -947,7 +947,7 @@ export function Real3DScene({ plan, furniture = NO_FURNITURE, catalog: catalogPr
           {activeAction === "materials" && <MaterialPickerPanel target={materialTarget} onPick={pickMaterial} onClose={() => setActiveAction(null)} currentMaterialId={currentSurfaceMaterialId} override={selection ? displayEdits.materialOverrides?.[selection.entityId] : undefined} onOverride={setMaterialOverride} />}
           {activeAction === "light" && <LightingPanel activeAmbianceId={activeAmbianceId} onPick={pickAmbiance} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} onClose={() => setActiveAction(null)} />}
           {activeAction === "camera" && <CameraPanel templates={cameraTemplates} savedViews={history.present.cameraViews} activeId={history.present.activeCameraViewId} onSelectTemplate={selectCamera} onSelectSaved={selectCamera} onDefault={() => selectCamera(null)} onSave={saveCurrentView} onClose={() => setActiveAction(null)} />}
-          {activeAction === "render" && <RenderPanel architectureValidation={renderArchitectureValidation} evidenceJobId={renderEvidenceJobId} comparison={renderComparison} projectId={projectId} status={renderStatus} quality={renderQuality} onQualityChange={setRenderQuality} onGenerate={() => void generateRender()} onEditRender={(baseId, instruction) => void generateRender(baseId, instruction)} versions={renderVersions} activeRenderId={renderId} onSelectVersion={(version) => { setRenderImage(version.image); setRenderId(version.id); }} image={renderImage} error={renderError} disabledReason={renderDisabledReason} views={cameraTemplates} activeViewId={history.present.activeCameraViewId} activeViewName={activeViewName} onSelectView={selectCamera} onRecenter={recenterCamera} onSaveView={saveCurrentView} onClose={() => setActiveAction(null)} onCreateVideo={projectId && renderId ? () => setVideoSourceRenderId(renderId) : undefined} onUseForVideo={projectId ? (id) => setVideoSourceRenderId(id) : undefined} stagingId={renderStagingId} onStagingChange={setRenderStagingId} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} activeAmbianceId={activeAmbianceId} onPickAmbiance={pickAmbiance} source={renderSource} onSourceChange={setRenderSource} provider={renderProvider} onProviderChange={setRenderProvider} model={renderModel} onModelChange={setRenderModel} resultSource={renderResultSource} />}
+          {activeAction === "render" && <RenderPanel basePrompt={plan && projectId ? buildRenderInstruction(buildRenderSnapshot({ projectId, plan, edits: history.present, furniture, framing, activeLevelId, defaultFov: FIELD_OF_VIEW })) : ""} architectureValidation={renderArchitectureValidation} evidenceJobId={renderEvidenceJobId} comparison={renderComparison} projectId={projectId} status={renderStatus} quality={renderQuality} onQualityChange={setRenderQuality} onGenerate={(prompt) => void generateRender(undefined, undefined, prompt)} onEditRender={(baseId, instruction, prompt) => void generateRender(baseId, instruction, prompt)} versions={renderVersions} activeRenderId={renderId} onSelectVersion={(version) => { setRenderImage(version.image); setRenderId(version.id); setRenderComparison(null); setRenderArchitectureValidation(null); setRenderEvidenceJobId(null); }} image={renderImage} error={renderError} disabledReason={renderDisabledReason} views={cameraTemplates} activeViewId={history.present.activeCameraViewId} activeViewName={activeViewName} onSelectView={selectCamera} onRecenter={recenterCamera} onSaveView={saveCurrentView} onClose={() => setActiveAction(null)} onCreateVideo={projectId && renderId ? () => setVideoSourceRenderId(renderId) : undefined} onUseForVideo={projectId ? (id) => setVideoSourceRenderId(id) : undefined} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} activeAmbianceId={activeAmbianceId} onPickAmbiance={pickAmbiance} source={renderSource} onSourceChange={setRenderSource} provider={renderProvider} onProviderChange={setRenderProvider} model={renderModel} onModelChange={setRenderModel} resultSource={renderResultSource} />}
           {activeAction === "imagine" && <ImaginePanel rooms={imagineRooms} selectedRoomId={effectiveImagineRoomId} onSelectRoom={setImagineRoomId} prompt={imaginePrompt} onPromptChange={setImaginePrompt} status={designStatus} error={designError} disabledReason={imagineDisabledReason} variants={designVariants} previewingVariantId={previewVariantId} onGenerate={generateDesignVariants} onPreview={previewDesignVariant} onApply={applyDesignVariant} onCancelPreview={cancelPreviewVariant} onClose={closeImagine} />}
           {activeAction === "tour" && <TourPanel onClose={() => { setActiveAction(null); setTourPreview(null); }} api={{
             points: tourPoints, levels, activeLevelId: tourLevelId,

@@ -77,7 +77,7 @@ export interface RenderRouteDependencies {
 
 export type RenderProviderResolution = { provider: ImageRenderProvider; source: "personal" | "platform" } | { error: "PERSONAL_KEY_MISSING" | "NOT_CONFIGURED" };
 
-interface RenderRequestBody { geometryGuides?: unknown; referenceImage?: unknown; snapshot?: unknown; quality?: unknown; width?: unknown; height?: unknown; instruction?: unknown; stagingId?: unknown; source?: unknown; provider?: unknown; model?: unknown; baseRenderId?: unknown; requestId?: unknown; }
+interface RenderRequestBody { geometryGuides?: unknown; referenceImage?: unknown; snapshot?: unknown; quality?: unknown; width?: unknown; height?: unknown; finalPrompt?: unknown; instruction?: unknown; stagingId?: unknown; source?: unknown; provider?: unknown; model?: unknown; baseRenderId?: unknown; requestId?: unknown; }
 
 /** Clé d'IDEMPOTENCE du clic (ticket « CRÉDITS ») : stable si la requête est rejouée, ce qui rend
  *  un retry technique incapable de débiter deux fois. Absente (client antérieur, appel direct) :
@@ -115,6 +115,7 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
         // (isValidImageRenderInput, dans ImageRenderService.render), jamais ne les recalcule : un
         // écart de ratio ne serait qu'esthétique, jamais un risque de sécurité.
         const quality: RenderQuality = body.quality === "high" ? "high" : "preview";
+        if (body.finalPrompt !== undefined && (typeof body.finalPrompt !== "string" || body.finalPrompt.length > 30000)) return Response.json({error:"Prompt invalide.",code:"RENDER_INVALID_INPUT"},{status:400});
         const instruction = typeof body.instruction === "string" ? body.instruction : undefined;
         // Mise en situation (point 4) : un identifiant inconnu est ignoré plutôt que refusé — il ne
         // change alors rien à l'instruction (voir buildRenderInstruction), jamais un rendu bloqué
@@ -145,7 +146,7 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
           // A previous generated image must never replace the current Studio geometry source.
           basedOn = body.baseRenderId;
         }
-        let input = { geometryGuides: body.geometryGuides as import("./geometry-lock.ts").GeometryGuides, referenceImage, snapshot: body.snapshot as RenderSnapshot, quality, width: body.width as number, height: body.height as number, ...(instruction ? { instruction } : {}), ...(staging ? { stagingId: staging.id } : {}) };
+        let input = { ...(typeof body.finalPrompt === "string" ? {finalPrompt:body.finalPrompt} : {}), geometryGuides: body.geometryGuides as import("./geometry-lock.ts").GeometryGuides, referenceImage, snapshot: body.snapshot as RenderSnapshot, quality, width: body.width as number, height: body.height as number, ...(instruction ? { instruction } : {}), ...(staging ? { stagingId: staging.id } : {}) };
 
         if (input.snapshot?.projectId !== id) return Response.json({ error: "Projet de capture invalide.", code: "RENDER_INVALID_INPUT" }, { status: 400 });
 
