@@ -1,3 +1,4 @@
+import { resolvedPlanElements } from './resolved-plan-elements.ts';
 import { validateReconciledOpenings } from "./facade-opening-check.ts";
 import type { ProjectPlan } from '../../types/index.ts';
 import { buildSceneModel } from '../3d/scene-model.ts';
@@ -62,7 +63,7 @@ export function detectArchitecturalMentions(texts: Array<{ text: string; x: numb
 }
 
 export function buildArchitecturalCompleteness(plan: ProjectPlan, entries: ArchitecturalEvidence[], reviews: ArchitecturalCompleteness['coverage'] = []): ArchitecturalCompleteness {
-  const canonicalEntries: ArchitecturalEvidence[] = (plan.canonicalArchitecture?.elements ?? []).map(element => {
+  const canonicalEntries: ArchitecturalEvidence[] = resolvedPlanElements(plan).map(element => {
     const source = element.sourceRefs[0];
     const categories: Record<string, ArchitecturalCategory> = { WaterFeature:'water_feature', SwimmingPool:'pool', VegetationZone:'vegetated', Planter:'planting', Roof:'roof', RoofTerrace:'roof', Slab:'roof', Parapet:'parapet', Railing:'guardrail', ExteriorStair:'exterior_stair', Stair:'interior_stair', Window:'window', Door:'door', Opening:'opening', SlidingDoor:'window', Wall:'wall', SurfaceFinish:'attachment' };
     const eligibility = canonicalSurfaceEligibility(element);
@@ -87,7 +88,7 @@ export function buildArchitecturalCompleteness(plan: ProjectPlan, entries: Archi
     for (const cut of segmentWallWithOpenings(view.wall, view.openings, plan.unit).validOpenings) cutIds.add(cut.id);
   }
   for (const result of validateReconciledOpenings(plan)) { cutIds.delete(result.opening.id); if (result.status === "cut_present") cutIds.add(result.opening.id); }
-  for (const span of plan.facadeSpans ?? []) if (span.height && span.height > 0) cutIds.add(span.id);
+  // A facade span is not evidence of wall subtraction. Only actual cuts qualify.
   const reconciled = [...new Map(entries.map(entry => [entry.id, entry])).values()].map(entry => {
     if (entry.evidenceKind === 'element' && entry.state === 'unresolved' && (!entry.entityIds?.length || entry.entityIds.every(id => !existing.has(id)))) {
       return { ...entry, state:'missing' as const, reason:entry.reason+' Aucun élément 3D correspondant prouvé.' };

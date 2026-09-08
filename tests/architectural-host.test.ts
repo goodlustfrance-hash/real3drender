@@ -9,3 +9,8 @@ const basin=canonicalizeElement({id:'basin',type:'WaterFeature',label:'spa',leve
 test('roof object inherits elevation from its unique containing documented host',()=>{const e=resolveArchitecturalHost(basin,[host]);assert.equal(e.dimensions.elevation,6);assert.equal(e.hostId,'roof');});
 test('overlapping ground host cannot capture a roof object',()=>{assert.equal(resolveArchitecturalHost(basin,[{...host,levelId:'ground'}]).status,'unresolved');});
 test('ambiguous hosts and host voids remain unresolved',()=>{assert.equal(resolveArchitecturalHost(basin,[host,{...host,id:'other'}]).status,'unresolved');assert.equal(resolveArchitecturalHost(basin,[{...host,geometry:{footprint:polygon,holes:[polygon]}}]).status,'unresolved');});
+
+test('a void wholly beneath an object is not a valid supporting slab',()=>{
+ const hole=[{x:1.5,y:1.5},{x:2,y:1.5},{x:2,y:2},{x:1.5,y:2}];
+ assert.equal(resolveArchitecturalHost(basin,[{...host,geometry:{footprint:polygon,holes:[hole]}}]).status,'unresolved');
+});

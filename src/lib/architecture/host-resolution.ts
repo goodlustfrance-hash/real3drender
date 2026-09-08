@@ -8,12 +8,25 @@ export function containsPoint(p:Coordinate,polygon:Coordinate[]) {
   if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;
  }return inside;
 }
+function crosses(a:Coordinate,b:Coordinate,c:Coordinate,d:Coordinate) {
+ const side=(p:Coordinate,q:Coordinate,r:Coordinate)=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
+ return side(a,b,c)*side(a,b,d)<-1e-12&&side(c,d,a)*side(c,d,b)<-1e-12;
+}
+function boundariesCross(a:Coordinate[],b:Coordinate[]) {
+ return a.some((p,i)=>b.some((q,j)=>crosses(p,a[(i+1)%a.length],q,b[(j+1)%b.length])));
+}
+/** Vertex inclusion alone accepts concave gaps and holes enclosed by the object. */
+export function supportedFootprint(footprint:Coordinate[],host:NonNullable<CanonicalElement['geometry']>) {
+ if(!footprint.every(p=>containsPoint(p,host.footprint))||boundariesCross(footprint,host.footprint))return false;
+ if(!footprint.every((p,i)=>{const q=footprint[(i+1)%footprint.length];return containsPoint({x:(p.x+q.x)/2,y:(p.y+q.y)/2},host.footprint);} ))return false;
+ return !(host.holes??[]).some(hole=>!validFootprint(hole)||footprint.some(p=>containsPoint(p,hole))||hole.some(p=>containsPoint(p,footprint))||boundariesCross(footprint,hole));
+}
 /** A shared level is necessary: XY overlap alone must never move a roof object to terrain. */
 export function resolveArchitecturalHost(element:CanonicalElement,hosts:CanonicalElement[]):CanonicalElement {
  if(!['WaterFeature','SwimmingPool','Planter','VegetationZone'].includes(element.type))return element;
  if(!validFootprint(element.geometry?.footprint))return element;
  if(element.evidenceConflict.some(c=>c.decision==='unresolved'&&c.property!=='depth'))return element;
- const candidates=hosts.filter(h=>['RoofTerrace','Roof','Slab','Floor','Terrain'].includes(h.type)&&h.id!==element.id&&h.levelId===element.levelId&&!!h.levelId&&h.status!=='unresolved'&&h.sourceRefs.length&&h.sourceRefs.every(validSource)&&validFootprint(h.geometry?.footprint)&&Number.isFinite(h.dimensions.elevation)&&element.geometry!.footprint.every(p=>containsPoint(p,h.geometry!.footprint))&&!(h.geometry?.holes??[]).some(hole=>element.geometry!.footprint.some(p=>containsPoint(p,hole))));
+ const candidates=hosts.filter(h=>['RoofTerrace','Roof','Slab','Floor','Terrain'].includes(h.type)&&h.id!==element.id&&h.levelId===element.levelId&&!!h.levelId&&h.status!=='unresolved'&&h.sourceRefs.length&&h.sourceRefs.every(validSource)&&validFootprint(h.geometry?.footprint)&&Number.isFinite(h.dimensions.elevation)&&supportedFootprint(element.geometry!.footprint,h.geometry!));
  const explicit=element.sourceMeasurements.some(m=>m.property==='elevation'&&['element-dimension','view-dimension','schedule'].includes(m.method));
  const matching=candidates.filter(h=>!explicit||Math.abs(h.dimensions.elevation-element.dimensions.elevation)<.001);
  if(matching.length!==1)return {...element,status:'unresolved',reason:matching.length?'Plusieurs supports compatibles ; association documentaire nécessaire.':'Aucun support de même niveau ne contient l’emprise documentée.'};

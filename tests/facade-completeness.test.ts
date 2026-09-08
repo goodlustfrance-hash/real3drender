@@ -46,3 +46,10 @@ test('Villa review exposes exterior stair and unplaced finishes without altering
   for(const category of ['wood','stone','colour','guardrail'])assert.ok(review.entries.some((e:any)=>e.category===category&&e.state==='unresolved'));
   assert.equal(review.ready,false);
 });
+
+test('a decorative facade span cannot certify a wall opening without an actual cut',()=>{
+ const span={...plan.facadeSpans[0],id:'decorative-span-without-cut',height:3};
+ const candidate={...plan,facadeSpans:[...plan.facadeSpans,span]};
+ const report=buildArchitecturalCompleteness(candidate,[{id:'documented-bay',category:'opening',label:'Documented bay',source:{documentId:'elevation',page:1},state:'reconstructed',reason:'Prior claim',entityIds:[span.id],classification:'geometry',evidenceKind:'element'}]);
+ assert.equal(report.entries.find(e=>e.id==='documented-bay')!.state,'missing');
+});

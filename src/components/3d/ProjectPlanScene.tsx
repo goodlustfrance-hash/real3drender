@@ -6,7 +6,7 @@ import { LevelGroup } from "@/components/3d/LevelGroup";
 import { resolvedFacadeElements } from "@/lib/architecture/documented-presentation";
 import { DocumentedFacadeElements } from "./DocumentedFacadeElements";
 import { ReconciledOpeningJoinery } from "./ReconciledOpeningJoinery";
-import { documentedSurfaceHosts } from '@/lib/architecture/surface-hosts';
+import { resolvedPlanElements } from '@/lib/architecture/resolved-plan-elements';
 import { CanonicalElements } from "./CanonicalElements";
 import { DocumentedSurfaces } from "./DocumentedSurfaces";
 import { RoofMesh } from "@/components/3d/RoofMesh";
@@ -51,7 +51,7 @@ export function ProjectPlanScene({ plan, furniture, catalog, selection, activeLe
     {visible.map((view) => <LevelGroup key={view.level.id} view={view} unit={plan.unit} catalog={catalog} selection={selection} selectedWallId={selectedWallId} onSelect={onSelect} wallMaterials={edits.wallMaterials} roomMaterials={edits.roomMaterials} furnitureVariants={edits.furnitureVariants} showOpeningMarkers={showOpeningMarkers} materialOverrides={edits.materialOverrides} />)}
     <DocumentedFacadeElements elements={resolvedFacadeElements(plan).filter(e => !e.levelId || (isLevelVisible(e.levelId, activeLevelId) && isLevelShown(e.levelId, hidden)))} finishes={plan.surfaceFinishes ?? []} unit={plan.unit} />
     <ReconciledOpeningJoinery plan={openingPlan} visibleLevelIds={visible.map(v => v.level.id)} onSelect={onSelect} />
-    <CanonicalElements hosts={documentedSurfaceHosts(plan)} elements={(plan.canonicalArchitecture?.elements ?? []).filter(e => !e.levelId || (isLevelVisible(e.levelId, activeLevelId) && isLevelShown(e.levelId, hidden)))} />
+    <CanonicalElements elements={resolvedPlanElements(plan).filter(e => !e.levelId || (isLevelVisible(e.levelId, activeLevelId) && isLevelShown(e.levelId, hidden)))} />
     <DocumentedSurfaces surfaces={(plan.documentedSurfaces ?? []).filter(s => !s.levelId || (isLevelVisible(s.levelId, activeLevelId) && isLevelShown(s.levelId, hidden)))} unit={plan.unit} />
     {edits.roof && roofVisible && <RoofMesh roof={edits.roof} unit={plan.unit} isSelected={selection?.entityType === "roof"} onSelect={onSelect} />}
     {/* L'aménagement extérieur LU SUR LE PLAN DE MASSE (ticket « PLAN DE MASSE / AMÉNAGEMENT ») :
