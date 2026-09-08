@@ -34,8 +34,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Villa Mimoun — invariants validés
 
-- 206 murs.
-- 38 ouvertures.
+- Murs source/bruts actuels : 204 (160 RDC + 44 étage), conservés dans `plan.architecturalSources.registered.walls`.
+- CanonicalWall : 186 dans `plan.walls`, couvrant les 204 identifiants source ; compteur Studio : 186 via `plan.walls.length` (186 murs consommés par `buildSceneModel`).
+- 206 murs : ancien chiffre documentaire, pas le nombre brut actuel ; ne pas rétablir artificiellement ce total.
+- Ouvertures : 39 canoniques, 38 non ambiguës, 30 découpables 3D et comptées dans l’UI du plan ; 38 fiches de menuiserie distinctes de ces compteurs.
+- B-3 étage sans hauteur : aucune découpe ; FacadeSpan B-3 RDC conservé. B-4 composée de 7 m (3 + 4), mur hôte de 4,20 m : refus 3D maintenu.
 - 3 FacadeSpan.
 - 1 escalier.
 - RDC / étage recalés architecturalement.

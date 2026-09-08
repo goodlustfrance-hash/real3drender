@@ -1,5 +1,6 @@
 "use client";
 import { newRequestId } from "@/lib/credits/request-id";
+import { countCutOpenings } from "@/lib/3d/opening-cut-count";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import Link from "next/link";
 import { Canvas } from "@react-three/fiber";
@@ -178,7 +179,7 @@ export function Real3DScene({ plan, furniture = NO_FURNITURE, catalog: catalogPr
   const planSummary = useMemo(() => plan ? {
     rooms: plan.rooms.map((room) => ({ id: room.id, name: room.name, estimatedArea: room.estimatedArea })),
     wallsCount: plan.walls.length,
-    openingsCount: plan.doors.length + plan.windows.length,
+    openingsCount: countCutOpenings(plan),
     // La confiance affichée est celle des éléments RÉELLEMENT reconstruits, pas `plan.confidence`
     // qui vaut 1 quoi qu'il arrive — voir plan-certainty.ts.
     certainty: planCertainty(plan),

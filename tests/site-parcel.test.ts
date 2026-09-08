@@ -103,7 +103,7 @@ test("les altitudes du dossier sont respectées et le bassin est creusé DANS le
 });
 
 test("la confiance affichée ne couvre plus ce que la reconstruction n'a pas produit", () => {
-  // Le cas réel : 206 murs, 38 ouvertures, AUCUNE pièce — et « 100 % de confiance » affiché.
+  // Ancien cas de régression (avant canonicalisation) : 206 murs, 38 ouvertures, AUCUNE pièce — et « 100 % de confiance » affiché.
   const plan = {
     rooms: [],
     walls: Array.from({ length: 206 }, () => ({ confidence: 1 })),

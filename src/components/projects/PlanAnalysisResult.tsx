@@ -1,4 +1,6 @@
 "use client";
+import { useMemo } from "react";
+import { countCutOpenings } from "@/lib/3d/opening-cut-count";
 import type { ProjectPlan } from "@/types";
 import type { SceneEditsDocument } from "@/lib/3d/types";
 import { Real3DScene } from "@/components/3d/Real3DScene";
@@ -20,11 +22,12 @@ export function PlanAnalysisResult({ plan, projectId, initialEdits }: { plan: Pr
   // Même règle que dans le Studio : le pourcentage porte son périmètre plutôt que d'affirmer une
   // certitude sur ce qui n'a pas été reconstruit (voir plan-certainty.ts).
   const certainty = planCertainty(plan);
+  const cutOpenings = useMemo(() => countCutOpenings(plan), [plan]);
   return <div className="analysis-result">
     {/* Le bandeau vient AVANT les chiffres : lire « 0 ouverture · 85 % » puis découvrir plus bas que
         la lecture est fausse serait exactement la fausse assurance que le point 8 interdit. */}
     <ReconstructionAlert reliability={plan.reliability} />
-    <div className="analysis-summary"><div><strong>{plan.rooms.length}</strong><span>pièces détectées</span></div><div><strong>{plan.walls.length}</strong><span>murs détectés</span></div><div><strong>{plan.doors.length + plan.windows.length}</strong><span>ouvertures détectées</span></div><div><strong>{certainty.percent === null ? "—" : `${certainty.percent}%`}</strong><span>{certaintyLabel(certainty)}</span></div></div>
+    <div className="analysis-summary"><div><strong>{plan.rooms.length}</strong><span>pièces détectées</span></div><div><strong>{plan.walls.length}</strong><span>murs détectés</span></div><div><strong>{cutOpenings}</strong><span>ouvertures 3D du plan</span></div><div><strong>{certainty.percent === null ? "—" : `${certainty.percent}%`}</strong><span>{certaintyLabel(certainty)}</span></div></div>
     {certaintyGap(certainty) && <p className="analysis-summary-gap">{certaintyGap(certainty)}</p>}
     <div className="detected-rooms">
       <div className="subhead">

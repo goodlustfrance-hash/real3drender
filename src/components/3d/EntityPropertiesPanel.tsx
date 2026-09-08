@@ -471,7 +471,7 @@ function ProjectSummary({ summary }: { summary: ProjectPlanSummary }) {
     <div className="studio-summary-stats">
       <div><strong>{summary.rooms.length}</strong><span>pièce{summary.rooms.length > 1 ? "s" : ""}</span></div>
       <div><strong>{summary.wallsCount}</strong><span>mur{summary.wallsCount > 1 ? "s" : ""}</span></div>
-      <div><strong>{summary.openingsCount}</strong><span>ouverture{summary.openingsCount > 1 ? "s" : ""}</span></div>
+      <div><strong>{summary.openingsCount}</strong><span>ouverture{summary.openingsCount > 1 ? "s" : ""} 3D du plan</span></div>
       {/* « 0 pièce · 100 % de confiance » : le chiffre affirmait une certitude totale sur un plan
           où le découpage en pièces n'avait rien produit. Il porte désormais son périmètre, et la
           phrase en dessous dit ce qu'il ne couvre pas. */}
