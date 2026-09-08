@@ -1,3 +1,4 @@
+import { openingsOnWall } from "./opening-hosts.ts";
 import type { Opening, PlanUnit, Room, Wall } from "../../types";
 import type { GeometryCache, SegmentedWallResult } from "./types";
 import { toMeters } from "./coordinates.ts";
@@ -40,7 +41,7 @@ const ratio = (value: number | undefined): string => (typeof value === "number" 
 
 const openingSignature = (opening: Opening, unit: PlanUnit) => [opening.id, opening.type, ratio(opening.positionOnWall), measure(opening.width, unit), measure(opening.height, unit), measure(opening.elevationZ ?? 0, unit)].join("|");
 
-export function wallSegmentationKey(wall: Wall, openings: Opening[], unit: PlanUnit): string { const hosted = openings.filter((opening) => opening.hostWallId === wall.id).map((opening) => openingSignature(opening, unit)).sort(); return `segmentation:${wall.id}:${wallGeometryKey(wall, unit)}:${round(toMeters(wall.start.x, unit))},${round(toMeters(wall.start.y, unit))}>${round(toMeters(wall.end.x, unit))},${round(toMeters(wall.end.y, unit))}:${hosted.join(";")}`; }
+export function wallSegmentationKey(wall: Wall, openings: Opening[], unit: PlanUnit): string { const hosted = openingsOnWall(openings, wall.id).map((opening) => openingSignature(opening, unit)).sort(); return `segmentation:${wall.id}:${wallGeometryKey(wall, unit)}:${round(toMeters(wall.start.x, unit))},${round(toMeters(wall.start.y, unit))}>${round(toMeters(wall.end.x, unit))},${round(toMeters(wall.end.y, unit))}:${hosted.join(";")}`; }
 
 export function roomSurfaceKey(room: Room, unit: PlanUnit): string { const points = room.polygon ?? (room.dimensions ? [{ x: room.position.x, y: room.position.y }, { x: room.position.x + room.dimensions.width, y: room.position.y }, { x: room.position.x + room.dimensions.width, y: room.position.y + room.dimensions.height }, { x: room.position.x, y: room.position.y + room.dimensions.height }] : []); return `room:${points.map((point) => `${round(toMeters(point.x, unit))},${round(toMeters(point.y, unit))}`).join(";")}`; }
 

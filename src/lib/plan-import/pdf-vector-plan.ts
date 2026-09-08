@@ -124,6 +124,7 @@ export async function readVectorPlanPage(input: {
   if (!scale.ok) throw new VectorPlanError("SCALE_UNVERIFIED", scale.reason ?? "Échelle non confirmée.", sourceKind);
 
   const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs);
+  plan.pdfEvidence = { page: input.pageNumber, metresPerPoint: perPoint, segments: page.segments, geometry, marks };
   const findings = geometryFindings(plan, { levelId: input.levelId });
   if (!reliabilityOf(findings).trustworthy) {
     throw new VectorPlanError("IMPLAUSIBLE", findings.map((finding) => `${finding.message} (${finding.measured})`).join(" "), sourceKind);

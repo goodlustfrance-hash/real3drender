@@ -19,7 +19,8 @@ function levelNodes(view: LevelView, unit: ProjectPlan["unit"]): SceneNode[] {
     const segmented = cachedWallSegmentation(wall, openings, unit);
     segmented.segments.forEach((segment) => nodes.push(node(levelId, segment.id, "wall-segment", wall.id, wallNodeId)));
     segmented.validOpenings.forEach((opening) => {
-      openingWallFillers(opening, dimensions.height).forEach((filler) => nodes.push(node(levelId, filler.id, filler.kind === "sill" ? "wall-sill" : "wall-lintel", wall.id, wallNodeId)));
+      openingWallFillers(opening, dimensions.height).forEach((filler) => nodes.push(node(levelId, openings.find(o => o.id === opening.id)?.hostWallId === wall.id ? filler.id : `${wall.id}:${filler.id}`, filler.kind === "sill" ? "wall-sill" : "wall-lintel", wall.id, wallNodeId)));
+      if (openings.find(o => o.id === opening.id)?.hostWallId !== wall.id) return;
       nodes.push(node(levelId, opening.id, "opening", opening.id, wallNodeId));
       nodes.push(node(levelId, `${opening.id}:pane`, "opening-pane", opening.id, `${levelId}::${opening.id}`));
     });

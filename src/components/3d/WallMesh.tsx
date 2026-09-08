@@ -33,7 +33,7 @@ function WallMeshComponent({ wall, openings, unit, selection, onSelect, material
   return <group name={wall.id} userData={{ entityId: wall.id, entityType: "wall", levelId: wall.levelId }}>
     {segmented.segments.map((segment) => { const position = planToWorldCoordinate(segmentMidpoint(segment.start, segment.end), unit, base + dimensions.height / 2); return <mesh key={segment.id} name={segment.id} position={[position.x, position.y, position.z]} rotation={[0, -angle, 0]} material={wallMaterial} onClick={pickWall} userData={{ entityId: segment.id, sourceWallId: wall.id, entityType: "wall-segment", levelId: wall.levelId }}><boxGeometry args={[segment.length, dimensions.height, dimensions.thickness]} /></mesh>; })}
     {fillers.map((filler) => { const position = planToWorldCoordinate(filler.position, unit, base + filler.elevationZ + filler.height / 2); return <mesh key={filler.id} name={filler.id} position={[position.x, position.y, position.z]} rotation={[0, -angle, 0]} material={wallMaterial} onClick={pickWall} userData={{ entityId: filler.id, sourceWallId: wall.id, sourceOpeningId: filler.sourceOpeningId, entityType: filler.kind === "sill" ? "wall-sill" : "wall-lintel", levelId: wall.levelId }}><boxGeometry args={[filler.width, filler.height, dimensions.thickness]} /></mesh>; })}
-    {segmented.validOpenings.map((opening) => {
+    {segmented.validOpenings.filter(opening => openings.find(o => o.id === opening.id)?.hostWallId === wall.id).map((opening) => {
       const position = planToWorldCoordinate(opening.position, unit, base + opening.elevationZ + opening.height / 2);
       const isSelected = selectedOpeningId === opening.id;
       const select = () => onSelect({ entityId: opening.id, entityType: opening.type, levelId: wall.levelId });

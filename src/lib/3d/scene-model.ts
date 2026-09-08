@@ -1,3 +1,4 @@
+import { openingUsesWall } from "./opening-hosts.ts";
 import type { Level, Opening, ProjectPlan } from "../../types";
 import type { FurniturePlacement, LevelView, SceneEdits, WallView } from "./types";
 import { furnitureForLevel } from "./furniture.ts";
@@ -43,14 +44,14 @@ const belongsToLevel = (entityLevelId: string | undefined, levelId: string) => !
 /** `levels` permet de construire le modèle sur les niveaux RÉSOLUS (plan + niveaux ajoutés/renommés/
  *  déplacés par l'utilisateur, voir levels.ts) plutôt que sur ceux du plan importé. Par défaut,
  *  comportement inchangé : les niveaux du plan. */
-export function buildSceneModel(plan: ProjectPlan, furniture: FurniturePlacement[] = [], levels: Level[] = plan.levels): LevelView[] { const openings = planOpenings(plan); return levels.map((level) => { const walls: WallView[] = plan.walls.filter((wall) => belongsToLevel(wall.levelId, level.id)).map((wall) => ({ wall, openings: openings.filter((opening) => opening.hostWallId === wall.id && belongsToLevel(opening.levelId, level.id)) })); return { level, walls, rooms: plan.rooms.filter((room) => belongsToLevel(room.levelId, level.id)), furniture: furniture.filter((item) => belongsToLevel(item.levelId, level.id)), facadeSpans: (plan.facadeSpans ?? []).filter((span) => belongsToLevel(span.levelId, level.id) && span.height !== undefined), stairs: plan.stairs.filter((stair) => belongsToLevel(stair.levelId, level.id) && (stair.steps?.length ?? 0) > 0 && stair.riserHeight !== undefined) }; }); }
+export function buildSceneModel(plan: ProjectPlan, furniture: FurniturePlacement[] = [], levels: Level[] = plan.levels): LevelView[] { const openings = planOpenings(plan); return levels.map((level) => { const walls: WallView[] = plan.walls.filter((wall) => belongsToLevel(wall.levelId, level.id)).map((wall) => ({ wall, openings: openings.filter((opening) => openingUsesWall(opening, wall.id) && belongsToLevel(opening.levelId, level.id)) })); return { level, walls, rooms: plan.rooms.filter((room) => belongsToLevel(room.levelId, level.id)), furniture: furniture.filter((item) => belongsToLevel(item.levelId, level.id)), facadeSpans: (plan.facadeSpans ?? []).filter((span) => belongsToLevel(span.levelId, level.id) && span.height !== undefined), stairs: plan.stairs.filter((stair) => belongsToLevel(stair.levelId, level.id) && (stair.steps?.length ?? 0) > 0 && stair.riserHeight !== undefined) }; }); }
 
 export function entityDependents(plan: ProjectPlan, entityId: string, furniture: FurniturePlacement[] = []): string[] {
   const openings = planOpenings(plan);
   const wall = plan.walls.find((candidate) => candidate.id === entityId);
-  if (wall) return [wall.id, ...openings.filter((opening) => opening.hostWallId === wall.id).map((opening) => opening.id)];
+  if (wall) return [wall.id, ...openings.filter((opening) => openingUsesWall(opening, wall.id)).map((opening) => opening.id)];
   const opening = openings.find((candidate) => candidate.id === entityId);
-  if (opening) return opening.hostWallId && plan.walls.some((candidate) => candidate.id === opening.hostWallId) ? [opening.id, opening.hostWallId] : [opening.id];
+  if (opening) return [opening.id, ...plan.walls.filter(w => openingUsesWall(opening, w.id)).map(w => w.id)];
   const room = plan.rooms.find((candidate) => candidate.id === entityId);
   if (room) return [room.id];
   const placement = furniture.find((candidate) => candidate.entityId === entityId);

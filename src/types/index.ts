@@ -1,3 +1,4 @@
+import type { ArchitecturalSources, CanonicalMapping, OpeningHostBinding, PdfArchitectureEvidence } from "./canonical-architecture.ts";
 export type PlanUnit = "m" | "cm" | "mm";
 export type CoordinateSpace = "image" | "plan" | "world";
 export interface Coordinate { x: number; y: number; space?: CoordinateSpace; }
@@ -18,13 +19,13 @@ export type DetectedElementType = "furniture" | "sanitary" | "kitchen" | "outlet
  *  FAÇADES + COUPES + HSP », point 7). */
 export interface Level { id: string; name: string; index: number; elevationZ: number; height: number; heightStatus?: "known" | "preview-default"; slabThickness?: number; commercialName?: string; unit: PlanUnit; provenance?: Provenance; }
 export interface Room { id: string; name: string; type: string; estimatedArea?: number; position: Coordinate; dimensions?: Dimensions; polygon?: Coordinate[]; levelId?: string; ceilingHeight?: number; confidence: number; provenance?: Provenance; }
-export interface Wall { id: string; start: Coordinate; end: Coordinate; thickness?: number; estimatedThickness?: number; thicknessStatus: "known" | "unknown"; height: number; heightStatus?: "known" | "derived-from-level" | "preview-default"; baseElevationZ: number; levelId?: string; connectedWallIds?: string[]; confidence: number; provenance?: Provenance; }
+export interface Wall { canonical?: CanonicalMapping; id: string; start: Coordinate; end: Coordinate; thickness?: number; estimatedThickness?: number; thicknessStatus: "known" | "unknown"; height: number; heightStatus?: "known" | "derived-from-level" | "preview-default"; baseElevationZ: number; levelId?: string; connectedWallIds?: string[]; confidence: number; provenance?: Provenance; }
 /** La FICHE MENUISERIE d'une ouverture, quand le repérage du dossier a pu lui être rapproché
  *  (ticket « MENUISERIES + FAÇADES + COUPES + HSP », points 2 et 3). Elle porte ce qu'un plan ne
  *  peut pas dire — nature, hauteur, allège, matériau — et garde d'où elle vient : sans `method` ni
  *  `confidence`, une donnée lue et une donnée rapprochée au jugé seraient indiscernables. */
 export interface JoinerySpec { reference: string; kind: "porte" | "fenetre" | "baie"; material?: string; operation?: string; leaves?: number; lintel?: number; method: "reference-mark" | "width-unique"; confidence: number; documentId: string; page: number; warnings?: string[]; }
-export interface Opening { id: string; type: "opening" | "door" | "window"; hostWallId?: string; levelId?: string; position: Coordinate; positionStatus?: "known" | "derived-from-host-wall"; positionOnWall?: number; width?: number; estimatedWidth?: number; height?: number; heightStatus?: "known" | "preview-default"; depth?: number; elevationZ?: number; orientation?: number; roomId?: string; joinery?: JoinerySpec; confidence: number; provenance?: Provenance; }
+export interface Opening { canonical?: CanonicalMapping; hostBindings?: OpeningHostBinding[]; id: string; type: "opening" | "door" | "window"; hostWallId?: string; levelId?: string; position: Coordinate; positionStatus?: "known" | "derived-from-host-wall"; positionOnWall?: number; width?: number; estimatedWidth?: number; height?: number; heightStatus?: "known" | "preview-default"; depth?: number; elevationZ?: number; orientation?: number; roomId?: string; joinery?: JoinerySpec; confidence: number; provenance?: Provenance; }
 export interface Door extends Opening { type: "door"; swing?: "left" | "right" | "double" | "unknown"; }
 export interface Window extends Opening { type: "window"; sillHeight?: number; }
 /** UNE MARCHE RÉELLE, telle qu'elle est dessinée (ticket « ESCALIERS ARCHITECTURAUX RÉELS ») : son
@@ -262,5 +263,5 @@ export interface SitePlan {
   /** Ce qui a été VU mais pas retenu, et pourquoi. */
   refused: Array<{ label: string; reason: string }>;
 }
-export interface ProjectPlan { schemaVersion: "1.0"; facadeSpans?: FacadeSpan[]; site?: SitePlan; ceilingZones?: CeilingZone[]; dimensions?: Dimensions; coordinateSystem: CoordinateSystem; unit: PlanUnit; levels: Level[]; rooms: Room[]; walls: Wall[]; doors: Door[]; windows: Window[]; openings: Opening[]; stairs: Stair[]; detectedElements: DetectedElement[]; revisions?: Revision[]; confidence: number; provenance?: Provenance; source?: PlanSource; reliability?: PlanReliability; }
+export interface ProjectPlan { pdfEvidence?: PdfArchitectureEvidence; architecturalSources?: ArchitecturalSources; schemaVersion: "1.0"; facadeSpans?: FacadeSpan[]; site?: SitePlan; ceilingZones?: CeilingZone[]; dimensions?: Dimensions; coordinateSystem: CoordinateSystem; unit: PlanUnit; levels: Level[]; rooms: Room[]; walls: Wall[]; doors: Door[]; windows: Window[]; openings: Opening[]; stairs: Stair[]; detectedElements: DetectedElement[]; revisions?: Revision[]; confidence: number; provenance?: Provenance; source?: PlanSource; reliability?: PlanReliability; }
 export type PlanAnalysisStatus = "none" | "imported" | "analyzing" | "completed" | "failed";

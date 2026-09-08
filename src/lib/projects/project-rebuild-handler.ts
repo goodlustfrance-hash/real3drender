@@ -1,3 +1,4 @@
+import { canonicalizeArchitecture } from "../architecture/canonical-architecture.ts";
 // Reconstruction MULTI-ÉTAGES à partir du dossier (ticket « PATCH PRODUIT COMPLET », points 6 et 7).
 //
 // C'est ici que se joue la différence exigée par le point 28 : les documents ne sont pas analysés
@@ -514,7 +515,9 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           else if (read) siteRefusal = read.reason;
         }
       }
-      const finalPlan: ProjectPlan = site ? { ...plan, site } : plan;
+      const finalPlan = canonicalizeArchitecture(site ? { ...plan, site } : plan, sources.map((source, index) => ({
+        levelId: assembled.levels[index].id, offset: assembled.alignment[index].offset, plan: source.plan,
+      })));
       progress("saving", `${finalPlan.walls.length} murs, ${planOpeningCount(finalPlan)} ouvertures`);
       await deps.savePlan(id, user.userId, finalPlan);
 
@@ -569,8 +572,8 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         analyzed: sources.length,
         // Ce que le bâtiment CONTIENT réellement, compté sur le plan enregistré : c'est ce que le
         // suivi de reconstruction affiche à l'arrivée, plutôt qu'un « terminé » sans contenu.
-        walls: plan.walls.length,
-        openings: planOpeningCount(plan),
+        walls: finalPlan.walls.length,
+        openings: planOpeningCount(finalPlan),
         // Ce que les coupes/façades ont réellement changé, et ce qui reste à confirmer : jamais un
         // simple « analyse croisée effectuée » qui ne dirait pas ce qui a été appliqué.
         vertical: assembled.verticalSources,
