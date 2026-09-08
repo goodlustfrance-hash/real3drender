@@ -19,7 +19,7 @@ export const ARCHITECTURAL_CATEGORIES = {
   exterior_level: 'Niveaux extérieurs',
 } as const;
 export type ArchitecturalCategory = keyof typeof ARCHITECTURAL_CATEGORIES;
-export type CompletionState = 'reconstructed' | 'partially_reconstructed' | 'unresolved' | 'missing' | 'intentionally_not_modeled';
+export type CompletionState = 'user_resolved' | 'requires_user_resolution' | 'reconstructed' | 'partially_reconstructed' | 'unresolved' | 'missing' | 'intentionally_not_modeled';
 export interface ArchitecturalEvidence {
   id: string;
   category: ArchitecturalCategory;
@@ -70,7 +70,7 @@ export function buildArchitecturalCompleteness(plan: ProjectPlan, entries: Archi
     const water = !!element.waterFeature;
     return {id:element.id,category:categories[element.type] ?? 'attachment',label:element.label,
       source:{documentId:source?.documentId ?? 'unknown',page:source?.page ?? 0,text:source?.label},
-      state:water?'missing':element.status==='unresolved'?'unresolved':eligibility.eligible?'partially_reconstructed':'missing',
+      state:element.status==='requires_user_resolution'?'requires_user_resolution':water?'missing':element.status==='unresolved'?'unresolved':eligibility.eligible?'partially_reconstructed':'missing',
       reason:water?(waterFeatureEligibility(element)?'WaterFeature qualifié ; géométrie visible à confirmer par le Studio.':'Emprise ou altitude du bassin non qualifiée.'):element.status==='unresolved'?element.reason:eligibility.eligible?'Emprise rendable ; volume complet et visibilité restent à valider.':eligibility.reason,
       entityIds:[element.id],classification:'geometry',evidenceKind:'element'};
   });
@@ -107,7 +107,7 @@ export function buildArchitecturalCompleteness(plan: ProjectPlan, entries: Archi
     const reviewed = reviews.find(review => review.category === category && review.status === 'reviewed' && review.reason && review.sources?.length && review.sources.every(source => source.documentId && source.page > 0));
     return reviewed ?? { category, status: 'requires_review' };
   });
-  return { entries: reconciled, coverage, ready: coverage.every(review => review.status === 'reviewed') && reconciled.every(entry => entry.classification === 'presentation' || entry.state === 'reconstructed') };
+  return { entries: reconciled, coverage, ready: coverage.every(review => review.status === 'reviewed') && reconciled.every(entry => entry.classification === 'presentation' || (entry.state === 'reconstructed'||entry.state === 'user_resolved')) };
 }
 
 /** Rendering evidence must come from actual visible hits, not the count of source IDs.
@@ -116,5 +116,5 @@ export function reconcileSceneVisibility(report: ArchitecturalCompleteness, visi
   const visible = new Set(visibleEntityIds);
   const entries = report.entries.map(entry => entry.state === 'reconstructed' && entry.entityIds?.some(id => !visible.has(id))
     ? { ...entry, state:'partially_reconstructed' as const, reason:entry.reason+' Visibilité non prouvée dans les vues contrôlées.' } : entry);
-  return { ...report, entries, ready:report.ready && entries.every(entry => entry.classification === 'presentation' || entry.state === 'reconstructed') };
+  return { ...report, entries, ready:report.ready && entries.every(entry => entry.classification === 'presentation' || (entry.state === 'reconstructed'||entry.state === 'user_resolved')) };
 }

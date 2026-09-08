@@ -7,6 +7,7 @@ import { resolvedFacadeElements } from "@/lib/architecture/documented-presentati
 import { DocumentedFacadeElements } from "./DocumentedFacadeElements";
 import { ReconciledOpeningJoinery } from "./ReconciledOpeningJoinery";
 import { resolvedPlanElements } from '@/lib/architecture/resolved-plan-elements';
+import { ArchitecturalResolutionHighlight } from "./ArchitecturalResolutionHighlight";
 import { CanonicalElements } from "./CanonicalElements";
 import { DocumentedSurfaces } from "./DocumentedSurfaces";
 import { RoofMesh } from "@/components/3d/RoofMesh";
@@ -51,6 +52,7 @@ export function ProjectPlanScene({ plan, furniture, catalog, selection, activeLe
     {visible.map((view) => <LevelGroup key={view.level.id} view={view} unit={plan.unit} catalog={catalog} selection={selection} selectedWallId={selectedWallId} onSelect={onSelect} wallMaterials={edits.wallMaterials} roomMaterials={edits.roomMaterials} furnitureVariants={edits.furnitureVariants} showOpeningMarkers={showOpeningMarkers} materialOverrides={edits.materialOverrides} />)}
     <DocumentedFacadeElements elements={resolvedFacadeElements(plan).filter(e => !e.levelId || (isLevelVisible(e.levelId, activeLevelId) && isLevelShown(e.levelId, hidden)))} finishes={plan.surfaceFinishes ?? []} unit={plan.unit} />
     <ReconciledOpeningJoinery plan={openingPlan} visibleLevelIds={visible.map(v => v.level.id)} onSelect={onSelect} />
+    <ArchitecturalResolutionHighlight />
     <CanonicalElements elements={resolvedPlanElements(plan).filter(e => !e.levelId || (isLevelVisible(e.levelId, activeLevelId) && isLevelShown(e.levelId, hidden)))} />
     <DocumentedSurfaces surfaces={(plan.documentedSurfaces ?? []).filter(s => !s.levelId || (isLevelVisible(s.levelId, activeLevelId) && isLevelShown(s.levelId, hidden)))} unit={plan.unit} />
     {edits.roof && roofVisible && <RoofMesh roof={edits.roof} unit={plan.unit} isSelected={selection?.entityType === "roof"} onSelect={onSelect} />}

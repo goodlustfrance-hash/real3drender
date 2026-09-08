@@ -2,13 +2,14 @@ import type { Coordinate } from '../../types/index.ts';
 
 export const ELEMENT_TYPES = ['Project','Building','Level','Terrain','Wall','Slab','Floor','Ceiling','Roof','RoofTerrace','Parapet','Opening','Window','Door','SlidingDoor','BayWindow','FacadeSpan','Stair','ExteriorStair','Ramp','Railing','Terrace','Balcony','SwimmingPool','WaterFeature','Planter','VegetationZone','Tree','SiteBoundary','Gate','Path','Driveway','ParkingArea','SurfaceZone','SurfaceFinish','FurnitureElement'] as const;
 export type ElementType = typeof ELEMENT_TYPES[number];
-export type ElementStatus = 'documented'|'canonicalized'|'reconstructed'|'partially_reconstructed'|'unresolved'|'missing';
+export type ElementStatus = 'requires_user_resolution'|'user_resolved'|'documented'|'canonicalized'|'reconstructed'|'partially_reconstructed'|'unresolved'|'missing';
 export interface SourceReference { documentId:string; page:number; documentType:string; sha256?:string; label:string; scale?:number; orientation?:number; levelId?:string; confidence:number }
 export type MeasurementMethod = 'element-dimension'|'schedule'|'view-dimension'|'vector'|'graphic'|'estimate';
 export interface SourceMeasurement { property:string; value:number; unit:'m'; method:MeasurementMethod; source:SourceReference; uncertainty?:number }
 export interface EvidenceConflict { property:string; sourceA:SourceReference; valueA:number; sourceB:SourceReference; valueB:number; decision:'higher-priority'|'unresolved'; reason:string }
 export interface CanonicalElement {
  id:string; type:ElementType; label:string; levelId?:string; hostId?:string;
+ userResolution?:{actor:string;confirmedAt:string;hostId:string;elevation:number;hostSources:SourceReference[];hostPreviousElevation?:number;previousStatus:ElementStatus;previousDimensions:Record<string,number>;previousConflicts:EvidenceConflict[];previousResolution?:CanonicalElement["userResolution"]};
  geometry?:{ footprint:Coordinate[]; holes?:Coordinate[][] };
  dimensions:Record<string,number>; sourceRefs:SourceReference[]; sourceMeasurements:SourceMeasurement[];
  confidence:number; status:ElementStatus; evidenceConflict:EvidenceConflict[]; reason:string;

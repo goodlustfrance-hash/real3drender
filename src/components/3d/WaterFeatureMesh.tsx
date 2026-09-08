@@ -16,7 +16,7 @@ export function WaterFeatureMesh({element}:{element:CanonicalElement}) {
    const ray=new Raycaster();ray.setFromCamera(new Vector2(projected.x,projected.y),camera);const meshes:Mesh[]=[];scene.traverseVisible(o=>{if((o as Mesh).isMesh)meshes.push(o as Mesh);});
    let hit=ray.intersectObjects(meshes,false)[0]?.object;while(hit){if(hit===group.current){visible=true;break;}hit=hit.parent!;}
   }
-  const signature=String(visible);if(signature!==previous.current){previous.current=signature;window.dispatchEvent(new CustomEvent('r3d-waterfeature-visibility',{detail:{id:element.id,geometry:true,visible,depthStatus:built.depthStatus}}));}
+  const signature=String(visible);if(signature!==previous.current){previous.current=signature;window.dispatchEvent(new CustomEvent('r3d-waterfeature-visibility',{detail:{id:element.id,geometry:true,visible,depthStatus:built.depthStatus,userResolved:!!element.userResolution}}));}
  });
  useEffect(()=>()=>built?.parts.forEach(p=>p.geometry.dispose()),[built]);
  useEffect(()=>()=>{window.dispatchEvent(new CustomEvent('r3d-waterfeature-visibility',{detail:{id:element.id,geometry:false,visible:false}}));},[element.id]);

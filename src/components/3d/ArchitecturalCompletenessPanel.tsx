@@ -2,17 +2,17 @@
 import { useEffect, useState } from 'react';
 import { ARCHITECTURAL_CATEGORIES, type ArchitecturalCompleteness } from '@/lib/architecture/completeness';
 
-const labels = { missing: "Manquant dans la scène", reconstructed: 'Reconstruit', partially_reconstructed: 'Reconstruction incomplète', unresolved: 'Non résolu', intentionally_not_modeled: 'Non modélisé volontairement' };
+const labels = { user_resolved:"Résolu par l’utilisateur", requires_user_resolution:"Confirmation utilisateur requise", missing: "Manquant dans la scène", reconstructed: 'Reconstruit', partially_reconstructed: 'Reconstruction incomplète', unresolved: 'Non résolu', intentionally_not_modeled: 'Non modélisé volontairement' };
 export function ArchitecturalCompletenessPanel({ report }: { report?: ArchitecturalCompleteness | null }) {
-  const [observed,setObserved]=useState<Record<string,{geometry:boolean;visible:boolean;depthStatus?:string}>>({});
+  const [observed,setObserved]=useState<Record<string,{geometry:boolean;visible:boolean;depthStatus?:string;userResolved?:boolean}>>({});
   useEffect(()=>{const receive=(event:Event)=>{const detail=(event as CustomEvent).detail;if(detail?.id)setObserved(current=>({...current,[detail.id]:detail}));};window.addEventListener('r3d-waterfeature-visibility',receive);return()=>window.removeEventListener('r3d-waterfeature-visibility',receive);},[]);
   if (!report) return <p className="panel-hint">Complétude du dossier non contrôlée — la confiance des murs ne certifie pas les façades.</p>;
   report={...report,entries:report.entries.map(entry=>{
     const proof=observed[entry.id];if(!proof)return entry;
-    return {...entry,state:!proof.geometry?'missing':!proof.visible||proof.depthStatus!=='documented'?'partially_reconstructed':'reconstructed',reason:!proof.geometry?'Bassin absent du renderer.':!proof.visible?'Bassin construit ; visibilité non prouvée dans cette vue.':proof.depthStatus!=='documented'?'Bassin visible ; profondeur non documentée.':'Bassin et profondeur documentés, visibles dans cette vue.'};
+    return {...entry,state:!proof.geometry?'missing':!proof.visible?'partially_reconstructed':proof.userResolved?'user_resolved':proof.depthStatus!=='documented'?'partially_reconstructed':'reconstructed',reason:!proof.geometry?'Bassin absent du renderer.':!proof.visible?'Bassin construit ; visibilité non prouvée dans cette vue.':proof.depthStatus!=='documented'?(proof.userResolved?'Support et altitude confirmés par l’utilisateur ; bassin visible, profondeur non documentée.':'Bassin visible ; profondeur non documentée.'):'Bassin et profondeur documentés, visibles dans cette vue.'};
   })};
-  report.ready=report.ready&&report.entries.every(entry=>entry.classification==='presentation'||entry.state==='reconstructed');
-  const outstanding = report.entries.filter(entry => entry.state !== 'reconstructed');
+  report.ready=report.ready&&report.entries.every(entry=>entry.classification==='presentation'||(entry.state==='reconstructed'||entry.state==='user_resolved'));
+  const outstanding = report.entries.filter(entry => entry.state !== 'reconstructed'&&entry.state !== 'user_resolved');
   return <section data-section="architectural-completeness">
     <p className="side-label">{report.ready ? 'Complétude architecturale contrôlée' : 'Reconstruction architecturale incomplète'}</p>
     <p className="panel-hint">{report.entries.filter(entry => entry.state === "missing").length} élément(s) manquant(s). {outstanding.length} constat(s) ouvert(s). {report.coverage.filter(review => review.status === 'requires_review').length} catégories nécessitent encore une revue des dessins non légendés.</p>

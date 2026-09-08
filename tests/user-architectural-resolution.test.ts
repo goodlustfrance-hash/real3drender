@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { confirmArchitecturalResolution,resolutionCandidates } from '../src/lib/architecture/user-resolution.ts';
+import { canonicalWaterFeature } from '../src/lib/architecture/water-feature.ts';
+import { waterFeatureGeometry } from '../src/lib/3d/water-feature-geometry.ts';
+import type { ProjectPlan } from '../src/types/index.ts';
+const source={documentId:'roof-drawing',page:1,documentType:'roof-plan',label:'Basin',confidence:1};
+const footprint=[{x:1,y:1},{x:2,y:1},{x:2,y:2},{x:1,y:2}];
+const element=canonicalWaterFeature({id:'basin',label:'Spa',subtype:'spa',levelId:'roof',footprint,waterContour:footprint,sourceRefs:[source],sourceMeasurements:[]});
+const host={...element,id:'terrace',type:'RoofTerrace' as const,waterFeature:undefined,geometry:{footprint:[{x:0,y:0},{x:4,y:0},{x:4,y:4},{x:0,y:4}]},dimensions:{elevation:5,thickness:.2}};
+const plan={canonicalArchitecture:{version:1,elements:[element,host]},documentedSurfaces:[],unit:'m'} as unknown as ProjectPlan;
+const input={elementId:'basin',hostId:'terrace',elevation:5,confirmed:true,expectedElement:JSON.stringify(element)};
+test('candidate exposes documentary source and actual XY support',()=>{const c=resolutionCandidates(plan,element)[0];assert.equal(c.contains,true);assert.equal(c.host.sourceRefs[0].page,1);});
+test('confirmed resolution records actor, old measurements, timestamp and remains renderable without depth',()=>{const p=confirmArchitecturalResolution(plan,{...input,elevation:6},'authenticated-user','2026-09-09T00:00:00Z'),e=p.canonicalArchitecture!.elements[0];assert.equal(e.status,'user_resolved');assert.equal(p.canonicalArchitecture!.elements[1].dimensions.elevation,6);assert.equal(e.userResolution!.hostPreviousElevation,5);assert.equal(e.userResolution!.actor,'authenticated-user');assert.deepEqual(e.userResolution!.previousDimensions,{});const geometry=waterFeatureGeometry(e)!;assert.ok(geometry);assert.equal(geometry.depthStatus,'unresolved');geometry.parts.forEach(p=>p.geometry.dispose());assert.equal(element.dimensions.elevation,undefined);});
+test('stale and unconfirmed changes cannot overwrite an architectural decision',()=>{assert.throws(()=>confirmArchitecturalResolution(plan,{...input,confirmed:false},'user','now'));assert.throws(()=>confirmArchitecturalResolution(plan,{...input,expectedElement:'{}'},'user','now'));});
+test('a nearby but non-overlapping roof cannot silently become a supporting slab',()=>{const p={...plan,canonicalArchitecture:{version:1 as const,elements:[element,{...host,geometry:{footprint:host.geometry.footprint.map(p=>({x:p.x+10,y:p.y}))}}]}};assert.throws(()=>confirmArchitecturalResolution(p,input,'user','now'),/HOST_DOES_NOT_SUPPORT/);const resolved=confirmArchitecturalResolution(p,{...input,newHost:{x:0,y:0,width:4,length:4,thickness:.2}},'user','now');const added=resolved.canonicalArchitecture!.elements.at(-1)!;assert.equal(added.type,'Slab');assert.equal(added.sourceRefs[0].documentType,'user-confirmation');assert.equal(resolved.canonicalArchitecture!.elements[0].hostId,added.id);});
+test('changing altitude does not erase an unrelated dimensional conflict',()=>{const e={...element,evidenceConflict:[{property:'width',sourceA:source,sourceB:source,valueA:1,valueB:2,decision:'unresolved' as const,reason:'contradiction'}]},p={...plan,canonicalArchitecture:{version:1 as const,elements:[e,host]}};assert.throws(()=>confirmArchitecturalResolution(p,{...input,expectedElement:JSON.stringify(e)},'user','now'),/OTHER_CONFLICT/);});

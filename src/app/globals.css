@@ -2723,3 +2723,10 @@ html[data-intro="seen"] .brand-intro { display: none; }
 @media (max-width: 600px) {
   .professional-render-controls :is(input, select, textarea) { font-size: 16px; }
 }
+
+.architectural-resolution { min-width: 0; padding: 12px; }
+.architectural-resolution label { display: block; margin: 12px 0; font-size: 12px; line-height: 1.5; }
+.architectural-resolution select, .architectural-resolution input[type="number"] { display: block; width: 100%; min-width: 0; margin-top: 5px; padding: 8px; border: 1px solid #667078; border-radius: 6px; background: #252b32; color: #fff; font-size: 12px; }
+.architectural-resolution input[type="checkbox"] { margin-right: 8px; }
+.architectural-resolution button { width: 100%; padding: 10px; border-radius: 6px; background: #b99b87; color: #161a20; font-size: 12px; font-weight: 600; }
+.architectural-resolution button:disabled { opacity: .45; cursor: not-allowed; }

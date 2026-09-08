@@ -22,9 +22,9 @@ export function canonicalWaterFeature(input:{id:string;label:string;subtype:'swi
 export function waterFeatureEligibility(e:CanonicalElement) {
  const w=e.waterFeature;
  if(e.type!=='WaterFeature'&&e.type!=='SwimmingPool')return false;
- if(e.status==='unresolved')return false;
+ if((e.status==='unresolved'||e.status==='requires_user_resolution'))return false;
  if(!w||!e.sourceRefs.length||!e.sourceRefs.every(validSource)||!Number.isFinite(e.dimensions.elevation)||!validFootprint(e.geometry?.footprint)||!validFootprint(w.waterContour))return false;
- if(e.evidenceConflict.some(c=>c.decision==='unresolved'&&c.property!=='depth'))return false;
+ if(e.evidenceConflict.some(c=>c.decision==='unresolved'&&c.property!=='depth'&&!(c.property==='elevation'&&e.userResolution)))return false;
  if(w.rim&&(!validFootprint(w.rim.outer)||!w.rim.sourceRefs.length||!w.rim.sourceRefs.every(validSource)))return false;
  if(w.support&&(!validFootprint(w.support.footprint)||!w.support.sourceRefs.length||!w.support.sourceRefs.every(validSource)||!Number.isFinite(w.support.elevation)||!Number.isFinite(w.support.thickness)||w.support.thickness<=0||Math.abs(w.support.elevation-e.dimensions.elevation)>1e-6))return false;
  return true;

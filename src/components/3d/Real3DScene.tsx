@@ -16,6 +16,7 @@ import { SceneDropTarget, type SceneDropTargetHandle } from "@/components/3d/Sce
 import type { Coordinate, ProjectPlan } from "@/types";
 import type { AssetDefinition, CameraPreset, DesignVariant, ExteriorKind, ExteriorTransformOverride, FurnitureAssetRef, FurniturePlacement, FurnitureTransformOverride, LevelOverride, LevelVisibility, MaterialDefinition, OpeningTransformOverride, RoofDefinition, RoofKind, SceneEditOperation, SceneEdits, SceneSelection, SurfaceMaterialOverride, WallTransformOverride } from "@/lib/3d/types";
 import { ProjectPlanScene } from "@/components/3d/ProjectPlanScene";
+import { ArchitecturalResolutionPanel } from "./ArchitecturalResolutionPanel";
 import { EntityPropertiesPanel, type BoundaryEditingApi, type ExteriorEditingApi, type FurnitureEditingApi, type OpeningEditingApi, type RoofEditingApi, type WallEditingApi } from "@/components/3d/EntityPropertiesPanel";
 import { StructurePanel } from "@/components/3d/StructurePanel";
 import { TourPanel } from "@/components/3d/TourPanel";
@@ -94,7 +95,10 @@ const subscribeToUrl = () => () => {};
 const readSiteDebug = () => new URLSearchParams(window.location.search).has("site-debug");
 const readSiteDebugOnServer = () => false;
 
-export function Real3DScene({ plan, furniture = NO_FURNITURE, catalog: catalogProp = NO_CATALOG, initialEdits, onEditsChange, projectId, projectName, backHref, saveStatus, initialAction }: { plan?: ProjectPlan; furniture?: FurniturePlacement[]; catalog?: FurnitureAssetRef[]; initialEdits?: SceneEdits; onEditsChange?: (edits: SceneEdits) => void; projectId?: string; projectName?: string; backHref?: string; saveStatus?: "idle" | "saving" | "saved" | "failed"; initialAction?: SceneActionId | null }) {
+export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catalog: catalogProp = NO_CATALOG, initialEdits, onEditsChange, projectId, projectName, backHref, saveStatus, initialAction }: { plan?: ProjectPlan; furniture?: FurniturePlacement[]; catalog?: FurnitureAssetRef[]; initialEdits?: SceneEdits; onEditsChange?: (edits: SceneEdits) => void; projectId?: string; projectName?: string; backHref?: string; saveStatus?: "idle" | "saving" | "saved" | "failed"; initialAction?: SceneActionId | null }) {
+  const [resolvedPlan,setResolvedPlan]=useState<ProjectPlan>();
+  const plan=resolvedPlan??initialPlan;
+  useEffect(()=>setResolvedPlan(undefined),[projectId,initialPlan]);
   // Fusion (étape "PASSE PRODUCT CREDIBILITY / PRO", point 2) : le catalogue RENDU (celui que
   // consomme réellement furnitureRenderPlan, distinct du panneau de sélection — voir
   // AddFurniturePanel.tsx) fusionne le catalogue fourni par la page appelante (`catalogProp`, voir
@@ -962,6 +966,7 @@ export function Real3DScene({ plan, furniture = NO_FURNITURE, catalog: catalogPr
             tourHref: projectId ? `/projets/${projectId}/visite` : null,
           }} />}
           {activeAction === "sources" && <SourcesPanel projectId={projectId ?? null} onClose={() => setActiveAction(null)} />}
+          {activeAction === null && plan && projectId && <ArchitecturalResolutionPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}
           {activeAction === null && <EntityPropertiesPanel entity={resolved} onClear={clear} furnitureEditing={furnitureEditing} openingEditing={openingEditing} wallEditing={wallEditing} roofEditing={roofEditing} exteriorEditing={exteriorEditing} boundaryEditing={boundaryEditing} mode={mode} planSummary={resolved ? null : planSummary} />}
         </>}
       </div>
