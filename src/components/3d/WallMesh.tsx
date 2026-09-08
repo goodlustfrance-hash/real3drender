@@ -1,5 +1,7 @@
 "use client";
 import { memo, type MouseEvent as ReactMouseEvent } from "react";
+import { JoineryMesh } from "./JoineryMesh";
+import { joineryRepresentation } from "@/lib/3d/joinery-representation";
 import { Html } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
 import { planToWorldCoordinate, toMeters } from "@/lib/3d/coordinates";
@@ -35,11 +37,13 @@ function WallMeshComponent({ wall, openings, unit, selection, onSelect, material
     {fillers.map((filler) => { const position = planToWorldCoordinate(filler.position, unit, base + filler.elevationZ + filler.height / 2); return <mesh key={filler.id} name={filler.id} position={[position.x, position.y, position.z]} rotation={[0, -angle, 0]} material={wallMaterial} onClick={pickWall} userData={{ entityId: filler.id, sourceWallId: wall.id, sourceOpeningId: filler.sourceOpeningId, entityType: filler.kind === "sill" ? "wall-sill" : "wall-lintel", levelId: wall.levelId }}><boxGeometry args={[filler.width, filler.height, dimensions.thickness]} /></mesh>; })}
     {segmented.validOpenings.filter(opening => openings.find(o => o.id === opening.id)?.hostWallId === wall.id).map((opening) => {
       const position = planToWorldCoordinate(opening.position, unit, base + opening.elevationZ + opening.height / 2);
+      const source = openings.find(o => o.id === opening.id)!;
+      const joinery = joineryRepresentation(source, opening.width, opening.height);
       const isSelected = selectedOpeningId === opening.id;
       const select = () => onSelect({ entityId: opening.id, entityType: opening.type, levelId: wall.levelId });
       const selectFromMarker = (event: ReactMouseEvent<HTMLButtonElement>) => { event.stopPropagation(); event.nativeEvent.stopPropagation(); select(); };
       return <group key={opening.id} name={opening.id} position={[position.x, position.y, position.z]} rotation={[0, -angle, 0]} userData={{ entityId: opening.id, entityType: opening.type, hostWallId: opening.sourceWallId, levelId: wall.levelId }}>
-        <mesh name={`${opening.id}:pane`} material={sceneMaterial(openingMaterialKind(opening.type, isSelected))} onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); select(); }} userData={{ entityId: opening.id, entityType: opening.type, hostWallId: opening.sourceWallId, levelId: wall.levelId }}><boxGeometry args={[opening.width, opening.height, dimensions.thickness * 0.34]} /></mesh>
+        {joinery ? <JoineryMesh model={joinery} selected={isSelected} onSelect={select} /> : <mesh name={`${opening.id}:pane`} material={sceneMaterial(openingMaterialKind(opening.type, isSelected))} onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); select(); }} userData={{ entityId: opening.id, entityType: opening.type, hostWallId: opening.sourceWallId, levelId: wall.levelId }}><boxGeometry args={[opening.width, opening.height, dimensions.thickness * 0.34]} /></mesh>}
         {(showOpeningMarkers || isSelected) && <Html center><button type="button" className={`opening-marker opening-${opening.type}${isSelected ? " is-selected" : ""}`} onClick={selectFromMarker} aria-pressed={isSelected} aria-label={`${opening.type === "door" ? "Porte" : "Fenêtre"} ${opening.id}`}>{opening.type === "door" ? "Porte" : "Fenêtre"}</button></Html>}
       </group>;
     })}

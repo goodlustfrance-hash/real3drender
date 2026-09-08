@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import type { ProjectPlan } from "@/types";
 import type { FurnitureAssetRef, FurniturePlacement, LevelVisibility, SceneEdits, SceneSelection } from "@/lib/3d/types";
 import { LevelGroup } from "@/components/3d/LevelGroup";
+import { DocumentedSurfaces } from "./DocumentedSurfaces";
 import { RoofMesh } from "@/components/3d/RoofMesh";
 import { ExteriorMesh } from "@/components/3d/ExteriorMesh";
 import { SiteGroup } from "@/components/3d/SiteGroup";
@@ -42,6 +43,7 @@ export function ProjectPlanScene({ plan, furniture, catalog, selection, activeLe
   const season = useMemo(() => (edits.seasonId ? findSeasonPreset(edits.seasonId) ?? null : null), [edits.seasonId]);
   return <group name="project-plan" userData={{ schemaVersion: plan.schemaVersion }}>
     {visible.map((view) => <LevelGroup key={view.level.id} view={view} unit={plan.unit} catalog={catalog} selection={selection} selectedWallId={selectedWallId} onSelect={onSelect} wallMaterials={edits.wallMaterials} roomMaterials={edits.roomMaterials} furnitureVariants={edits.furnitureVariants} showOpeningMarkers={showOpeningMarkers} materialOverrides={edits.materialOverrides} />)}
+    <DocumentedSurfaces surfaces={(plan.documentedSurfaces ?? []).filter(s => !s.levelId || (isLevelVisible(s.levelId, activeLevelId) && isLevelShown(s.levelId, hidden)))} unit={plan.unit} />
     {edits.roof && roofVisible && <RoofMesh roof={edits.roof} unit={plan.unit} isSelected={selection?.entityType === "roof"} onSelect={onSelect} />}
     {/* L'aménagement extérieur LU SUR LE PLAN DE MASSE (ticket « PLAN DE MASSE / AMÉNAGEMENT ») :
         au sol, hors des niveaux, visible depuis n'importe quel étage — comme le jardin l'est

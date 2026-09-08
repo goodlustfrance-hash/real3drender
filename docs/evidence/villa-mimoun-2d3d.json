@@ -1,0 +1,2105 @@
+{
+  "projectId": "df4cf40c-5d1a-49fb-81b2-f545bd06fd7c",
+  "parentPlanSha256": "4d518a2c31ca1b490729f494ab9b2362d74d0f005be9de85023ceb51d2e138ee",
+  "sources": [
+    {
+      "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+      "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e"
+    },
+    {
+      "documentId": "b065a1a156674b449f3524b57d00bae2",
+      "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa"
+    }
+  ],
+  "documentedSurfaces": [
+    {
+      "id": "documented-roof-main",
+      "kind": "roof-slab",
+      "label": "Toiture centrale — dalle +8.10 documentaire",
+      "polygon": [
+        {
+          "x": 20.907,
+          "y": 12.64
+        },
+        {
+          "x": 31.955,
+          "y": 12.64
+        },
+        {
+          "x": 31.955,
+          "y": 9.842
+        },
+        {
+          "x": 37.864,
+          "y": 9.842
+        },
+        {
+          "x": 37.864,
+          "y": 23.731
+        },
+        {
+          "x": 38.228,
+          "y": 23.731
+        },
+        {
+          "x": 38.228,
+          "y": 24.67
+        },
+        {
+          "x": 20.907,
+          "y": 24.67
+        }
+      ],
+      "elevationZ": 7.9,
+      "thickness": 0.25,
+      "levelId": "level-1",
+      "presentationMaterialId": "paint-warm-white",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 5,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-pdf-vector-polygon",
+        "registration": {
+          "metresPerPoint": 0.0352752880921895,
+          "offsetX": 5.159768245838667,
+          "offsetY": 2.617668373879642
+        },
+        "notes": [
+          "Plan Terrasse p.5 : contours noirs 0.24 pt, cote totale 33.06 m. Repère commun à RDC/masse : bord escalier X=9.905 et alignement nord ailes Y=10.041, sans déplacer les murs.",
+          "Façades p.1/2/4 : dalle +8.10, acrotère +8.50, épaisseur dalle 0.25 ; RDC +0.20. Z Studio = cote absolue -0.20. Coupe A-A dessine localement 0.20 : divergence conservée, 0.25 retenu comme dans les niveaux validés.",
+          "Les zones Vide sur Terrasse restent hors de la dalle haute. Aucun accès, trémie, escalier, pergola ou jacuzzi supplémentaire inféré."
+        ],
+        "sourcePolygon": [
+          {
+            "x": 446.4,
+            "y": 284.12
+          },
+          {
+            "x": 759.6,
+            "y": 284.12
+          },
+          {
+            "x": 759.6,
+            "y": 204.8
+          },
+          {
+            "x": 927.12,
+            "y": 204.8
+          },
+          {
+            "x": 927.12,
+            "y": 598.52
+          },
+          {
+            "x": 937.44,
+            "y": 598.52
+          },
+          {
+            "x": 937.44,
+            "y": 625.16
+          },
+          {
+            "x": 446.4,
+            "y": 625.16
+          }
+        ]
+      }
+    },
+    {
+      "id": "documented-roof-parapet",
+      "kind": "parapet",
+      "label": "Acrotère toiture centrale — hauteur 0.40",
+      "polygon": [
+        {
+          "x": 20.907,
+          "y": 12.64
+        },
+        {
+          "x": 31.955,
+          "y": 12.64
+        },
+        {
+          "x": 31.955,
+          "y": 9.842
+        },
+        {
+          "x": 37.864,
+          "y": 9.842
+        },
+        {
+          "x": 37.864,
+          "y": 23.731
+        },
+        {
+          "x": 38.228,
+          "y": 23.731
+        },
+        {
+          "x": 38.228,
+          "y": 24.67
+        },
+        {
+          "x": 20.907,
+          "y": 24.67
+        }
+      ],
+      "holes": [
+        [
+          {
+            "x": 21.135,
+            "y": 12.873
+          },
+          {
+            "x": 32.183,
+            "y": 12.873
+          },
+          {
+            "x": 32.183,
+            "y": 10.071
+          },
+          {
+            "x": 37.636,
+            "y": 10.071
+          },
+          {
+            "x": 37.636,
+            "y": 24.438
+          },
+          {
+            "x": 21.135,
+            "y": 24.438
+          }
+        ]
+      ],
+      "elevationZ": 8.3,
+      "thickness": 0.4,
+      "levelId": "level-1",
+      "presentationMaterialId": "paint-warm-white",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 5,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-pdf-vector-polygon",
+        "registration": {
+          "metresPerPoint": 0.0352752880921895,
+          "offsetX": 5.159768245838667,
+          "offsetY": 2.617668373879642
+        },
+        "notes": [
+          "Plan Terrasse p.5 : contours noirs 0.24 pt, cote totale 33.06 m. Repère commun à RDC/masse : bord escalier X=9.905 et alignement nord ailes Y=10.041, sans déplacer les murs.",
+          "Façades p.1/2/4 : dalle +8.10, acrotère +8.50, épaisseur dalle 0.25 ; RDC +0.20. Z Studio = cote absolue -0.20. Coupe A-A dessine localement 0.20 : divergence conservée, 0.25 retenu comme dans les niveaux validés.",
+          "Les zones Vide sur Terrasse restent hors de la dalle haute. Aucun accès, trémie, escalier, pergola ou jacuzzi supplémentaire inféré."
+        ],
+        "sourcePolygon": [
+          {
+            "x": 446.4,
+            "y": 284.12
+          },
+          {
+            "x": 759.6,
+            "y": 284.12
+          },
+          {
+            "x": 759.6,
+            "y": 204.8
+          },
+          {
+            "x": 927.12,
+            "y": 204.8
+          },
+          {
+            "x": 927.12,
+            "y": 598.52
+          },
+          {
+            "x": 937.44,
+            "y": 598.52
+          },
+          {
+            "x": 937.44,
+            "y": 625.16
+          },
+          {
+            "x": 446.4,
+            "y": 625.16
+          }
+        ]
+      }
+    },
+    {
+      "id": "documented-terrace-west",
+      "kind": "roof-terrace",
+      "label": "Terrasse ouest — plan étage / vide sur terrasse",
+      "polygon": [
+        {
+          "x": 11.306,
+          "y": 13.241
+        },
+        {
+          "x": 14.654,
+          "y": 13.241
+        },
+        {
+          "x": 14.654,
+          "y": 10.041
+        },
+        {
+          "x": 21.935,
+          "y": 10.041
+        },
+        {
+          "x": 21.935,
+          "y": 12.64
+        },
+        {
+          "x": 20.907,
+          "y": 12.64
+        },
+        {
+          "x": 20.907,
+          "y": 23.604
+        },
+        {
+          "x": 16.72,
+          "y": 23.604
+        },
+        {
+          "x": 16.72,
+          "y": 24.454
+        },
+        {
+          "x": 11.306,
+          "y": 24.454
+        }
+      ],
+      "elevationZ": 4.45,
+      "thickness": 0.25,
+      "levelId": "level-1",
+      "presentationMaterialId": "paint-warm-white",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 5,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-pdf-vector-polygon",
+        "registration": {
+          "metresPerPoint": 0.0352752880921895,
+          "offsetX": 5.159768245838667,
+          "offsetY": 2.617668373879642
+        },
+        "notes": [
+          "Plan Terrasse p.5 : contours noirs 0.24 pt, cote totale 33.06 m. Repère commun à RDC/masse : bord escalier X=9.905 et alignement nord ailes Y=10.041, sans déplacer les murs.",
+          "Façades p.1/2/4 : dalle +8.10, acrotère +8.50, épaisseur dalle 0.25 ; RDC +0.20. Z Studio = cote absolue -0.20. Coupe A-A dessine localement 0.20 : divergence conservée, 0.25 retenu comme dans les niveaux validés.",
+          "Les zones Vide sur Terrasse restent hors de la dalle haute. Aucun accès, trémie, escalier, pergola ou jacuzzi supplémentaire inféré."
+        ],
+        "sourcePolygon": [
+          {
+            "x": 174.24,
+            "y": 301.16
+          },
+          {
+            "x": 269.16,
+            "y": 301.16
+          },
+          {
+            "x": 269.16,
+            "y": 210.44
+          },
+          {
+            "x": 475.56,
+            "y": 210.44
+          },
+          {
+            "x": 475.56,
+            "y": 284.12
+          },
+          {
+            "x": 446.4,
+            "y": 284.12
+          },
+          {
+            "x": 446.4,
+            "y": 594.92
+          },
+          {
+            "x": 327.72,
+            "y": 594.92
+          },
+          {
+            "x": 327.72,
+            "y": 619.04
+          },
+          {
+            "x": 174.24,
+            "y": 619.04
+          }
+        ]
+      }
+    },
+    {
+      "id": "documented-terrace-north",
+      "kind": "roof-terrace",
+      "label": "Terrasse nord — vide laissé ouvert au niveau toiture",
+      "polygon": [
+        {
+          "x": 26.105,
+          "y": 10.041
+        },
+        {
+          "x": 31.955,
+          "y": 10.041
+        },
+        {
+          "x": 31.955,
+          "y": 12.64
+        },
+        {
+          "x": 26.105,
+          "y": 12.64
+        }
+      ],
+      "elevationZ": 4.45,
+      "thickness": 0.25,
+      "levelId": "level-1",
+      "presentationMaterialId": "paint-warm-white",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 5,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-pdf-vector-polygon",
+        "registration": {
+          "metresPerPoint": 0.0352752880921895,
+          "offsetX": 5.159768245838667,
+          "offsetY": 2.617668373879642
+        },
+        "notes": [
+          "Plan Terrasse p.5 : contours noirs 0.24 pt, cote totale 33.06 m. Repère commun à RDC/masse : bord escalier X=9.905 et alignement nord ailes Y=10.041, sans déplacer les murs.",
+          "Façades p.1/2/4 : dalle +8.10, acrotère +8.50, épaisseur dalle 0.25 ; RDC +0.20. Z Studio = cote absolue -0.20. Coupe A-A dessine localement 0.20 : divergence conservée, 0.25 retenu comme dans les niveaux validés.",
+          "Les zones Vide sur Terrasse restent hors de la dalle haute. Aucun accès, trémie, escalier, pergola ou jacuzzi supplémentaire inféré."
+        ],
+        "sourcePolygon": [
+          {
+            "x": 593.76,
+            "y": 210.44
+          },
+          {
+            "x": 759.6,
+            "y": 210.44
+          },
+          {
+            "x": 759.6,
+            "y": 284.12
+          },
+          {
+            "x": 593.76,
+            "y": 284.12
+          }
+        ]
+      }
+    },
+    {
+      "id": "documented-terrace-east",
+      "kind": "roof-terrace",
+      "label": "Terrasse est — partie sous les marches dessinées",
+      "polygon": [
+        {
+          "x": 37.864,
+          "y": 19.206
+        },
+        {
+          "x": 42.584,
+          "y": 19.206
+        },
+        {
+          "x": 42.584,
+          "y": 24.09
+        },
+        {
+          "x": 38.228,
+          "y": 24.09
+        },
+        {
+          "x": 38.228,
+          "y": 23.731
+        },
+        {
+          "x": 37.864,
+          "y": 23.731
+        }
+      ],
+      "elevationZ": 4.45,
+      "thickness": 0.25,
+      "levelId": "level-1",
+      "presentationMaterialId": "paint-warm-white",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 5,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-pdf-vector-polygon",
+        "registration": {
+          "metresPerPoint": 0.0352752880921895,
+          "offsetX": 5.159768245838667,
+          "offsetY": 2.617668373879642
+        },
+        "notes": [
+          "Plan Terrasse p.5 : contours noirs 0.24 pt, cote totale 33.06 m. Repère commun à RDC/masse : bord escalier X=9.905 et alignement nord ailes Y=10.041, sans déplacer les murs.",
+          "Façades p.1/2/4 : dalle +8.10, acrotère +8.50, épaisseur dalle 0.25 ; RDC +0.20. Z Studio = cote absolue -0.20. Coupe A-A dessine localement 0.20 : divergence conservée, 0.25 retenu comme dans les niveaux validés.",
+          "Les zones Vide sur Terrasse restent hors de la dalle haute. Aucun accès, trémie, escalier, pergola ou jacuzzi supplémentaire inféré."
+        ],
+        "sourcePolygon": [
+          {
+            "x": 927.12,
+            "y": 470.24
+          },
+          {
+            "x": 1060.92,
+            "y": 470.24
+          },
+          {
+            "x": 1060.92,
+            "y": 608.72
+          },
+          {
+            "x": 937.44,
+            "y": 608.72
+          },
+          {
+            "x": 937.44,
+            "y": 598.52
+          },
+          {
+            "x": 927.12,
+            "y": 598.52
+          }
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-0",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 4.657
+        },
+        {
+          "x": 49.654,
+          "y": 4.657
+        },
+        {
+          "x": 49.654,
+          "y": 9.78
+        },
+        {
+          "x": -0.344,
+          "y": 9.78
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-1",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 9.78
+        },
+        {
+          "x": 32.027,
+          "y": 9.78
+        },
+        {
+          "x": 32.027,
+          "y": 10.041
+        },
+        {
+          "x": -0.344,
+          "y": 10.041
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-2",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 33.077,
+          "y": 9.78
+        },
+        {
+          "x": 49.654,
+          "y": 9.78
+        },
+        {
+          "x": 49.654,
+          "y": 10.041
+        },
+        {
+          "x": 33.077,
+          "y": 10.041
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-3",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 10.041
+        },
+        {
+          "x": 9.905,
+          "y": 10.041
+        },
+        {
+          "x": 9.905,
+          "y": 10.48
+        },
+        {
+          "x": -0.344,
+          "y": 10.48
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-4",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 42.966,
+          "y": 10.041
+        },
+        {
+          "x": 49.654,
+          "y": 10.041
+        },
+        {
+          "x": 49.654,
+          "y": 10.48
+        },
+        {
+          "x": 42.966,
+          "y": 10.48
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-5",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 10.48
+        },
+        {
+          "x": 9.905,
+          "y": 10.48
+        },
+        {
+          "x": 9.905,
+          "y": 11.129
+        },
+        {
+          "x": -0.344,
+          "y": 11.129
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-6",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 42.966,
+          "y": 10.48
+        },
+        {
+          "x": 49.654,
+          "y": 10.48
+        },
+        {
+          "x": 49.654,
+          "y": 11.129
+        },
+        {
+          "x": 42.966,
+          "y": 11.129
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-7",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 11.129
+        },
+        {
+          "x": 9.905,
+          "y": 11.129
+        },
+        {
+          "x": 9.905,
+          "y": 11.88
+        },
+        {
+          "x": -0.344,
+          "y": 11.88
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-8",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 49.453,
+          "y": 11.129
+        },
+        {
+          "x": 49.654,
+          "y": 11.129
+        },
+        {
+          "x": 49.654,
+          "y": 11.88
+        },
+        {
+          "x": 49.453,
+          "y": 11.88
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-9",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 11.88
+        },
+        {
+          "x": 9.905,
+          "y": 11.88
+        },
+        {
+          "x": 9.905,
+          "y": 12.93
+        },
+        {
+          "x": -0.344,
+          "y": 12.93
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-10",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 49.453,
+          "y": 11.88
+        },
+        {
+          "x": 49.654,
+          "y": 11.88
+        },
+        {
+          "x": 49.654,
+          "y": 12.93
+        },
+        {
+          "x": 49.453,
+          "y": 12.93
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-11",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 12.93
+        },
+        {
+          "x": 9.905,
+          "y": 12.93
+        },
+        {
+          "x": 9.905,
+          "y": 20.973
+        },
+        {
+          "x": -0.344,
+          "y": 20.973
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-12",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 49.453,
+          "y": 12.93
+        },
+        {
+          "x": 49.654,
+          "y": 12.93
+        },
+        {
+          "x": 49.654,
+          "y": 20.973
+        },
+        {
+          "x": 49.453,
+          "y": 20.973
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-13",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 20.973
+        },
+        {
+          "x": 9.905,
+          "y": 20.973
+        },
+        {
+          "x": 9.905,
+          "y": 23.53
+        },
+        {
+          "x": -0.344,
+          "y": 23.53
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-14",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 49.453,
+          "y": 20.973
+        },
+        {
+          "x": 49.654,
+          "y": 20.973
+        },
+        {
+          "x": 49.654,
+          "y": 23.53
+        },
+        {
+          "x": 49.453,
+          "y": 23.53
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-15",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 23.53
+        },
+        {
+          "x": 9.905,
+          "y": 23.53
+        },
+        {
+          "x": 9.905,
+          "y": 24.244
+        },
+        {
+          "x": -0.344,
+          "y": 24.244
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-16",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 49.453,
+          "y": 23.53
+        },
+        {
+          "x": 49.654,
+          "y": 23.53
+        },
+        {
+          "x": 49.654,
+          "y": 24.244
+        },
+        {
+          "x": 49.453,
+          "y": 24.244
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-17",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 24.244
+        },
+        {
+          "x": 9.905,
+          "y": 24.244
+        },
+        {
+          "x": 9.905,
+          "y": 24.626
+        },
+        {
+          "x": -0.344,
+          "y": 24.626
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-18",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 49.453,
+          "y": 24.244
+        },
+        {
+          "x": 49.654,
+          "y": 24.244
+        },
+        {
+          "x": 49.654,
+          "y": 24.626
+        },
+        {
+          "x": 49.453,
+          "y": 24.626
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-19",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 24.626
+        },
+        {
+          "x": 9.905,
+          "y": 24.626
+        },
+        {
+          "x": 9.905,
+          "y": 24.666
+        },
+        {
+          "x": -0.344,
+          "y": 24.666
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-20",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 42.966,
+          "y": 24.626
+        },
+        {
+          "x": 49.654,
+          "y": 24.626
+        },
+        {
+          "x": 49.654,
+          "y": 24.666
+        },
+        {
+          "x": 42.966,
+          "y": 24.666
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-21",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 24.666
+        },
+        {
+          "x": 9.905,
+          "y": 24.666
+        },
+        {
+          "x": 9.905,
+          "y": 26.637
+        },
+        {
+          "x": -0.344,
+          "y": 26.637
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-22",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 32.323,
+          "y": 24.666
+        },
+        {
+          "x": 32.965,
+          "y": 24.666
+        },
+        {
+          "x": 32.965,
+          "y": 26.637
+        },
+        {
+          "x": 32.323,
+          "y": 26.637
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-23",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 42.966,
+          "y": 24.666
+        },
+        {
+          "x": 49.654,
+          "y": 24.666
+        },
+        {
+          "x": 49.654,
+          "y": 26.637
+        },
+        {
+          "x": 42.966,
+          "y": 26.637
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-24",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 26.637
+        },
+        {
+          "x": 9.905,
+          "y": 26.637
+        },
+        {
+          "x": 9.905,
+          "y": 28.33
+        },
+        {
+          "x": -0.344,
+          "y": 28.33
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-25",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 32.323,
+          "y": 26.637
+        },
+        {
+          "x": 32.965,
+          "y": 26.637
+        },
+        {
+          "x": 32.965,
+          "y": 28.33
+        },
+        {
+          "x": 32.323,
+          "y": 28.33
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-26",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 37.933,
+          "y": 26.637
+        },
+        {
+          "x": 49.654,
+          "y": 26.637
+        },
+        {
+          "x": 49.654,
+          "y": 28.33
+        },
+        {
+          "x": 37.933,
+          "y": 28.33
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-27",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 28.33
+        },
+        {
+          "x": 9.905,
+          "y": 28.33
+        },
+        {
+          "x": 9.905,
+          "y": 29.266
+        },
+        {
+          "x": -0.344,
+          "y": 29.266
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-28",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 32.377,
+          "y": 28.33
+        },
+        {
+          "x": 32.965,
+          "y": 28.33
+        },
+        {
+          "x": 32.965,
+          "y": 29.266
+        },
+        {
+          "x": 32.377,
+          "y": 29.266
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-29",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 37.933,
+          "y": 28.33
+        },
+        {
+          "x": 49.654,
+          "y": 28.33
+        },
+        {
+          "x": 49.654,
+          "y": 29.266
+        },
+        {
+          "x": 37.933,
+          "y": 29.266
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-30",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 29.266
+        },
+        {
+          "x": 26.077,
+          "y": 29.266
+        },
+        {
+          "x": 26.077,
+          "y": 30.262
+        },
+        {
+          "x": -0.344,
+          "y": 30.262
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-31",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 28.527,
+          "y": 29.266
+        },
+        {
+          "x": 29.927,
+          "y": 29.266
+        },
+        {
+          "x": 29.927,
+          "y": 30.262
+        },
+        {
+          "x": 28.527,
+          "y": 30.262
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-32",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 32.377,
+          "y": 29.266
+        },
+        {
+          "x": 32.965,
+          "y": 29.266
+        },
+        {
+          "x": 32.965,
+          "y": 30.262
+        },
+        {
+          "x": 32.377,
+          "y": 30.262
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-33",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 37.933,
+          "y": 29.266
+        },
+        {
+          "x": 49.654,
+          "y": 29.266
+        },
+        {
+          "x": 49.654,
+          "y": 30.262
+        },
+        {
+          "x": 37.933,
+          "y": 30.262
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-34",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 30.262
+        },
+        {
+          "x": 26.077,
+          "y": 30.262
+        },
+        {
+          "x": 26.077,
+          "y": 32.53
+        },
+        {
+          "x": -0.344,
+          "y": 32.53
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-35",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 37.933,
+          "y": 30.262
+        },
+        {
+          "x": 49.654,
+          "y": 30.262
+        },
+        {
+          "x": 49.654,
+          "y": 32.53
+        },
+        {
+          "x": 37.933,
+          "y": 32.53
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-36",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 32.53
+        },
+        {
+          "x": 26.285,
+          "y": 32.53
+        },
+        {
+          "x": 26.285,
+          "y": 35.359
+        },
+        {
+          "x": -0.344,
+          "y": 35.359
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-37",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 37.933,
+          "y": 32.53
+        },
+        {
+          "x": 49.654,
+          "y": 32.53
+        },
+        {
+          "x": 49.654,
+          "y": 35.359
+        },
+        {
+          "x": 37.933,
+          "y": 35.359
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-38",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 35.359
+        },
+        {
+          "x": 26.285,
+          "y": 35.359
+        },
+        {
+          "x": 26.285,
+          "y": 37.376
+        },
+        {
+          "x": -0.344,
+          "y": 37.376
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-39",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 34.888,
+          "y": 35.359
+        },
+        {
+          "x": 49.654,
+          "y": 35.359
+        },
+        {
+          "x": 49.654,
+          "y": 37.376
+        },
+        {
+          "x": 34.888,
+          "y": 37.376
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-40",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 37.376
+        },
+        {
+          "x": 49.654,
+          "y": 37.376
+        },
+        {
+          "x": 49.654,
+          "y": 40.58
+        },
+        {
+          "x": -0.344,
+          "y": 40.58
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-41",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 40.58
+        },
+        {
+          "x": 0.527,
+          "y": 40.58
+        },
+        {
+          "x": 0.527,
+          "y": 48.98
+        },
+        {
+          "x": -0.344,
+          "y": 48.98
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-42",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": 9.277,
+          "y": 40.58
+        },
+        {
+          "x": 49.654,
+          "y": 40.58
+        },
+        {
+          "x": 49.654,
+          "y": 48.98
+        },
+        {
+          "x": 9.277,
+          "y": 48.98
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    },
+    {
+      "id": "documented-vegetated-43",
+      "kind": "vegetated-zone",
+      "label": "Zone végétalisée — trame verte du plan de masse",
+      "polygon": [
+        {
+          "x": -0.344,
+          "y": 48.98
+        },
+        {
+          "x": 49.654,
+          "y": 48.98
+        },
+        {
+          "x": 49.654,
+          "y": 49.452
+        },
+        {
+          "x": -0.344,
+          "y": 49.452
+        }
+      ],
+      "elevationZ": -0.198,
+      "thickness": 0.006,
+      "presentationMaterialId": "outdoor-grass-natural",
+      "evidence": {
+        "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+        "page": 6,
+        "sourceSha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+        "method": "reviewed-green-stipple-with-conservative-surface-exclusions",
+        "notes": [
+          "Zone végétalisée documentée par la trame verte ; gazon non prouvé. Matériau gazon uniquement pour présentation.",
+          "Parcelle, plateforme bâtie, piscine, surfaces et massifs existants inchangés et exclus. Limite conservatrice rectangulaire de la plateforme conservée.",
+          "Décalage visuel de 2 mm évitant les faces coplanaires ; aucune altitude documentaire nouvelle."
+        ]
+      }
+    }
+  ]
+}
