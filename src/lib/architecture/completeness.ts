@@ -4,6 +4,7 @@ import { buildSceneModel } from '../3d/scene-model.ts';
 import { segmentWallWithOpenings } from '../3d/geometry.ts';
 import { validFacadeElement, validReferences } from './documented-presentation.ts';
 import { canonicalSurfaceEligibility } from './canonical-elements.ts';
+import { waterFeatureEligibility } from './water-feature.ts';
 
 /** A keyword is evidence of a mention, never evidence of a reconstructed object. */
 export const ARCHITECTURAL_CATEGORIES = {
@@ -65,10 +66,11 @@ export function buildArchitecturalCompleteness(plan: ProjectPlan, entries: Archi
     const source = element.sourceRefs[0];
     const categories: Record<string, ArchitecturalCategory> = { WaterFeature:'water_feature', SwimmingPool:'pool', VegetationZone:'vegetated', Planter:'planting', Roof:'roof', RoofTerrace:'roof', Slab:'roof', Parapet:'parapet', Railing:'guardrail', ExteriorStair:'exterior_stair', Stair:'interior_stair', Window:'window', Door:'door', Opening:'opening', SlidingDoor:'window', Wall:'wall', SurfaceFinish:'attachment' };
     const eligibility = canonicalSurfaceEligibility(element);
+    const water = !!element.waterFeature;
     return {id:element.id,category:categories[element.type] ?? 'attachment',label:element.label,
       source:{documentId:source?.documentId ?? 'unknown',page:source?.page ?? 0,text:source?.label},
-      state:element.status==='unresolved'?'unresolved':eligibility.eligible?'partially_reconstructed':'missing',
-      reason:element.status==='unresolved'?element.reason:eligibility.eligible?'Emprise rendable ; volume complet et visibilité restent à valider.':eligibility.reason,
+      state:water?'missing':element.status==='unresolved'?'unresolved':eligibility.eligible?'partially_reconstructed':'missing',
+      reason:water?(waterFeatureEligibility(element)?'WaterFeature qualifié ; géométrie visible à confirmer par le Studio.':'Emprise ou altitude du bassin non qualifiée.'):element.status==='unresolved'?element.reason:eligibility.eligible?'Emprise rendable ; volume complet et visibilité restent à valider.':eligibility.reason,
       entityIds:[element.id],classification:'geometry',evidenceKind:'element'};
   });
   // Canonical objects replace their source mention, rather than inflating the denominator.

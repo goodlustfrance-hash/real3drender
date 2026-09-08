@@ -1,0 +1,84 @@
+{
+  "verdict": "REWORK",
+  "reason": "Provisional support elevation not documentarily reconciled. Visibility alone does not validate placement.",
+  "views": [
+    {
+      "axis": "axo",
+      "visible": true,
+      "center": [
+        40.2241096496582,
+        5.372499942779541,
+        16.413833618164062
+      ],
+      "bounds": {
+        "min": [
+          37.864192962646484,
+          5.269999980926514,
+          15.120641708374023
+        ],
+        "max": [
+          42.58402633666992,
+          5.474999904632568,
+          17.7070255279541
+        ]
+      },
+      "parts": [
+        "documented-roof-water-feature:water:0",
+        "documented-roof-water-feature:rim:1",
+        "documented-roof-water-feature:support:2"
+      ]
+    },
+    {
+      "axis": "top",
+      "visible": true,
+      "center": [
+        40.2241096496582,
+        5.372499942779541,
+        16.413833618164062
+      ],
+      "bounds": {
+        "min": [
+          37.864192962646484,
+          5.269999980926514,
+          15.120641708374023
+        ],
+        "max": [
+          42.58402633666992,
+          5.474999904632568,
+          17.7070255279541
+        ]
+      },
+      "parts": [
+        "documented-roof-water-feature:water:0",
+        "documented-roof-water-feature:rim:1",
+        "documented-roof-water-feature:support:2"
+      ]
+    },
+    {
+      "axis": "close",
+      "visible": true,
+      "center": [
+        40.2241096496582,
+        5.372499942779541,
+        16.413833618164062
+      ],
+      "bounds": {
+        "min": [
+          37.864192962646484,
+          5.269999980926514,
+          15.120641708374023
+        ],
+        "max": [
+          42.58402633666992,
+          5.474999904632568,
+          17.7070255279541
+        ]
+      },
+      "parts": [
+        "documented-roof-water-feature:water:0",
+        "documented-roof-water-feature:rim:1",
+        "documented-roof-water-feature:support:2"
+      ]
+    }
+  ]
+}

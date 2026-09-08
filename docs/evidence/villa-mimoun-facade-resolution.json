@@ -2906,5 +2906,352 @@
         }
       }
     }
+  ],
+  "waterFeatures": [
+    {
+      "id": "documented-roof-water-feature",
+      "type": "WaterFeature",
+      "subtype": "jacuzzi",
+      "label": "Jacuzzi de terrasse",
+      "levelId": "level-1",
+      "geometry": {
+        "footprint": [
+          {
+            "x": 39.78175800256082,
+            "y": 15.628605633802817
+          },
+          {
+            "x": 40.91621126760563,
+            "y": 15.628605633802817
+          },
+          {
+            "x": 41.29718437900129,
+            "y": 16.005345710627402
+          },
+          {
+            "x": 41.29718437900129,
+            "y": 17.52077208706786
+          },
+          {
+            "x": 39.40078489116517,
+            "y": 17.52077208706786
+          },
+          {
+            "x": 39.40078489116517,
+            "y": 16.005345710627402
+          }
+        ]
+      },
+      "sourceRefs": [
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 5,
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+          "documentType": "roof-plan",
+          "label": "Jacuzzi : contour de cuve, enveloppe et plateforme du plan terrasse",
+          "confidence": 1,
+          "orientation": 0
+        }
+      ],
+      "sourceMeasurements": [
+        {
+          "property": "width",
+          "value": 1.8963994878361112,
+          "unit": "m",
+          "method": "vector",
+          "source": {
+            "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+            "page": 5,
+            "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+            "documentType": "roof-plan",
+            "label": "Jacuzzi : contour de cuve, enveloppe et plateforme du plan terrasse",
+            "confidence": 1,
+            "orientation": 0
+          }
+        },
+        {
+          "property": "length",
+          "value": 1.8921664532650464,
+          "unit": "m",
+          "method": "vector",
+          "source": {
+            "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+            "page": 5,
+            "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+            "documentType": "roof-plan",
+            "label": "Jacuzzi : contour de cuve, enveloppe et plateforme du plan terrasse",
+            "confidence": 1,
+            "orientation": 0
+          }
+        }
+      ],
+      "confidence": 1,
+      "dimensions": {
+        "width": 1.8963994878361112,
+        "length": 1.8921664532650464
+      },
+      "evidenceConflict": [],
+      "status": "unresolved",
+      "reason": "Emprise du jacuzzi documentée ; altitude du support non réconciliée. Le +5.65 de la zone plantée voisine ne qualifie pas le bassin.",
+      "footprint": [
+        {
+          "x": 39.78175800256082,
+          "y": 15.628605633802817
+        },
+        {
+          "x": 40.91621126760563,
+          "y": 15.628605633802817
+        },
+        {
+          "x": 41.29718437900129,
+          "y": 16.005345710627402
+        },
+        {
+          "x": 41.29718437900129,
+          "y": 17.52077208706786
+        },
+        {
+          "x": 39.40078489116517,
+          "y": 17.52077208706786
+        },
+        {
+          "x": 39.40078489116517,
+          "y": 16.005345710627402
+        }
+      ],
+      "position": {
+        "x": 40.34898463508323,
+        "y": 16.574688860435337
+      },
+      "orientation": 0,
+      "waterFeature": {
+        "depthStatus": "unresolved",
+        "waterContour": [
+          {
+            "x": 39.85795262483995,
+            "y": 15.814859154929579
+          },
+          {
+            "x": 40.84001664532651,
+            "y": 15.814859154929579
+          },
+          {
+            "x": 41.106697823303456,
+            "y": 16.085773367477593
+          },
+          {
+            "x": 41.106697823303456,
+            "y": 17.063604353393085
+          },
+          {
+            "x": 40.84001664532651,
+            "y": 17.330285531370038
+          },
+          {
+            "x": 39.85795262483995,
+            "y": 17.330285531370038
+          },
+          {
+            "x": 39.591271446863,
+            "y": 17.063604353393085
+          },
+          {
+            "x": 39.591271446863,
+            "y": 16.085773367477593
+          }
+        ],
+        "rim": {
+          "outer": [
+            {
+              "x": 39.78175800256082,
+              "y": 15.628605633802817
+            },
+            {
+              "x": 40.91621126760563,
+              "y": 15.628605633802817
+            },
+            {
+              "x": 41.29718437900129,
+              "y": 16.005345710627402
+            },
+            {
+              "x": 41.29718437900129,
+              "y": 17.52077208706786
+            },
+            {
+              "x": 39.40078489116517,
+              "y": 17.52077208706786
+            },
+            {
+              "x": 39.40078489116517,
+              "y": 16.005345710627402
+            }
+          ],
+          "sourceRefs": [
+            {
+              "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+              "page": 5,
+              "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+              "documentType": "roof-plan",
+              "label": "Jacuzzi : contour de cuve, enveloppe et plateforme du plan terrasse",
+              "confidence": 1,
+              "orientation": 0
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "waterFeatureRegistration": {
+    "registration": {
+      "metresPerPoint": 0.0352752880921895,
+      "offsetX": 5.159768245838667,
+      "offsetY": 2.617668373879642
+    },
+    "rawOuter": [
+      [
+        981.48,
+        368.84
+      ],
+      [
+        1013.64,
+        368.84
+      ],
+      [
+        1024.44,
+        379.52
+      ],
+      [
+        1024.44,
+        422.48
+      ],
+      [
+        970.68,
+        422.48
+      ],
+      [
+        970.68,
+        379.52
+      ]
+    ],
+    "rawWater": [
+      [
+        983.64,
+        374.12
+      ],
+      [
+        1011.48,
+        374.12
+      ],
+      [
+        1019.04,
+        381.8
+      ],
+      [
+        1019.04,
+        409.52
+      ],
+      [
+        1011.48,
+        417.08
+      ],
+      [
+        983.64,
+        417.08
+      ],
+      [
+        976.08,
+        409.52
+      ],
+      [
+        976.08,
+        381.8
+      ]
+    ],
+    "placementElevation": "unresolved: association of adjacent planted platform +5.65 with jacuzzi support not established",
+    "depth": "unresolved",
+    "rimVerticalProfile": "presentation only; not a fabrication dimension",
+    "visualValidation": "REWORK: provisional local captures demonstrate renderer only, not documentary elevation"
+  },
+  "plantedZones": [
+    {
+      "id": "documented-roof-planted-zone",
+      "type": "VegetationZone",
+      "label": "Zone végétalisée de terrasse",
+      "levelId": "level-1",
+      "geometry": {
+        "footprint": [
+          {
+            "x": 37.8641933418694,
+            "y": 10.35001152368758
+          },
+          {
+            "x": 39.38808578745199,
+            "y": 10.35001152368758
+          },
+          {
+            "x": 39.38808578745199,
+            "y": 13.46975800256082
+          },
+          {
+            "x": 42.584026888604356,
+            "y": 13.46975800256082
+          },
+          {
+            "x": 42.584026888604356,
+            "y": 14.989417413572344
+          },
+          {
+            "x": 37.8641933418694,
+            "y": 14.989417413572344
+          }
+        ]
+      },
+      "sourceRefs": [
+        {
+          "documentId": "1848e66c06ff466ab4aba7725b7b75b5",
+          "page": 5,
+          "sha256": "238d73cc1b44c108b1fbcebe92732772e19a76a65a82d989de18e2ee6024231e",
+          "documentType": "roof-plan",
+          "label": "Zone plantée en L dessinée au plan terrasse",
+          "confidence": 1,
+          "orientation": 0
+        },
+        {
+          "documentId": "b065a1a156674b449f3524b57d00bae2",
+          "page": 7,
+          "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa",
+          "documentType": "section",
+          "label": "Zone plantée orientale cotée +5.65 ; origine RDC +0.20",
+          "confidence": 1
+        }
+      ],
+      "sourceMeasurements": [
+        {
+          "property": "elevation",
+          "value": 5.45,
+          "unit": "m",
+          "method": "view-dimension",
+          "source": {
+            "documentId": "b065a1a156674b449f3524b57d00bae2",
+            "page": 7,
+            "sha256": "1c27875e4cc76bc3a3f273457e817c7de21924e14169e3c83f1328a5c76edffa",
+            "documentType": "section",
+            "label": "Zone plantée orientale cotée +5.65 ; origine RDC +0.20",
+            "confidence": 1
+          }
+        }
+      ],
+      "confidence": 0.9,
+      "presentation": {
+        "material": "generic foliage; botanical species unknown"
+      },
+      "dimensions": {
+        "elevation": 5.45
+      },
+      "evidenceConflict": [],
+      "status": "canonicalized",
+      "reason": "Mesures réconciliées ; reconstruction et visibilité restent à contrôler."
+    }
   ]
 }

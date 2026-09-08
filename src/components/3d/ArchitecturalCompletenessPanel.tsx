@@ -1,9 +1,17 @@
 'use client';
+import { useEffect, useState } from 'react';
 import { ARCHITECTURAL_CATEGORIES, type ArchitecturalCompleteness } from '@/lib/architecture/completeness';
 
 const labels = { missing: "Manquant dans la scène", reconstructed: 'Reconstruit', partially_reconstructed: 'Reconstruction incomplète', unresolved: 'Non résolu', intentionally_not_modeled: 'Non modélisé volontairement' };
 export function ArchitecturalCompletenessPanel({ report }: { report?: ArchitecturalCompleteness | null }) {
+  const [observed,setObserved]=useState<Record<string,{geometry:boolean;visible:boolean;depthStatus?:string}>>({});
+  useEffect(()=>{const receive=(event:Event)=>{const detail=(event as CustomEvent).detail;if(detail?.id)setObserved(current=>({...current,[detail.id]:detail}));};window.addEventListener('r3d-waterfeature-visibility',receive);return()=>window.removeEventListener('r3d-waterfeature-visibility',receive);},[]);
   if (!report) return <p className="panel-hint">Complétude du dossier non contrôlée — la confiance des murs ne certifie pas les façades.</p>;
+  report={...report,entries:report.entries.map(entry=>{
+    const proof=observed[entry.id];if(!proof)return entry;
+    return {...entry,state:!proof.geometry?'missing':!proof.visible||proof.depthStatus!=='documented'?'partially_reconstructed':'reconstructed',reason:!proof.geometry?'Bassin absent du renderer.':!proof.visible?'Bassin construit ; visibilité non prouvée dans cette vue.':proof.depthStatus!=='documented'?'Bassin visible ; profondeur non documentée.':'Bassin et profondeur documentés, visibles dans cette vue.'};
+  })};
+  report.ready=report.ready&&report.entries.every(entry=>entry.classification==='presentation'||entry.state==='reconstructed');
   const outstanding = report.entries.filter(entry => entry.state !== 'reconstructed');
   return <section data-section="architectural-completeness">
     <p className="side-label">{report.ready ? 'Complétude architecturale contrôlée' : 'Reconstruction architecturale incomplète'}</p>

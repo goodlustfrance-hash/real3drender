@@ -1,3 +1,4 @@
+import { canonicalWaterFeature, type WaterFeatureDetails } from './water-feature.ts';
 import { canonicalizeElement, type CanonicalElement, type ElementType, type SourceReference, type SourceMeasurement } from './canonical-elements.ts';
 import type { ArchitecturalEvidence } from './completeness.ts';
 
@@ -14,13 +15,19 @@ export function elementsFromDocumentaryMentions(entries:ArchitecturalEvidence[])
 }
 /** Measurements must be explicitly attributed to one element by the upstream parser/reviewer.
  * Nearby text alone is never enough to associate a height or a footprint. */
-export function reconcileElementObservations(observations:Array<{elementKey:string;type:ElementType;label:string;source:SourceReference;measurements:SourceMeasurement[];geometry?:CanonicalElement['geometry'];levelId?:string;subtype?:CanonicalElement['subtype']}>) {
+export function reconcileElementObservations(observations:Array<{elementKey:string;type:ElementType;label:string;source:SourceReference;measurements:SourceMeasurement[];geometry?:CanonicalElement['geometry'];levelId?:string;subtype?:CanonicalElement['subtype'];waterFeature?:Omit<WaterFeatureDetails,'depthStatus'>}>) {
  return [...new Set(observations.map(o=>o.elementKey))].map(id=>{
   const rows=observations.filter(o=>o.elementKey===id),first=rows[0];
   const shapes=rows.filter(r=>r.geometry);
   const geometryConflict=shapes.some(r=>JSON.stringify(r.geometry)!==JSON.stringify(shapes[0].geometry));
   const identityConflict=rows.some(r=>r.type!==first.type || r.levelId&&first.levelId&&r.levelId!==first.levelId || r.subtype&&first.subtype&&r.subtype!==first.subtype);
   const e=canonicalizeElement({id,type:first.type,label:first.label,levelId:first.levelId,subtype:first.subtype,sourceRefs:rows.map(r=>r.source),sourceMeasurements:rows.flatMap(r=>r.measurements),confidence:Math.min(...rows.map(r=>r.source.confidence)),geometry:geometryConflict?undefined:shapes[0]?.geometry});
+  const waterRows=rows.filter(r=>r.waterFeature);
+  if(!geometryConflict&&!identityConflict&&first.type==='WaterFeature'&&e.geometry&&waterRows.length){
+   const detail=waterRows[0].waterFeature!;
+   if(waterRows.some(r=>JSON.stringify(r.waterFeature)!==JSON.stringify(detail)))return {...e,status:'unresolved' as const,reason:'Contours de bassin incompatibles ; rapprochement documentaire nécessaire.'};
+   return canonicalWaterFeature({id,label:first.label,subtype:first.subtype==='unknown_water_feature'? 'unknown':first.subtype??'unknown',levelId:first.levelId,footprint:e.geometry.footprint,waterContour:detail.waterContour,sourceRefs:e.sourceRefs,sourceMeasurements:e.sourceMeasurements,rim:detail.rim,support:detail.support});
+  }
   return geometryConflict||identityConflict?{...e,status:'unresolved' as const,reason:'Emprises, types ou niveaux incompatibles pour le même élément ; rapprochement à résoudre.'}:e;
  });
 }
