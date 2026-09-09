@@ -975,11 +975,249 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kep
     kept.length = 0;
     kept.push(...survivors);
   }
+  // 4. COMPOSANTES ARCHITECTURALES : le plan est le réseau de ses murs LIÉS. Un amas qui flotte —
+  //    mobilier serré contre un mur, symbole sanitaire, fragment de cartouche en marge — ne devient
+  //    jamais un mur canonique : il part en preuve, pas en géométrie. La liaison se PROUVE
+  //    architecturalement : about en jonction (≤ 25 cm d'un mur hors de l'amas), continuité de
+  //    porte ou de baie sur la MÊME ligne (≤ 1,25 m d'interruption), pièce fermable à lui seul
+  //    (≥ 4 m²), ou masse d'aile réelle (≥ 8 m de maçonnerie). Une vraie aile détachée passe par
+  //    l'une ou l'autre de ces preuves ; un amas décoratif n'en passe aucune.
+  {
+    const lengthOf = (wall: ExtractedWall) => Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+    const axisOf = (wall: ExtractedWall) => (Math.abs(wall.end.y - wall.start.y) <= Math.abs(wall.end.x - wall.start.x)
+      ? { horizontal: true, fixed: (wall.start.y + wall.end.y) / 2 }
+      : { horizontal: false, fixed: (wall.start.x + wall.end.x) / 2 });
+    const parentOf = new Map<ExtractedWall, ExtractedWall>();
+    for (const wall of kept) parentOf.set(wall, wall);
+    const find = (wall: ExtractedWall): ExtractedWall => { let root = wall; while (parentOf.get(root) !== root) root = parentOf.get(root)!; for (let node = wall; parentOf.get(node) !== node;) { const next = parentOf.get(node)!; parentOf.set(node, root); node = next; } return root; };
+    for (let i = 0; i < kept.length; i += 1) for (let j = i + 1; j < kept.length; j += 1) {
+      if (touches(kept[i], kept[j])) { const ra = find(kept[i]), rb = find(kept[j]); if (ra !== rb) parentOf.set(ra, rb); }
+    }
+    const groups = new Map<ExtractedWall, ExtractedWall[]>();
+    for (const wall of kept) { const root = find(wall); if (!groups.has(root)) groups.set(root, []); groups.get(root)!.push(wall); }
+    let building: ExtractedWall[] = [];
+    let buildingTotal = -1;
+    for (const group of groups.values()) {
+      const total = group.reduce((sum, wall) => sum + lengthOf(wall), 0);
+      if (total > buildingTotal) { buildingTotal = total; building = group; }
+    }
+    const buildingIds = new Set(building.map((wall) => wall.id));
+    const linkedEndpoint = (point: Coordinate, wall: ExtractedWall, outside: ExtractedWall[]): boolean => {
+      for (const other of outside) {
+        if (other.id === wall.id) continue;
+        if (distanceToWall(point, other) <= tolerance) return true;
+        // CONTINUITÉ DE PORTE/BAIE : l'about et le mur distant partagent la MÊME ligne d'axe, et
+        // l'interruption entre eux est un passage. Un meuble PARALLÈLE à un mur n'est pas une
+        // continuité : sa ligne d'axe est décalée de son épaisseur propre.
+        const a = axisOf(wall), b = axisOf(other);
+        if (a.horizontal !== b.horizontal || Math.abs(a.fixed - b.fixed) > 0.12) continue;
+        const near = a.horizontal ? point.x : point.y;
+        const lo = b.horizontal ? Math.min(other.start.x, other.end.x) : Math.min(other.start.y, other.end.y);
+        const hi = b.horizontal ? Math.max(other.start.x, other.end.x) : Math.max(other.start.y, other.end.y);
+        const gap = near < lo ? lo - near : near > hi ? near - hi : 0;
+        if (gap > 0 && gap <= 1.25) return true;
+      }
+      return false;
+    };
+    const parasites: ExtractedWall[] = [];
+    for (const group of groups.values()) {
+      if (group === building) continue;
+      const outside = kept.filter((wall) => !group.includes(wall));
+      const total = group.reduce((sum, wall) => sum + lengthOf(wall), 0);
+      const endpoints = group.flatMap((wall) => [wall.start, wall.end]);
+      const linked = endpoints.filter((point, index) => linkedEndpoint(point, group[index >> 1], outside)).length;
+      const room = largestEnclosedRoom(group);
+      // UN PETIT COMPOSANT (ni pièce fermable, ni masse d'aile) doit encore prouver DEUX choses.
+      // CONSTRUCTIF : les deux tiers de sa masse en épaisseur de maçonnerie réelle (15-45 cm) —
+      // un amas de meubles s'apparie en épaisseurs de tableau (40-60 cm) ou de trait fin (<15 cm),
+      // jamais de cloison (mesuré sur le vrai RDC : lits 0,51-0,59, cotes 0,11-0,14, bloc
+      // sanitaire 0,24-0,34). LIÉ : la moitié de ses murs au moins ont un about soutenu.
+      const loadBearing = (wall: ExtractedWall) => (wall.thickness ?? 0) >= 0.15 && (wall.thickness ?? 0) <= 0.45;
+      const constructiveMass = group.filter(loadBearing).reduce((sum, wall) => sum + lengthOf(wall), 0);
+      const supportedWalls = group.filter((wall) => linkedEndpoint(wall.start, wall, outside) || linkedEndpoint(wall.end, wall, outside)).length;
+      const proven = linked * 3 >= endpoints.length || room >= 4 || total >= 8
+        ? (room >= 4 || total >= 8 ? true : constructiveMass >= total * 0.66 && supportedWalls * 2 >= group.length)
+        : false;
+      if (!proven) parasites.push(...group);
+    }
+    if (parasites.length > 0) {
+      const parasiteIds = new Set(parasites.map((wall) => wall.id));
+      const survivors = kept.filter((wall) => !parasiteIds.has(wall.id));
+      kept.length = 0;
+      kept.push(...survivors);
+    }
+  }
+  // 5. LE SQUELETTE CYCLIQUE : la maçonnerie réelle forme des CYCLES — le contour du bâtiment,
+  //    les chaînes de pièces fermées. Un amas qui PEND — lit, canapé, comptoir, symbole —
+  //    s'accroche aux murs par des jonctions en T mais ne boucle jamais : c'est un arbre pendu
+  //    au squelette, pas de la maçonnerie (mesuré sur le vrai RDC : lits appariés à 0,51-0,59 m
+  //    d'épaisseur, comptoirs à 0,24-0,34 — l'épaisseur appariée ne distingue pas un meuble d'une
+  //    cloison, la topologie oui). Ne reste sur le graphe que ce qui participe à un cycle.
+  {
+    // LIENS DU GRAPHE : la jonction (≤ 25 cm) ET la continuité d'axe (≤ 8 m sur la même ligne —
+    // une baie ou une porte interrompt le mur, le mur continue au-dessus). Sans le second lien,
+    // chaque baie documentée casse le cycle du contour et le moteur détruisait ses jambages.
+    const axisOfWall = (wall: ExtractedWall) => (Math.abs(wall.end.y - wall.start.y) <= Math.abs(wall.end.x - wall.start.x)
+      ? { horizontal: true, fixed: (wall.start.y + wall.end.y) / 2 }
+      : { horizontal: false, fixed: (wall.start.x + wall.end.x) / 2 });
+    const continuesAxis = (a: ExtractedWall, b: ExtractedWall): boolean => {
+      const first = axisOfWall(a), second = axisOfWall(b);
+      if (first.horizontal !== second.horizontal || Math.abs(first.fixed - second.fixed) > 0.12) return false;
+      for (const point of [a.start, a.end]) {
+        const near = first.horizontal ? point.x : point.y;
+        const lo = second.horizontal ? Math.min(b.start.x, b.end.x) : Math.min(b.start.y, b.end.y);
+        const hi = second.horizontal ? Math.max(b.start.x, b.end.x) : Math.max(b.start.y, b.end.y);
+        const gap = near < lo ? lo - near : near > hi ? near - hi : -1;
+        if (gap > 0.05 && gap <= 8) return true;
+      }
+      return false;
+    };
+    const adjacency: number[][] = kept.map(() => []);
+    for (let i = 0; i < kept.length; i += 1) for (let j = i + 1; j < kept.length; j += 1) {
+      if (touches(kept[i], kept[j]) || continuesAxis(kept[i], kept[j])) { adjacency[i].push(j); adjacency[j].push(i); }
+    }
+    // COMPOSANTS BICONNEXES (Tarjan itératif) : une arête est CYCLIQUE si sa composante porte
+    // au moins deux arêtes. Un mur dont toutes les arêtes sont des ponts pend du squelette.
+    const onCycle = new Uint8Array(kept.length);
+    const disc = new Int32Array(kept.length).fill(-1);
+    const low = new Int32Array(kept.length).fill(-1);
+    let clock = 0;
+    for (let root = 0; root < kept.length; root += 1) {
+      if (disc[root] !== -1) continue;
+      const stack: Array<[number, number]> = [[root, -1]];
+      const edgeStack: Array<[number, number]> = [];
+      disc[root] = low[root] = clock++;
+      while (stack.length > 0) {
+        const [at, parent] = stack[stack.length - 1];
+        let advanced = false;
+        for (const next of adjacency[at]) {
+          if (next === parent && !advanced) continue;
+          if (disc[next] === -1) {
+            disc[next] = low[next] = clock++;
+            stack.push([next, at]);
+            edgeStack.push([at, next]);
+            advanced = true;
+            break;
+          } else if (disc[next] < disc[at]) {
+            edgeStack.push([at, next]);
+            low[at] = Math.min(low[at], disc[next]);
+          }
+        }
+        if (advanced) continue;
+        stack.pop();
+        if (parent !== -1) {
+          low[parent] = Math.min(low[parent], low[at]);
+          if (low[at] >= disc[parent]) {
+            const component: Array<[number, number]> = [];
+            while (edgeStack.length > 0) {
+              const edge = edgeStack.pop()!;
+              component.push(edge);
+              if ((edge[0] === parent && edge[1] === at) || (edge[0] === at && edge[1] === parent)) break;
+            }
+            // UN CYCLE ARCHITECTURAL ENFERME UNE PIÈCE : le contour boucle autour d'au moins
+            // 4 m². Un anneau de mobilier — lit, baignoire — boucle aussi, autour de 2 m² de
+            // matelas : la taille de ce qu'il enferme le dit meuble, pas maçonnerie.
+            if (component.length >= 2) {
+              const componentWalls = new Set<number>();
+              for (const [a, b] of component) { componentWalls.add(a); componentWalls.add(b); }
+              if (largestEnclosedRoom([...componentWalls].map((at) => kept[at])) >= 4) {
+                for (const [a, b] of component) { onCycle[a] = 1; onCycle[b] = 1; }
+              }
+            }
+          }
+        }
+      }
+    }
+    // UN MUR PORTEUR ne doit pas disparaître parce que son cycle s'est fragmenté au scan :
+    //    épais d'au moins 35 cm et long de 2 m — aucun meuble ne s'apparie à ces dimensions.
+    for (let at = 0; at < kept.length; at += 1) {
+      if ((kept[at].thickness ?? 0) >= 0.35 && lengthOf(kept[at]) >= 2.0) onCycle[at] = 1;
+    }
+    const survivors = kept.filter((_, at) => onCycle[at] === 1);
+    if (survivors.length > 0) {
+      kept.length = 0;
+      kept.push(...survivors);
+    }
+    // 6. LE BOYAU DE MOBILIER : dans le graphe des ABOUTS (jonction about-à-about ou continuité
+    //    de porte ≤ 1,25 m — pas les jonctions en T par lesquelles un meuble s'appuie au mur), un
+    //    sous-groupe isolé qui ne ferme aucune pièce, tient en moins de 8 m, et présente soit une
+    //    PAIRE PARALLÈLE SERRÉE (< 0,75 m d'écart : l'encadrement d'un lit, d'un comptoir, d'une
+    //    baignoire — un vrai couloir fait au moins 0,80 m), soit une chaîne de traits fins
+    //    (< 0,15 m : lignes de cotes), est du mobilier. Il part en preuve, jamais en géométrie.
+    {
+      const link6 = (a: ExtractedWall, b: ExtractedWall): boolean => {
+        if ([a.start, a.end].some((p) => [b.start, b.end].some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 0.35))) return true;
+        const first = axisOfWall(a), second = axisOfWall(b);
+        if (first.horizontal !== second.horizontal || Math.abs(first.fixed - second.fixed) > 0.12) return false;
+        for (const point of [a.start, a.end]) {
+          const near = first.horizontal ? point.x : point.y;
+          const lo = second.horizontal ? Math.min(b.start.x, b.end.x) : Math.min(b.start.y, b.end.y);
+          const hi = second.horizontal ? Math.max(b.start.x, b.end.x) : Math.max(b.start.y, b.end.y);
+          const gap = near < lo ? lo - near : near > hi ? near - hi : -1;
+          if (gap > 0.05 && gap <= 1.25) return true;
+        }
+        return false;
+      };
+      const parent6 = kept.map((_, at) => at);
+      const find6 = (at: number): number => parent6[at] === at ? at : (parent6[at] = find6(parent6[at]));
+      for (let i = 0; i < kept.length; i += 1) for (let j = i + 1; j < kept.length; j += 1) {
+        if (link6(kept[i], kept[j])) { const a = find6(i), b = find6(j); if (a !== b) parent6[a] = b; }
+      }
+      const groups6 = new Map<number, number[]>();
+      kept.forEach((_, at) => { const root = find6(at); if (!groups6.has(root)) groups6.set(root, []); groups6.get(root)!.push(at); });
+      const ranked = [...groups6.values()].sort((a, b) => b.reduce((sum, at) => sum + lengthOf(kept[at]), 0) - a.reduce((sum, at) => sum + lengthOf(kept[at]), 0));
+      const spared = new Set([...(ranked[0] ?? []), ...(ranked[1] ?? [])]);
+      const furniture6: ExtractedWall[] = [];
+      for (const group of ranked.slice(2)) {
+        const walls6 = group.map((at) => kept[at]);
+        const total6 = walls6.reduce((sum, wall) => sum + lengthOf(wall), 0);
+        if (total6 >= 8 || largestEnclosedRoom(walls6) >= 4) continue;
+        const tightParallelPair = walls6.some((a, i) => walls6.some((b, j) => {
+          if (j <= i) return false;
+          const first = axisOfWall(a), second = axisOfWall(b);
+          if (first.horizontal !== second.horizontal) return false;
+          const offset = Math.abs(first.fixed - second.fixed);
+          if (offset < 0.2 || offset >= 0.75) return false;
+          const lo = first.horizontal ? Math.max(Math.min(a.start.x, a.end.x), Math.min(b.start.x, b.end.x)) : Math.max(Math.min(a.start.y, a.end.y), Math.min(b.start.y, b.end.y));
+          const hi = first.horizontal ? Math.min(Math.max(a.start.x, a.end.x), Math.max(b.start.x, b.end.x)) : Math.min(Math.max(a.start.y, a.end.y), Math.max(b.start.y, b.end.y));
+          return hi - lo > Math.min(lengthOf(a), lengthOf(b)) * 0.5;
+        }));
+        const thinChain = walls6.length >= 2 && walls6.every((wall) => (wall.thickness ?? 0) < 0.15);
+        // UN JAMBAGE DE BAIE n'est jamais du mobilier : un mur épais dont l'interruption
+        // colinéaire (0,55-8 m) regarde un autre mur épais est l'about d'une baie documentée —
+        // le rapprochement plan × nomenclature en percera l'ouverture. Le boyau ne l'emporte pas.
+        const isBayJamb = (wall: ExtractedWall): boolean => {
+          const first = axisOfWall(wall);
+          if ((wall.thickness ?? 0) < 0.15 || (wall.thickness ?? 0) > 0.45) return false;
+          return kept.some((other) => {
+            if (other === wall || (other.thickness ?? 0) < 0.15 || (other.thickness ?? 0) > 0.45) return false;
+            const second = axisOfWall(other);
+            if (first.horizontal !== second.horizontal || Math.abs(first.fixed - second.fixed) > 0.12) return false;
+            const lo = first.horizontal ? Math.min(other.start.x, other.end.x) : Math.min(other.start.y, other.end.y);
+            const hi = first.horizontal ? Math.max(other.start.x, other.end.x) : Math.max(other.start.y, other.end.y);
+            return [wall.start, wall.end].some((point) => {
+              const near = first.horizontal ? point.x : point.y;
+              const gap = near < lo ? lo - near : near > hi ? near - hi : -1;
+              return gap >= 0.55 && gap <= 8;
+            });
+          });
+        };
+        if (tightParallelPair || thinChain) furniture6.push(...group.map((at) => kept[at]).filter((wall) => !isBayJamb(wall)));
+      }
+      if (furniture6.length > 0) {
+        const sparedIds = new Set([...spared].map((at) => kept[at].id));
+        const drop6 = new Set(furniture6.map((wall) => wall.id));
+        const survivors = kept.filter((wall) => sparedIds.has(wall.id) || !drop6.has(wall.id));
+        kept.length = 0;
+        kept.push(...survivors);
+      }
+    }
+  }
   // Les murs élagués à l'étape 1 sont du mobilier/fragments : ils sont dits, jamais dessinés.
   const keptIds = new Set(kept.map((wall) => wall.id));
   const parallelIds = new Set(droppedParallel.map((wall) => wall.id));
-  const droppedFurniture = walls.filter((wall) => !keptIds.has(wall.id) && !parallelIds.has(wall.id));
-  return { kept, droppedFurniture, droppedParallel };
+  const droppedFurnitureFinal = walls.filter((wall) => !keptIds.has(wall.id) && !parallelIds.has(wall.id));
+  return { kept, droppedFurniture: droppedFurnitureFinal, droppedParallel };
 }
 
 // --- Échelle ------------------------------------------------------------------------------------
@@ -1165,4 +1403,104 @@ export function largestEnclosedRoom(walls: Array<{ start: { x: number; y: number
     if (size > largest) largest = size;
   }
   return largest * CELL * CELL;
+}
+
+/** NOMBRE DE PIÈCES FERMÉES (≥ 4 m², portes ≤ 1,20 m rebouchées) d'un jeu de murs. Un mur
+ *  ARCHITECTURAL sépare : l'enlever fusionne deux pièces ou en détruit une. Un MEUBLE ne sépare
+ *  rien — l'enlever ne change aucune pièce. C'est la preuve qui distingue une cloison d'un lit
+ *  dessiné (mesuré sur le vrai RDC : canapés et comptoirs s'apparient en « murs » de 0,46-0,59 m
+ *  d'épaisseur, jonchés de jonctions en T contre les vrais murs). */
+export function roomRegionCount(walls: Array<{ start: { x: number; y: number }; end: { x: number; y: number }; thickness?: number }>): number {
+  if (walls.length === 0) return 0;
+  const xs = walls.flatMap((wall) => [wall.start.x, wall.end.x]);
+  const ys = walls.flatMap((wall) => [wall.start.y, wall.end.y]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const CELL = 0.2;
+  const cols = Math.max(3, Math.ceil((maxX - minX) / CELL) + 1);
+  const rows = Math.max(3, Math.ceil((maxY - minY) / CELL) + 1);
+  const marked = new Uint8Array(cols * rows);
+  const colOf = (x: number) => Math.round((x - minX) / CELL);
+  const rowOf = (y: number) => Math.round((y - minY) / CELL);
+  const markSegment = (ax: number, ay: number, bx: number, by: number, radius: number) => {
+    const length = Math.hypot(bx - ax, by - ay);
+    const steps = Math.max(1, Math.ceil(length / (CELL * 0.5)));
+    const reach = Math.ceil(radius / CELL);
+    for (let step = 0; step <= steps; step += 1) {
+      const t = step / steps;
+      const cx = colOf(ax + (bx - ax) * t), cy = rowOf(ay + (by - ay) * t);
+      for (let dy = -reach; dy <= reach; dy += 1) for (let dx = -reach; dx <= reach; dx += 1) {
+        if (dx * dx + dy * dy > reach * reach + 0.5) continue;
+        const nx = cx + dx, ny = cy + dy;
+        if (nx >= 0 && ny >= 0 && nx < cols && ny < rows) marked[ny * cols + nx] = 1;
+      }
+    }
+  };
+  for (const wall of walls) markSegment(wall.start.x, wall.start.y, wall.end.x, wall.end.y, Math.max((wall.thickness ?? 0.2) / 2, CELL * 0.75));
+  // REBOUCHAGE POUR L'INONDATION : une PORTE (interruption ≤ 1,20 m dans toute direction) ou une
+  // BAIE (interruption COLINÉAIRE sur la même ligne d'axe, jusqu'à 8 m — la largeur d'un
+  // coulissant documenté). Sans le second cas, le plan à l'échelle page — avant que le
+  // rapprochement documentaire n'étende son mur hôte — laisse toutes les pièces fuir par leurs
+  // baies, et plus rien ne sépare rien.
+  const axisFixed = (wall: { start: { x: number; y: number }; end: { x: number; y: number } }) =>
+    Math.abs(wall.end.y - wall.start.y) <= Math.abs(wall.end.x - wall.start.x)
+      ? { horizontal: true, fixed: (wall.start.y + wall.end.y) / 2 }
+      : { horizontal: false, fixed: (wall.start.x + wall.end.x) / 2 };
+  for (const wall of walls) {
+    for (const point of [wall.start, wall.end]) {
+      for (const other of walls) {
+        if (other === wall) continue;
+        const dx = other.end.x - other.start.x, dy = other.end.y - other.start.y;
+        const lengthSq = dx * dx + dy * dy;
+        const t = lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - other.start.x) * dx + (point.y - other.start.y) * dy) / lengthSq));
+        const projection = { x: other.start.x + dx * t, y: other.start.y + dy * t };
+        const distance = Math.hypot(point.x - projection.x, point.y - projection.y);
+        const a = axisFixed(wall), b = axisFixed(other);
+        const collinear = a.horizontal === b.horizontal && Math.abs(a.fixed - b.fixed) <= 0.12;
+        const near = a.horizontal ? point.x : point.y;
+        const lo = b.horizontal ? Math.min(other.start.x, other.end.x) : Math.min(other.start.y, other.end.y);
+        const hi = b.horizontal ? Math.max(other.start.x, other.end.x) : Math.max(other.start.y, other.end.y);
+        const gap = near < lo ? lo - near : near > hi ? near - hi : 0;
+        if (distance > 0.05 && distance <= 1.2) markSegment(point.x, point.y, projection.x, projection.y, CELL);
+        else if (collinear && gap > 0.05 && gap <= 8) {
+          const target = a.horizontal ? { x: near < lo ? lo : hi, y: point.y } : { x: point.x, y: near < lo ? lo : hi };
+          markSegment(point.x, point.y, target.x, target.y, CELL);
+        }
+      }
+    }
+  }
+  const reached = new Uint8Array(cols * rows);
+  const queue: number[] = [];
+  for (let x = 0; x < cols; x += 1) for (const y of [0, rows - 1]) { const at = y * cols + x; if (!marked[at] && !reached[at]) { reached[at] = 1; queue.push(at); } }
+  for (let y = 0; y < rows; y += 1) for (const x of [0, cols - 1]) { const at = y * cols + x; if (!marked[at] && !reached[at]) { reached[at] = 1; queue.push(at); } }
+  while (queue.length > 0) {
+    const at = queue.pop()!;
+    const x = at % cols, y = (at - x) / cols;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+      const next = ny * cols + nx;
+      if (!marked[next] && !reached[next]) { reached[next] = 1; queue.push(next); }
+    }
+  }
+  let rooms = 0;
+  const seen = new Uint8Array(cols * rows);
+  for (let at = 0; at < marked.length; at += 1) {
+    if (marked[at] || reached[at] || seen[at]) continue;
+    let size = 0;
+    const cells: number[] = [at];
+    seen[at] = 1;
+    while (cells.length > 0) {
+      const here = cells.pop()!;
+      size += 1;
+      const x = here % cols, y = (here - x) / cols;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+        const next = ny * cols + nx;
+        if (!marked[next] && !reached[next] && !seen[next]) { seen[next] = 1; cells.push(next); }
+      }
+    }
+    if (size * CELL * CELL >= 4) rooms += 1;
+  }
+  return rooms;
 }
