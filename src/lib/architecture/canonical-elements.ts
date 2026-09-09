@@ -9,6 +9,8 @@ export interface SourceMeasurement { property:string; value:number; unit:'m'; me
 export interface EvidenceConflict { property:string; sourceA:SourceReference; valueA:number; sourceB:SourceReference; valueB:number; decision:'higher-priority'|'unresolved'; reason:string }
 export interface CanonicalElement {
  id:string; type:ElementType; label:string; levelId?:string; hostId?:string;
+ /** Source mentions explicitly reconciled into this object; never matched by a project name. */
+ sourceEvidenceIds?:string[];
  userResolution?:{provenance?:'user_confirmation';actor:string;confirmedAt:string;hostId:string;elevation:number;hostSources:SourceReference[];hostPreviousElevation?:number;previousStatus:ElementStatus;previousDimensions:Record<string,number>;previousConflicts:EvidenceConflict[];previousResolution?:CanonicalElement["userResolution"]};
  geometry?:{ footprint:Coordinate[]; holes?:Coordinate[][] };
  dimensions:Record<string,number>; sourceRefs:SourceReference[]; sourceMeasurements:SourceMeasurement[];

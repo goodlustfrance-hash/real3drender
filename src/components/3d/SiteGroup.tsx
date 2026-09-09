@@ -1,4 +1,5 @@
 "use client";
+import { sitePlatformPieces } from "@/lib/3d/site-surface-cutouts";
 import { Suspense, memo, useMemo, type ReactNode } from "react";
 import * as THREE from "three";
 import type { ThreeEvent } from "@react-three/fiber";
@@ -157,9 +158,9 @@ function SchematicTree({ radius }: { radius: number }) {
  *  bas que le fond du bassin, si bien que la piscine y est réellement creusée — le trou du bassin
  *  est percé dans la matière, et c'est de la terre qu'on voit sur ses quatre côtés. Tout le reste
  *  du site repose dessus : plages, terrasses, stationnement, plantations et villa. */
-function SiteGround({ parcel, pools, unit }: { parcel: NonNullable<SitePlan["parcel"]>; pools: SitePlan["pools"]; unit: PlanUnit }) {
+function SiteGround({ parcel, pools, surfaces, unit }: { parcel: NonNullable<SitePlan["parcel"]>; pools: SitePlan["pools"]; surfaces:SitePlan["surfaces"]; unit: PlanUnit }) {
   const shape = useMemo(() => shapeOf(parcel.polygon, parcel.holes, unit), [parcel, unit]);
-  const platform = useMemo(() => (parcel.platform ? shapeOf(parcel.platform.polygon, undefined, unit) : null), [parcel, unit]);
+  const platforms = useMemo(() => parcel.platform ? sitePlatformPieces(parcel.platform.polygon, [...pools.map(p=>p.polygon),...surfaces.filter(s=>s.confidence>=.8&&s.elevationZ<parcel.platform!.elevationZ&&(!s.holes?.length||s.holes.every(hole=>pools.some(pool=>JSON.stringify(pool.polygon)===JSON.stringify(hole))))).map(s=>s.polygon)]).map(p=>shapeOf(p,undefined,unit)).filter((s):s is THREE.Shape=>!!s) : [], [parcel, pools, surfaces, unit]);
   // La masse doit envelopper le point le plus bas du site : sous le fond de la piscine, jamais au-
   // dessus, sinon le bassin ressortirait sous le terrain.
   const deepest = pools.reduce((lowest, pool) => Math.min(lowest, pool.waterElevationZ - POOL_WALL_M - (pool.depth ?? FALLBACK_POOL_DEPTH_M)), parcel.elevationZ);
@@ -169,7 +170,7 @@ function SiteGround({ parcel, pools, unit }: { parcel: NonNullable<SitePlan["par
     <ExtrudedSurface name="site-ground-parcel" shape={shape} thickness={thickness} elevation={parcel.elevationZ - GROUND_CLEARANCE_M} colour={SURFACE_COLOURS.ground} />
     {/* L'« espace bâti » : la page cote la villa au-dessus du terrain (+20 cm sur cette planche).
         Sans cette plateforme, le bâtiment resterait suspendu de la hauteur de cette cote. */}
-    {platform && parcel.platform && <ExtrudedSurface name="site-ground-platform" shape={platform} thickness={PLATFORM_THICKNESS_M} elevation={parcel.platform.elevationZ - GROUND_CLEARANCE_M} colour={SURFACE_COLOURS.ground} />}
+    {parcel.platform && platforms.map((shape,index)=><ExtrudedSurface key={index} name={`site-ground-platform-${index}`} shape={shape} thickness={PLATFORM_THICKNESS_M} elevation={parcel.platform!.elevationZ - GROUND_CLEARANCE_M} colour={SURFACE_COLOURS.ground} />)}
   </group>;
 }
 
@@ -233,7 +234,7 @@ function SiteGroupComponent({ site, unit, debug = false, boundaryOverride, selec
   const vegetation = useMemo(() => planSiteVegetation(site, unit), [site, unit]);
   return <group name="site-plan" userData={{ entityType: "site", documentId: site.documentId, page: site.page }}>
     {/* LE SUPPORT COMMUN, dessiné en premier : tout ce qui suit repose dessus. */}
-    {site.parcel && <SiteGround parcel={site.parcel} pools={site.pools} unit={unit} />}
+    {site.parcel && <SiteGround parcel={site.parcel} pools={site.pools} surfaces={site.surfaces} unit={unit} />}
     {site.boundary && boundaryOverride?.hidden !== true && onSelect
       && <BoundaryWallGroup boundary={site.boundary} unit={unit} override={boundaryOverride} selection={selection ?? null} onSelect={onSelect} />}
     {/* Sols extérieurs : terrasses, plages, cheminements, stationnement. Des DALLES, jamais des

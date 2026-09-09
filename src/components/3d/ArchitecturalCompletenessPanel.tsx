@@ -6,7 +6,7 @@ const labels = { user_resolved:"Résolu par l’utilisateur", requires_user_reso
 export function ArchitecturalCompletenessPanel({ report, projectId }: { report?: ArchitecturalCompleteness | null; projectId?: string }) {
   const [problemsOnly, setProblemsOnly] = useState(false);
   const [observed,setObserved]=useState<Record<string,{geometry:boolean;visible:boolean;depthStatus?:string;userResolved?:boolean}>>({});
-  useEffect(()=>{const receive=(event:Event)=>{const detail=(event as CustomEvent).detail;if(detail?.id)setObserved(current=>({...current,[detail.id]:detail}));};window.addEventListener('r3d-waterfeature-visibility',receive);return()=>window.removeEventListener('r3d-waterfeature-visibility',receive);},[]);
+  useEffect(()=>{const receive=(event:Event)=>{const detail=(event as CustomEvent).detail;if(detail?.id)setObserved(current=>({...current,[detail.id]:detail}));};window.addEventListener('r3d-waterfeature-visibility',receive);window.dispatchEvent(new Event('r3d-waterfeature-visibility-request'));return()=>window.removeEventListener('r3d-waterfeature-visibility',receive);},[]);
   if (!report) return <p className="panel-hint">Complétude du dossier non contrôlée — la confiance des murs ne certifie pas les façades.</p>;
   report={...report,entries:report.entries.map(entry=>{
     const proof=observed[entry.id];if(!proof)return entry;

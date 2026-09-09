@@ -30,3 +30,34 @@ test('an explicitly ambiguous facade remains unresolved with source and reason a
   assert.equal((await store.getForUser(project.id,'owner'))!.plan!.architecturalCompleteness!.entries[0].state,'unresolved');
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test('reviewed evidence follows identical source bytes into a new import, never a changed frame',async()=>{
+ const {rebaseArchitecturalUpgrade}=await import('../src/lib/architecture/evidence-upgrade.ts');
+ const p=base(),b=bundle(p),newSource={...source,documentId:'reimported-document'};
+ const rebased=rebaseArchitecturalUpgrade(p,p,b,[newSource]);
+ assert.equal(rebased.elements![0].sourceRefs[0].documentId,newSource.documentId);
+ const upgraded=await upgradeArchitecturalEvidence(p,rebased,async id=>id===newSource.documentId?bytes:null);
+ assert.deepEqual(await upgradeArchitecturalEvidence(upgraded,rebaseArchitecturalUpgrade(upgraded,p,b,[newSource]),async()=>bytes),upgraded);
+ assert.throws(()=>rebaseArchitecturalUpgrade({...p,unit:'cm'},p,b,[newSource]),/FRAME_CHANGED/);
+ assert.throws(()=>rebaseArchitecturalUpgrade(p,p,b,[{...newSource,sha256:'changed'}]),/HASH_MATCH/);
+});
+test('qualified evidence consumes explicit duplicate mentions without asking for empty host geometry',()=>{
+ const raw={...element,id:'mention',type:'WaterFeature' as const,geometry:undefined,dimensions:{},status:'requires_user_resolution' as const};
+ const qualified={...element,type:'WaterFeature' as const,sourceEvidenceIds:['mention']};
+ const p={...base(),canonicalArchitecture:{version:1 as const,elements:[raw,qualified]}};
+ const saved=preserveArchitecturalLayers(null,p);
+ assert.equal(saved.canonicalArchitecture!.elements.length,1);
+ assert.deepEqual(saved.canonicalArchitecture!.elements[0].sourceEvidenceIds,['mention']);
+ const unresolved=preserveArchitecturalLayers(null,{...p,canonicalArchitecture:{version:1 as const,elements:[raw]}});
+ assert.equal(unresolved.canonicalArchitecture!.elements[0].status,'unresolved');
+});
+
+test('reviewed site contours survive persistence without replacing the pool or parcel',async()=>{
+ const footprint=[{x:0,y:0},{x:10,y:0},{x:10,y:20},{x:0,y:20}];
+ const p:ReturnType<typeof base>={...base(),site:{documentId:source.documentId,documentName:'Site',page:1,metresPerPoint:.04,scaleMatches:4,nominalMetresPerPoint:null,nominalDeviation:null,registration:{offset:{x:0,y:0},matchRatio:1,margin:.5,drawn:{width:10,height:20},built:{width:10,height:20}},datumOffset:0,pools:[{id:'existing-pool',polygon:footprint,length:20,width:10,depth:null,depthStatus:'undocumented',depthMarks:[],waterElevationZ:0,label:'Pool',confidence:1}],parcel:{polygon:footprint,holes:[],areaM2:200,elevationZ:0,platform:null,boundaryThickness:null,sourceDocument:'Site',page:1,confidence:1},surfaces:[],landscape:[],pergolas:[],refused:[]}};
+ const surface={id:'terrace',kind:'terrace' as const,polygon:[{x:0,y:0},{x:4,y:0},{x:4,y:2},{x:0,y:2}],elevationZ:0,confidence:.9,label:'Documented terrace'};
+ const b={...bundle(p),siteSurfaces:[surface]};
+ const next=await upgradeArchitecturalEvidence(p,b,async()=>bytes);
+ const reloaded=preserveArchitecturalLayers(next,JSON.parse(JSON.stringify(next)));
+ assert.deepEqual(reloaded.site!.surfaces,[surface]);assert.deepEqual(reloaded.site!.pools,p.site!.pools);assert.deepEqual(reloaded.site!.parcel,p.site!.parcel);
+});

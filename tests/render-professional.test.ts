@@ -25,8 +25,8 @@ test('professional presets persist edits/duplicates/reset and every appearance c
  assert.equal(body.messages[0].content,LOCK_SYSTEM);assert.match(body.messages[0].content,/STRICT ARCHITECTURAL PRESERVATION/);assert.ok(body.messages[1].content[0].text.includes(edited));assert.ok(body.messages[1].content[0].text.includes('1536'));
  assert.equal(fidelityLabel({potentialVerdict:'ACCEPTED',calibrated:false}),'À vérifier');assert.equal(fidelityLabel({potentialVerdict:'REJECTED',calibrated:false}),'Architecture dérivée');
 });
-test('latest real Villa Mimoun source integrity and stored geometric metrics replay without generation',async()=>{
- const id='df4cf40c-5d1a-49fb-81b2-f545bd06fd7c';const project=JSON.parse(await readFile(`data/projects/${id}.json`,'utf8'));const root=`data/renders/${project.userId}/${id}/.jobs`;
+test('real source integrity and stored geometric metrics replay without generation',{skip:!process.env.R3D_RENDER_PROJECT},async()=>{
+ const project=JSON.parse(await readFile(process.env.R3D_RENDER_PROJECT!,'utf8'));const id=project.id;const root=`data/renders/${project.userId}/${id}/.jobs`;
  const jobs=await Promise.all((await readdir(root)).map(async id=>({id,...JSON.parse(await readFile(`${root}/${id}/source.json`,'utf8'))})));
  jobs.sort((a,b)=>b.source.capturedAt.localeCompare(a.source.capturedAt));const job=jobs[0];
  assert.equal(createHash('sha256').update(JSON.stringify(job.source)).digest('hex'),job.sourceHash);

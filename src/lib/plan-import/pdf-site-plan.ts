@@ -349,28 +349,66 @@ export function enclosingBoxes(segments: SiteSegment[], x: number, y: number, op
   return found.sort((a, b) => a.area - b.area).slice(0, options.limit ?? 60).map(({ x0, y0, x1, y1 }) => ({ x0, y0, x1, y1 }));
 }
 
-export interface DeckBand { x0: number; y0: number; x1: number; y1: number; lines: number }
+export interface DeckBand { x0: number; y0: number; x1: number; y1: number; lines: number; polygon?:Array<{x:number;y:number}> }
 
 /** Un platelage de terrasse est dessiné en LAMES : des lignes parallèles serrées. On les empile,
  *  et une pile assez fournie est une surface réellement dessinée — pas une hachure de cotation. */
-export function deckBands(segments: SiteSegment[], metresPerPoint: number): DeckBand[] {
+export function deckBands(segments: SiteSegment[], metresPerPoint: number, outlines:SiteSegment[]=[]): DeckBand[] {
   const lines = segments
     .filter((s) => isHorizontal(s) && Math.abs(s.bx - s.ax) * metresPerPoint > DECK_MIN_LINE_M)
     .map((s) => ({ y: (s.ay + s.by) / 2, x0: Math.min(s.ax, s.bx), x1: Math.max(s.ax, s.bx) }))
     .sort((a, b) => a.y - b.y);
   const gap = DECK_GAP_M / metresPerPoint;
-  const bands: Array<DeckBand & { count: number }> = [];
+  const bands: Array<DeckBand & { count: number; rows:typeof lines }> = [];
   for (const line of lines) {
     const host = bands.find((b) => line.y - b.y1 < gap && line.y >= b.y0 - 0.01 && Math.min(b.x1, line.x1) - Math.max(b.x0, line.x0) > 0.6 / metresPerPoint);
     if (host) {
       host.y1 = Math.max(host.y1, line.y);
       host.x0 = Math.min(host.x0, line.x0);
       host.x1 = Math.max(host.x1, line.x1);
+      host.rows.push(line);
       host.count += 1;
       host.lines = host.count;
-    } else bands.push({ x0: line.x0, x1: line.x1, y0: line.y, y1: line.y, lines: 1, count: 1 });
+    } else bands.push({ x0: line.x0, x1: line.x1, y0: line.y, y1: line.y, lines: 1, count: 1, rows:[line] });
   }
-  return bands.filter((b) => b.count >= DECK_MIN_LINES && (b.y1 - b.y0) * metresPerPoint > DECK_MIN_DEPTH_M);
+  return bands.filter((b) => b.count >= DECK_MIN_LINES && (b.y1 - b.y0) * metresPerPoint > DECK_MIN_DEPTH_M).flatMap(({rows,...band})=>{
+    // Thick orthogonal outlines delimit the floor; furniture interrupts hatch lines but
+    // must never become holes or jagged edges in a terrace.
+    const tolerance=.15/metresPerPoint;
+    const verticals=outlines.filter(s=>s.width>=.2&&isVertical(s)&&Math.abs(s.by-s.ay)*metresPerPoint>=.4)
+      .map(s=>({x:(s.ax+s.bx)/2,low:Math.min(s.ay,s.by),high:Math.max(s.ay,s.by)}))
+      .filter(s=>s.x>=band.x0-tolerance&&s.x<=band.x1+tolerance&&s.high>=band.y0&&s.low<=band.y1);
+    const levels=[...new Set(verticals.flatMap(s=>[s.low,s.high]).filter(y=>y>=band.y0-.5/metresPerPoint&&y<=band.y1+.5/metresPerPoint))].sort((a,b)=>a-b);
+    const strips:Array<{x0:number;x1:number;y0:number;y1:number}>=[];
+    for(let i=0;i<levels.length-1;i++){
+      const y0=levels[i],y1=levels[i+1],mid=(y0+y1)/2;
+      const samples=rows.filter(r=>r.y>=y0-.25/metresPerPoint&&r.y<=y1+.25/metresPerPoint);
+      if(!samples.length)continue;
+      const candidates=verticals.filter(s=>s.low<=mid&&s.high>=mid);
+      const supported=(key:'x0'|'x1')=>candidates.map(s=>({...s,count:samples.filter(r=>Math.abs(r[key]-s.x)<=tolerance).length})).filter(s=>s.count>=Math.min(2,samples.length)).sort((a,b)=>b.count-a.count)[0];
+      const left=supported('x0'),right=supported('x1');
+      if(left&&right&&right.x>left.x){
+        const previous=strips[strips.length-1];
+        if(previous&&Math.abs(previous.y1-y0)<1e-6&&Math.abs(previous.x0-left.x)<1e-6&&Math.abs(previous.x1-right.x)<1e-6)previous.y1=y1;
+        else strips.push({x0:left.x,x1:right.x,y0,y1});
+      }
+    }
+    if(!strips.length)return [band];
+    const groups:typeof strips[]=[];
+    for(const strip of strips){
+      const group=groups.at(-1);
+      if(group&&Math.abs(group.at(-1)!.y1-strip.y0)<1e-6)group.push(strip);
+      else groups.push([strip]);
+    }
+    return groups.filter(group=>{
+      const y0=group[0].y0,y1=group.at(-1)!.y1;
+      return (y1-y0)*metresPerPoint>DECK_MIN_DEPTH_M&&rows.filter(r=>r.y>=y0&&r.y<=y1).length>=DECK_MIN_LINES;
+    }).map(group=>{
+      const polygon=[...group.flatMap(r=>[{x:r.x0,y:r.y0},{x:r.x0,y:r.y1}]),...group.flatMap(r=>[{x:r.x1,y:r.y0},{x:r.x1,y:r.y1}]).reverse()]
+        .filter((p,i,a)=>i===0||p.x!==a[i-1].x||p.y!==a[i-1].y);
+      return {...band,polygon};
+    });
+  });
 }
 
 export interface GreenCluster { x0: number; y0: number; x1: number; y1: number; cells: number; fill: number }

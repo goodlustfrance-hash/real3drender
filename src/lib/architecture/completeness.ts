@@ -1,3 +1,4 @@
+import { resolvedPlanOpenings } from './opening-reconciliation.ts';
 import { resolvedPlanElements } from './resolved-plan-elements.ts';
 import { validateReconciledOpenings } from "./facade-opening-check.ts";
 import type { ProjectPlan } from '../../types/index.ts';
@@ -64,7 +65,19 @@ export function detectArchitecturalMentions(texts: Array<{ text: string; x: numb
 }
 
 export function buildArchitecturalCompleteness(plan: ProjectPlan, entries: ArchitecturalEvidence[], reviews: ArchitecturalCompleteness['coverage'] = []): ArchitecturalCompleteness {
-  const canonicalEntries: ArchitecturalEvidence[] = resolvedPlanElements(plan).map(element => {
+  const resolvedElements=resolvedPlanElements(plan);
+  const reconciledIds=new Set(resolvedElements.filter(e=>e.geometry).flatMap(e=>e.sourceEvidenceIds??[]));
+  entries=entries.filter(e=>!reconciledIds.has(e.id));
+  for(const opening of resolvedPlanOpenings(plan).filter(o=>o.status==='unresolved')){
+    const source=opening.sourceRefs.find(s=>s.documentType==='schedule')??opening.sourceRefs[0];
+    if(!source)continue;
+    const id=`opening-conflict:${opening.id}`;
+    entries=entries.filter(e=>e.id!==id);
+    entries.push({id,category:'opening',label:opening.source.joinery?.reference??'Ouverture à confirmer',
+      source:{documentId:source.documentId,page:source.page,documentType:source.documentType},
+      state:'unresolved',reason:opening.reason,entityIds:[opening.id],classification:'geometry',evidenceKind:'element'});
+  }
+  const canonicalEntries: ArchitecturalEvidence[] = resolvedElements.map(element => {
     const source = element.sourceRefs[0];
     const categories: Record<string, ArchitecturalCategory> = { WaterFeature:'water_feature', SwimmingPool:'pool', VegetationZone:'vegetated', Planter:'planting', Roof:'roof', RoofTerrace:'roof', Slab:'roof', Parapet:'parapet', Railing:'guardrail', ExteriorStair:'exterior_stair', Stair:'interior_stair', Window:'window', Door:'door', Opening:'opening', SlidingDoor:'window', Wall:'wall', SurfaceFinish:'attachment' };
     const eligibility = canonicalSurfaceEligibility(element);

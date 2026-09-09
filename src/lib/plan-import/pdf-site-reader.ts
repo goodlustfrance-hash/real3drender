@@ -221,7 +221,7 @@ export function buildSitePlan(input: Omit<SiteReadInput, "bytes"> & { segments: 
   // reste refusée : ce serait une hachure prise pour un sol.
   const terraceLabels = texts.filter((t) => TERRACE_LABEL.test(t.text.trim()));
   const usedLabels = new Set<SiteTextItem>();
-  for (const band of deckBands(thin, M)) {
+  for (const band of deckBands(thin, M, drawn)) {
     const box: Box = { x0: band.x0, y0: band.y0, x1: band.x1, y1: band.y1 };
     const inside = terraceLabels.filter((t) => t.x >= box.x0 - 12 && t.x <= box.x1 + 12 && t.y >= box.y0 - 14 && t.y <= box.y1 + 14);
     const area = areaOf(box, M);
@@ -235,7 +235,7 @@ export function buildSitePlan(input: Omit<SiteReadInput, "bytes"> & { segments: 
     surfaces.push({
       id: `site-surface-${surfaces.length}`,
       kind: "terrace",
-      polygon: rect(box),
+      polygon: band.polygon?.map(p=>place(p.x,p.y)) ?? rect(box),
       elevationZ: relative(printed),
       label: "Terrasse",
       confidence: 0.85,
