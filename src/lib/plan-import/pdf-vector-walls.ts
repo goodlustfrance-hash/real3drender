@@ -860,6 +860,11 @@ export function verifyScale(input: {
   /** Textes de la page : seules les valeurs numériques plausibles comme cotes sont retenues. */
   texts: string[];
   tolerancePercent?: number;
+  /** Nombre MINIMAL de repères indépendants exigés. 2 par défaut (cote imprimée + physique) ; une
+   *  page RASTER peut ne porter aucune cote lisible par OCR — son échelle vient alors du cartouche
+   *  LU sur la page, et la vérification physique des épaisseurs reste l'unique contre-épreuve : on
+   *  l'exige seule plutôt que de refuser tout un dossier scanné (moteur générique PDF → 3D). */
+  minimumChecks?: number;
 }): ScaleCheck {
   // 5 % : cette vérification sert à détecter une ERREUR D'ÉCHELLE (un facteur 2, un dessin au 1/50
   // pris pour du 1/100), pas à certifier le centimètre. Une cote hors-tout est prise tantôt entre
@@ -898,11 +903,12 @@ export function verifyScale(input: {
   }
 
   const failed = checks.filter((check) => !check.ok);
+  const minimum = input.minimumChecks ?? 2;
   return {
-    ok: checks.length >= 2 && failed.length === 0,
+    ok: checks.length >= minimum && failed.length === 0,
     metresPerPoint: input.metresPerPoint,
     checks,
-    ...(checks.length < 2
+    ...(checks.length < minimum
       ? { reason: "Pas assez de repères indépendants pour vérifier l'échelle : la lecture n'est pas confirmée." }
       : failed.length > 0
         ? { reason: `Échelle non confirmée : ${failed.map((check) => check.label).join(" ; ")}. Le dessin n'est pas redimensionné de force.` }

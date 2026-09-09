@@ -15,7 +15,8 @@
 // le ticket, et c'est ce qui produirait un bâtiment faux mais crédible.
 import type { PlausibilityFinding, ProjectPlan } from "../../types";
 import { geometryFindings, reliabilityOf } from "../projects/plan-plausibility.ts";
-import { extractPdfVectorPage } from "./pdf-vector-extract.ts";
+import { extractPdfVectorPage, type PdfVectorPage } from "./pdf-vector-extract.ts";
+import { extractPdfRasterPage } from "./pdf-raster-extract.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
   buildVectorGeometry, metresPerPoint, parseScaleLabel, verifyScale,
@@ -76,11 +77,37 @@ export async function readVectorPlanPage(input: {
   scaleDenominator?: number;
 }): Promise<VectorPlanReading> {
   const page = await extractPdfVectorPage(input.bytes, input.pageNumber);
-  const sourceKind = classifySource(page.segments.length, page.images);
-  if (sourceKind === "raster") {
-    throw new VectorPlanError("NOT_VECTOR", `Page essentiellement raster : ${page.segments.length} traits vectoriels, ${page.images} image(s).`, sourceKind);
+  const classified = classifySource(page.segments.length, page.images);
+  // UNE PAGE RASTER N'EST PLUS UN REFUS (ticket « MOTEUR GÉNÉRIQUE PDF → 3D »). Son encre devient
+  // des traits et son texte de l'OCR positionné (voir pdf-raster-extract.ts), dans le MÊME repère
+  // que les traits vectoriels — puis elle traverse LE MÊME pipeline canonique : aucune lecture
+  // spécialisée, aucun deuxième renderer. Un scan d'exécution se mesure comme un tracé d'exécution.
+  const source: PdfVectorPage = classified === "raster" ? await extractPdfRasterPage(input.bytes, input.pageNumber) : page;
+  const sourceKind: PageSourceKind = classified;
+  if (source.segments.length === 0) {
+    throw new VectorPlanError("NOT_VECTOR", `Page essentiellement raster : ${page.segments.length} traits vectoriels, ${page.images} image(s), aucune encre mesurable.`, sourceKind);
   }
+  try {
+    return await measurePlanPage(source, sourceKind, input);
+  } catch (error) {
+    // Sur une page raster, un refus de lecture (géométrie, échelle, invraisemblance) signifie que
+    // l'encre détectée n'était pas un dessin de plan mesurable — couverture, photo, tableau. Le refus
+    // reste NOT_VECTOR, contrat du handler, avec la RAISON réelle conservée.
+    if (error instanceof VectorPlanError && sourceKind === "raster" && error.code !== "NO_SCALE") {
+      throw new VectorPlanError("NOT_VECTOR", error.detail, sourceKind);
+    }
+    throw error;
+  }
+}
 
+/** Le pipeline canonique lui-même, IDENTIQUE pour une page vectorielle et une page raster : seul le
+ *  moyen d'obtenir traits et textes change en amont. */
+async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, input: {
+  bytes: ArrayBuffer;
+  pageNumber: number;
+  levelId: string;
+  scaleDenominator?: number;
+}): Promise<VectorPlanReading> {
   // L'échelle vient du CARTOUCHE, jamais d'une estimation à partir du dessin.
   const cartouche = page.texts.map((entry) => entry.text).join(" ");
   const denominator = input.scaleDenominator ?? parseScaleLabel(cartouche);
@@ -120,10 +147,15 @@ export async function readVectorPlanPage(input: {
     extent: geometry.extent,
     thicknesses: geometry.walls.map((wall) => wall.thickness),
     texts: page.texts.map((entry) => entry.text),
+    // Sur une page RASTER, l'échelle vient du cartouche LU par OCR (une information imprimée) et
+    // l'OCR des cotes décimales échoue souvent sur la petite police de cotation d'un scan : la
+    // contre-épreuve PHYSIQUE des épaisseurs suffit alors — une cote lisible qui contredirait
+    // l'emprise reste un refus, elle n'est jamais ignorée.
+    ...(sourceKind === "raster" ? { minimumChecks: 1 } : {}),
   });
   if (!scale.ok) throw new VectorPlanError("SCALE_UNVERIFIED", scale.reason ?? "Échelle non confirmée.", sourceKind);
 
-  const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs);
+  const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, sourceKind === "raster" ? "pdf-raster" : "pdf-vector");
   plan.pdfEvidence = { page: input.pageNumber, metresPerPoint: perPoint, segments: page.segments, geometry, marks };
   const findings = geometryFindings(plan, { levelId: input.levelId });
   if (!reliabilityOf(findings).trustworthy) {
@@ -139,8 +171,8 @@ export async function readVectorPlanPage(input: {
  *  porte, ni fenêtre, ni hauteur, ni allège — le repérage menuiserie les qualifiera. */
 export const PREVIEW_WALL_HEIGHT_M = 2.5;
 
-function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: number, page: { width: number; height: number }, stairs: ExtractedStair[] = []): ProjectPlan {
-  const provenance = { source: "imported" as const, provider: "pdf-vector" };
+function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: number, page: { width: number; height: number }, stairs: ExtractedStair[] = [], provider = "pdf-vector"): ProjectPlan {
+  const provenance = { source: "imported" as const, provider };
   return {
     schemaVersion: "1.0",
     unit: "m",
