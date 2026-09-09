@@ -93,10 +93,9 @@ export function buildArchitecturalCompleteness(plan: ProjectPlan, entries: Archi
   for (const result of openingChecks) { cutIds.delete(result.opening.id); if (result.status === "cut_present") cutIds.add(result.opening.id); }
   // A facade span is not evidence of wall subtraction. Only actual cuts qualify.
   const reconciled = [...new Map(entries.map(entry => [entry.id, entry])).values()].map(entry => {
-    if (entry.evidenceKind === 'element' && entry.state === 'unresolved' && (!entry.entityIds?.length || entry.entityIds.every(id => !existing.has(id)))) {
-      return { ...entry, state:'missing' as const, reason:entry.reason+' Aucun élément 3D correspondant prouvé.' };
-    }
-    if (['opening', 'door', 'window', 'joinery'].includes(entry.category) && entry.entityIds?.length) {
+    // Unresolved documentary geometry is not an absent qualified mesh.
+    // Keep that distinction until reconciliation supplies the missing dimensions/association.
+    if (entry.state !== 'unresolved' && ['opening', 'door', 'window', 'joinery'].includes(entry.category) && entry.entityIds?.length) {
       const checks = entry.entityIds.map(id => openingChecks.find(check => check.opening.id === id));
       if (checks.every(check => check?.status === 'cut_present')) {
         return { ...entry, state: 'partially_reconstructed' as const,

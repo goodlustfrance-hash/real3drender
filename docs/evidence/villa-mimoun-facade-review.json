@@ -321,10 +321,13 @@
         "documentId": "b065a1a156674b449f3524b57d00bae2",
         "page": 4
       },
-      "reason": "Travée 4,80 × 2,60 m ; linteau nomenclature 3 m contradictoire et 1,60 m visible au-dessus du garde-corps sur façade.",
-      "entityIds": [],
+      "reason": "Plan étage p.4 : travée B-2 repérée, largeur 4,80 m. Nomenclature p.9 : dessin et dimensions 4,80 × 2,60 m, allège « — », mais linteau 3,00 m (écart 0,40 m). Façade arrière p.4 : 1,60 m de vitrage au-dessus du garde-corps de 1,00 m. Coupes A-A p.5 / B-B p.7 : aucune cote spécifique ne tranche le raccord B-2. Vitrage existant conservé ; hauteur du vide / raccord au linteau à confirmer sur une nomenclature corrigée. Aucun mur hôte ou complément de 0,40 m inventé.",
+      "entityIds": [
+        "level-1:level-1-sh1"
+      ],
       "state": "unresolved",
-      "classification": "geometry"
+      "classification": "geometry",
+      "evidenceKind": "element"
     },
     {
       "id": "front-openings",
@@ -342,15 +345,30 @@
     {
       "id": "left-openings",
       "category": "window",
-      "label": "Façade latérale gauche : deux ouvertures verticales",
+      "label": "Façade latérale gauche — ouverture verticale RDC",
       "source": {
         "documentId": "b065a1a156674b449f3524b57d00bae2",
         "page": 3
       },
-      "reason": "Correspondances plan/façade et allèges à confirmer ; ne pas percer le grand panneau central plein dessiné.",
+      "reason": "Façade gauche p.3 : ouverture verticale dans le petit volume latéral, sans repère ni cote de largeur/allège. Plan RDC p.3 et nomenclature p.8-9 : fenêtres repérées, mais aucun lien univoque avec ce percement latéral ; les fenêtres proches sont sur des orientations différentes. Coupe B-B p.7 : pas de repère correspondant. Faire confirmer le repère, le mur hôte et l’allège ; aucun percement extrapolé depuis la seule image de façade.",
       "entityIds": [],
       "state": "unresolved",
-      "classification": "geometry"
+      "classification": "geometry",
+      "evidenceKind": "element"
+    },
+    {
+      "id": "left-upper-opening",
+      "category": "window",
+      "label": "Façade latérale gauche — ouverture verticale étage",
+      "source": {
+        "documentId": "b065a1a156674b449f3524b57d00bae2",
+        "page": 3
+      },
+      "reason": "Façade gauche p.3 : ouverture verticale derrière la zone plantée, sans repère, largeur ou allège cotés. Plan étage p.4 : la fenêtre F-1 est repérée sur une autre orientation ; la nomenclature p.9 donne 0,80 × 1,50 m et allège 0,90 m pour F-1, sans preuve de correspondance avec cette ouverture. Coupes A-A p.5 / B-B p.7 : aucun repère ne résout ce lien. Faire confirmer le repère et le mur hôte ; ni dimensions de F-1 ni altitude du bac transférées arbitrairement.",
+      "entityIds": [],
+      "state": "unresolved",
+      "classification": "geometry",
+      "evidenceKind": "element"
     },
     {
       "id": "external-stair",

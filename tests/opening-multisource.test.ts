@@ -64,3 +64,14 @@ test('completion replaces obsolete dimensional conflicts with current cut eviden
  assert.equal(report.entries[0].state,'partially_reconstructed');
  assert.equal(report.ready,false);
 });
+
+test('documentary ambiguity stays unresolved across completion and does not claim an absent qualified cut',()=>{
+ const p=fixture();
+ const entries=['unmapped','aperture'].map((id)=>({id,category:'window' as const,label:'Uncertain facade opening',source:{documentId:'floor-document',page:1},state:'unresolved' as const,reason:'Sill and facade association need confirmation',entityIds:id==='unmapped'?[]:[id],classification:'geometry' as const,evidenceKind:'element' as const}));
+ const first=buildArchitecturalCompleteness(p,entries);
+ assert.ok(first.entries.every(e=>e.state==='unresolved'));
+ assert.deepEqual(buildArchitecturalCompleteness(p,first.entries).entries,first.entries);
+ assert.equal(first.ready,false);
+ const claimed=buildArchitecturalCompleteness(p,[{...entries[0],state:'reconstructed',entityIds:['absent-qualified-opening']}]);
+ assert.equal(claimed.entries[0].state,'missing');
+});
