@@ -102,36 +102,90 @@ export function applyDocumentedBayGaps(input: {
       const item = fits[0];
       served.add(item.reference);
       // L'HÔTE est le plus long des deux murs : la baie avance son extrémité, jamais son axe.
+      // L'étendue de l'hôte devient l'UNION des deux murs et de l'intervalle — c'est le corps
+      // d'allège et de linteau qui existe au-dessus de la baie — et la position de l'ouverture
+      // se calcule sur CETTE étendue, jamais sur l'étendue d'avant.
       const host = onAxis[i].hi - onAxis[i].lo >= right.hi - right.lo ? onAxis[i] : right;
-      const extend = host === onAxis[i] ? right.hi - host.hi : host.lo - right.lo;
+      const unionLo = Math.min(onAxis[i].lo, right.lo), unionHi = Math.max(onAxis[i].hi, right.hi);
+      const round = (value: number) => Math.round(value * 1000) / 1000;
       if (host.horizontal) {
-        if (host === onAxis[i]) { host.wall.end = { ...host.wall.end, x: Math.round(host.wall.end.x + extend * 1000) / 1000 }; }
-        else { host.wall.start = { ...host.wall.start, x: Math.round(host.wall.start.x - extend * 1000) / 1000 }; }
+        host.wall.start = { x: round(unionLo), y: host.wall.start.y };
+        host.wall.end = { x: round(unionHi), y: host.wall.end.y };
       } else {
-        if (host === onAxis[i]) { host.wall.end = { ...host.wall.end, y: Math.round(host.wall.end.y + extend * 1000) / 1000 }; }
-        else { host.wall.start = { ...host.wall.start, y: Math.round(host.wall.start.y - extend * 1000) / 1000 }; }
+        host.wall.start = { x: host.wall.start.x, y: round(unionLo) };
+        host.wall.end = { x: host.wall.end.x, y: round(unionHi) };
       }
-      const spanStart = host === onAxis[i] ? onAxis[i].hi : right.lo;
-      const at = spanStart + gap / 2;
-      const hostLo = host.horizontal ? Math.min(host.wall.start.x, host.wall.end.x) : Math.min(host.wall.start.y, host.wall.end.y);
-      const hostSpan = host.horizontal ? Math.abs(host.wall.end.x - host.wall.start.x) : Math.abs(host.wall.end.y - host.wall.start.y);
+      const at = (onAxis[i].hi + right.lo) / 2;
       openings.push({
         id: `${host.wall.id}-bay${created}`,
         type: "opening",
         hostWallId: host.wall.id,
         levelId: input.levelId,
-        position: host.horizontal ? { x: Math.round(at * 1000) / 1000, y: host.wall.start.y } : { x: host.wall.start.x, y: Math.round(at * 1000) / 1000 },
+        position: host.horizontal ? { x: round(at), y: host.wall.start.y } : { x: host.wall.start.x, y: round(at) },
         positionStatus: "known",
-        positionOnWall: Math.min(1, Math.max(0, (at - hostLo) / hostSpan)),
-        width: Math.round(gap * 1000) / 1000,
+        positionOnWall: Math.min(1, Math.max(0, (at - unionLo) / (unionHi - unionLo))),
+        width: round(gap),
         confidence: 0.7,
         provenance: { source: "imported", provider: "pdf-raster" },
       });
       created += 1;
-      applied.push({ reference: item.reference, width: Math.round(gap * 1000) / 1000 });
+      applied.push({ reference: item.reference, width: round(gap) });
     }
   }
   return { walls, openings, applied, refused };
+}
+
+/** LA HAUTEUR DOCUMENTÉE D'UNE MENUISERIE EST UN PLANCHER POUR SON NIVEAU.
+ *
+ *  Une nomenclature qui écrit « 3,00 m » pour une fenêtre posée à 0 interdit un niveau de 2,70 m :
+ *  le renderer refuserait la découpe (« hauteur hors limites du mur ») et la baie documentée
+ *  disparaîtrait de la scène alors que TOUT le reste l'affiche — mesuré sur le dossier scanné
+ *  réel. La hauteur de prévisualisation CÈDE donc devant la cote écrite : le niveau monte à la
+ *  hauteur nécessaire, les murs qui la suivaient la suivent toujours, et les niveaux supérieurs
+ *  montent d'autant pour que les dalles restent au-dessus des murs qu'elles portent.
+ *
+ *  DEUX LIMITES, POUR NE PAS FABRIQUER L'INVERSE :
+ *   - une hauteur RÉELLEMENT mesurée (venue d'une coupe) ne bouge pas : deux mesures ne se
+ *     réconcilient pas en silence ;
+ *   - un niveau n'est JAMAIS gonflé au-delà de 35 % de sa hauteur : un ensemble composé de 7 m
+ *     posé sur un niveau mesuré à 4,20 m n'est pas un niveau trop bas, c'est un ouvrage qui
+ *     déborde du niveau (refus de découpe assumé du dossier réel) — le gonfler détruirait la
+ *     lecture verticale établie par les coupes. */
+export const OPENING_ACCOMMODATION_MAX_RATIO = 1.35;
+export function accommodateDocumentedOpenings(plan: ProjectPlan): ProjectPlan {
+  const wallsByHost = new Map(plan.walls.map((wall) => [wall.id, wall] as const));
+  const neededByLevel = new Map<string, number>();
+  const levelHeight = new Map(plan.levels.map((level) => [level.id, level.height] as const));
+  for (const opening of [...plan.openings, ...plan.windows, ...plan.doors]) {
+    const documentedHeight = opening.height;
+    if (opening.heightStatus !== "known" || documentedHeight === undefined || !(documentedHeight > 0) || opening.hostWallId === undefined) continue;
+    const host = wallsByHost.get(opening.hostWallId);
+    if (!host) continue;
+    const levelId = opening.levelId ?? host.levelId;
+    if (!levelId) continue;
+    const top = (opening.elevationZ ?? 0) + documentedHeight;
+    const cap = (levelHeight.get(levelId) ?? host.height) * OPENING_ACCOMMODATION_MAX_RATIO;
+    if (top > cap) continue;
+    neededByLevel.set(levelId, Math.max(neededByLevel.get(levelId) ?? 0, top));
+  }
+  if (neededByLevel.size === 0) return plan;
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+  let rise = 0;
+  const levels = plan.levels.map((level) => {
+    const carried = rise;
+    if (neededByLevel.has(level.id)) {
+      const needed = Math.max(level.height, neededByLevel.get(level.id)!);
+      rise += needed - level.height;
+      return { ...level, height: round(needed), elevationZ: round(level.elevationZ + carried), heightStatus: "known" as const };
+    }
+    return carried > 0 ? { ...level, elevationZ: round(level.elevationZ + carried) } : level;
+  });
+  const walls = plan.walls.map((wall) => {
+    if (wall.heightStatus === "known") return wall;
+    const level = levels.find((entry) => entry.id === wall.levelId);
+    return level ? { ...wall, height: level.height, heightStatus: "derived-from-level" as const } : wall;
+  });
+  return { ...plan, levels, walls };
 }
 
 /** Applique les fiches aux ouvertures MESURÉES. Une ouverture non rapprochée reste générique — elle

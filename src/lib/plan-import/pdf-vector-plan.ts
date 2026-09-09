@@ -293,7 +293,10 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
       heightStatus: "preview-default" as const,
       baseElevationZ: 0,
       levelId,
-      confidence: 1,
+      // Un mur lu sur l'ENCRE d'un scan est mesuré, mais l'encre ne porte ni plume ni couche : la
+      // certitude affichée n'est pas celle d'un trait vectoriel, et le panneau ne doit pas la
+      // présenter comme telle.
+      confidence: provider === "pdf-raster" ? 0.85 : 1,
       provenance,
     })),
     doors: [],
@@ -307,7 +310,7 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
       positionStatus: "known" as const,
       positionOnWall: opening.positionOnWall,
       width: opening.width,
-      confidence: 1,
+      confidence: provider === "pdf-raster" ? 0.85 : 1,
       provenance,
     })),
     // L'ESCALIER SORT D'ICI SANS AUCUNE ALTITUDE : le plan donne l'emprise, l'emmarchement, le
@@ -366,7 +369,9 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
       provenance,
     })),
     detectedElements: [],
-    confidence: 1,
+    // La CONFIANCE D'EXTRACTION d'une page scannée : l'encre est mesurée, mais sans plume ni
+    // couche vectorielle — jamais présentée comme la certitude d'un dossier vectoriel.
+    confidence: provider === "pdf-raster" ? 0.8 : 1,
     provenance,
   };
 }

@@ -914,6 +914,19 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kep
     alive = survivors;
   }
 
+  // 1bis. UNE LIGNE FINE ET LONGUE N'EST PAS UN MUR. Une chaîne de cotes court sur toute la
+  //  largeur de la planche en trait fin, appariée à la ligne voisine à 9-13 cm : elle RELIE tout
+  //  (les abouts de cloisons s'y posent), aucun critère de jonction ne la distingue. Ce qui la
+  //  trahit est CONSTRUCTIF : une portée de plus de 5 m ne se maçonnera pas à moins de 15 cm —
+  //  les longs murs réels d'un plan (façades, refends) sont épais, et les vraies cloisons fines
+  //  courent entre murs, jamais sur toute la planche. Mesuré sur le dossier réel : chaînes à
+  //  0,09-0,13 m pour 8-17 m ; murs porteurs longs à 0,25-0,45 m.
+  alive = alive.filter((wall) => {
+    const thin = wall.thickness < 0.15;
+    const span = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+    return !(thin && span > 5);
+  });
+
   // 2. Une composante connexe dont tous les murs partagent le même axe n'est pas une structure.
   const parent = new Map<string, string>();
   const find = (id: string): string => { const root = parent.get(id) ?? id; if (root !== id) parent.set(id, find(root)); return parent.get(id) ?? id; };

@@ -155,13 +155,37 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
       const registration = registerLevel(placed, source.plan.walls);
       offset = registration.offset;
       alignedOn = registration.method;
-      const control = stairRegistrationResidual(placedStairs, source.plan.stairs, offset);
-      entry = {
-        levelId, offset, alignedOn,
-        ...(registration.reason ? { reason: registration.reason } : {}),
-        anchors: { x: axisReport(registration.x), y: axisReport(registration.y) },
-        ...(control !== null ? { stairControl: control } : {}),
+      // UNE PLANCHE, UNE MISE EN PAGE : quand les emprises des deux niveaux se superposent DÉJÀ
+      // en identité (les planches d'une même liasse partagent leur mise en page) et que les ancres
+      // sont clairsemées, une translation « axes » d'un mètre est un appariement fortuit, pas un
+      // décalage réel — mesuré sur un dossier scanné réel : couverture 26 %, décalage proposé
+      // (0,84 ; −0,65) alors que les épaisseurs des deux planches coïncident à 20 cm près. On
+      // garde alors l'identité, en le disant.
+      const boundsOverlap = (moving: Wall[], staying: Wall[]): number => {
+        const box = (list: Wall[]) => {
+          const xs = list.flatMap((wall) => [wall.start.x, wall.end.x]), ys = list.flatMap((wall) => [wall.start.y, wall.end.y]);
+          return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+        };
+        const a = box(moving), b = box(staying);
+        const interX = Math.max(0, Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX));
+        const interY = Math.max(0, Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY));
+        const union = (a.maxX - a.minX + b.maxX - b.minX - interX) * (a.maxY - a.minY + b.maxY - b.minY - interY);
+        return union > 0 ? (interX * interY) / union : 0;
       };
+      const weakest = Math.min(registration.x?.coverage ?? 1, registration.y?.coverage ?? 1);
+      if (alignedOn === "axes" && weakest < 0.5 && boundsOverlap(source.plan.walls, placed) >= 0.8) {
+        offset = { x: 0, y: 0 };
+        alignedOn = "none";
+        entry = { levelId, offset, alignedOn, reason: `emprises déjà superposées en identité et ancres clairsemées (couverture ${Math.round(weakest * 100)} %) : le niveau reste à sa position de planche.` };
+      } else {
+        const control = stairRegistrationResidual(placedStairs, source.plan.stairs, offset);
+        entry = {
+          levelId, offset, alignedOn,
+          ...(registration.reason ? { reason: registration.reason } : {}),
+          anchors: { x: axisReport(registration.x), y: axisReport(registration.y) },
+          ...(control !== null ? { stairControl: control } : {}),
+        };
+      }
     }
     alignment.push(entry);
 

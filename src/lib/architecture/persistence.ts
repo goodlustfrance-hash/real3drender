@@ -16,7 +16,18 @@ function mergeOpeningEvidence(previous:OpeningEvidence,next:OpeningEvidence):Ope
 /** Preserve qualified architecture when a rebuild only supplies fresh text mentions.
  * Changed registration must be reconciled before old coordinates can be reused. */
 export function preserveArchitecturalLayers(previous:ProjectPlan|null,next:ProjectPlan):ProjectPlan {
- const hasLayers=previous&&(previous.canonicalArchitecture?.elements.length||previous.documentedSurfaces?.length||previous.facadeElements?.length||[...previous.windows,...previous.doors,...previous.openings].some(o=>o.documentaryOpening));
+ // QUALIFIÉ PAR QUELQU'UN : une résolution d'utilisateur, un reçu d'amélioration, une surface
+ // documentée. Les couches posées par la SEULE MACHINE (mentions d'un moteur précédent, plan
+ // d'analyse d'image sans confirmation) ne sont pas un travail à protéger — les remplacer par la
+ // reconstruction d'un moteur corrigé est exactement ce que la reconstruction demande ; sinon un
+ // dossier scanné reconstruit par un ancien moteur resterait verrouillé sur lui à jamais.
+ const userQualified=(p:ProjectPlan)=>Boolean(
+  p.architecturalUpgradeReceipts?.length
+  ||p.canonicalArchitecture?.elements.some(e=>e.userResolution)
+  ||p.documentedSurfaces?.length
+  ||p.facadeElements?.length
+  ||[...p.windows,...p.doors,...p.openings].some(o=>o.documentaryOpening));
+ const hasLayers=previous&&userQualified(previous);
  if(hasLayers&&frame(previous)!==frame(next))throw Error('ARCHITECTURAL_FRAME_CHANGED_RECONCILIATION_REQUIRED');
  let result={...next};
  if(!result.architecturalUpgradeReceipts&&previous?.architecturalUpgradeReceipts)result.architecturalUpgradeReceipts=previous.architecturalUpgradeReceipts;

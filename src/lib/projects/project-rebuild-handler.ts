@@ -28,12 +28,13 @@ import { DEFAULT_SLAB_M } from "../architecture/vertical-constraints.ts";
 import { associateAltitudes, elevationLevelsOf, DETERMINISTIC_CONFIDENCE, type AltitudeMark } from "../architecture/document-marks.ts";
 import { mergeSchedules, type JoineryItem, type MenuiserieScheduleReading } from "../architecture/menuiserie-schedule.ts";
 import { matchJoinery, type JoineryMatch, type PlanMark } from "../architecture/joinery-matching.ts";
-import { applyJoinery, applyDocumentedBayGaps, buildCeilingZones, checkBeforeExtrusion, type LevelEnrichment } from "../architecture/plan-enrichment.ts";
+import { applyJoinery, applyDocumentedBayGaps, accommodateDocumentedOpenings, buildCeilingZones, checkBeforeExtrusion, type LevelEnrichment } from "../architecture/plan-enrichment.ts";
 import type { PageEnrichmentRead } from "../architecture/dossier-marks-reader.ts";
 import { randomUUID } from "node:crypto";
 import { reconcilePdfPages, type ReconcilablePage } from "./pdf-page-reconciliation.ts";
 import type { Coordinate } from "../../types";
 import type { RebuildStep } from "./rebuild-steps.ts";
+import { countCutOpenings } from "../3d/opening-cut-count.ts";
 export type { RebuildStep } from "./rebuild-steps.ts";
 
 const planOpeningCount = (plan: ProjectPlan) => plan.doors.length + plan.windows.length + plan.openings.length;
@@ -530,9 +531,13 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       // l'assemblage, lui, ne voit que les plans. Quand quatre façades montrent des baies et que la
       // géométrie n'en contient aucune, le dossier ne peut pas être annoncé comme reconstruit.
       const enriched: ProjectPlan = { ...assembled.plan, levels: levelsWithSlab, ...(ceilings.zones.length > 0 ? { ceilingZones: ceilings.zones } : {}) };
-      const plan = withReliability(enriched, [
+      // LA HAUTEUR ÉCRITE D'UNE MENUISERIE EST UN PLANCHER : avant tout contrôle d'extrusion, les
+      // niveaux montent à la hauteur que leurs baies documentées exigent — sinon le renderer
+      // refuse leurs découpes et une fiche lue partout devient invisible nulle part.
+      const accommodated = accommodateDocumentedOpenings(enriched);
+      const plan = withReliability(accommodated, [
         ...(assembled.plan.reliability?.findings ?? []),
-        ...openingsAgainstElevationsFindings(enriched, elevations),
+        ...openingsAgainstElevationsFindings(accommodated, elevations),
       ]);
       // --- CONTRÔLE CROISÉ AVANT EXTRUSION (point 7) --------------------------------------------
       // Aucune correction ici : un constat. Ce qui est contradictoire est nommé avec ses DEUX
@@ -645,6 +650,10 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         // suivi de reconstruction affiche à l'arrivée, plutôt qu'un « terminé » sans contenu.
         walls: finalPlan.walls.length,
         openings: planOpeningCount(finalPlan),
+        // CE QUE LA SCÈNE DÉCOUPERA RÉELLEMENT : une ouverture mesurée mais sans hauteur documentée
+        // n'est pas percée (aucune hauteur inventée) — annoncer 12 découpes quand le renderer en
+        // fera 0 est exactement le mensonge que le dossier scanné réel a exposé.
+        cuts: countCutOpenings(finalPlan),
         // Ce que les coupes/façades ont réellement changé, et ce qui reste à confirmer : jamais un
         // simple « analyse croisée effectuée » qui ne dirait pas ce qui a été appliqué.
         vertical: assembled.verticalSources,
@@ -688,6 +697,8 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       }, { status: 201 });
     } catch (error) {
       if (error instanceof AuthError) return Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 });
+      // La cause réelle part dans les journaux du serveur : un 500 muet ne se diagnostique pas.
+      console.error("[rebuild] échec", error);
       return Response.json({ error: "Reconstruction impossible.", code: "REBUILD_FAILED" }, { status: 500 });
     }
   };
