@@ -12,6 +12,7 @@ const DEBOUNCE_MS = 1200;
 export interface SceneEditsAutosave {
   status: EditsSaveStatus;
   notify: (edits: SceneEdits) => void;
+  retry: () => void;
 }
 
 // projectId absent (projet de démonstration, ou fenêtre avant la création du projet dans
@@ -24,7 +25,6 @@ export function useSceneEditsAutosave(projectId: string | undefined): SceneEdits
   const inFlightRef = useRef(false);
   const resendNeededRef = useRef(false);
 
-  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
 
   // Boucle plutôt que récursion : si une nouvelle édition arrive pendant une requête déjà en vol,
   // on la renvoie après coup au lieu de la perdre — sans jamais deux requêtes réseau simultanées.
@@ -40,7 +40,8 @@ export function useSceneEditsAutosave(projectId: string | undefined): SceneEdits
         setStatus("saving");
         try {
           const response = await fetch(`/api/projects/${id}/edits`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ edits }) });
-          setStatus(response.ok ? "saved" : "failed");
+          if (response.ok && pendingEditsRef.current === edits) pendingEditsRef.current = null;
+          setStatus(response.ok ? (pendingEditsRef.current ? "saving" : "saved") : "failed");
         } catch {
           // L'édition reste utilisable localement même si la sauvegarde échoue (réseau coupé,
           // serveur indisponible) : seul le statut affiché change, jamais l'état de la scène.
@@ -61,5 +62,32 @@ export function useSceneEditsAutosave(projectId: string | undefined): SceneEdits
     timerRef.current = setTimeout(() => { void flush(projectId); }, DEBOUNCE_MS);
   }, [projectId, flush]);
 
-  return { status, notify };
+  const retry = useCallback(() => {
+    if (!projectId || !pendingEditsRef.current) return;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    void flush(projectId);
+  }, [projectId, flush]);
+
+  useEffect(() => {
+    const protectUnsaved = (event: BeforeUnloadEvent) => {
+      if (!pendingEditsRef.current) return;
+      retry();
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    const saveWhenHidden = () => { if (document.visibilityState === 'hidden') retry(); };
+    window.addEventListener('beforeunload', protectUnsaved);
+    window.addEventListener('online', retry);
+    document.addEventListener('visibilitychange', saveWhenHidden);
+    return () => {
+      window.removeEventListener('beforeunload', protectUnsaved);
+      window.removeEventListener('online', retry);
+      document.removeEventListener('visibilitychange', saveWhenHidden);
+      if (timerRef.current) clearTimeout(timerRef.current);
+      // Client navigation keeps fetch alive; a full reload is protected above.
+      retry();
+    };
+  }, [retry]);
+
+  return { status, notify, retry };
 }

@@ -89,11 +89,19 @@ export function buildArchitecturalCompleteness(plan: ProjectPlan, entries: Archi
   for (const level of buildSceneModel(plan)) for (const view of level.walls) {
     for (const cut of segmentWallWithOpenings(view.wall, view.openings, plan.unit).validOpenings) cutIds.add(cut.id);
   }
-  for (const result of validateReconciledOpenings(plan)) { cutIds.delete(result.opening.id); if (result.status === "cut_present") cutIds.add(result.opening.id); }
+  const openingChecks = validateReconciledOpenings(plan);
+  for (const result of openingChecks) { cutIds.delete(result.opening.id); if (result.status === "cut_present") cutIds.add(result.opening.id); }
   // A facade span is not evidence of wall subtraction. Only actual cuts qualify.
   const reconciled = [...new Map(entries.map(entry => [entry.id, entry])).values()].map(entry => {
     if (entry.evidenceKind === 'element' && entry.state === 'unresolved' && (!entry.entityIds?.length || entry.entityIds.every(id => !existing.has(id)))) {
       return { ...entry, state:'missing' as const, reason:entry.reason+' Aucun élément 3D correspondant prouvé.' };
+    }
+    if (['opening', 'door', 'window', 'joinery'].includes(entry.category) && entry.entityIds?.length) {
+      const checks = entry.entityIds.map(id => openingChecks.find(check => check.opening.id === id));
+      if (checks.every(check => check?.status === 'cut_present')) {
+        return { ...entry, state: 'partially_reconstructed' as const,
+          reason: `Dimensions multi-sources réconciliées : ${checks.map(check => `${check!.opening.width} × ${check!.opening.height} m`).join(' ; ')}. Découpe vérifiée dans chaque mur hôte ; visibilité à contrôler dans les vues de façade.` };
+      }
     }
     if (entry.state !== 'reconstructed') return entry;
     const needsCut = ['opening', 'door', 'window', 'joinery'].includes(entry.category);

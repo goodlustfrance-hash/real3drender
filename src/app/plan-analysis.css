@@ -438,3 +438,14 @@
   .studio-topbar-left { flex: 1 1 120px; }
   .studio-topbar-right { flex: 0 1 auto; margin-left: auto; }
 }
+
+.studio-save-status { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 1; white-space: normal; }
+.studio-save-status button { color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+[data-section="architectural-completeness"] .source-issue { overflow-wrap: anywhere; }
+[data-section="architectural-completeness"] .source-issue .button { margin-top: 8px; white-space: normal; }
+@media (max-width: 700px) {
+  .studio-stage .level-switcher { right: 14px; flex-wrap: nowrap; overflow-x: auto; padding: 8px; }
+  .studio-stage .level-switcher-label { width: auto; margin-bottom: 0; flex-shrink: 0; }
+  .studio-stage .level-switcher button { flex-shrink: 0; }
+  .studio-stage .view-controls { top: 68px; left: 14px; right: 14px; overflow-x: auto; }
+}

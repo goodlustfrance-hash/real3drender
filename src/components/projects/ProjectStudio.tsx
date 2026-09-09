@@ -14,6 +14,6 @@ import { demoFurnitureCatalog } from "@/lib/3d/furniture-catalog";
 // planSummary). Réutilise exactement le même hook d'autosave et le même Real3DScene que le
 // parcours d'import — jamais un second pipeline d'édition.
 export function ProjectStudio({ plan, projectId, projectName, initialEdits, initialAction }: { plan: ProjectPlan; projectId: string; projectName: string; initialEdits?: SceneEditsDocument | null; initialAction?: SceneActionId | null }) {
-  const { status: editsSaveStatus, notify: notifyEdits } = useSceneEditsAutosave(projectId);
-  return <Real3DScene plan={plan} catalog={demoFurnitureCatalog} initialEdits={initialEdits?.edits} onEditsChange={notifyEdits} projectId={projectId} projectName={projectName} saveStatus={editsSaveStatus} backHref="/projets" initialAction={initialAction} />;
+  const { status: editsSaveStatus, notify: notifyEdits, retry } = useSceneEditsAutosave(projectId);
+  return <Real3DScene plan={plan} catalog={demoFurnitureCatalog} initialEdits={initialEdits?.edits} onEditsChange={notifyEdits} projectId={projectId} projectName={projectName} saveStatus={editsSaveStatus} onRetrySave={retry} backHref="/projets" initialAction={initialAction} />;
 }

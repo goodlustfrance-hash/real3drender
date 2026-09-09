@@ -18,7 +18,7 @@ import { certaintyGap, certaintyLabel, planCertainty } from "@/lib/3d/plan-certa
 // sont désormais sauvegardées elles aussi, séparément, après chaque commit métier validé (voir
 // use-scene-edits-autosave.ts) — jamais en modifiant le ProjectPlan lui-même.
 export function PlanAnalysisResult({ plan, projectId, initialEdits }: { plan: ProjectPlan; projectId?: string; initialEdits?: SceneEditsDocument | null }) {
-  const { status: editsSaveStatus, notify: notifyEdits } = useSceneEditsAutosave(projectId);
+  const { status: editsSaveStatus, notify: notifyEdits, retry } = useSceneEditsAutosave(projectId);
   // Même règle que dans le Studio : le pourcentage porte son périmètre plutôt que d'affirmer une
   // certitude sur ce qui n'a pas été reconstruit (voir plan-certainty.ts).
   const certainty = planCertainty(plan);
@@ -36,7 +36,7 @@ export function PlanAnalysisResult({ plan, projectId, initialEdits }: { plan: Pr
       </div>
       {projectId && editsSaveStatus === "saving" && <p className="page-description" style={{ margin: "0 0 12px" }}>Enregistrement…</p>}
       {projectId && editsSaveStatus === "saved" && <p className="page-description" style={{ margin: "0 0 12px" }}>Enregistré</p>}
-      {projectId && editsSaveStatus === "failed" && <div className="analysis-error" role="alert">Impossible d&apos;enregistrer les modifications.</div>}
+      {projectId && editsSaveStatus === "failed" && <div className="analysis-error" role="alert">Impossible d&apos;enregistrer les modifications. <button type="button" onClick={retry}>Réessayer</button></div>}
       <Real3DScene plan={plan} catalog={demoFurnitureCatalog} initialEdits={initialEdits?.edits} onEditsChange={projectId ? notifyEdits : undefined} projectId={projectId} />
     </div>
     <div className="detected-rooms"><div className="subhead"><h3>Pièces détectées</h3><span>{plan.source?.page === 1 && plan.source.mimeType === "application/pdf" ? "Première page du PDF" : "Données structurées"}</span></div>{plan.rooms.map((room) => <div className="detected-room" key={room.id}><span className="room-index">{room.id}</span><div><strong>{room.name}</strong><small>{room.type} · {room.estimatedArea ? `${room.estimatedArea} m² estimés` : "Surface non déterminée"}</small></div><span className="room-confidence">{Math.round(room.confidence * 100)}%</span></div>)}</div>

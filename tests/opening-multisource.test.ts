@@ -55,3 +55,12 @@ test('same-priority conflict refuses cutting; lower-priority facade measurement 
  o.documentaryOpening!.sourceMeasurements.at(-1)!.method='view-dimension';
  assert.equal(resolveOpening(o,p)!.status,'canonicalized');assert.equal(resolveOpening(o,p)!.height,2);
 });
+
+test('completion replaces obsolete dimensional conflicts with current cut evidence without claiming visual proof',()=>{
+ const p=fixture();
+ const report=buildArchitecturalCompleteness(p,[{id:'review',category:'window',label:'Bay',source:{documentId:'floor-document',page:1},state:'partially_reconstructed',reason:'Old dimensional conflict',entityIds:['aperture'],classification:'geometry'}]);
+ assert.match(report.entries[0].reason,/2 × 2 m/);
+ assert.doesNotMatch(report.entries[0].reason,/Old dimensional conflict/);
+ assert.equal(report.entries[0].state,'partially_reconstructed');
+ assert.equal(report.ready,false);
+});

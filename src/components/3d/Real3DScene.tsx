@@ -1,6 +1,7 @@
 "use client";
 import { buildRenderInstruction } from "@/lib/render/render-instruction";
 import { newRequestId } from "@/lib/credits/request-id";
+import { buildArchitecturalCompleteness } from "@/lib/architecture/completeness";
 import { countCutOpenings } from "@/lib/3d/opening-cut-count";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import Link from "next/link";
@@ -95,7 +96,7 @@ const subscribeToUrl = () => () => {};
 const readSiteDebug = () => new URLSearchParams(window.location.search).has("site-debug");
 const readSiteDebugOnServer = () => false;
 
-export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catalog: catalogProp = NO_CATALOG, initialEdits, onEditsChange, projectId, projectName, backHref, saveStatus, initialAction }: { plan?: ProjectPlan; furniture?: FurniturePlacement[]; catalog?: FurnitureAssetRef[]; initialEdits?: SceneEdits; onEditsChange?: (edits: SceneEdits) => void; projectId?: string; projectName?: string; backHref?: string; saveStatus?: "idle" | "saving" | "saved" | "failed"; initialAction?: SceneActionId | null }) {
+export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catalog: catalogProp = NO_CATALOG, initialEdits, onEditsChange, projectId, projectName, backHref, saveStatus, onRetrySave, initialAction }: { plan?: ProjectPlan; furniture?: FurniturePlacement[]; catalog?: FurnitureAssetRef[]; initialEdits?: SceneEdits; onEditsChange?: (edits: SceneEdits) => void; projectId?: string; projectName?: string; backHref?: string; saveStatus?: "idle" | "saving" | "saved" | "failed"; onRetrySave?: () => void; initialAction?: SceneActionId | null }) {
   const [resolvedPlan,setResolvedPlan]=useState<ProjectPlan>();
   const plan=resolvedPlan??initialPlan;
   useEffect(()=>setResolvedPlan(undefined),[projectId,initialPlan]);
@@ -182,17 +183,18 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // exactement les chiffres déjà montrés par PlanAnalysisResult (analysis-summary), jamais un
   // second calcul — juste une lecture directe du même ProjectPlan.
   const planSummary = useMemo(() => plan ? {
+    projectId,
     rooms: plan.rooms.map((room) => ({ id: room.id, name: room.name, estimatedArea: room.estimatedArea })),
     wallsCount: plan.walls.length,
     openingsCount: countCutOpenings(plan),
     // La confiance affichée est celle des éléments RÉELLEMENT reconstruits, pas `plan.confidence`
     // qui vaut 1 quoi qu'il arrive — voir plan-certainty.ts.
     certainty: planCertainty(plan),
-    completeness: plan.architecturalCompleteness,
+    completeness: buildArchitecturalCompleteness(plan, plan.architecturalCompleteness?.entries ?? [], plan.architecturalCompleteness?.coverage ?? []),
     // Les constats de vraisemblance voyagent avec le plan enregistré : le Studio les affiche au-
     // dessus des chiffres plutôt que de laisser croire à une reconstruction fidèle.
     reliability: plan.reliability ?? null,
-  } : null, [plan]);
+  } : null, [plan, projectId]);
 
   // Étendue de la toiture et des objets extérieurs (étape "AUTHORING 3D") : ni l'une ni les autres
   // n'existent dans `plan.walls`, le cadrage automatique les ignorerait donc — un arbre ou une
@@ -890,7 +892,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
         <Link href="/" className="studio-brand" aria-label="Real3DRender"><BrandTile size={34} /></Link>
         {backHref && <Link href={backHref} className="studio-back" aria-label="Retour aux projets">←</Link>}
         {projectName && <span className="studio-project-name">{projectName}</span>}
-        {saveStatus && saveStatus !== "idle" && <span className={`studio-save-status status-${saveStatus}`}>{SAVE_STATUS_LABEL[saveStatus]}</span>}
+        {saveStatus && saveStatus !== "idle" && <span className={`studio-save-status status-${saveStatus}`}>{SAVE_STATUS_LABEL[saveStatus]}{saveStatus === "failed" && onRetrySave && <button type="button" onClick={onRetrySave}>Réessayer</button>}</span>}
       </div>
       <div className="studio-topbar-right">
         <div className="studio-history" role="group" aria-label="Historique">
