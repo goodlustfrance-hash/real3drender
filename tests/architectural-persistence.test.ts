@@ -61,3 +61,21 @@ test('reviewed site contours survive persistence without replacing the pool or p
  const reloaded=preserveArchitecturalLayers(next,JSON.parse(JSON.stringify(next)));
  assert.deepEqual(reloaded.site!.surfaces,[surface]);assert.deepEqual(reloaded.site!.pools,p.site!.pools);assert.deepEqual(reloaded.site!.parcel,p.site!.parcel);
 });
+
+test('rebuild supplements reviewed apertures without erasing explicit axes or higher-priority dimensions',async()=>{
+ const {resolveOpening}=await import('../src/lib/architecture/opening-reconciliation.ts');
+ const p=base(),levelId=p.levels[0].id;
+ p.walls=[{id:'host',levelId,start:{x:0,y:0},end:{x:10,y:0},height:3,thickness:.2,thicknessStatus:'known',baseElevationZ:0,confidence:1}];
+ const planSource={documentId:'plan',page:1,documentType:'plan',label:'Dimension',confidence:1};
+ const schedule={...planSource,documentId:'schedule',documentType:'schedule'};
+ const m=(property:string,value:number,method:'schedule'|'element-dimension'='schedule')=>({property,value,unit:'m' as const,method,source:method==='schedule'?schedule:planSource});
+ const evidence={sourceRefs:[planSource,schedule],sourceMeasurements:[m('width',2),m('height',2),m('sill',0),m('lintel',2)],parts:[{id:'single',sill:0,height:2,leaves:2}]};
+ p.windows=[{id:'bay',levelId,type:'window',hostWallId:'host',position:{x:5,y:0},width:2,height:2,confidence:1,documentaryOpening:{...evidence,axis:{start:{x:3,y:0},end:{x:5,y:0}},jambs:[{side:'left',width:.1,depth:.2,normalOffset:0,height:2,sourceRefs:[planSource]}],sourceMeasurements:[...evidence.sourceMeasurements,m('width',2.1,'element-dimension')]}}];
+ const fresh={...p,windows:[{...p.windows[0],documentaryOpening:evidence}]};
+ const rebuilt=preserveArchitecturalLayers(p,fresh),resolved=resolveOpening(rebuilt.windows[0],rebuilt)!;
+ assert.equal(resolved.width,2.1);assert.equal(resolved.centre.x,4);assert.equal(resolved.status,'canonicalized');assert.equal(rebuilt.windows[0].documentaryOpening!.jambs!.length,1);
+ assert.deepEqual(preserveArchitecturalLayers(rebuilt,fresh).windows,rebuilt.windows);
+ const changed={...fresh,windows:[{...fresh.windows[0],documentaryOpening:{...evidence,sourceMeasurements:[...evidence.sourceMeasurements,m('width',2.2,'element-dimension')]}}]};
+ const conflicting=preserveArchitecturalLayers(rebuilt,changed);
+ assert.equal(resolveOpening(conflicting.windows[0],conflicting)!.status,'unresolved');
+});

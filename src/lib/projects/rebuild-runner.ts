@@ -12,7 +12,7 @@ import type { DocumentReadingInput } from "../architecture/section-reading-provi
 import { readVectorPlanPage } from "../plan-import/pdf-vector-plan.ts";
 import { readSitePlanPage } from "../plan-import/pdf-site-reader.ts";
 import { readPageEnrichment } from "../architecture/dossier-marks-reader.ts";
-import { listPdfPages } from "./pdf-pages.ts";
+import { readPdfPages } from "./pdf-page-reading.ts";
 import { createRebuildPreflightHandler } from "./rebuild-preflight-handler.ts";
 
 // Reconstruction multi-étages : le pipeline d'analyse existant est appelé UNE FOIS PAR PLAN DE
@@ -79,7 +79,7 @@ export const rebuildProject = createRebuildProjectHandler({
   // Les pages d'une liasse, lues comme à l'import : c'est ce qui permet de RATTACHER une page utile
   // absente du dossier plutôt que de demander de réimporter le PDF (ticket « PAGES MENUISERIE
   // DÉTECTÉES MAIS ABSENTES DU PROJET »).
-  listPdfPages: async (bytes) => (await listPdfPages(bytes)).map((page) => ({ pageId: page.pageId, pageNumber: page.pageNumber, classification: page.classification })),
+  listPdfPages: async (bytes) => (await readPdfPages(Buffer.from(bytes))).pages.map((page) => ({ pageId: page.pageId, pageNumber: page.pageNumber, classification: page.classification })),
   savePlan: (id, userId, plan) => projectStore.savePlanIfOwned(id, userId, plan),
   saveDocuments: (id, userId, documents) => projectStore.saveDocumentsIfOwned(id, userId, documents),
   readCad,
