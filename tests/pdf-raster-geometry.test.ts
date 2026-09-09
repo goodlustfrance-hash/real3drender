@@ -103,6 +103,22 @@ async function scannedPlanPdf(): Promise<ArrayBuffer> {
   // plan CAD — le serveur n'a aucune police raster) : l'échelle et sa vérification viennent de l'OCR.
   strokedText(ctx, "Echelle 1/100", 60 * PX, 20 * PX, 14 * PX);
   strokedText(ctx, "10.00", 60 * PX, 50 * PX, 14 * PX);
+  // UNE PISCINE : hachuris oblique à 45° à gauche du bâtiment, en dehors de ses murs. C'est ainsi
+  // que l'eau se dessine sur un plan — et c'est ce que la lecture raster doit retrouver comme SITE.
+  const poolX0 = Math.round(500 * PX), poolY0 = Math.round(80 * PX), poolW = Math.round(56 * PX), poolH = Math.round(170 * PX);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(poolX0, poolY0, poolW, poolH);
+  ctx.clip();
+  ctx.strokeStyle = "#101010";
+  ctx.lineWidth = 1;
+  for (let d = -poolH; d < poolW + poolH; d += 8) {
+    ctx.beginPath();
+    ctx.moveTo(poolX0 + d, poolY0);
+    ctx.lineTo(poolX0 + d + poolH, poolY0 + poolH);
+    ctx.stroke();
+  }
+  ctx.restore();
 
   return imagePdf(rawPixels(canvas), canvas.width, canvas.height, widthPt, heightPt);
 }
@@ -157,6 +173,14 @@ test("un plan scanné (JPEG, aucune couche vectorielle) devient les mêmes murs 
   const thicknesses = reading.plan.walls.map((wall) => wall.thickness ?? 0);
   const median = [...thicknesses].sort((a, b) => a - b)[thicknesses.length >> 1];
   assert.ok(Math.abs(median - 0.2) < 0.05, `épaisseur médiane ${median} m (attendu ~0,20)`);
+
+  // LA PISCINE devient un SITE : bassin hachuré hors des murs, dimensions d'emprise mesurées.
+  assert.ok(reading.plan.site, "une zone d'eau hachurée doit produire un site");
+  assert.equal(reading.plan.site!.pools.length, 1, "un bassin, pas une collection de taches");
+  const [pool] = reading.plan.site!.pools;
+  assert.ok(Math.abs(pool.length - 170 / 72 * 2.54) < 0.3 || Math.abs(pool.length - 6) < 0.3, `longueur du bassin ${pool.length} m (attendu ~6)`);
+  assert.ok(Math.abs(pool.width - 56 / 72 * 2.54) < 0.25 || Math.abs(pool.width - 1.97) < 0.25, `largeur du bassin ${pool.width} m (attendu ~1,97)`);
+  assert.equal(pool.depthStatus, "undocumented", "aucune profondeur inventée");
 });
 
 test("une page image sans dessin de plan reste refusée avec NOT_VECTOR — jamais devinée", async () => {

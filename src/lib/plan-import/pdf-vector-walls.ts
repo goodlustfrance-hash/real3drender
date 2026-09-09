@@ -879,6 +879,31 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kep
     }
     alive = alive.filter((wall) => wall.axis !== axis || !echoes.has(wall.id));
   }
+  // 0bis. RUPTURES ARTIFICIELLES : deux murs colinéaires interrompus de moins de 30 cm ne sont pas
+  // deux murs — une vraie baie fait au minimum 55 cm, et le seuil d'un scan casse l'encre bien
+  // en-deçà. Le plus long absorbe l'intervalle : une seule ligne de mur, un seul mur.
+  for (const axis of ["h", "v"] as const) {
+    const onAxis = alive.filter((wall) => wall.axis === axis).map((wall) => ({ wall, ...spreadOf(wall) })).sort((first, second) => first.fixed - second.fixed || first.lo - second.lo);
+    for (let i = 0; i < onAxis.length; i += 1) {
+      const neighbours = onAxis.filter((entry, index) => index !== i && Math.abs(entry.fixed - onAxis[i].fixed) <= 0.04 && entry.lo >= onAxis[i].hi);
+      const right = neighbours.length > 0 ? neighbours.reduce((nearest, entry) => (entry.lo < nearest.lo ? entry : nearest), neighbours[0]) : undefined;
+      if (!right || right.lo - onAxis[i].hi > 0.3) continue;
+      const host = onAxis[i].hi - onAxis[i].lo >= right.hi - right.lo ? onAxis[i] : right;
+      const absorbed = host === onAxis[i] ? right : onAxis[i];
+      if (host.wall.axis === "h") {
+        host.wall.start = { x: Math.min(host.wall.start.x, absorbed.wall.start.x), y: host.wall.start.y };
+        host.wall.end = { x: Math.max(host.wall.end.x, absorbed.wall.end.x), y: host.wall.end.y };
+      } else {
+        host.wall.start = { x: host.wall.start.x, y: Math.min(host.wall.start.y, absorbed.wall.start.y) };
+        host.wall.end = { x: host.wall.end.x, y: Math.max(host.wall.end.y, absorbed.wall.end.y) };
+      }
+      alive = alive.filter((wall) => wall !== absorbed.wall);
+      // l'entrée absorbée ne doit plus jamais apparaître comme voisine : son intervalle est vide.
+      const mergedLo = Math.min(onAxis[i].lo, right.lo), mergedHi = Math.max(onAxis[i].hi, right.hi);
+      absorbed.lo = Infinity; absorbed.hi = -Infinity;
+      onAxis[i] = { ...onAxis[i], lo: mergedLo, hi: mergedHi };
+    }
+  }
 
   // 1. ÉLAGAGE ITERATIF des abouts libres. Chaque tour retire les murs dont une extrémité ne
   //    rejoint aucun mur restant ; on recommence tant que quelque chose bouge.

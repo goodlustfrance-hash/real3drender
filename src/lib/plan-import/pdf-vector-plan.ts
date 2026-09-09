@@ -13,10 +13,10 @@
 // Un refus n'est jamais silencieux : il porte sa raison et ce qui a été mesuré. Et il ne se rattrape
 // jamais en « forçant » une échelle pour faire entrer le dessin — c'est explicitement interdit par
 // le ticket, et c'est ce qui produirait un bâtiment faux mais crédible.
-import type { PlausibilityFinding, ProjectPlan } from "../../types";
+import type { PlausibilityFinding, ProjectPlan, SitePool } from "../../types";
 import { geometryFindings, reliabilityOf } from "../projects/plan-plausibility.ts";
 import { extractPdfVectorPage, type PdfVectorPage } from "./pdf-vector-extract.ts";
-import { extractPdfRasterPage } from "./pdf-raster-extract.ts";
+import { extractPdfRasterPage, type RasterPage } from "./pdf-raster-extract.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
   buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale,
@@ -142,6 +142,8 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     input.levelId,
   );
   const geometry = buildVectorGeometry(page.segments, perPoint, input.levelId, { marks, dimensions, ...(sourceKind === "raster" ? { gap: SCAN_GAP_M } : {}) });
+  /** Bassins lus sur la page raster (hachuris d'eau) — deviennent `plan.site` plus bas. */
+  let waterSite: SitePool[] | null = null;
   if (!geometry || geometry.walls.length === 0) {
     throw new VectorPlanError("NO_GEOMETRY", "Aucun mur n'a pu être mesuré : aucun trait de maçonnerie apparié sur cette page.", sourceKind);
   }
@@ -151,10 +153,52 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   if (sourceKind === "raster") {
     const structural = structuralWalls(geometry.walls);
     const keptIds = new Set(structural.kept.map((wall) => wall.id));
-    const walls = structural.kept;
+    let walls = structural.kept;
     if (walls.length === 0) {
       throw new VectorPlanError("NO_GEOMETRY", "Aucun mur relié à une structure : les traits appariés ne forment pas de maçonnerie.", sourceKind);
     }
+    // LES ZONES D'EAU d'un plan scanné (hachuris oblique) : une piscine est un SITE, pas un mur.
+    // Ne deviennent bassin que les zones d'au moins 6 m² dont le centre est HORS du bâtiment —
+    // le pochè de maçonnerie partage la signature du hachuris mais vit dans ses murs. Les murs
+    // tombant DANS le bassin sont les lignes du plan d'eau, pas de la maçonnerie : ils partent.
+    const waterZones = ((page as RasterPage).waterZones ?? [])
+      .map((zone) => ({ ...zone, polygon: zone.polygon.map((point) => ({ x: point.x * perPoint, y: point.y * perPoint })) }))
+      .filter((zone) => zone.areaPt2 * perPoint * perPoint >= 6);
+    const xs0 = walls.flatMap((wall) => [wall.start.x, wall.end.x]);
+    const ys0 = walls.flatMap((wall) => [wall.start.y, wall.end.y]);
+    const envelope = { minX: Math.min(...xs0), maxX: Math.max(...xs0), minY: Math.min(...ys0), maxY: Math.max(...ys0) };
+    const insidePolygon = (point: { x: number; y: number }, polygon: Array<{ x: number; y: number }>): boolean => {
+      let inside = false;
+      for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
+        const a = polygon[previous], b = polygon[index];
+        if ((b.y > point.y) !== (a.y > point.y) && point.x < ((a.x - b.x) * (point.y - b.y)) / (a.y - b.y) + b.x) inside = !inside;
+      }
+      return inside;
+    };
+    const pools = waterZones
+      .map((zone) => {
+        const centre = { x: zone.polygon.reduce((total, point) => total + point.x, 0) / zone.polygon.length, y: zone.polygon.reduce((total, point) => total + point.y, 0) / zone.polygon.length };
+        return { zone, centre };
+      })
+      .filter(({ centre }) => centre.x < envelope.minX || centre.x > envelope.maxX || centre.y < envelope.minY || centre.y > envelope.maxY)
+      .map(({ zone }, index) => {
+        const zoneXs = zone.polygon.map((point) => point.x), zoneYs = zone.polygon.map((point) => point.y);
+        const length = Math.max(Math.max(...zoneXs) - Math.min(...zoneXs), Math.max(...zoneYs) - Math.min(...zoneYs));
+        const width = Math.min(Math.max(...zoneXs) - Math.min(...zoneXs), Math.max(...zoneYs) - Math.min(...zoneYs));
+        return {
+          id: `${input.levelId}-pool${index}`,
+          polygon: zone.polygon,
+          length: Math.round(length * 1000) / 1000,
+          width: Math.round(width * 1000) / 1000,
+          depth: null,
+          depthStatus: "undocumented" as const,
+          depthMarks: [],
+          waterElevationZ: 0,
+          label: null,
+          confidence: zone.confidence,
+        };
+      });
+    if (pools.length > 0) walls = walls.filter((wall) => !pools.some((pool) => insidePolygon({ x: (wall.start.x + wall.end.x) / 2, y: (wall.start.y + wall.end.y) / 2 }, pool.polygon)));
     const xs = walls.flatMap((wall) => [wall.start.x, wall.end.x]);
     const ys = walls.flatMap((wall) => [wall.start.y, wall.end.y]);
     const round = (value: number) => Math.round(value * 1000) / 1000;
@@ -165,6 +209,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
       extent: { width: round(Math.max(...xs) - Math.min(...xs)), height: round(Math.max(...ys) - Math.min(...ys)) },
       totalWallLength: round(walls.reduce((total, wall) => total + Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y), 0)),
     });
+    waterSite = pools.length > 0 ? pools : null;
   }
 
   const scale = verifyScale({
@@ -181,6 +226,27 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   if (!scale.ok) throw new VectorPlanError("SCALE_UNVERIFIED", scale.reason ?? "Échelle non confirmée.", sourceKind);
 
   const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, sourceKind === "raster" ? "pdf-raster" : "pdf-vector");
+  // LE SITE LU SUR LA PAGE RASTER : une piscine hachurée au plan est un élément de site. Le
+  // recalage sur le bâtiment est ici l'IDENTITÉ — le bassin est dessiné dans le repère du plan qui
+  // vient d'être lu ; l'assemblage des niveaux appliquera son propre décalage, comme à tout le reste.
+  if (waterSite) {
+    plan.site = {
+      documentId: "",
+      documentName: `page ${input.pageNumber}`,
+      page: input.pageNumber,
+      metresPerPoint: perPoint,
+      scaleMatches: 0,
+      nominalMetresPerPoint: null,
+      nominalDeviation: null,
+      registration: { offset: { x: 0, y: 0 }, matchRatio: 0, margin: 0, drawn: { width: page.width * perPoint, height: page.height * perPoint }, built: { width: geometry.extent.width, height: geometry.extent.height } },
+      datumOffset: 0,
+      pools: waterSite,
+      surfaces: [],
+      landscape: [],
+      pergolas: [],
+      refused: [],
+    };
+  }
   plan.pdfEvidence = { page: input.pageNumber, metresPerPoint: perPoint, segments: page.segments, geometry, marks };
   const findings = geometryFindings(plan, { levelId: input.levelId });
   if (!reliabilityOf(findings).trustworthy) {

@@ -7,7 +7,7 @@ import type { PdfVectorPage } from './pdf-vector-extract.ts';
 import type { VectorSegment } from './pdf-vector-walls.ts';
 
 export interface RasterText { text:string; x:number; y:number; confidence:number; bounds:{x0:number;y0:number;x1:number;y1:number} }
-export interface RasterPage extends PdfVectorPage { sourceKind:'raster'; texts:RasterText[]; raster:{scale:number;pixelWidth:number;pixelHeight:number} }
+export interface RasterPage extends PdfVectorPage { sourceKind:'raster'; texts:RasterText[]; raster:{scale:number;pixelWidth:number;pixelHeight:number}; waterZones?:RasterWaterZone[] }
 
 /** Straight ink runs, in page coordinates. No wall, level or dimension is inferred here.
  *  L'épaisseur de plume est NORMALISÉE : un scan compressé étale une même plume sur 0,25 / 0,75 /
@@ -42,9 +42,122 @@ export function rasterSegments(pixels:Uint8ClampedArray,width:number,height:numb
  return result;
 }
 
-/** Local full-page OCR and line extraction. The cache is content-addressed, never project-addressed. */
+/** Deuxième passe OCR, CIBLÉE sur une bande de la page rendue à plus haute résolution. Les petits
+ *  chiffres d'un tableau scanné (largeurs, quantités) sont illisibles à l'échelle de rendu d'une
+ *  page entière ; la même bande, seule et grossie, se lit. Les mots reviennent dans le MÊME repère
+ *  de page que la première passe — ils se fusionnent, ils ne la remplacent pas. */
+export async function ocrRasterZone(bytes:ArrayBuffer,pageNumber:number,y0:number,y1:number):Promise<RasterText[]> {
+ const scale=6,rendered=await renderPdfPage(bytes,pageNumber,scale);
+ const [{createCanvas,loadImage},{createWorker,PSM}]=await Promise.all([import('@napi-rs/canvas'),import('tesseract.js')]);
+ const image=await loadImage(Buffer.from(rendered.bytes)),canvas=createCanvas(image.width,Math.max(1,Math.round((y1-y0)*scale)));
+ canvas.getContext('2d').drawImage(image,0,Math.round(y0*scale),image.width,canvas.height,0,0,image.width,canvas.height);
+ const worker=await createWorker('fra',1,{langPath:ocrDataDir(),cachePath:ocrDataDir(),gzip:false});
+ const texts:RasterText[]=[];
+ try {
+  await worker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT});
+  const {data}=await worker.recognize(canvas.toBuffer('image/png'),{},{blocks:true,text:true});
+  for(const block of data.blocks??[])for(const paragraph of block.paragraphs)for(const line of paragraph.lines)for(const word of line.words){
+   if(word.confidence<40||!word.text.trim())continue;const b=word.bbox;
+   texts.push({text:word.text.trim(),x:b.x0/scale,y:b.y1/scale+y0,confidence:word.confidence/100,bounds:{x0:b.x0/scale,y0:b.y0/scale+y0,x1:b.x1/scale,y1:b.y1/scale+y0}});
+  }
+ } finally {await worker.terminate();}
+ return texts;
+}
+/** Une zone d'EAU d'un plan scanné : l'emprise du hachuris. L'eau s'y dessine en traits parallèles
+ *  OBLIQUES — une texture qu'aucun extracteur orthogonal ne voit, et qui pourtant désigne la
+ *  piscine mieux qu'un contour : le bassin est exactement là où l'architecte a hachuré. */
+export interface RasterWaterZone { polygon:Array<{x:number;y:number}>; areaPt2:number; confidence:number }
+
+/** Marque d'eau par cellule : l'eau d'un plan scanné est un HACHURIS OBLIQUE — des traits fins à
+ *  45° que l'extracteur orthogonal ignore, mais dont la texture est sans équivalent ailleurs sur la
+ *  planche : chaque pixel marqué y poursuit la DIAGONALE, jamais les axes (une ligne de mur fait
+ *  l'inverse). Le pochè de maçonnerie partage la signature : il s'en sépare par son ÉTENDUE (une
+ *  bande de 20 cm, pas un bassin de plusieurs m²) et par sa position DANS le bâtiment — jugée par
+ *  l'appelant, qui connaît les murs. Contour tracé sur la grille de cellules : une forme libre y
+ *  garde sa forme. */
+export function detectWaterZones(pixels:Uint8ClampedArray,width:number,height:number,scale:number):RasterWaterZone[] {
+ const CELL=8,cols=Math.floor(width/CELL),rows=Math.floor(height/CELL);
+ const markedAt=(x:number,y:number):boolean=>{
+  if(x<0||y<0||x>=width||y>=height)return false;
+  const k=(y*width+x)*4,r=pixels[k],g=pixels[k+1],b=pixels[k+2],max=Math.max(r,g,b);
+  return max<224&&max-Math.min(r,g,b)<45;
+ };
+ const cells=new Uint8Array(cols*rows);
+ for(let cy=0;cy<rows;cy++)for(let cx=0;cx<cols;cx++){
+  let marked=0,diag=0,sampled=0;
+  for(let py=cy*CELL+1;py<(cy+1)*CELL-1;py+=2)for(let px=cx*CELL+1;px<(cx+1)*CELL-1;px+=2){
+   sampled+=1;
+   if(!markedAt(px,py))continue;
+   marked+=1;
+   if((markedAt(px+2,py+2)&&markedAt(px-2,py-2))||(markedAt(px+2,py-2)&&markedAt(px-2,py+2)))diag+=1;
+  }
+  if(marked>sampled*0.22&&diag>marked*0.5)cells[cy*cols+cx]=1;
+ }
+ // DILATATION : le hachuris d'un scan compressé s'interrompt par plaques — une cellule sur deux
+ // échoue au test de texture alors qu'elle est dans le bassin. Une passe de dilatation 8-voisines
+ // referme ces trous internes avant de chercher les composantes (les lettres isolées, elles, ne
+ // se touchent pas et restent des îlots).
+ const dilated=new Uint8Array(cells.length);
+ for(let cy=0;cy<rows;cy++)for(let cx=0;cx<cols;cx++){
+  if(cells[cy*cols+cx]){dilated[cy*cols+cx]=1;continue;}
+  for(let dy=-1;dy<=1&&!dilated[cy*cols+cx];dy+=1)for(let dx=-1;dx<=1;dx+=1){
+   const nx=cx+dx,ny=cy+dy;
+   if(nx>=0&&ny>=0&&nx<cols&&ny<rows&&cells[ny*cols+nx]){dilated[cy*cols+cx]=1;break;}
+  }
+ }
+ // composantes connexes 4-voisines ; la taille se juge en MÈTRES par l'appelant, qui connaît
+ // l'échelle — ici, chaque zone garde son étendue en points carrés.
+ const zones:RasterWaterZone[]=[];const seen=new Uint8Array(cols*rows);
+ for(let start=0;start<cells.length;start+=1){
+  if(!dilated[start]||seen[start])continue;
+  const queue=[start];seen[start]=1;const members:number[]=[];
+  while(queue.length>0){
+   const at=queue.pop()!;members.push(at);
+   const cx=at%cols,cy=(at-cx)/cols;
+   for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]as const){
+    const nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=cols||ny>=rows)continue;
+    const ni=ny*cols+nx;if(dilated[ni]&&!seen[ni]){seen[ni]=1;queue.push(ni);}
+   }
+  }
+  const areaPt2=members.length*CELL*CELL/(scale*scale);
+  // Un bassin comme un pochè de mur font plusieurs milliers de points carrés ; les lettres et les
+  // symboles, quelques centaines. Ce qui n'est pas un bassin se sépare ensuite à la POSITION —
+  // le pochè est DANS le bâtiment, jugé par l'appelant qui connaît les murs.
+  if(areaPt2<8000)continue;
+  const member=new Set(members);
+  const edges:Array<[[number,number],[number,number]]>=[];
+  for(const at of members){
+   const cx=at%cols,cy=(at-cx)/cols;
+   if(!member.has((cy-1)*cols+cx))edges.push([[cx,cy],[cx+1,cy]]);
+   if(!member.has((cy+1)*cols+cx))edges.push([[cx+1,cy+1],[cx,cy+1]]);
+   if(!member.has(cy*cols+cx-1))edges.push([[cx,cy+1],[cx,cy]]);
+   if(!member.has(cy*cols+cx+1))edges.push([[cx+1,cy],[cx+1,cy+1]]);
+  }
+  const byStart=new Map<string,Array<[[number,number],[number,number]]>>();
+  for(const edge of edges){const key=`${edge[0][0]},${edge[0][1]}`;if(!byStart.has(key))byStart.set(key,[]);byStart.get(key)!.push(edge);}
+  const loops:Array<Array<{x:number;y:number}>>=[];
+  for(let guard=0;guard<edges.length&&edges.length>0;guard+=1){
+   const edge=edges.pop()!;const loop:Array<{x:number;y:number}>=[{x:edge[0][0],y:edge[0][1]}];
+   let cursor=edge[1];
+   for(let step=0;step<edges.length+2;step+=1){
+    loop.push({x:cursor[0],y:cursor[1]});
+    const key=`${cursor[0]},${cursor[1]}`;
+    const next=byStart.get(key)?.find((candidate)=>edges.includes(candidate));
+    if(!next)break;
+    edges.splice(edges.indexOf(next),1);
+    cursor=next[1];
+   }
+   if(loop.length>3)loops.push(loop);
+  }
+  const contour=loops.sort((a,b)=>b.length-a.length)[0];
+  if(!contour)continue;
+  const corners=contour.filter((point,index)=>{const previous=contour[(index-1+contour.length)%contour.length],next=contour[(index+1)%contour.length];return (previous.x-point.x)!==(point.x-next.x)||(previous.y-point.y)!==(point.y-next.y);});
+  zones.push({polygon:corners.map((point)=>({x:point.x*CELL/scale,y:point.y*CELL/scale})),areaPt2:Math.round(areaPt2),confidence:0.6});
+ }
+ return zones;
+}
 export async function extractPdfRasterPage(bytes:ArrayBuffer,pageNumber:number):Promise<RasterPage> {
- const key=createHash('sha256').update(new Uint8Array(bytes)).update(`:raster-v2:${pageNumber}`).digest('hex');
+ const key=createHash('sha256').update(new Uint8Array(bytes)).update(`:raster-v3:${pageNumber}`).digest('hex');
  const dir=process.env.PDF_PRIMITIVES_CACHE_DIR??join(process.cwd(),'data','pdf-primitives'),file=join(dir,`${key}.json`);
  try{return JSON.parse(await readFile(file,'utf8')) as RasterPage;}catch{}
  const scale=3,rendered=await renderPdfPage(bytes,pageNumber,scale);
@@ -60,6 +173,19 @@ export async function extractPdfRasterPage(bytes:ArrayBuffer,pageNumber:number):
    texts.push({text:word.text.trim(),x:b.x0/scale,y:b.y1/scale,confidence:word.confidence/100,bounds:{x0:b.x0/scale,y0:b.y0/scale,x1:b.x1/scale,y1:b.y1/scale}});
   }
  } finally {await worker.terminate();}
- const page:RasterPage={width:rendered.width/scale,height:rendered.height/scale,segments:rasterSegments(ctx.getImageData(0,0,image.width,image.height).data,image.width,image.height,scale,texts),images:1,texts,sourceKind:'raster',raster:{scale,pixelWidth:image.width,pixelHeight:image.height}};
+ // LE CARTOUCHE RÉSISTE À LA PAGE ENTIÈRE : une texture dense (hachuris d'eau, pochè) dérègle la
+ // segmentation du moteur et le titre/échelle disparaît de la lecture — alors qu'il est imprimé
+ // dans une bande homogène du bas de planche. Si rien ne ressemble à une échelle, la bande du
+ // cartouche est relue seule : c'est la même planche, sans la texture qui l'étouffait.
+ if(!/\b1\s*[/:]\s*\d{1,4}\b/.test(texts.map((entry)=>entry.text).join(" "))){
+  const pageHeight=rendered.height/scale;
+  const bands=await Promise.all([
+   ocrRasterZone(bytes,pageNumber,0,pageHeight*0.2).catch(()=>[] as RasterText[]),
+   ocrRasterZone(bytes,pageNumber,pageHeight*0.8,pageHeight).catch(()=>[] as RasterText[]),
+  ]);
+  texts.push(...bands.flat());
+ }
+ const pixels=ctx.getImageData(0,0,image.width,image.height).data;
+ const page:RasterPage={width:rendered.width/scale,height:rendered.height/scale,segments:rasterSegments(pixels,image.width,image.height,scale,texts),images:1,texts,sourceKind:'raster',raster:{scale,pixelWidth:image.width,pixelHeight:image.height},waterZones:detectWaterZones(pixels,image.width,image.height,scale)};
  await mkdir(dir,{recursive:true});await writeFile(file,JSON.stringify(page));return page;
 }

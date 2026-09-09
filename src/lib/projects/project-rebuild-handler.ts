@@ -308,6 +308,25 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       const allJoinery = mergeSchedules(scheduleReadings);
       const joineryForBuilding = allJoinery.filter((item) => item.structure === null);
 
+      // --- LES PAGES DE DÉTAIL : leurs mentions enrichissent, leur géométrie non ----------------
+      //
+      // « DÉTAIL PISCINE » sur une planche ne dessine ni mur ni niveau — mais la preuve qu'une
+      // piscine existe est ÉCRITE, et doit rejoindre la couche documentaire au lieu de rester une
+      // annotation inutilisée. Sa reconstruction reste distincte : non prouvée = non dessinée.
+      if (deps.readPageMarks && sources.length > 0) {
+        for (const document of project.documents) {
+          if (document.pageType !== "structural_detail") continue;
+          const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.sourceDocumentId ?? document.id });
+          if (!bytes) continue;
+          const read = await deps.readPageMarks({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber: pageNumberOf(document.viewId) ?? 1, documentId: document.id, documentName: document.filename, pageType: document.pageType }).catch(() => null);
+          const mentions = read?.architecturalEvidence ?? [];
+          if (mentions.length > 0) {
+            architecturalEvidence.push(...mentions);
+            statuses.set(document.id, "analyzed");
+          }
+        }
+      }
+
       /** Pourquoi le plan de masse n'a pas été exploité, quand il ne l'a pas été. Dit, jamais tu. */
       let siteRefusal: string | null = null;
       const readable = project.documents.filter((document) => (document.type === "section" && deps.readSection) || (document.type === "elevation" && deps.readElevation) || (deps.readPageMarks && (document.type === "section" || document.type === "elevation")));
@@ -548,6 +567,20 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           }).catch(() => null);
           if (read?.ok) { site = read.site; statuses.set(siteDocument.id, "analyzed"); }
           else if (read) siteRefusal = read.reason;
+        }
+      }
+      // UN SITE LU SUR LA PAGE D'UN NIVEAU : la piscine hachurée d'un plan scanné vit DANS la page
+      // du plan, pas sur une planche de masse que le dossier ne possède pas. Elle est reprise telle
+      // quelle — recale du même décalage que son niveau pour rester devant ses murs.
+      if (!site) {
+        const rasterSiteIndex = sources.findIndex((source) => source.plan.site);
+        if (rasterSiteIndex >= 0) {
+          const offset = assembled.alignment[rasterSiteIndex]?.offset ?? { x: 0, y: 0 };
+          const rasterSite = sources[rasterSiteIndex].plan.site!;
+          site = offset.x === 0 && offset.y === 0 ? rasterSite : {
+            ...rasterSite,
+            pools: rasterSite.pools.map((pool) => ({ ...pool, polygon: pool.polygon.map((point) => ({ x: point.x + offset.x, y: point.y + offset.y })) })),
+          };
         }
       }
       let finalPlan = canonicalizeArchitecture(site ? { ...plan, site } : plan, sources.map((source, index) => ({

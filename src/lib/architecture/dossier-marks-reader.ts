@@ -11,7 +11,7 @@
 // n'a pas d'altitude à donner.
 import { detectArchitecturalMentions, type ArchitecturalEvidence } from "./completeness.ts";
 import { extractPdfVectorPage, type PdfVectorPage } from "../plan-import/pdf-vector-extract.ts";
-import { extractPdfRasterPage } from "../plan-import/pdf-raster-extract.ts";
+import { extractPdfRasterPage, ocrRasterZone } from "../plan-import/pdf-raster-extract.ts";
 import { buildVectorGeometry, metresPerPoint, parseScaleLabel } from "../plan-import/pdf-vector-walls.ts";
 import type { PdfPageType } from "../projects/pdf-page-classification.ts";
 import { readAltitudeMarks, readCeilingHeights, readVoidLabels, type AltitudeMark, type CeilingHeightMark } from "./document-marks.ts";
@@ -42,6 +42,17 @@ export interface PageEnrichmentRead {
 
 const EMPTY: PageEnrichmentRead = { altitudes: [], ceilings: [], planMarks: [], schedule: null, voids: [], metresPerPoint: null, wallBounds: null };
 
+/** La bande verticale d'un repérage scanné : de la première à la dernière rangée qui se désigne
+ *  comme une fiche (mot « REF » ou repère collé « A10 »). `null` quand la page n'en porte aucune
+ *  — on ne zoome pas sur une page qui n'a rien dit, ni sur une page vectorielle dont le texte n'a
+ *  pas de boîte (son repérage se lit déjà exactement). */
+function scheduleZoneOf(texts: Array<{ text: string; bounds?: { y0: number; y1: number } }>): { y0: number; y1: number } | null {
+  const rows = texts.filter((item): item is { text: string; bounds: { y0: number; y1: number } } =>
+    item.bounds !== undefined && (/^ref\b|:$/i.test(item.text.trim()) || /^([A-Z])\d{1,2}$/.test(item.text.trim())));
+  if (rows.length < 2) return null;
+  return { y0: Math.max(0, Math.min(...rows.map((row) => row.bounds.y0)) - 8), y1: Math.max(...rows.map((row) => row.bounds.y1)) + 8 };
+}
+
 const FACADE_OR_SECTION = new Set<PdfPageType>(["facade_front", "facade_rear", "facade_left", "facade_right", "section"]);
 const FLOOR_PLAN = new Set<PdfPageType>(["plan_maconnerie", "plan_architectural"]);
 /** Un repérage ALUMINIUM décrit les mêmes ouvrages qu'un repérage menuiserie (références,
@@ -57,7 +68,10 @@ export async function readPageEnrichment(input: {
 }): Promise<PageEnrichmentRead> {
   const role = input.pageType;
   if (!role) return EMPTY;
-  const wanted = FACADE_OR_SECTION.has(role) || FLOOR_PLAN.has(role) || SCHEDULE.has(role) || role === "plan_faux_plafond";
+  // Les pages de DÉTAIL ne portent ni repérage ni altitude à leur place — mais leurs MENTIONS
+  // (« DÉTAIL PISCINE », « GARDE-CORPS ») sont des preuves documentaires qui doivent ENRICHIR le
+  // projet au lieu de rester des annotations inutilisées (moteur générique PDF → 3D).
+  const wanted = FACADE_OR_SECTION.has(role) || FLOOR_PLAN.has(role) || SCHEDULE.has(role) || role === "plan_faux_plafond" || role === "structural_detail";
   if (!wanted) return EMPTY;
 
   // UNE PAGE RASTER NE PORTE AUCUN TEXTE VECTORIEL — mais son texte est imprimé dans l'image : l'OCR
@@ -74,7 +88,30 @@ export async function readPageEnrichment(input: {
     return { ...empty, metresPerPoint: perPoint, altitudes: readAltitudeMarks({ texts: page.texts, ...meta }) };
   }
   if (SCHEDULE.has(role)) {
-    return { ...empty, metresPerPoint: perPoint, schedule: readMenuiserieSchedule({ segments: page.segments, texts: page.texts, ...meta }) };
+    const segments = page.segments;
+    let texts = page.texts;
+    // UNE PLANCHE SCANNÉE SE RELIT DEUX FOIS. La première passe couvre la page entière à l'échelle
+    // de rendu ; les petits chiffres du tableau y restent illisibles. Si des rangées y sont
+    // illisibles, la BANDE du tableau est relue seule et grossie (ocrRasterZone) : les mots des deux
+    // passes se FUSIONNENT dans le même repère — une valeur lue par l'une complète l'autre, aucune
+    // ne remplace une lecture plus sûre.
+    let schedule = readMenuiserieSchedule({ segments, texts, ...meta });
+    if (schedule && schedule.unreadable.length > 0) {
+      const zone = scheduleZoneOf(texts);
+      if (zone) {
+        const zoomed = await ocrRasterZone(input.bytes, input.pageNumber, zone.y0, zone.y1).catch(() => []);
+        if (zoomed.length > 0) {
+          // Les mots des deux passes se FUSIONNENT dans le même repère : chaque rognage d'un scan
+          // dégrade se lit différemment par le moteur, et ce que l'un rate, l'autre le garde —
+          // aucune lecture ne remplace une autre (mesuré : la fusion lit 6 fiches sur 9 là où chaque
+          // passe seule en lit 5). Les doublons d'une même valeur dans une même colonne ne comptent
+          // qu'une fois (dédupliqués dans le lecteur de rangées).
+          texts = [...texts, ...zoomed];
+          schedule = readMenuiserieSchedule({ segments, texts, ...meta });
+        }
+      }
+    }
+    return { ...empty, metresPerPoint: perPoint, schedule };
   }
   if (role === "plan_faux_plafond") {
     const ceilings = readCeilingHeights({ texts: page.texts, ...meta });

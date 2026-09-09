@@ -333,17 +333,31 @@ const HEADER_HEIGHT = /hauteur/i;
 const HEADER_QUANTITY = /quantit[eé]/i;
 
 function readScheduleRows(input: { texts: GridTextItem[]; documentId: string; documentName: string; page: number }): MenuiserieScheduleReading | null {
-  // Les rangées se forment par l'ordonnée : des mots dont les lignes de base sont à moins de 5 pt
-  // sont sur la même rangée d'impression.
+  // Les rangées se forment par l'ordonnée. La DÉRIVE d'un scan écarte les mots d'une même rangée
+  // imprimée de plusieurs points ; le PAS entre deux rangées d'un tableau est d'environ 20 pt —
+  // une tolérance de 10 regroupe la rangée sans fusionner la suivante.
+  const ROW_TOLERANCE_PT = 10;
   const sorted = [...input.texts].sort((first, second) => first.y - second.y || first.x - second.x);
   const rows: Array<Array<GridTextItem>> = [];
   for (const item of sorted) {
     const row = rows[rows.length - 1];
-    if (row && Math.abs(item.y - row[0].y) <= 5) row.push(item);
+    if (row && Math.abs(item.y - row[0].y) <= ROW_TOLERANCE_PT) row.push(item);
     else rows.push([item]);
   }
+  // Une rangée de NOMBRES sans repère est la fin d'une fiche dont le « REF » a dérivé : elle
+  // rejoint la rangée porteuse de repère la plus proche (à moins de 12 pt — jamais la suivante).
+  const withReference = rows.filter((row) => row.some((item) => /^ref\b/i.test(item.text.trim())));
+  const merged: Array<Array<GridTextItem>> = [];
+  for (const row of rows) {
+    if (row.some((item) => /^ref\b/i.test(item.text.trim())) || !row.some((item) => /^\d{3,4}$/.test(item.text.trim()))) { merged.push(row); continue; }
+    const host = withReference
+      .filter((candidate) => Math.abs(candidate[0].y - row[0].y) <= 12 && !merged.includes(candidate))
+      .sort((first, second) => Math.abs(first[0].y - row[0].y) - Math.abs(second[0].y - row[0].y))[0];
+    if (host) host.push(...row);
+    else merged.push(row);
+  }
   const normalised = (text: string) => normalise(text);
-  const header = rows.find((row) => row.some((item) => HEADER_REFERENCE.test(item.text)) && row.some((item) => HEADER_WIDTH.test(item.text)));
+  const header = merged.find((row) => row.some((item) => HEADER_REFERENCE.test(item.text)) && row.some((item) => HEADER_WIDTH.test(item.text)));
   if (!header) return null;
   const anchorOf = (pattern: RegExp): number | null => {
     const word = header.find((item) => pattern.test(item.text));
@@ -353,7 +367,7 @@ function readScheduleRows(input: { texts: GridTextItem[]; documentId: string; do
 
   const items: JoineryItem[] = [];
   const unreadable: MenuiserieScheduleReading["unreadable"] = [];
-  for (const row of rows) {
+  for (const row of merged) {
     if (row === header) continue;
     // Le repère ouvre la fiche : « REF: A10 », « A5 », ou « REF : M1 ». Sur un scan, l'OCR confond
     // chiffres et lettres voisines (5→S, 6→G, 0→O) : cette correction ne s'applique QUE dans une
@@ -376,8 +390,10 @@ function readScheduleRows(input: { texts: GridTextItem[]; documentId: string; do
     const reference = readReference(referenceWord.text)!;
     const label = reference.label;
     // Les nombres de TOUTE la rangée : l'ordre des mots d'un OCR dispersé n'est pas garanti, et la
-    // colonne d'un nombre se lit à sa POSITION, pas à sa place dans le flux.
-    const numbers = words.filter((item) => /^\d{3,4}$/.test(item.text.trim()));
+    // colonne d'un nombre se lit à sa POSITION, pas à sa place dans le flux. Les doublons des deux
+    // passes OCR (même valeur, même colonne) ne comptent qu'une fois.
+    const numbers = words.filter((item) => /^\d{3,4}$/.test(item.text.trim()))
+      .filter((item, index, all) => !all.slice(0, index).some((previous) => previous.text.trim() === item.text.trim() && Math.abs(previous.x - item.x) <= 15));
     const description = words.filter((item) => item !== referenceWord && !/^\d{1,4}$/.test(item.text.trim())).map((item) => item.text).join(" ");
     // Chaque nombre rejoint la colonne sous laquelle il est imprimé — sa position, pas son ordre :
     // une case vide décale tout ce qui suit, une position ne se décale pas.
