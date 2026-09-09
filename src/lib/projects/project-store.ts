@@ -1,3 +1,4 @@
+import { preserveArchitecturalLayers } from '../architecture/persistence.ts';
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -298,7 +299,7 @@ export function createFileProjectStore(dataDir: string): ProjectStore {
     async savePlanIfOwned(id, userId, plan) {
       const existing = await readProject(id);
       if (!existing || existing.userId !== userId) throw new ProjectNotFoundError();
-      const updated: SavedProject = { ...existing, plan, updatedAt: new Date().toISOString() };
+      const updated: SavedProject = { ...existing, plan: preserveArchitecturalLayers(existing.plan,plan), updatedAt: new Date().toISOString() };
       await writeProject(updated);
       return updated;
     },

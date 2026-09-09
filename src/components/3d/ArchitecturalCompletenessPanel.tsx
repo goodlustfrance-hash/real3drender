@@ -20,7 +20,8 @@ export function ArchitecturalCompletenessPanel({ report }: { report?: Architectu
       {report.entries.map(entry => <div className="source-issue" key={entry.id} data-completion-state={entry.state}>
         <strong>{ARCHITECTURAL_CATEGORIES[entry.category]} — {labels[entry.state]}</strong>
         <p>{entry.label} : {entry.reason}</p>
-        <small>Document {entry.source.documentId}, p.{entry.source.page} · {entry.classification === 'presentation' ? 'Présentation non documentaire' : entry.classification === 'documented_finish' ? 'Finition documentée' : 'Géométrie documentaire'}</small>
+        <small>{entry.source.documentType==='user-confirmation'?'Source : saisie utilisateur, non issue du PDF':`Document ${entry.source.documentId}, p.${entry.source.page}`} · {entry.source.documentType==='user-confirmation'?'Géométrie confirmée par l’utilisateur':entry.classification === 'presentation' ? 'Présentation non documentaire' : entry.classification === 'documented_finish' ? 'Finition documentée' : 'Géométrie documentaire'}</small>
+        {entry.userConfirmation&&<small>Support / altitude : confirmation utilisateur du {entry.userConfirmation.confirmedAt}. Ces valeurs ne sont pas des cotes extraites du PDF.</small>}
       </div>)}
     </details>
     <details><summary>Couverture du dossier</summary><ul>

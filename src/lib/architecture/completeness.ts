@@ -24,10 +24,11 @@ export interface ArchitecturalEvidence {
   id: string;
   category: ArchitecturalCategory;
   label: string;
-  source: { documentId: string; page: number; text?: string; x?: number; y?: number };
+  source: { documentId: string; page: number; text?: string; documentType?: string; x?: number; y?: number };
   state: CompletionState;
   reason: string;
   entityIds?: string[];
+  userConfirmation?: { actor:string; confirmedAt:string };
   classification: 'geometry' | 'documented_finish' | 'presentation';
   evidenceKind?: 'mention' | 'element';
 }
@@ -69,7 +70,8 @@ export function buildArchitecturalCompleteness(plan: ProjectPlan, entries: Archi
     const eligibility = canonicalSurfaceEligibility(element);
     const water = !!element.waterFeature;
     return {id:element.id,category:categories[element.type] ?? 'attachment',label:element.label,
-      source:{documentId:source?.documentId ?? 'unknown',page:source?.page ?? 0,text:source?.label},
+      source:{documentId:source?.documentId ?? 'unknown',page:source?.page ?? 0,text:source?.label,documentType:source?.documentType??'unknown'},
+      ...(element.userResolution?{userConfirmation:{actor:element.userResolution.actor,confirmedAt:element.userResolution.confirmedAt}}:{}),
       state:element.status==='requires_user_resolution'?'requires_user_resolution':water?'missing':element.status==='unresolved'?'unresolved':eligibility.eligible?'partially_reconstructed':'missing',
       reason:water?(waterFeatureEligibility(element)?'WaterFeature qualifié ; géométrie visible à confirmer par le Studio.':'Emprise ou altitude du bassin non qualifiée.'):element.status==='unresolved'?element.reason:eligibility.eligible?'Emprise rendable ; volume complet et visibilité restent à valider.':eligibility.reason,
       entityIds:[element.id],classification:'geometry',evidenceKind:'element'};

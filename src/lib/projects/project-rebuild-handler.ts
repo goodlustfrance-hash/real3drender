@@ -1,3 +1,4 @@
+import { preserveArchitecturalLayers } from '../architecture/persistence.ts';
 import { elementsFromDocumentaryMentions } from "../architecture/element-parser.ts";
 import { buildArchitecturalCompleteness, type ArchitecturalEvidence } from "../architecture/completeness.ts";
 import { validatedSectionReading } from "../architecture/validated-section-reading.ts";
@@ -66,7 +67,7 @@ function describeSite(site: SitePlan): string[] {
 
 export interface ProjectRebuildDeps {
   requireUser: () => Promise<AuthenticatedUser>;
-  getProject: (id: string, userId: string) => Promise<{ id: string; documents: ProjectDocument[]; architecture?: ArchitectureAnalysis | null } | null>;
+  getProject: (id: string, userId: string) => Promise<{ id: string; documents: ProjectDocument[]; plan?: ProjectPlan | null; architecture?: ArchitectureAnalysis | null } | null>;
   getFile: (params: { userId: string; projectId: string; documentId: string }) => Promise<Buffer | null>;
   /** Le pipeline d'analyse EXISTANT (vision IA), un document à la fois. `page` désigne la page de
    *  la liasse PDF dont vient ce document logique (ticket « PDF MULTIPAGE ») : sans elle, c'est la
@@ -529,11 +530,12 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           else if (read) siteRefusal = read.reason;
         }
       }
-      const finalPlan = canonicalizeArchitecture(site ? { ...plan, site } : plan, sources.map((source, index) => ({
+      let finalPlan = canonicalizeArchitecture(site ? { ...plan, site } : plan, sources.map((source, index) => ({
         levelId: assembled.levels[index].id, offset: assembled.alignment[index].offset, plan: source.plan,
       })));
       finalPlan.canonicalArchitecture = { version: 1, elements: elementsFromDocumentaryMentions(architecturalEvidence) };
       finalPlan.architecturalCompleteness = buildArchitecturalCompleteness(finalPlan, architecturalEvidence);
+      finalPlan = preserveArchitecturalLayers(project.plan??null,finalPlan);
       progress("saving", `${finalPlan.walls.length} murs, ${planOpeningCount(finalPlan)} ouvertures`);
       await deps.savePlan(id, user.userId, finalPlan);
 

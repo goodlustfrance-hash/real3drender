@@ -432,3 +432,9 @@
   .studio-project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .studio-render-cta { flex: none; min-width: 40px; padding-inline: 10px; }
 }
+
+@media (max-width: 600px) {
+  .studio-topbar { flex-wrap: wrap; }
+  .studio-topbar-left { flex: 1 1 120px; }
+  .studio-topbar-right { flex: 0 1 auto; margin-left: auto; }
+}
