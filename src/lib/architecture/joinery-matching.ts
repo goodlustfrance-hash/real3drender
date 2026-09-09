@@ -27,7 +27,7 @@ import type { JoineryItem } from "./menuiserie-schedule.ts";
 /** Un repère lu SUR LE PLAN, avec sa position en mètres dans le repère du plan. */
 export interface PlanMark { reference: string; position: Coordinate }
 
-export type MatchMethod = "reference-mark" | "width-unique";
+export type MatchMethod = "reference-mark" | "width-unique" | "documented-bay";
 
 export interface JoineryMatch {
   openingId: string;

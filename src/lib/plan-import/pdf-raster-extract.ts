@@ -3,11 +3,12 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { renderPdfPage } from '../projects/pdf-pages.ts';
 import { ocrDataDir } from '../projects/pdf-page-ocr.ts';
+import { vectorizeRasterPlan } from './raster-vectorize.ts';
 import type { PdfVectorPage } from './pdf-vector-extract.ts';
 import type { VectorSegment } from './pdf-vector-walls.ts';
 
 export interface RasterText { text:string; x:number; y:number; confidence:number; bounds:{x0:number;y0:number;x1:number;y1:number} }
-export interface RasterPage extends PdfVectorPage { sourceKind:'raster'; texts:RasterText[]; raster:{scale:number;pixelWidth:number;pixelHeight:number}; waterZones?:RasterWaterZone[] }
+export interface RasterPage extends PdfVectorPage { sourceKind:'raster'; texts:RasterText[]; raster:{scale:number;pixelWidth:number;pixelHeight:number;deskewDegrees?:number}; waterZones?:RasterWaterZone[] }
 
 /** Straight ink runs, in page coordinates. No wall, level or dimension is inferred here.
  *  L'épaisseur de plume est NORMALISÉE : un scan compressé étale une même plume sur 0,25 / 0,75 /
@@ -18,6 +19,12 @@ export interface RasterPage extends PdfVectorPage { sourceKind:'raster'; texts:R
 export function rasterSegments(pixels:Uint8ClampedArray,width:number,height:number,scale:number,texts:RasterText[]=[]):VectorSegment[] {
  const ink=new Uint8Array(width*height);
  for(let i=0;i<ink.length;i++) {const k=i*4,r=pixels[k],g=pixels[k+1],b=pixels[k+2];ink[i]=Math.max(r,g,b)<150&&Math.max(r,g,b)-Math.min(r,g,b)<45?1:0;}
+ return segmentsFromMask(ink,width,height,scale,texts);
+}
+
+/** Même extraction, sur un MASQUE BINAIRE déjà nettoyé (binarisation adaptative, deskew,
+ *  textes effacés) : c'est le chemin de la vectorisation architecturale. */
+export function segmentsFromMask(ink:Uint8Array,width:number,height:number,scale:number,texts:RasterText[]=[]):VectorSegment[] {
  // Un MOT ne fait pas un dessin : une boîte OCR plus haute que 30 pt de HAUT DE PAGE n'est pas un
  // mot imprimé, c'est le moteur qui a halluciné du texte DANS le trait de maçonnerie (mesuré :
  // « LT », 291 × 99 pt, recouvrant tout un bâtiment). La blanchir effacerait le plan entier.
@@ -71,16 +78,22 @@ export interface RasterWaterZone { polygon:Array<{x:number;y:number}>; areaPt2:n
 /** Marque d'eau par cellule : l'eau d'un plan scanné est un HACHURIS OBLIQUE — des traits fins à
  *  45° que l'extracteur orthogonal ignore, mais dont la texture est sans équivalent ailleurs sur la
  *  planche : chaque pixel marqué y poursuit la DIAGONALE, jamais les axes (une ligne de mur fait
- *  l'inverse). Le pochè de maçonnerie partage la signature : il s'en sépare par son ÉTENDUE (une
- *  bande de 20 cm, pas un bassin de plusieurs m²) et par sa position DANS le bâtiment — jugée par
- *  l'appelant, qui connaît les murs. Contour tracé sur la grille de cellules : une forme libre y
- *  garde sa forme. */
-export function detectWaterZones(pixels:Uint8ClampedArray,width:number,height:number,scale:number):RasterWaterZone[] {
+ *  l'inverse). Le masque d'entrée est celui de la vectorisation (binarisation adaptative) : le
+ *  hachuris pâle d'un scan compressé y est redevenu de l'encre. Le pochè de maçonnerie partage la
+ *  signature : il s'en sépare par son ÉTENDUE (une bande de 20 cm, pas un bassin de plusieurs m²)
+ *  et par sa position DANS le bâtiment — jugée par l'appelant, qui connaît les murs. Contour tracé
+ *  sur la grille de cellules : une forme libre y garde sa forme. */
+export function detectWaterZones(pixels:Uint8ClampedArray,markedMask:Uint8Array,width:number,height:number,scale:number):RasterWaterZone[] {
  const CELL=8,cols=Math.floor(width/CELL),rows=Math.floor(height/CELL);
+ // Deux signatures d'eau, et il en faut une : le HACHURIS OBLIQUE (traits que l'extracteur
+ // orthogonal ignore) sur le masque binarisé, ou l'APLAT GRIS UNIFORME sur les pixels crus —
+ // l'adaptatif rejette à dessein un fond uniforme, et l'eau d'un plan compressé est souvent
+ // exactement cela : un gris pâle plein (mesuré : bande à 192/256).
  const markedAt=(x:number,y:number):boolean=>{
   if(x<0||y<0||x>=width||y>=height)return false;
+  if(markedMask[y*width+x]===1)return true;
   const k=(y*width+x)*4,r=pixels[k],g=pixels[k+1],b=pixels[k+2],max=Math.max(r,g,b);
-  return max<224&&max-Math.min(r,g,b)<45;
+  return max>=150&&max<224&&max-Math.min(r,g,b)<24;
  };
  const cells=new Uint8Array(cols*rows);
  for(let cy=0;cy<rows;cy++)for(let cx=0;cx<cols;cx++){
@@ -91,20 +104,28 @@ export function detectWaterZones(pixels:Uint8ClampedArray,width:number,height:nu
    marked+=1;
    if((markedAt(px+2,py+2)&&markedAt(px-2,py-2))||(markedAt(px+2,py-2)&&markedAt(px-2,py+2)))diag+=1;
   }
-  if(marked>sampled*0.22&&diag>marked*0.5)cells[cy*cols+cx]=1;
+  const fraction=marked/sampled;
+  // EAU : hachuris diagonal net (l'encre y poursuit la diagonale), ou remplissage gris dominant.
+  // Calé sur le dossier réel : le bassin marque 9-80 % de ses cellules avec un tiers de diagonale.
+  if((fraction>=0.09&&fraction<=0.8&&diag>=Math.max(2,marked*0.35))||fraction>0.8)cells[cy*cols+cx]=1;
  }
- // DILATATION : le hachuris d'un scan compressé s'interrompt par plaques — une cellule sur deux
- // échoue au test de texture alors qu'elle est dans le bassin. Une passe de dilatation 8-voisines
- // referme ces trous internes avant de chercher les composantes (les lettres isolées, elles, ne
- // se touchent pas et restent des îlots).
- const dilated=new Uint8Array(cells.length);
- for(let cy=0;cy<rows;cy++)for(let cx=0;cx<cols;cx++){
-  if(cells[cy*cols+cx]){dilated[cy*cols+cx]=1;continue;}
-  for(let dy=-1;dy<=1&&!dilated[cy*cols+cx];dy+=1)for(let dx=-1;dx<=1;dx+=1){
-   const nx=cx+dx,ny=cy+dy;
-   if(nx>=0&&ny>=0&&nx<cols&&ny<rows&&cells[ny*cols+nx]){dilated[cy*cols+cx]=1;break;}
+ // DILATATION ×2 : le hachuris d'un scan compressé s'interrompt par plaques — une cellule sur
+ // deux échoue au test de texture alors qu'elle est dans le bassin. Deux passes 8-voisines
+ // referment ces trous internes avant de chercher les composantes (les lettres isolées, elles,
+ // ne se touchent pas et restent des îlots).
+ let source=cells;
+ for(let pass=0;pass<2;pass+=1){
+  const dilated=new Uint8Array(source.length);
+  for(let cy=0;cy<rows;cy++)for(let cx=0;cx<cols;cx++){
+   if(source[cy*cols+cx]){dilated[cy*cols+cx]=1;continue;}
+   for(let dy=-1;dy<=1&&!dilated[cy*cols+cx];dy+=1)for(let dx=-1;dx<=1;dx+=1){
+    const nx=cx+dx,ny=cy+dy;
+    if(nx>=0&&ny>=0&&nx<cols&&ny<rows&&source[ny*cols+nx]){dilated[cy*cols+cx]=1;break;}
+   }
   }
+  source=dilated;
  }
+ const dilated=source;
  // composantes connexes 4-voisines ; la taille se juge en MÈTRES par l'appelant, qui connaît
  // l'échelle — ici, chaque zone garde son étendue en points carrés.
  const zones:RasterWaterZone[]=[];const seen=new Uint8Array(cols*rows);
@@ -119,14 +140,22 @@ export function detectWaterZones(pixels:Uint8ClampedArray,width:number,height:nu
     const ni=ny*cols+nx;if(dilated[ni]&&!seen[ni]){seen[ni]=1;queue.push(ni);}
    }
   }
+  // LA MESURE REVIENT AUX CELLULES RÉELLES : la dilatation referme les trous internes d'un
+  // hachuris de scan compressé, mais un contour tracé sur les cellules dilatées mesure le bassin
+  // PLUS sa marge de dilatation (mesuré : 6,30 m lus pour 6,00 m dessinés). La composante est
+  // trouvée sur le dilaté — robuste —, ses dimensions lues sur les cellules sources — exactes.
+  const core=members.filter((at)=>cells[at]===1);
+  const measured=core.length>0?core:members;
+  // Le SEUIL juge la zone détectée (dilatée) : c'est elle qui existe sur la planche. La MESURE
+  // seule revient aux cellules sources.
   const areaPt2=members.length*CELL*CELL/(scale*scale);
   // Un bassin comme un pochè de mur font plusieurs milliers de points carrés ; les lettres et les
   // symboles, quelques centaines. Ce qui n'est pas un bassin se sépare ensuite à la POSITION —
   // le pochè est DANS le bâtiment, jugé par l'appelant qui connaît les murs.
-  if(areaPt2<8000)continue;
-  const member=new Set(members);
+  if(areaPt2<5000)continue;
+  const member=new Set(measured);
   const edges:Array<[[number,number],[number,number]]>=[];
-  for(const at of members){
+  for(const at of measured){
    const cx=at%cols,cy=(at-cx)/cols;
    if(!member.has((cy-1)*cols+cx))edges.push([[cx,cy],[cx+1,cy]]);
    if(!member.has((cy+1)*cols+cx))edges.push([[cx+1,cy+1],[cx,cy+1]]);
@@ -152,12 +181,12 @@ export function detectWaterZones(pixels:Uint8ClampedArray,width:number,height:nu
   const contour=loops.sort((a,b)=>b.length-a.length)[0];
   if(!contour)continue;
   const corners=contour.filter((point,index)=>{const previous=contour[(index-1+contour.length)%contour.length],next=contour[(index+1)%contour.length];return (previous.x-point.x)!==(point.x-next.x)||(previous.y-point.y)!==(point.y-next.y);});
-  zones.push({polygon:corners.map((point)=>({x:point.x*CELL/scale,y:point.y*CELL/scale})),areaPt2:Math.round(areaPt2),confidence:0.6});
+  zones.push({polygon:corners.map((point)=>({x:point.x*CELL/scale,y:point.y*CELL/scale})),areaPt2:Math.round(measured.length*CELL*CELL/(scale*scale)),confidence:0.6});
  }
  return zones;
 }
 export async function extractPdfRasterPage(bytes:ArrayBuffer,pageNumber:number):Promise<RasterPage> {
- const key=createHash('sha256').update(new Uint8Array(bytes)).update(`:raster-v3:${pageNumber}`).digest('hex');
+ const key=createHash('sha256').update(new Uint8Array(bytes)).update(`:raster-v6:${pageNumber}`).digest('hex');
  const dir=process.env.PDF_PRIMITIVES_CACHE_DIR??join(process.cwd(),'data','pdf-primitives'),file=join(dir,`${key}.json`);
  try{return JSON.parse(await readFile(file,'utf8')) as RasterPage;}catch{}
  const scale=3,rendered=await renderPdfPage(bytes,pageNumber,scale);
@@ -186,6 +215,10 @@ export async function extractPdfRasterPage(bytes:ArrayBuffer,pageNumber:number):
   texts.push(...bands.flat());
  }
  const pixels=ctx.getImageData(0,0,image.width,image.height).data;
- const page:RasterPage={width:rendered.width/scale,height:rendered.height/scale,segments:rasterSegments(pixels,image.width,image.height,scale,texts),images:1,texts,sourceKind:'raster',raster:{scale,pixelWidth:image.width,pixelHeight:image.height},waterZones:detectWaterZones(pixels,image.width,image.height,scale)};
+ // LA VECTORISATION ARCHITECTURALE : binarisation adaptative, redressement du penchement,
+ // effacement des textes — puis traits. Le masque NET sert aux MURS ; les TEXTURES (eau) se
+ // lisent sur le masque d'avant effacement, où le hachuris n'a pas été raturé avec les mots.
+ const vectorized=vectorizeRasterPlan(pixels,image.width,image.height,scale,texts);
+ const page:RasterPage={width:rendered.width/scale,height:rendered.height/scale,segments:vectorized.segments,images:1,texts,sourceKind:'raster',raster:{scale,pixelWidth:image.width,pixelHeight:image.height,deskewDegrees:vectorized.deskewDegrees},waterZones:detectWaterZones(pixels,vectorized.textured,image.width,image.height,scale)};
  await mkdir(dir,{recursive:true});await writeFile(file,JSON.stringify(page));return page;
 }

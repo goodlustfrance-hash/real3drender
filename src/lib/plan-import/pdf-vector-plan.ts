@@ -17,9 +17,10 @@ import type { PlausibilityFinding, ProjectPlan, SitePool } from "../../types";
 import { geometryFindings, reliabilityOf } from "../projects/plan-plausibility.ts";
 import { extractPdfVectorPage, type PdfVectorPage } from "./pdf-vector-extract.ts";
 import { extractPdfRasterPage, type RasterPage } from "./pdf-raster-extract.ts";
+import { stripJoineryRuns } from "./raster-vectorize.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
-  buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale,
+  buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale, largestEnclosedRoom,
   type ScaleCheck, type VectorPlanGeometry,
 } from "./pdf-vector-walls.ts";
 
@@ -136,12 +137,17 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   // pas des paires de faces parallèles, mais des nez de marche à pas constant sous le mot
   // « Escalier ». Aucun mur, aucune ouverture, aucune travée n'est touché — c'est une couche de
   // plus, lue à côté, jamais à la place.
+  // Sur une page RASTER, la MENUISERIE est d'abord retirée de la maçonnerie : les paires de
+  // lignes fines (4-12 cm) qui courent le long d'un mur sont des dormants dessinés DANS leurs
+  // baies — les laisser ferme la baie en mur plein (le coulissant de 7 m du dossier scanné
+  // réel). Retirées, chaque baie redevient l'intervalle que ses jambages délimitent.
+  const segments = sourceKind === "raster" ? stripJoineryRuns(page.segments, perPoint).masonry : page.segments;
   const stairs = extractStairs(
-    page.segments.map((segment) => ({ ax: segment.ax * perPoint, ay: segment.ay * perPoint, bx: segment.bx * perPoint, by: segment.by * perPoint })),
+    segments.map((segment) => ({ ax: segment.ax * perPoint, ay: segment.ay * perPoint, bx: segment.bx * perPoint, by: segment.by * perPoint })),
     page.texts.map((entry) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint })),
     input.levelId,
   );
-  const geometry = buildVectorGeometry(page.segments, perPoint, input.levelId, { marks, dimensions, ...(sourceKind === "raster" ? { gap: SCAN_GAP_M } : {}) });
+  const geometry = buildVectorGeometry(segments, perPoint, input.levelId, { marks, dimensions, ...(sourceKind === "raster" ? { gap: SCAN_GAP_M } : {}) });
   /** Bassins lus sur la page raster (hachuris d'eau) — deviennent `plan.site` plus bas. */
   let waterSite: SitePool[] | null = null;
   if (!geometry || geometry.walls.length === 0) {
@@ -156,6 +162,25 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     let walls = structural.kept;
     if (walls.length === 0) {
       throw new VectorPlanError("NO_GEOMETRY", "Aucun mur relié à une structure : les traits appariés ne forment pas de maçonnerie.", sourceKind);
+    }
+    // LA PLUS GRANDE PIÈCE FERMÉE — la topologie avant extrusion : une maçonnerie ferme des
+    // pièces. Des lettres océrisées en traits s'apparient en « murs » et relient leurs extrémités,
+    // mais ne ferment que des alvéoles de glyphe (mesuré : 92 murs pour un mot de cartouche, plus
+    // grande alvéole 2,5 m²). Aucun CanonicalWall n'en sort : la page est refusée pour ce qu'elle
+    // est — pas un plan.
+    const roomArea = largestEnclosedRoom(walls);
+    if (roomArea < 4) {
+      throw new VectorPlanError("NO_GEOMETRY", `Les traits retenus ne ferment aucune pièce (${roomArea.toFixed(1)} m² au plus grand) : ce ne sont pas des murs de plan.`, sourceKind);
+    }
+    // LA PROFONDEUR DU PLAN : une maçonnerie s'étend dans deux dimensions. Une BANDE unique de
+    // traits — une rangée de texte océrisé, une ligne de rappel de cotes — s'apparie en murs,
+    // ferme son propre couloir (mesuré : 2 × 14 m pour un mot de cartouche) et mime un plan en
+    // couloir. Un vrai plan a de la profondeur : au moins 4 m, ou plusieurs rangées.
+    const spanX = Math.max(...walls.flatMap((wall) => [wall.start.x, wall.end.x])) - Math.min(...walls.flatMap((wall) => [wall.start.x, wall.end.x]));
+    const spanY = Math.max(...walls.flatMap((wall) => [wall.start.y, wall.end.y])) - Math.min(...walls.flatMap((wall) => [wall.start.y, wall.end.y]));
+    const [depth, length] = [Math.min(spanX, spanY), Math.max(spanX, spanY)];
+    if (depth < 4 && length / Math.max(depth, 0.01) > 5) {
+      throw new VectorPlanError("NO_GEOMETRY", `Les traits retenus forment une bande de ${depth.toFixed(1)} m sur ${length.toFixed(1)} m : une rangée, pas un plan.`, sourceKind);
     }
     // LES ZONES D'EAU d'un plan scanné (hachuris oblique) : une piscine est un SITE, pas un mur.
     // Ne deviennent bassin que les zones d'au moins 6 m² dont le centre est HORS du bâtiment —

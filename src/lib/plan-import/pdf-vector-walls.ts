@@ -944,6 +944,37 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kep
     if (allSameAxis && component.length > 0) droppedParallel.push(...component);
     else kept.push(...component);
   }
+  // 3. AUCUNE LIGNE LONGUE HORS DU BÂTIMENT : le cœur porteur du plan est l'emprise de ses murs
+  //    ÉPAIS (≥ 18 cm) dans la plus grande composante — une fine ligne qui court à plus d'un mètre
+  //    de ce cœur ET sur plus de 3 m n'y rattache rien (chaîne de cotes en marge, bordure, limite
+  //    de terrain). Une petite construction détachée reste : elle ne court pas sur toute la planche.
+  {
+    const lengthOf = (wall: ExtractedWall) => Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+    let core: ExtractedWall[] = [];
+    for (const component of components.values()) {
+      const total = component.reduce((sum, wall) => sum + lengthOf(wall), 0);
+      const coreTotal = core.reduce((sum, wall) => sum + lengthOf(wall), 0);
+      if (total > coreTotal) core = component;
+    }
+    const bearing = core.filter((wall) => wall.thickness >= 0.18);
+    if (bearing.length > 0) {
+      const xs = bearing.flatMap((wall) => [wall.start.x, wall.end.x]);
+      const ys = bearing.flatMap((wall) => [wall.start.y, wall.end.y]);
+      const margin = 1.0;
+      const outside = (wall: ExtractedWall) =>
+        Math.max(wall.start.x, wall.end.x) < Math.min(...xs) - margin || Math.min(wall.start.x, wall.end.x) > Math.max(...xs) + margin
+        || Math.max(wall.start.y, wall.end.y) < Math.min(...ys) - margin || Math.min(wall.start.y, wall.end.y) > Math.max(...ys) + margin;
+      const isolated = kept.filter((wall) => wall.thickness < 0.18 && lengthOf(wall) > 3 && outside(wall) && !core.includes(wall));
+      if (isolated.length > 0) {
+        const isolatedIds = new Set(isolated.map((wall) => wall.id));
+        droppedParallel.push(...kept.filter((wall) => isolatedIds.has(wall.id)));
+      }
+    }
+    const droppedIds = new Set(droppedParallel.map((wall) => wall.id));
+    const survivors = kept.filter((wall) => !droppedIds.has(wall.id));
+    kept.length = 0;
+    kept.push(...survivors);
+  }
   // Les murs élagués à l'étape 1 sont du mobilier/fragments : ils sont dits, jamais dessinés.
   const keptIds = new Set(kept.map((wall) => wall.id));
   const parallelIds = new Set(droppedParallel.map((wall) => wall.id));
@@ -1046,4 +1077,92 @@ export function verifyScale(input: {
         ? { reason: `Échelle non confirmée : ${failed.map((check) => check.label).join(" ; ")}. Le dessin n'est pas redimensionné de force.` }
         : {}),
   };
+}
+
+/** LA PLUS GRANDE PIÈCE FERMÉE, en m². Un plan d'architecte ferme des PIÈCES ; des lettres
+ *  océrisées en traits s'apparient en « murs » mais ne ferment que des alvéoles de glyphe.
+ *  La maçonnerie est rasterisée sur une grille fine, les PORTES rebouchées (toute interruption
+ *  de mur ≤ 1,20 m est une baie de passage, pas un flanc ouvert), l'extérieur inondé depuis les
+ *  bords — et la plus grande surface que l'eau n'atteint pas est la plus grande pièce. Déterministe,
+ *  local, sans seuil dépendant d'un projet. */
+export function largestEnclosedRoom(walls: Array<{ start: { x: number; y: number }; end: { x: number; y: number }; thickness?: number }>): number {
+  if (walls.length === 0) return 0;
+  const xs = walls.flatMap((wall) => [wall.start.x, wall.end.x]);
+  const ys = walls.flatMap((wall) => [wall.start.y, wall.end.y]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const CELL = 0.2;
+  const cols = Math.max(3, Math.ceil((maxX - minX) / CELL) + 1);
+  const rows = Math.max(3, Math.ceil((maxY - minY) / CELL) + 1);
+  const marked = new Uint8Array(cols * rows);
+  const colOf = (x: number) => Math.round((x - minX) / CELL);
+  const rowOf = (y: number) => Math.round((y - minY) / CELL);
+  const markSegment = (ax: number, ay: number, bx: number, by: number, radius: number) => {
+    const length = Math.hypot(bx - ax, by - ay);
+    const steps = Math.max(1, Math.ceil(length / (CELL * 0.5)));
+    const reach = Math.ceil(radius / CELL);
+    for (let step = 0; step <= steps; step += 1) {
+      const t = step / steps;
+      const cx = colOf(ax + (bx - ax) * t), cy = rowOf(ay + (by - ay) * t);
+      for (let dy = -reach; dy <= reach; dy += 1) for (let dx = -reach; dx <= reach; dx += 1) {
+        if (dx * dx + dy * dy > reach * reach + 0.5) continue;
+        const nx = cx + dx, ny = cy + dy;
+        if (nx >= 0 && ny >= 0 && nx < cols && ny < rows) marked[ny * cols + nx] = 1;
+      }
+    }
+  };
+  for (const wall of walls) {
+    markSegment(wall.start.x, wall.start.y, wall.end.x, wall.end.y, Math.max((wall.thickness ?? 0.2) / 2, CELL * 0.75));
+  }
+  // LES PORTES REBOUCHÉES : une interruption de mur ≤ 1,20 m entre deux maçonneries est un
+  // passage, pas un flanc ouvert — l'inondation ne passe pas par une porte.
+  for (const wall of walls) {
+    for (const point of [wall.start, wall.end]) {
+      for (const other of walls) {
+        if (other === wall) continue;
+        const dx = other.end.x - other.start.x, dy = other.end.y - other.start.y;
+        const lengthSq = dx * dx + dy * dy;
+        const t = lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - other.start.x) * dx + (point.y - other.start.y) * dy) / lengthSq));
+        const projection = { x: other.start.x + dx * t, y: other.start.y + dy * t };
+        const distance = Math.hypot(point.x - projection.x, point.y - projection.y);
+        if (distance > 0.05 && distance <= 1.2) markSegment(point.x, point.y, projection.x, projection.y, CELL);
+      }
+    }
+  }
+  // L'extérieur entre par les bords : toute cellule libre atteignable depuis un bord est dehors.
+  const reached = new Uint8Array(cols * rows);
+  const queue: number[] = [];
+  for (let x = 0; x < cols; x += 1) for (const y of [0, rows - 1]) { const at = y * cols + x; if (!marked[at] && !reached[at]) { reached[at] = 1; queue.push(at); } }
+  for (let y = 0; y < rows; y += 1) for (const x of [0, cols - 1]) { const at = y * cols + x; if (!marked[at] && !reached[at]) { reached[at] = 1; queue.push(at); } }
+  while (queue.length > 0) {
+    const at = queue.pop()!;
+    const x = at % cols, y = (at - x) / cols;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+      const next = ny * cols + nx;
+      if (!marked[next] && !reached[next]) { reached[next] = 1; queue.push(next); }
+    }
+  }
+  // La plus grande pièce : composante connexe de cellules libres jamais atteintes par l'extérieur.
+  let largest = 0;
+  const room = new Uint8Array(cols * rows);
+  for (let at = 0; at < marked.length; at += 1) {
+    if (marked[at] || reached[at] || room[at]) continue;
+    let size = 0;
+    const cells: number[] = [at];
+    room[at] = 1;
+    while (cells.length > 0) {
+      const here = cells.pop()!;
+      size += 1;
+      const x = here % cols, y = (here - x) / cols;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+        const next = ny * cols + nx;
+        if (!marked[next] && !reached[next] && !room[next]) { room[next] = 1; cells.push(next); }
+      }
+    }
+    if (size > largest) largest = size;
+  }
+  return largest * CELL * CELL;
 }

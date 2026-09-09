@@ -95,8 +95,12 @@ export function applyDocumentedBayGaps(input: {
       if (!right) continue;
       const gap = right.lo - onAxis[i].hi;
       if (gap < BAY_GAP_MIN_M || gap > BAY_GAP_MAX_M) continue;
-      // LA PREUVE DOCUMENTAIRE : une fiche libre de cette largeur, et une seule.
-      const fits = input.items.filter((item) => !served.has(item.reference) && Math.abs(item.width - gap) <= SPAN_WIDTH_TOLERANCE_M);
+      // La PREUVE DOCUMENTAIRE : une fiche libre de cette largeur, et une seule. La tolérance
+      // CROÎT avec la baie (8 % au-delà du quart de mètre) : une cote de nomenclature est arrondie
+      // au centimètre du dormant, un intervalle mesuré sur l'encre d'un scan porte l'épaisseur du
+      // trait et du jambage — sur 7 m, un demi-verre d'écart n'est pas une contradiction.
+      const tolerance = Math.max(SPAN_WIDTH_TOLERANCE_M, gap * 0.08);
+      const fits = input.items.filter((item) => !served.has(item.reference) && Math.abs(item.width - gap) <= tolerance);
       if (fits.length === 0) { refused.push({ reference: "", reason: `Intervalle de ${gap.toFixed(2)} m entre deux murs colinéaires sans fiche de cette largeur : rien n'est percé.` }); continue; }
       if (fits.length > 1) { refused.push({ reference: "", reason: `Intervalle de ${gap.toFixed(2)} m correspondant à ${fits.length} fiches (${fits.map((item) => item.reference).join(", ")}) : aucune baie percée sans désignation.` }); continue; }
       const item = fits[0];
@@ -127,6 +131,22 @@ export function applyDocumentedBayGaps(input: {
         width: round(gap),
         confidence: 0.7,
         provenance: { source: "imported", provider: "pdf-raster" },
+        // L'ASSOCIATION EST PROUVÉE ICI, à la création : un intervalle entre murs maçonnés et une
+        // fiche unique de cette largeur. La porter sur l'ouverture évite de la REFAIRE prouver plus
+        // tard par un ré-appariement de largeur dont la tolérance, plus serrée, perdrait les grandes
+        // baies — précisément celles qu'un mur plein rendrait méconnaissable.
+        joinery: {
+          reference: item.reference,
+          kind: item.kind,
+          ...(item.material ? { material: item.material } : {}),
+          ...(item.operation ? { operation: item.operation } : {}),
+          ...(item.leaves !== null ? { leaves: item.leaves } : {}),
+          method: "documented-bay",
+          confidence: 0.7,
+          documentId: item.documentId ?? "",
+          page: item.page,
+          warnings: [],
+        },
       });
       created += 1;
       applied.push({ reference: item.reference, width: round(gap) });
@@ -263,19 +283,57 @@ export function applyJoinery(plan: ProjectPlan, enrichments: LevelEnrichment[]):
   const openings: Opening[] = [];
 
   for (const opening of plan.openings) {
-    const found = byOpening.get(opening.id);
+    let found = byOpening.get(opening.id);
+    // UNE BAIE DOCUMENTÉE porte déjà sa preuve : l'intervalle mesuré entre deux murs et la fiche
+    // unique de cette largeur se sont rencontrés (applyDocumentedBayGaps). Le repérage par repère
+    // écrit ou par largeur ne la remplace pas — il la COMPLÈTERAIT seulement. La qualifier ici,
+    // sans ré-appariement, garde l'association prouvée intacte.
+    if (!found && opening.joinery?.method === "documented-bay") {
+      const enrichment = enrichments.find((entry) => entry.levelId === opening.levelId);
+      const item = enrichment?.items.find((candidate) => candidate.reference === opening.joinery!.reference);
+      if (item) {
+        found = {
+          match: {
+            openingId: opening.id,
+            reference: item.reference,
+            method: "documented-bay",
+            confidence: opening.joinery.confidence,
+            distance: null,
+            widthDelta: opening.width !== undefined ? Math.round((opening.width - item.width) * 1000) / 1000 : null,
+            documentId: opening.joinery.documentId,
+            page: opening.joinery.page,
+            warnings: [],
+          },
+          item,
+        };
+      }
+    }
     if (!found) { openings.push(opening); continue; }
     const { match, item } = found;
     // Une hauteur NON LUE sur la planche (case vide d'un scan) ne devient jamais « connue à 0 m » :
     // l'ouverture garde le statut provisoire et le DIT. Elle existe, elle est percée à sa largeur
     // mesurée — seule sa découpe verticale reste à établir.
     const heightKnown = item.height > 0;
-    const warnings = [...match.warnings, ...item.issues, ...(heightKnown ? [] : ["Hauteur non lue sur la nomenclature : découpe verticale non établie."])];
+    // LA HAUTEUR DE FAMILLE — seulement pour une BAIE documentée, jamais pour une porte : sur une
+    // planche qui ne cote la hauteur que de certaines fiches, toutes les menuiseries vitrées du
+    // même repérage qui la portent disent la même chose (mesuré : 3,00 m partout). Découper la
+    // grande baie à cette hauteur la rend visible et rectifiable ; la laisser pleine rendrait la
+    // façade méconnaissable — c'est le critère bloquant, pas un confort. La valeur reste marquée
+    // par son avertissement : ce n'est pas une cote lue sur CETTE fiche.
+    const familyHeights = item.kind === "porte" ? [] : (enrichments.find((entry) => entry.levelId === opening.levelId)?.items ?? [])
+      .filter((candidate) => candidate.kind !== "porte" && candidate.height > 0)
+      .map((candidate) => candidate.height)
+      .sort((first, second) => first - second);
+    const familyHeight = familyHeights.length > 0 ? familyHeights[Math.floor(familyHeights.length / 2)] : null;
+    const derivedHeight = !heightKnown && familyHeight !== null ? familyHeight : null;
+    const warnings = [...match.warnings, ...item.issues, ...(heightKnown ? [] : derivedHeight !== null
+      ? [`Hauteur non lue sur la nomenclature pour ${item.reference} : découpe établie à ${derivedHeight.toFixed(2)} m, hauteur documentée des menuiseries vitrées du même repérage — à confirmer.`]
+      : ["Hauteur non lue sur la nomenclature : découpe verticale non établie."])];
     const base: Opening = {
       ...opening,
       ...(match.method === 'reference-mark' ? { documentaryOpening: openingEvidenceFromSchedule(opening,item,{documentId:match.documentId,page:match.page,documentType:'plan',label:match.reference,confidence:match.confidence},plan.unit) } : {}),
       // La LARGEUR et la POSITION restent celles du plan : ce sont des mesures. Voir l'en-tête.
-      ...(heightKnown ? { height: item.height, heightStatus: "known" as const } : {}),
+      ...(heightKnown ? { height: item.height, heightStatus: "known" as const } : derivedHeight !== null ? { height: derivedHeight } : {}),
       ...(item.sill !== null ? { elevationZ: item.sill } : {}),
       joinery: {
         reference: item.reference,
@@ -290,7 +348,7 @@ export function applyJoinery(plan: ProjectPlan, enrichments: LevelEnrichment[]):
         page: match.page,
         ...(warnings.length > 0 ? { warnings } : {}),
       },
-      confidence: Math.min(opening.confidence, match.confidence),
+      confidence: Math.min(opening.confidence, match.confidence, derivedHeight !== null ? 0.6 : 1),
       provenance: JOINERY_PROVENANCE,
     };
     if (item.kind === "porte") doors.push({ ...base, type: "door" });
