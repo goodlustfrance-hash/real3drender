@@ -199,8 +199,10 @@ export function masonryStrokeWidth(segments: VectorSegment[]): number | null {
 export interface Run { fixed: number; lo: number; hi: number }
 
 /** Fusionne les traits colinéaires d'un même axe en intervalles continus. Sans cela, un bord de mur
- *  dessiné en douze petits segments (ce qui est le cas courant) produirait douze murs. */
-function mergeRuns(segments: VectorSegment[], axis: "h" | "v", tolerance: number, minLength: number): Run[] {
+ *  dessiné en douze petits segments (ce qui est le cas courant) produirait douze murs. `gap` est la
+ *  LACUNE pontée entre deux traits consécutifs : nulle pour un PDF vectoriel (une lacune y est un
+ *  choix du dessinateur), elle vaut ~12 cm pour un scan dont la compression interrompt l'encre. */
+function mergeRuns(segments: VectorSegment[], axis: "h" | "v", tolerance: number, minLength: number, gap = tolerance): Run[] {
   const lines = new Map<number, { spans: Array<[number, number]>; sum: number; count: number }>();
   for (const segment of segments) {
     const fixed = axis === "h" ? (segment.ay + segment.by) / 2 : (segment.ax + segment.bx) / 2;
@@ -221,7 +223,7 @@ function mergeRuns(segments: VectorSegment[], axis: "h" | "v", tolerance: number
     entry.spans.sort((a, b) => a[0] - b[0]);
     let current = entry.spans[0].slice() as [number, number];
     for (const span of entry.spans.slice(1)) {
-      if (span[0] <= current[1] + tolerance) current[1] = Math.max(current[1], span[1]);
+      if (span[0] <= current[1] + gap) current[1] = Math.max(current[1], span[1]);
       else { runs.push({ fixed, lo: current[0], hi: current[1] }); current = span.slice() as [number, number]; }
     }
     runs.push({ fixed, lo: current[0], hi: current[1] });
@@ -656,10 +658,11 @@ export function buildVectorGeometry(
   segments: VectorSegment[],
   metresPerPoint: number,
   levelId: string,
-  options: { marks?: PlanMarkPoint[]; dimensions?: PrintedDimension[] } = {},
+  options: { marks?: PlanMarkPoint[]; dimensions?: PrintedDimension[]; gap?: number } = {},
 ): VectorPlanGeometry | null {
   const strokeWidth = masonryStrokeWidth(segments);
   if (strokeWidth === null) return null;
+  const gap = options.gap ?? COLLINEAR_TOLERANCE_M;
 
   const candidates = segments.filter((segment) => BLACK.test(segment.colour) && Math.round(segment.width * 100) / 100 === strokeWidth);
   const thinStrokes = segments.length - candidates.length;
@@ -676,8 +679,8 @@ export function buildVectorGeometry(
   // disent où la maçonnerie est réellement dessinée — donc où elle ne l'est pas. Ils servent deux
   // fois : à situer les trous d'un mur, et à fournir les JAMBAGES qui referment une baie (voir
   // pairRuns et joinBands, ticket « CORRIGER P-2 / P-8 »).
-  const hFragments = mergeRuns(horizontal.filter((segment) => lengthOf(segment) > 0), "h", COLLINEAR_TOLERANCE_M, 0);
-  const vFragments = mergeRuns(vertical.filter((segment) => lengthOf(segment) > 0), "v", COLLINEAR_TOLERANCE_M, 0);
+  const hFragments = mergeRuns(horizontal.filter((segment) => lengthOf(segment) > 0), "h", COLLINEAR_TOLERANCE_M, 0, gap);
+  const vFragments = mergeRuns(vertical.filter((segment) => lengthOf(segment) > 0), "v", COLLINEAR_TOLERANCE_M, 0, gap);
   const hPairs = pairRuns(hFragments, MIN_WALL_THICKNESS_M, MAX_WALL_THICKNESS_M, MIN_WALL_LENGTH_M);
   const vPairs = pairRuns(vFragments, MIN_WALL_THICKNESS_M, MAX_WALL_THICKNESS_M, MIN_WALL_LENGTH_M);
   // La menuiserie est tracée d'un trait FIN : elle n'appartient donc pas à la plume de la maçonnerie.
@@ -817,6 +820,97 @@ export function buildVectorGeometry(
     strokeWidth,
     dropped: { nonOrthogonal, unpaired: hPairs.unpaired + vPairs.unpaired, thinStrokes },
   };
+}
+
+// --- Échelle ------------------------------------------------------------------------------------
+
+/** La SQUELETTE PORTEUR d'un plan scanné (moteur générique PDF → 3D).
+ *
+ *  Un scan ne porte pas de plume : le mobilier et les marches d'escalier se dessinent, eux aussi,
+ *  en paires de traits parallèles espacés de 7 à 60 cm, et deviennent donc des « murs » par la seule
+ *  géométrie. Ce qui les distingue n'est pas leur forme mais leur RÔLE : un mur porte ou délimite,
+ *  il RELIE. D'où deux règles, appliquées uniquement aux pages raster (le vectoriel sépare déjà
+ *  mobilier et maçonnerie par la plume) :
+ *
+ *    1. un mur dont une extrémité ne rejoint RIEN — ni l'extrémité ni le CORPS d'un autre mur —
+ *       est une pièce de mobilier ou un fragment isolé : il est élagué, et l'élagage se répète
+ *       jusqu'à stabilité (une branche morte s'effeuille jusqu'au tronc) ;
+ *    2. une composante dont TOUS les murs sont parallèles n'est pas une structure : c'est une
+ *       échelle de nez de marches ou une rangée de hachures. Une cloison relie toujours, quelque
+ *       part, perpendiculairement.
+ *
+ *  Avant tout, les RETRACES d'un scan — le même mur relu à quelques millimètres — sont fondues en
+ *  un seul mur : deux murs de même axe à moins de 6 cm d'écart qui se chevauchent sont un double
+ *  trait de compression, pas une double cloison.
+ *
+ *  Aucune longueur minimale, aucun compteur : la structure est ce qui tient par ses liaisons. */
+export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kept: ExtractedWall[]; droppedFurniture: ExtractedWall[]; droppedParallel: ExtractedWall[] } {
+  // Distance d'un point au SEGMENT d'un mur : un about de cloison se pose au MILIEU de la face du
+  // mur qu'il rejoint (jonction en T), pas à son extrémité.
+  const distanceToWall = (point: Coordinate, wall: ExtractedWall): number => {
+    const dx = wall.end.x - wall.start.x, dy = wall.end.y - wall.start.y;
+    const span = dx * dx + dy * dy;
+    const t = span === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - wall.start.x) * dx + (point.y - wall.start.y) * dy) / span));
+    return Math.hypot(point.x - (wall.start.x + t * dx), point.y - (wall.start.y + t * dy));
+  };
+  // SYMÉTRIQUE : une jonction en T pose l'about d'une cloison au MILIEU d'un mur — l'about touche
+  // le corps, mais aucune extrémité du mur ne touche la cloison. Tester un seul sens élagueait le
+  // mur porteur puis, privé de son appui, la cloison elle-même : toute une aile disparaissait.
+  const touches = (a: ExtractedWall, b: ExtractedWall): boolean =>
+    distanceToWall(a.start, b) <= tolerance || distanceToWall(a.end, b) <= tolerance
+    || distanceToWall(b.start, a) <= tolerance || distanceToWall(b.end, a) <= tolerance;
+
+  // 0. RETRACES : le plus long de deux traits confondus survive, l'écho disparaît.
+  const spreadOf = (wall: ExtractedWall) => wall.axis === "h"
+    ? { lo: Math.min(wall.start.x, wall.end.x), hi: Math.max(wall.start.x, wall.end.x), fixed: (wall.start.y + wall.end.y) / 2 }
+    : { lo: Math.min(wall.start.y, wall.end.y), hi: Math.max(wall.start.y, wall.end.y), fixed: (wall.start.x + wall.end.x) / 2 };
+  const lengthOf = (wall: ExtractedWall) => Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+  let alive = [...walls];
+  for (const axis of ["h", "v"] as const) {
+    const sameAxis = alive.filter((wall) => wall.axis === axis).map((wall) => ({ wall, ...spreadOf(wall) })).sort((a, b) => a.fixed - b.fixed);
+    const echoes = new Set<string>();
+    for (let i = 0; i < sameAxis.length; i += 1) {
+      if (echoes.has(sameAxis[i].wall.id)) continue;
+      for (let j = i + 1; j < sameAxis.length && sameAxis[j].fixed - sameAxis[i].fixed <= 0.06; j += 1) {
+        const overlap = Math.min(sameAxis[i].hi, sameAxis[j].hi) - Math.max(sameAxis[i].lo, sameAxis[j].lo);
+        const shortest = Math.min(sameAxis[i].hi - sameAxis[i].lo, sameAxis[j].hi - sameAxis[j].lo);
+        if (overlap > shortest * 0.5) echoes.add(lengthOf(sameAxis[i].wall) < lengthOf(sameAxis[j].wall) ? sameAxis[i].wall.id : sameAxis[j].wall.id);
+      }
+    }
+    alive = alive.filter((wall) => wall.axis !== axis || !echoes.has(wall.id));
+  }
+
+  // 1. ÉLAGAGE ITERATIF des abouts libres. Chaque tour retire les murs dont une extrémité ne
+  //    rejoint aucun mur restant ; on recommence tant que quelque chose bouge.
+  for (;;) {
+    const survivors = alive.filter((wall) =>
+      alive.some((other) => other !== wall && touches(wall, other)));
+    if (survivors.length === alive.length) break;
+    alive = survivors;
+  }
+
+  // 2. Une composante connexe dont tous les murs partagent le même axe n'est pas une structure.
+  const parent = new Map<string, string>();
+  const find = (id: string): string => { const root = parent.get(id) ?? id; if (root !== id) parent.set(id, find(root)); return parent.get(id) ?? id; };
+  for (let i = 0; i < alive.length; i += 1) for (let j = i + 1; j < alive.length; j += 1) {
+    if (touches(alive[i], alive[j])) parent.set(find(alive[i].id), find(alive[j].id));
+  }
+  const components = new Map<string, ExtractedWall[]>();
+  for (const wall of alive) {
+    const root = find(wall.id);
+    components.set(root, [...(components.get(root) ?? []), wall]);
+  }
+  const kept: ExtractedWall[] = [], droppedParallel: ExtractedWall[] = [];
+  for (const component of components.values()) {
+    const allSameAxis = component.every((wall) => wall.axis === component[0].axis);
+    if (allSameAxis && component.length > 0) droppedParallel.push(...component);
+    else kept.push(...component);
+  }
+  // Les murs élagués à l'étape 1 sont du mobilier/fragments : ils sont dits, jamais dessinés.
+  const keptIds = new Set(kept.map((wall) => wall.id));
+  const parallelIds = new Set(droppedParallel.map((wall) => wall.id));
+  const droppedFurniture = walls.filter((wall) => !keptIds.has(wall.id) && !parallelIds.has(wall.id));
+  return { kept, droppedFurniture, droppedParallel };
 }
 
 // --- Échelle ------------------------------------------------------------------------------------

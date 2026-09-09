@@ -28,7 +28,7 @@ import { DEFAULT_SLAB_M } from "../architecture/vertical-constraints.ts";
 import { associateAltitudes, elevationLevelsOf, DETERMINISTIC_CONFIDENCE, type AltitudeMark } from "../architecture/document-marks.ts";
 import { mergeSchedules, type JoineryItem, type MenuiserieScheduleReading } from "../architecture/menuiserie-schedule.ts";
 import { matchJoinery, type JoineryMatch, type PlanMark } from "../architecture/joinery-matching.ts";
-import { applyJoinery, buildCeilingZones, checkBeforeExtrusion, type LevelEnrichment } from "../architecture/plan-enrichment.ts";
+import { applyJoinery, applyDocumentedBayGaps, buildCeilingZones, checkBeforeExtrusion, type LevelEnrichment } from "../architecture/plan-enrichment.ts";
 import type { PageEnrichmentRead } from "../architecture/dossier-marks-reader.ts";
 import { randomUUID } from "node:crypto";
 import { reconcilePdfPages, type ReconcilablePage } from "./pdf-page-reconciliation.ts";
@@ -289,7 +289,9 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       const ceilingReads: Array<{ levelKey: string; marks: PageEnrichmentRead["ceilings"]; bounds: PageEnrichmentRead["wallBounds"]; voids: PageEnrichmentRead["voids"] }> = [];
       if (deps.readPageMarks && sources.length > 0) {
         for (const document of project.documents) {
-          if (document.pageType !== "menuiserie_schedule" && document.pageType !== "plan_faux_plafond") continue;
+          // Un repérage ALUMINIUM porte les MÊMES fiches qu'un repérage menuiserie : il est lu
+          // comme lui (nomenclatures = source primaire du dossier).
+          if (document.pageType !== "menuiserie_schedule" && document.pageType !== "menuiserie_aluminium" && document.pageType !== "plan_faux_plafond") continue;
           const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.sourceDocumentId ?? document.id });
           if (!bytes) { statuses.set(document.id, "failed"); continue; }
           const read = await deps.readPageMarks({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber: pageNumberOf(document.viewId) ?? 1, documentId: document.id, documentName: document.filename, pageType: document.pageType }).catch(() => null);
@@ -424,6 +426,21 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       const matchesByLevel: Array<{ levelIndex: number; levelId: string; items: JoineryItem[]; matches: JoineryMatch[] }> = [];
       const unmatchedJoinery: Array<{ levelId: string; reference: string; reason: string }> = [];
       const orphanMarks: Array<{ levelId: string; reference: string; reason: string }> = [];
+      /** Les BAIES DOCUMENTÉES d'un plan scanné : deux murs colinéaires interrompus + une fiche de
+       *  cette largeur. Comptées à part — elles sont une lecture croisée plan × nomenclature, pas
+       *  une ouverture mesurée seule. */
+      const documentedBays: Array<{ levelId: string; reference: string; width: number }> = [];
+      sources.forEach((source, index) => {
+        // LA BAIE DOCUMENTÉE précède le rapprochement : elle CRÉE l'ouverture que la fiche viendra
+        // enrichir. Uniquement pour les plans scannés — le chemin vectoriel isole ses baies à la
+        // plume, et lui en ajouterait de doublons.
+        if (source.plan.provenance?.provider === "pdf-raster" && joineryForBuilding.length > 0) {
+          const levelId = `level-${index}`;
+          const bays = applyDocumentedBayGaps({ walls: source.plan.walls, openings: source.plan.openings, items: joineryForBuilding.filter((item) => item.level === null || item.level === String(source.level)), levelId });
+          sources[index] = { ...source, plan: { ...source.plan, walls: bays.walls, openings: bays.openings } };
+          for (const applied of bays.applied) documentedBays.push({ levelId, reference: applied.reference, width: applied.width });
+        }
+      });
       /** Les TRAVÉES DE FAÇADE confirmées : des baies vitrées qui tiennent lieu de façade là où le
        *  plan ne dessine aucune maçonnerie (ticket « BAIES DE FAÇADE SANS MUR MAÇONNÉ »). */
       const facadeSpansByLevel: Array<{ levelId: string; reference: string; width: number; printedWidth?: number; height?: number; sillHeight?: number }> = [];
@@ -431,7 +448,10 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         const page = planPages.get(index);
         const levelKey = String(source.level);
         const levelId = `level-${index}`;
-        const items = joineryForBuilding.filter((item) => item.level === levelKey);
+        // Une fiche SANS niveau nommé (nomenclature qui ne porte qu'une seule planche de niveau)
+        // peut enrichir n'importe quel niveau : c'est sa largeur et, quand il existe, son repère
+        // écrit qui la rattachent — jamais son absence d'information.
+        const items = joineryForBuilding.filter((item) => item.level === null || item.level === levelKey);
         if (!page || items.length === 0) { matchesByLevel.push({ levelIndex: index, levelId, items, matches: [] }); return; }
         const result = matchJoinery({ openings: source.plan.openings, marks: page.marks, items, documentId: page.documentId, page: page.page });
         matchesByLevel.push({ levelIndex: index, levelId, items, matches: result.matches });
@@ -611,6 +631,9 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           orphanMarks: orphanMarks.length,
           otherStructures: allJoinery.length - joineryForBuilding.length,
           facadeSpans: facadeSpansByLevel.length,
+          // Baies nées du croisement plan scanné × nomenclature (intervalle entre murs colinéaires
+          // + fiche de cette largeur) : comptées séparément des ouvertures mesurées seules.
+          documentedBays: documentedBays.length,
         },
         // CE QUE LE PLAN DE MASSE A DONNÉ, ou pourquoi il n'a rien donné.
         site: site

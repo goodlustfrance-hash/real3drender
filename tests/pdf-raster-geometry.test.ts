@@ -89,13 +89,15 @@ async function scannedPlanPdf(): Promise<ArrayBuffer> {
   const x0 = 100, x1 = 100 + 10 / K, y0 = 200, y1 = 200 + 3.5 / K;
   wall(x0, y0, x1, y0); wall(x0, y1, x1, y1); wall(x0, y0, x0, y1); wall(x1, y0, x1, y1);
   // Refends et mur partiel à longueurs RÉELLES (jamais une trame régulière, que le contrôle de
-  // plausibilité rejette à juste titre) : assez de faces pour une famille de plume statistique.
+  // plausibilité rejette à juste titre), tous RELIÉS aux murs qu'ils rencontrent : un about libre
+  // est du mobilier pour le filtre structural, pas une cloison. Assez de faces pour une famille de
+  // plume statistique.
   const mid = 200 + 1.2 / K;
   wall(x0 + 2.5 / K, y0, x0 + 2.5 / K, y1);
-  wall(x0 + 6.9 / K, y0, x0 + 6.9 / K, y1);
   wall(x0 + 4.1 / K, y0, x0 + 4.1 / K, mid);
   wall(x0 + 5.3 / K, mid, x0 + 5.3 / K, y1);
-  wall(x0 + 8.4 / K, y0, x0 + 8.4 / K, 200 + 2.1 / K);
+  wall(x0 + 6.9 / K, mid, x0 + 6.9 / K, y1);
+  wall(x0 + 8.4 / K, mid, x0 + 8.4 / K, y1);
   wall(x0 + 2.5 / K, mid, x0 + 6.9 / K, mid);
   // Cartouche et cote hors-tout, imprimés dans l'image en POLICE À TRAITS (comme le txt.shx d'un
   // plan CAD — le serveur n'a aucune police raster) : l'échelle et sa vérification viennent de l'OCR.

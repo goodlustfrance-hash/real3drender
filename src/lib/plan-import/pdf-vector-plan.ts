@@ -19,7 +19,7 @@ import { extractPdfVectorPage, type PdfVectorPage } from "./pdf-vector-extract.t
 import { extractPdfRasterPage } from "./pdf-raster-extract.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
-  buildVectorGeometry, metresPerPoint, parseScaleLabel, verifyScale,
+  buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale,
   type ScaleCheck, type VectorPlanGeometry,
 } from "./pdf-vector-walls.ts";
 
@@ -34,6 +34,10 @@ export const MIN_VECTOR_SEGMENTS = 400;
 /** Au-delà de ce nombre d'images, le dessin est probablement une capture collée dans un PDF : le
  *  vectoriel présent n'est alors que le cadre et le cartouche. */
 export const MAX_IMAGES_FOR_VECTOR = 3;
+/** Lacune d'encre pontée entre deux traits d'un même mur sur un SCAN : la compression d'une image
+ *  interrompt les lignes fines (mesuré sur le dossier Oasis raster) ; une vraie baie fait au
+ *  minimum 55 cm, bien au-delà. */
+export const SCAN_GAP_M = 0.12;
 /** Un repère de menuiserie imprimé sur un plan : « P-3 », « B-12 ». Même forme que celle lue par le
  *  rapprochement des fiches — c'est le même repérage, lu au même endroit. */
 const PLAN_MARK = /^([A-Z])\s*-\s*(\d{1,2})$/;
@@ -137,9 +141,30 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     page.texts.map((entry) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint })),
     input.levelId,
   );
-  const geometry = buildVectorGeometry(page.segments, perPoint, input.levelId, { marks, dimensions });
+  const geometry = buildVectorGeometry(page.segments, perPoint, input.levelId, { marks, dimensions, ...(sourceKind === "raster" ? { gap: SCAN_GAP_M } : {}) });
   if (!geometry || geometry.walls.length === 0) {
     throw new VectorPlanError("NO_GEOMETRY", "Aucun mur n'a pu être mesuré : aucun trait de maçonnerie apparié sur cette page.", sourceKind);
+  }
+  // Sur une page RASTER, la plume ne sépare pas le mobilier de la maçonnerie : ne restent que les
+  // murs qui PORTENT — ceux qui relient quelque chose (voir structuralWalls). Les nombres n'ont
+  // aucun compteur cible : c'est la structure du plan qui décide.
+  if (sourceKind === "raster") {
+    const structural = structuralWalls(geometry.walls);
+    const keptIds = new Set(structural.kept.map((wall) => wall.id));
+    const walls = structural.kept;
+    if (walls.length === 0) {
+      throw new VectorPlanError("NO_GEOMETRY", "Aucun mur relié à une structure : les traits appariés ne forment pas de maçonnerie.", sourceKind);
+    }
+    const xs = walls.flatMap((wall) => [wall.start.x, wall.end.x]);
+    const ys = walls.flatMap((wall) => [wall.start.y, wall.end.y]);
+    const round = (value: number) => Math.round(value * 1000) / 1000;
+    Object.assign(geometry, {
+      walls,
+      openings: geometry.openings.filter((opening) => keptIds.has(opening.hostWallId)),
+      refusedOpenings: geometry.refusedOpenings.filter((opening) => keptIds.has(opening.hostWallId)),
+      extent: { width: round(Math.max(...xs) - Math.min(...xs)), height: round(Math.max(...ys) - Math.min(...ys)) },
+      totalWallLength: round(walls.reduce((total, wall) => total + Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y), 0)),
+    });
   }
 
   const scale = verifyScale({

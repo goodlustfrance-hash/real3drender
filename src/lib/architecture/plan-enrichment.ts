@@ -42,6 +42,98 @@ export interface LevelEnrichment {
 
 const JOINERY_PROVENANCE: Opening["provenance"] = { source: "imported", provider: "menuiserie-schedule" };
 
+/** LA BAIE DOCUMENTÉE D'UN PLAN SCANNÉ (moteur générique PDF → 3D).
+ *
+ *  Sur un PDF vectoriel, une baie sans mur se reconnaît à sa PLUME fine ; un scan n'a pas de plume,
+ *  et la menuiserie s'y dessine en traits que rien ne distingue de la maçonnerie. Ce qui reste, ce
+ *  sont DEUX signaux indépendants :
+ *
+ *    - le PLAN : deux murs COLINÉAIRES interrompus par un intervalle de la taille d'une baie — la
+ *      maçonnerie ne s'interrompt pas comme ça sans raison, mais l'intervalle seul ne prouve rien
+ *      (une cour, un retrait) ;
+ *    - la NOMENCLATURE : une fiche dont la largeur est celle de l'intervalle, au jeu de pose près.
+ *
+ *  L'un sans l'autre ne crée RIEN. Ensemble, ils désignent une baie à une position mesurée — le mur
+ *  hôte est prolongé sur l'intervalle (c'est le corps d'allège et de linteau qui existe au-dessus de
+ *  la baie, exactement comme l'avance une baie en about du chemin vectoriel), et l'ouverture y est
+ *  percée à sa largeur MESURÉE. Une fiche qui ne correspond à aucun intervalle reste non rattachée —
+ *  dite, jamais inventée ailleurs. */
+export const BAY_GAP_MIN_M = 0.55;
+/** Une baie coulissante à quatre vantaux documentée par la nomenclature peut dépasser la largeur
+ *  maximale d'un passage ordinaire : la fiche est la preuve, la borne n'est qu'un garde-fou. */
+export const BAY_GAP_MAX_M = 8;
+
+export function applyDocumentedBayGaps(input: {
+  walls: ProjectPlan["walls"];
+  openings: ProjectPlan["openings"];
+  items: JoineryItem[];
+  levelId: string;
+}): { walls: ProjectPlan["walls"]; openings: ProjectPlan["openings"]; applied: Array<{ reference: string; width: number }>; refused: Array<{ reference: string; reason: string }> } {
+  const applied: Array<{ reference: string; width: number }> = [];
+  const refused: Array<{ reference: string; reason: string }> = [];
+  const walls = input.walls.map((wall) => ({ ...wall }));
+  const openings = [...input.openings];
+  const served = new Set<string>();
+  let created = 0;
+
+  for (const axis of ["h", "v"] as const) {
+    const onAxis = walls
+      .filter((wall) => Math.abs(wall.end.y - wall.start.y) < 0.02 || Math.abs(wall.end.x - wall.start.x) < 0.02)
+      .map((wall) => {
+        const horizontal = Math.abs(wall.end.y - wall.start.y) < 0.02;
+        const fixed = horizontal ? (wall.start.y + wall.end.y) / 2 : (wall.start.x + wall.end.x) / 2;
+        return { wall, horizontal, fixed, lo: horizontal ? Math.min(wall.start.x, wall.end.x) : Math.min(wall.start.y, wall.end.y), hi: horizontal ? Math.max(wall.start.x, wall.end.x) : Math.max(wall.start.y, wall.end.y) };
+      })
+      .filter((entry) => (axis === "h") === entry.horizontal)
+      .sort((first, second) => first.fixed - second.fixed || first.lo - second.lo);
+    for (let i = 0; i < onAxis.length; i += 1) {
+      // Le voisin COLINÉAIRE immédiat après ce mur — même ligne à 4 cm près, début le plus proche.
+      const neighbours = onAxis.filter((candidate) => candidate !== onAxis[i]
+        && Math.abs(candidate.fixed - onAxis[i].fixed) <= 0.04
+        && candidate.lo >= onAxis[i].hi - 0.01);
+      const right = neighbours.length > 0 ? neighbours.reduce((nearest, candidate) => (candidate.lo < nearest.lo ? candidate : nearest), neighbours[0]) : undefined;
+      if (!right) continue;
+      const gap = right.lo - onAxis[i].hi;
+      if (gap < BAY_GAP_MIN_M || gap > BAY_GAP_MAX_M) continue;
+      // LA PREUVE DOCUMENTAIRE : une fiche libre de cette largeur, et une seule.
+      const fits = input.items.filter((item) => !served.has(item.reference) && Math.abs(item.width - gap) <= SPAN_WIDTH_TOLERANCE_M);
+      if (fits.length === 0) { refused.push({ reference: "", reason: `Intervalle de ${gap.toFixed(2)} m entre deux murs colinéaires sans fiche de cette largeur : rien n'est percé.` }); continue; }
+      if (fits.length > 1) { refused.push({ reference: "", reason: `Intervalle de ${gap.toFixed(2)} m correspondant à ${fits.length} fiches (${fits.map((item) => item.reference).join(", ")}) : aucune baie percée sans désignation.` }); continue; }
+      const item = fits[0];
+      served.add(item.reference);
+      // L'HÔTE est le plus long des deux murs : la baie avance son extrémité, jamais son axe.
+      const host = onAxis[i].hi - onAxis[i].lo >= right.hi - right.lo ? onAxis[i] : right;
+      const extend = host === onAxis[i] ? right.hi - host.hi : host.lo - right.lo;
+      if (host.horizontal) {
+        if (host === onAxis[i]) { host.wall.end = { ...host.wall.end, x: Math.round(host.wall.end.x + extend * 1000) / 1000 }; }
+        else { host.wall.start = { ...host.wall.start, x: Math.round(host.wall.start.x - extend * 1000) / 1000 }; }
+      } else {
+        if (host === onAxis[i]) { host.wall.end = { ...host.wall.end, y: Math.round(host.wall.end.y + extend * 1000) / 1000 }; }
+        else { host.wall.start = { ...host.wall.start, y: Math.round(host.wall.start.y - extend * 1000) / 1000 }; }
+      }
+      const spanStart = host === onAxis[i] ? onAxis[i].hi : right.lo;
+      const at = spanStart + gap / 2;
+      const hostLo = host.horizontal ? Math.min(host.wall.start.x, host.wall.end.x) : Math.min(host.wall.start.y, host.wall.end.y);
+      const hostSpan = host.horizontal ? Math.abs(host.wall.end.x - host.wall.start.x) : Math.abs(host.wall.end.y - host.wall.start.y);
+      openings.push({
+        id: `${host.wall.id}-bay${created}`,
+        type: "opening",
+        hostWallId: host.wall.id,
+        levelId: input.levelId,
+        position: host.horizontal ? { x: Math.round(at * 1000) / 1000, y: host.wall.start.y } : { x: host.wall.start.x, y: Math.round(at * 1000) / 1000 },
+        positionStatus: "known",
+        positionOnWall: Math.min(1, Math.max(0, (at - hostLo) / hostSpan)),
+        width: Math.round(gap * 1000) / 1000,
+        confidence: 0.7,
+        provenance: { source: "imported", provider: "pdf-raster" },
+      });
+      created += 1;
+      applied.push({ reference: item.reference, width: Math.round(gap * 1000) / 1000 });
+    }
+  }
+  return { walls, openings, applied, refused };
+}
+
 /** Applique les fiches aux ouvertures MESURÉES. Une ouverture non rapprochée reste générique — elle
  *  n'est ni supprimée ni complétée par une valeur moyenne. */
 /** Écart admis entre la largeur mesurée d'une travée et celle de sa fiche — même règle que pour une
@@ -120,12 +212,16 @@ export function applyJoinery(plan: ProjectPlan, enrichments: LevelEnrichment[]):
     const found = byOpening.get(opening.id);
     if (!found) { openings.push(opening); continue; }
     const { match, item } = found;
+    // Une hauteur NON LUE sur la planche (case vide d'un scan) ne devient jamais « connue à 0 m » :
+    // l'ouverture garde le statut provisoire et le DIT. Elle existe, elle est percée à sa largeur
+    // mesurée — seule sa découpe verticale reste à établir.
+    const heightKnown = item.height > 0;
+    const warnings = [...match.warnings, ...item.issues, ...(heightKnown ? [] : ["Hauteur non lue sur la nomenclature : découpe verticale non établie."])];
     const base: Opening = {
       ...opening,
       ...(match.method === 'reference-mark' ? { documentaryOpening: openingEvidenceFromSchedule(opening,item,{documentId:match.documentId,page:match.page,documentType:'plan',label:match.reference,confidence:match.confidence},plan.unit) } : {}),
       // La LARGEUR et la POSITION restent celles du plan : ce sont des mesures. Voir l'en-tête.
-      height: item.height,
-      heightStatus: "known",
+      ...(heightKnown ? { height: item.height, heightStatus: "known" as const } : {}),
       ...(item.sill !== null ? { elevationZ: item.sill } : {}),
       joinery: {
         reference: item.reference,
@@ -138,7 +234,7 @@ export function applyJoinery(plan: ProjectPlan, enrichments: LevelEnrichment[]):
         confidence: match.confidence,
         documentId: match.documentId,
         page: match.page,
-        ...(match.warnings.length > 0 || item.issues.length > 0 ? { warnings: [...match.warnings, ...item.issues] } : {}),
+        ...(warnings.length > 0 ? { warnings } : {}),
       },
       confidence: Math.min(opening.confidence, match.confidence),
       provenance: JOINERY_PROVENANCE,

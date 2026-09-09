@@ -18,7 +18,10 @@ export interface RasterPage extends PdfVectorPage { sourceKind:'raster'; texts:R
 export function rasterSegments(pixels:Uint8ClampedArray,width:number,height:number,scale:number,texts:RasterText[]=[]):VectorSegment[] {
  const ink=new Uint8Array(width*height);
  for(let i=0;i<ink.length;i++) {const k=i*4,r=pixels[k],g=pixels[k+1],b=pixels[k+2];ink[i]=Math.max(r,g,b)<150&&Math.max(r,g,b)-Math.min(r,g,b)<45?1:0;}
- for(const {bounds:b} of texts)for(let y=Math.max(0,Math.floor(b.y0*scale)-1);y<Math.min(height,Math.ceil(b.y1*scale)+1);y++)for(let x=Math.max(0,Math.floor(b.x0*scale)-1);x<Math.min(width,Math.ceil(b.x1*scale)+1);x++)ink[y*width+x]=0;
+ // Un MOT ne fait pas un dessin : une boîte OCR plus haute que 30 pt de HAUT DE PAGE n'est pas un
+ // mot imprimé, c'est le moteur qui a halluciné du texte DANS le trait de maçonnerie (mesuré :
+ // « LT », 291 × 99 pt, recouvrant tout un bâtiment). La blanchir effacerait le plan entier.
+ for(const {bounds:b} of texts){if(b.y1-b.y0>30)continue;for(let y=Math.max(0,Math.floor(b.y0*scale)-1);y<Math.min(height,Math.ceil(b.y1*scale)+1);y++)for(let x=Math.max(0,Math.floor(b.x0*scale)-1);x<Math.min(width,Math.ceil(b.x1*scale)+1);x++)ink[y*width+x]=0;}
  const result:VectorSegment[]=[];
  for(const vertical of [false,true]) {
   const across=vertical?width:height,along=vertical?height:width;

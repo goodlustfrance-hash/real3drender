@@ -74,7 +74,9 @@ export interface MenuiserieScheduleReading {
   unreadable: Array<{ reference: string | null; reason: string }>;
 }
 
-const REFERENCE = /^([A-Z])\s*-\s*(\d{1,2})$/;
+/** Repère tel qu'IMPRIMÉ : « P-7 » (tiret) ou « A10 » (collé, nomenclature aluminium). Les deux
+ *  écritures désignent la même chose ; le libellé canonique « A-10 » relie plan et tableau. */
+const REFERENCE = /^([A-Z])\s*-?\s*(\d{1,2})$/;
 /** « 280/160 » = HAUTEUR / LARGEUR en centimètres. L'ordre est celui du dossier, et il est
  *  vérifiable : la fiche P-8 porte « 245/100 » avec un linteau à 245 — c'est bien la hauteur qui
  *  vient en premier. */
@@ -180,8 +182,11 @@ export function readMenuiserieSchedule(input: {
   page: number;
 }): MenuiserieScheduleReading | null {
   const grid = readRuledGrid(input.segments, input.texts);
-  if (!grid) return null;
-
+  // UNE PLANCHE SCANNÉE N'A PAS DE RÉGLURES LISIBLES : un scan penche d'un demi-degré, et la
+  // tolérance d'alignement d'une réglure (0,8 pt) rejette des colonnes pourtant nettes à l'œil.
+  // Ses EN-TÊTES, eux, sont imprimés : « REFERENCES | DESCRIPTIONS | Largeur | Hauteur ».
+  // C'est la même information de colonne, lue par le texte au lieu du trait.
+  if (!grid) return readScheduleRows(input);
   const items: JoineryItem[] = [];
   const unreadable: MenuiserieScheduleReading["unreadable"] = [];
 
@@ -314,6 +319,120 @@ export function readMenuiserieSchedule(input: {
     }
   }
 
+  return { documentId: input.documentId, documentName: input.documentName, page: input.page, items, unreadable };
+}
+
+/** La nomenclature d'une planche DONT LES RÉGLURES SONT ILLISIBLES, lue par ses RANGÉES de texte :
+ *  une rangée d'en-têtes (« REFERENCES | DESCRIPTIONS | Largeur (cm) | Hauteur (cm) | Quantité »)
+ *  nomme les colonnes et les positionne ; chaque rangée suivante portant un repère est une fiche,
+ *  et chaque nombre rejoint la colonne sous laquelle il est imprimé. `null` quand aucun en-tête de
+ *  nomenclature n'existe : on ne devine pas un tableau sans qu'il se nomme. */
+const HEADER_REFERENCE = /r[eè]f[eé]rences?/i;
+const HEADER_WIDTH = /largeur/i;
+const HEADER_HEIGHT = /hauteur/i;
+const HEADER_QUANTITY = /quantit[eé]/i;
+
+function readScheduleRows(input: { texts: GridTextItem[]; documentId: string; documentName: string; page: number }): MenuiserieScheduleReading | null {
+  // Les rangées se forment par l'ordonnée : des mots dont les lignes de base sont à moins de 5 pt
+  // sont sur la même rangée d'impression.
+  const sorted = [...input.texts].sort((first, second) => first.y - second.y || first.x - second.x);
+  const rows: Array<Array<GridTextItem>> = [];
+  for (const item of sorted) {
+    const row = rows[rows.length - 1];
+    if (row && Math.abs(item.y - row[0].y) <= 5) row.push(item);
+    else rows.push([item]);
+  }
+  const normalised = (text: string) => normalise(text);
+  const header = rows.find((row) => row.some((item) => HEADER_REFERENCE.test(item.text)) && row.some((item) => HEADER_WIDTH.test(item.text)));
+  if (!header) return null;
+  const anchorOf = (pattern: RegExp): number | null => {
+    const word = header.find((item) => pattern.test(item.text));
+    return word ? word.x : null;
+  };
+  const widthAnchor = anchorOf(HEADER_WIDTH), heightAnchor = anchorOf(HEADER_HEIGHT);
+
+  const items: JoineryItem[] = [];
+  const unreadable: MenuiserieScheduleReading["unreadable"] = [];
+  for (const row of rows) {
+    if (row === header) continue;
+    // Le repère ouvre la fiche : « REF: A10 », « A5 », ou « REF : M1 ». Sur un scan, l'OCR confond
+    // chiffres et lettres voisines (5→S, 6→G, 0→O) : cette correction ne s'applique QUE dans une
+    // rangée qui se désigne elle-même comme fiche (« REF » imprimé), jamais au texte libre d'un plan.
+    const hasRefLabel = row.some((item) => /^ref\b|:$/i.test(item.text.trim()));
+    const words = row.filter((item) => item.text.toUpperCase() !== "REF:" && item.text !== ":");
+    const OCR_CONFUSIONS: Record<string, string> = { O: "0", S: "5", G: "6", I: "1", Z: "2", T: "7", B: "8" };
+    const readReference = (text: string): { label: string } | null => {
+      const trimmed = text.trim().toUpperCase();
+      const strict = REFERENCE.exec(trimmed);
+      if (strict) return { label: `${strict[1]}-${Number(strict[2])}` };
+      if (!hasRefLabel || !/^[A-Z]/.test(text.trim())) return null;
+      const loose = /^([A-Z])\s*-?\s*([A-Z0-9]{1,2})$/.exec(trimmed);
+      if (!loose) return null;
+      const digits = [...loose[2]].map((character) => OCR_CONFUSIONS[character] ?? character).join("");
+      return /^\d{1,2}$/.test(digits) ? { label: `${loose[1]}-${Number(digits)}` } : null;
+    };
+    const referenceWord = words.find((item) => readReference(item.text) !== null);
+    if (!referenceWord) continue;
+    const reference = readReference(referenceWord.text)!;
+    const label = reference.label;
+    // Les nombres de TOUTE la rangée : l'ordre des mots d'un OCR dispersé n'est pas garanti, et la
+    // colonne d'un nombre se lit à sa POSITION, pas à sa place dans le flux.
+    const numbers = words.filter((item) => /^\d{3,4}$/.test(item.text.trim()));
+    const description = words.filter((item) => item !== referenceWord && !/^\d{1,4}$/.test(item.text.trim())).map((item) => item.text).join(" ");
+    // Chaque nombre rejoint la colonne sous laquelle il est imprimé — sa position, pas son ordre :
+    // une case vide décale tout ce qui suit, une position ne se décale pas.
+    const columnOf = (item: GridTextItem): "width" | "height" | "quantity" | null => {
+      if (widthAnchor === null) return null;
+      if (item.x < widthAnchor - 20) return null;
+      // Un nombre de 3-4 chiffres est une cote centimétrique : Largeur puis Hauteur par proximité
+      // d'ancre. Un nombre de 1-2 chiffres à droite des cotes est la quantité, pas une cote.
+      if (!/^\d{3,4}$/.test(item.text.trim())) return "quantity";
+      const toWidth = Math.abs(item.x - widthAnchor), toHeight = heightAnchor === null ? Infinity : Math.abs(item.x - heightAnchor);
+      return toHeight < toWidth ? "height" : "width";
+    };
+    let width: number | null = null, height: number | null = null;
+    for (const number of numbers) {
+      const column = columnOf(number);
+      const value = Number(number.text.trim());
+      if (column === "width" && width === null) width = value / 100;
+      else if (column === "height" && height === null) height = value / 100;
+    }
+    if (width === null || !inRange(width, PLAUSIBLE_WIDTH)) {
+      unreadable.push({ reference: label, reason: `Largeur illisible sur cette rangée (${words.map((item) => item.text).join(" ").slice(0, 40)}…).` });
+      continue;
+    }
+    // Une « porte » COULISSANTE de plusieurs mètres est une baie vitrée : sa découpe et sa
+    // représentation sont celles d'un vitrage, pas d'un vantant.
+    const kind: JoineryKind = width >= 2 && /coulissant/i.test(description) ? "baie"
+      : /porte/i.test(description) ? "porte"
+      : /fen[eê]tre/i.test(description) ? "fenetre"
+      : /coulissant|chassis|châssis|fixe/i.test(description) ? "baie"
+      : "fenetre";
+    const material = MATERIAL.exec(description)?.[0] ?? null;
+    items.push({
+      documentId: input.documentId,
+      reference: label,
+      kind,
+      level: null,
+      structure: null,
+      width,
+      height: height !== null && inRange(height, PLAUSIBLE_HEIGHT) ? height : 0,
+      sill: null,
+      lintel: null,
+      material,
+      operation: description || null,
+      leaves: /(\d+)\s*vantaux/i.exec(description) ? Number(/(\d+)\s*vantaux/i.exec(description)![1]) : null,
+      composed: false,
+      stacked: false,
+      parts: [{ height: height ?? 0, width }],
+      page: input.page,
+      // Une fiche lue par rangées OCR, sans réglures : la position des colonnes vient des en-têtes
+      // imprimés — une lecture, mais moins certaine qu'un tableau réglé.
+      confidence: 0.7,
+      issues: height === null ? ["Hauteur illisible sur la planche scannée."] : [],
+    });
+  }
+  if (items.length === 0 && unreadable.length === 0) return null;
   return { documentId: input.documentId, documentName: input.documentName, page: input.page, items, unreadable };
 }
 

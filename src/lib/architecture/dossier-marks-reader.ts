@@ -10,7 +10,8 @@
 // voit jamais demander ce qu'elle ne porte pas : une façade n'a pas de repérage à lire, un repérage
 // n'a pas d'altitude à donner.
 import { detectArchitecturalMentions, type ArchitecturalEvidence } from "./completeness.ts";
-import { extractPdfVectorPage } from "../plan-import/pdf-vector-extract.ts";
+import { extractPdfVectorPage, type PdfVectorPage } from "../plan-import/pdf-vector-extract.ts";
+import { extractPdfRasterPage } from "../plan-import/pdf-raster-extract.ts";
 import { buildVectorGeometry, metresPerPoint, parseScaleLabel } from "../plan-import/pdf-vector-walls.ts";
 import type { PdfPageType } from "../projects/pdf-page-classification.ts";
 import { readAltitudeMarks, readCeilingHeights, readVoidLabels, type AltitudeMark, type CeilingHeightMark } from "./document-marks.ts";
@@ -43,6 +44,9 @@ const EMPTY: PageEnrichmentRead = { altitudes: [], ceilings: [], planMarks: [], 
 
 const FACADE_OR_SECTION = new Set<PdfPageType>(["facade_front", "facade_rear", "facade_left", "facade_right", "section"]);
 const FLOOR_PLAN = new Set<PdfPageType>(["plan_maconnerie", "plan_architectural"]);
+/** Un repérage ALUMINIUM décrit les mêmes ouvrages qu'un repérage menuiserie (références,
+ *  descriptions, dimensions) : il est lu comme lui. */
+const SCHEDULE = new Set<PdfPageType>(["menuiserie_schedule", "menuiserie_aluminium"]);
 
 export async function readPageEnrichment(input: {
   bytes: ArrayBuffer;
@@ -53,10 +57,14 @@ export async function readPageEnrichment(input: {
 }): Promise<PageEnrichmentRead> {
   const role = input.pageType;
   if (!role) return EMPTY;
-  const wanted = FACADE_OR_SECTION.has(role) || FLOOR_PLAN.has(role) || role === "menuiserie_schedule" || role === "plan_faux_plafond";
+  const wanted = FACADE_OR_SECTION.has(role) || FLOOR_PLAN.has(role) || SCHEDULE.has(role) || role === "plan_faux_plafond";
   if (!wanted) return EMPTY;
 
-  const page = await extractPdfVectorPage(input.bytes, input.pageNumber);
+  // UNE PAGE RASTER NE PORTE AUCUN TEXTE VECTORIEL — mais son texte est imprimé dans l'image : l'OCR
+  // local le relit, avec ses positions, dans le même repère que les traits (moteur générique PDF →
+  // 3D : un dossier scanné est enrichi comme un dossier vectoriel, par les mêmes lecteurs).
+  let page: PdfVectorPage = await extractPdfVectorPage(input.bytes, input.pageNumber);
+  if (page.texts.length === 0) page = await extractPdfRasterPage(input.bytes, input.pageNumber);
   const empty = { ...EMPTY, architecturalEvidence: detectArchitecturalMentions(page.texts, input.documentId, input.pageNumber) };
   const denominator = parseScaleLabel(page.texts.map((entry) => entry.text).join(" "));
   const perPoint = denominator ? metresPerPoint(denominator) : null;
@@ -65,7 +73,7 @@ export async function readPageEnrichment(input: {
   if (FACADE_OR_SECTION.has(role)) {
     return { ...empty, metresPerPoint: perPoint, altitudes: readAltitudeMarks({ texts: page.texts, ...meta }) };
   }
-  if (role === "menuiserie_schedule") {
+  if (SCHEDULE.has(role)) {
     return { ...empty, metresPerPoint: perPoint, schedule: readMenuiserieSchedule({ segments: page.segments, texts: page.texts, ...meta }) };
   }
   if (role === "plan_faux_plafond") {

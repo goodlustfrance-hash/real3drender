@@ -165,8 +165,9 @@ export function matchJoinery(input: {
   return { matches, unmatchedItems, unmatchedMarks, unmatchedOpenings: input.openings.filter((opening) => !takenOpenings.has(opening.id)).map((opening) => opening.id) };
 }
 
-/** Les repères tels qu'ils sont écrits sur un plan : « P-7 », « B-12 », « F-3 ». */
-export const PLAN_MARK = /^([A-Z])\s*-\s*(\d{1,2})$/;
+/** Les repères tels qu'ils sont écrits sur un plan : « P-7 », « B-12 », « F-3 » — ou collés, « A10 »,
+ *  comme sur une nomenclature aluminium. Le libellé canonique « A-10 » est le même des deux côtés. */
+export const PLAN_MARK = /^([A-Z])\s*-?\s*(\d{1,2})$/;
 
 /** Relève les repères d'un plan et les ramène en MÈTRES avec l'échelle de la page. */
 export function readPlanMarks(texts: Array<{ text: string; x: number; y: number }>, metresPerPoint: number): PlanMark[] {
