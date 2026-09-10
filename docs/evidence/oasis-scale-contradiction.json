@@ -1,0 +1,66 @@
+{
+  "status": "PARTIEL",
+  "baseCommit": "f10c514",
+  "scope": "Cause amont de la reconstruction Villa Oasis : l'échelle de planche. Aucune mutation de projet, aucun déploiement.",
+  "source": {
+    "pdfSha256": "bfe1f9ddfb2aadba759b937751a8471521a0dabcc528c243e0df8a3fee12ee79",
+    "snapshotProjectId": "4783e44b-a42b-4f21-a88f-28ea4dc3b2ea",
+    "pages": { "p2": "Plan RDC Architecture", "p4": "Façades", "p5": "Coupes" },
+    "sheet": { "widthPt": 1191, "heightPt": 842, "format": "A3", "embeddedImagePx": "2380x1680", "pixelsPerPoint": 2 },
+    "cartouche": { "echelle": "1/50", "format": "A3" }
+  },
+  "architecturalFinding": {
+    "claim": "La planche est une RÉDUCTION : son cartouche porte l'échelle de l'original, pas celle du tirage. Le dessin de p2 n'est pas au 1/50.",
+    "measurements": [
+      {
+        "page": 5,
+        "what": "COUPE A-A, acrotère : niveau imprimé +4,30 m (dessus de la dalle de toiture) → +4,70 m (arase)",
+        "printedMetres": 0.4,
+        "measuredAtStatedScale": 0.1676,
+        "impliedFactor": 2.387
+      },
+      {
+        "page": 5,
+        "what": "COUPE A-A, hauteur d'étage : plancher fini +0,30 m → dessus de dalle +4,30 m",
+        "printedMetres": 4.0,
+        "measuredAtStatedScale": 1.6713,
+        "impliedFactor": 2.393
+      }
+    ],
+    "corroboration": [
+      "p2 porte « Rez de Chaussée — Surface : 376 m² » ; au 1/50 la planche A3 entière ne mesure que 311,9 m².",
+      "Emprise du bâtiment identique sur p2 (x 4,46→17,67) et sur la dalle de la coupe A-A p5 (x 4,07→17,35) : les deux planches partagent la même réduction.",
+      "À l'échelle annoncée, l'acrotère mesurerait 0,17 m, la hauteur d'étage 1,67 m et une porte intérieure 0,40 m.",
+      "La paire sud poursuivie par les revues précédentes (0,1215 m d'épaisseur sur 1,3817 m) vaut 0,29 m sur 3,30 m à l'échelle réelle : un mur ordinaire, tombé dans la fenêtre 4-12 cm de la classification menuiserie parce que le dessin était lu 2,39 fois trop petit."
+    ],
+    "trueScale": { "impliedDenominator": 119.4, "note": "Mesuré, non déduisible d'une seule inégalité : reste à confirmer par l'utilisateur." }
+  },
+  "algorithmicFinding": {
+    "firstIncorrectDecision": "measurePlanPage retient l'échelle du cartouche, et verifyScale ne peut pas la réfuter sur une page raster : avec minimumChecks=1, son seul contrôle actif est l'épaisseur MÉDIANE des bandes appariées — bandes non filtrées, majoritairement du mobilier, dont la médiane tombe dans 0,07-0,60 m par construction dès que le dessin est dense (mesuré : histogramme d'épaisseurs plat de 0,05 à 0,60 m sur 196 bandes).",
+    "consequence": "Tous les seuils métriques aval (épaisseur 0,07-0,60 m, ouverture 0,55 m, pièce ≥ 4 m², dilatation 0,60 m de enclosedRoomsFromWalls) sont appliqués à un dessin 2,39 fois trop petit. L'appariement de faces retient alors lits, plans de travail, cotes et cartouche, et la topologie s'effondre (2 pièces de 6 m² pour 376 m²).",
+    "notSufficientAlone": "Corriger l'échelle seule ne suffit pas : à 1/119 avec confinement à buildingRegion, l'appariement reste dominé par le mobilier (138 murs structurels, 3 pièces, 141 m²). Le modèle « paires de faces parallèles » n'a aucun discriminant maçonnerie/mobilier sur cette planche raster à 144 ppp."
+  },
+  "codexDiffTriage": {
+    "kept": [
+      "Correction du filtre d'axe (dy > dx*0.08) dans linesOf.",
+      "Correction du comparateur de tri vertical (Math.min(second.ay, second.ay) → first.by/second.by).",
+      "Preuve d'hôte INDÉPENDANT : une paire fine ne peut pas servir de sa propre preuve d'encadrement.",
+      "Preuve de TABLEAUX : les deux jambages doivent être dessinés.",
+      "Retrait CLIPPÉ à l'intervalle d'une menuiserie prouvée, au lieu du trait entier.",
+      "Trace RasterJoineryDecision persistée dans pdfEvidence."
+    ],
+    "removed": [
+      "unresolvedSegments : une paire NON PROUVÉE supprimait tout de même l'intégralité de ses traits source de la maçonnerie. Mesuré sur Oasis p2 : plus grande pièce fermée ramenée de 9,72 m² à 0,72 m², donc refus NO_GEOMETRY et plan RDC inconstructible. Absence de preuve de menuiserie n'est pas preuve contre la maçonnerie."
+    ]
+  },
+  "delivered": {
+    "scaleContradiction": "Un plancher ne tient pas dans une planche plus petite que lui : si la surface de niveau IMPRIMÉE dépasse la surface de la page à l'échelle annoncée, cette échelle est impossible. Contrôle générique, sans extraction de mur, sans seuil inventé ; il PROUVE un minorant du dénominateur, jamais sa valeur.",
+    "userResolution": "La contradiction devient un detectedElement requires_user_resolution (kind: page-scale) qui survit à l'assemblage, et un constat PAGE_SCALE_UNCONFIRMED non bloquant affiché par ReconstructionAlert dans le Studio. Rien n'est redimensionné de force, aucune page n'est refusée, aucun appel IA n'est déclenché.",
+    "measuredOnOasis": { "sheetSurfaceM2": 311.9, "printedSurfaceM2": 376, "statedDenominator": 50, "minimumDenominator": 55, "planConfidence": 0.6 }
+  },
+  "remaining": [
+    "L'échelle réelle fournie par l'utilisateur n'est pas encore acheminée jusqu'à readVectorPlanPage (le paramètre scaleDenominator existe, aucun appelant ne le renseigne).",
+    "Le discriminant maçonnerie/mobilier d'une planche raster reste à construire : c'est lui, et non l'échelle, qui décidera de la topologie RDC d'Oasis.",
+    "Aucune capture du vrai Studio : ni Chromium ni Puppeteer/Playwright ne sont installés dans cet environnement."
+  ]
+}

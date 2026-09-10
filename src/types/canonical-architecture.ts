@@ -3,6 +3,8 @@ import type { VectorPlanGeometry, VectorSegment } from "../lib/plan-import/pdf-v
 
 /** Evidence stays in the original PDF coordinate system, before level registration. */
 export interface PdfArchitectureEvidence {
+  /** Classification amont raster, y compris les faces ambiguës non converties en murs. */
+  rasterJoineryDecisions?: import("../lib/plan-import/raster-vectorize.ts").RasterJoineryDecision[];
   page: number;
   metresPerPoint: number;
   segments: VectorSegment[];

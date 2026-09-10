@@ -23,7 +23,7 @@ import type { ProjectDocumentLevel } from "./project-document.ts";
 import { appliedHeight, appliedSlab, levelKeyOf, DEFAULT_SLAB_M, type VerticalConstraints } from "../architecture/vertical-constraints.ts";
 import { resolveStairs } from "../architecture/stairs.ts";
 import { registerLevel, stairRegistrationResidual, type AxisRegistration } from "./level-registration.ts";
-import { assembledPlanFindings, geometryFindings, withReliability, type PlausibilityFinding } from "./plan-plausibility.ts";
+import { assembledPlanFindings, geometryFindings, unresolvedScaleFindings, withReliability, type PlausibilityFinding } from "./plan-plausibility.ts";
 
 /** Hauteur sous plafond appliquée quand un plan ne la donne pas. Marquée `preview-default` dans le
  *  niveau produit : l'interface doit pouvoir dire que ce n'est pas une mesure. */
@@ -298,6 +298,10 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
       openings: openings.filter((opening) => opening.levelId === level.id),
     }, { levelId: level.id, habitable: typeof sources[index].level === "number" })),
     ...assembledPlanFindings({ walls, levels }),
+    // ... et ce qu'aucune géométrie ne peut trahir : une planche dont l'échelle imprimée est
+    // impossible. Le constat vient de la lecture de la page et survit à l'assemblage avec son
+    // élément de résolution utilisateur (voir unresolvedScaleFindings).
+    ...unresolvedScaleFindings(assembled.detectedElements),
   ];
   return { plan: withReliability(assembled, findings), levels, alignment, verticalSources };
 }

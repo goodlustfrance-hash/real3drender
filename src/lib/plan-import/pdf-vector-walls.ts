@@ -1364,6 +1364,67 @@ export function verifyScale(input: {
   };
 }
 
+/** LES SURFACES DE NIVEAU IMPRIMÉES sur la planche : « Surface : 376 m² », « 128,50 m2 ». C'est
+ *  l'architecte qui écrit ce nombre, et il porte le niveau ENTIER — pas une pièce, pas un lot.
+ *  L'OCR d'un scan abîme l'exposant (« 376m° », « 376 m2 ») : les trois graphies sont admises.
+ *  Sous 20 m², ce n'est plus un niveau mais une pièce, et le contrôle ci-dessous n'a plus de sens. */
+export function printedFloorSurfaces(texts: string[]): number[] {
+  const surfaces: number[] = [];
+  for (const text of texts) {
+    const match = /(\d{2,4}(?:[.,]\d{1,2})?)\s*m\s*[²2°]/i.exec(text.replace(/\s+/g, " "));
+    if (!match) continue;
+    const value = Number(match[1].replace(",", "."));
+    if (Number.isFinite(value) && value >= 20 && value <= 5000) surfaces.push(value);
+  }
+  return surfaces;
+}
+
+/** LA CONTRADICTION D'ÉCHELLE QU'AUCUNE MESURE DE DESSIN NE PEUT LEVER.
+ *
+ *  Un plancher ne tient pas dans une planche plus petite que lui. Si l'échelle annoncée par le
+ *  cartouche donne à la PAGE ENTIÈRE une surface inférieure à celle que l'architecte a IMPRIMÉE
+ *  pour le niveau qu'elle dessine, alors cette échelle est fausse : ce n'est pas une tolérance,
+ *  c'est une impossibilité géométrique, et elle se lit sans extraire un seul mur.
+ *
+ *  C'est le seul contrôle d'échelle qui reste valide sur une page RASTER, où `verifyScale` ne
+ *  dispose plus que de l'épaisseur médiane de bandes appariées à l'aveugle — une médiane qui tombe
+ *  dans 7-60 cm par construction dès que le dessin est dense, et qui ne peut donc rien réfuter.
+ *  Mesuré sur un dossier réel : cartouche « 1/50 » sur une planche A3 (312 m²) portant
+ *  « Surface : 376 m² » — la planche est en réalité une réduction, et tout le bâtiment sortait
+ *  2,4 fois trop petit sans qu'aucune vérification ne s'en aperçoive.
+ *
+ *  Ce que la contradiction PROUVE est un MINORANT du dénominateur, jamais sa valeur : la vraie
+ *  échelle reste à confirmer par l'utilisateur. On ne redimensionne rien de force. */
+export interface ScaleContradiction {
+  /** La plus grande surface de niveau imprimée sur la page, en m². */
+  printedSurfaceM2: number;
+  /** Ce que la page entière mesurerait à l'échelle annoncée, en m². */
+  sheetSurfaceM2: number;
+  statedDenominator: number;
+  /** Le plus petit dénominateur qui ferait tenir la surface imprimée dans la planche. */
+  minimumDenominator: number;
+}
+
+export function scaleContradiction(input: {
+  metresPerPoint: number;
+  statedDenominator: number;
+  page: { width: number; height: number };
+  texts: string[];
+}): ScaleContradiction | null {
+  const sheet = input.page.width * input.page.height * input.metresPerPoint * input.metresPerPoint;
+  if (!(sheet > 0)) return null;
+  const printed = printedFloorSurfaces(input.texts);
+  if (printed.length === 0) return null;
+  const largest = Math.max(...printed);
+  if (largest <= sheet) return null;
+  return {
+    printedSurfaceM2: largest,
+    sheetSurfaceM2: Math.round(sheet * 10) / 10,
+    statedDenominator: input.statedDenominator,
+    minimumDenominator: Math.ceil(input.statedDenominator * Math.sqrt(largest / sheet)),
+  };
+}
+
 /** LA PLUS GRANDE PIÈCE FERMÉE, en m². Un plan d'architecte ferme des PIÈCES ; des lettres
  *  océrisées en traits s'apparient en « murs » mais ne ferment que des alvéoles de glyphe.
  *  La maçonnerie est rasterisée sur une grille fine, les PORTES rebouchées (toute interruption

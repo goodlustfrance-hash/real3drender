@@ -145,15 +145,28 @@ export function vectorizeRasterPlan(pixels: Uint8ClampedArray, width: number, he
  *  ligne d'un mur (paire de faces à 15-60 cm) : dormant et vantail d'une menuiserie dessinés
  *  dans sa baie. Les traits de ce run sont retirés de la maçonnerie — l'intervalle rouvre entre
  *  les jambages, et le rapprochement documentaire en fait une ouverture. Renvoie les traits de
- *  maçonnerie restants et la description des runs écartés (visualisables). */
-export function stripJoineryRuns(segments: VectorSegment[], metresPerPoint: number): { masonry: VectorSegment[]; runs: Array<{ axis: "h" | "v"; fixed: number; lo: number; hi: number; gap: number }> } {
-  const M = 1 / metresPerPoint;
+ *  maçonnerie restants, les menuiseries confirmées et les exclusions ambiguës traçables. */
+export interface RasterJoineryDecision {
+  axis: "h" | "v";
+  /** Coordonnées en points de page ; indices dans pdfEvidence.segments (base zéro). */
+  fixed: number; lo: number; hi: number;
+  sourceSegmentIndices: number[];
+  gapM: number; lengthM: number;
+  independentHost: boolean;
+  jambs: [boolean, boolean];
+  status: "joinery" | "requires_user_resolution";
+  /** Ce que la décision RETIRE de la maçonnerie. Une menuiserie prouvée retire son seul
+   *  intervalle ; une paire non prouvée ne retire RIEN — voir le commentaire de `masonry`. */
+  exclusionScope: "interval" | "none";
+}
+
+export function stripJoineryRuns(segments: VectorSegment[], metresPerPoint: number): { masonry: VectorSegment[]; runs: Array<{ axis: "h" | "v"; fixed: number; lo: number; hi: number; gap: number }>; decisions: RasterJoineryDecision[] } {
   interface Line { fixed: number; lo: number; hi: number; segments: VectorSegment[] }
   const linesOf = (axis: "h" | "v"): Line[] => {
     const buckets = new Map<number, VectorSegment[]>();
     for (const segment of segments) {
-      const horizontal = Math.abs(segment.by - segment.ay) <= Math.abs(segment.bx - segment.ax) * 0.08;
-      if ((axis === "h") !== horizontal) continue;
+      const dx = Math.abs(segment.bx - segment.ax), dy = Math.abs(segment.by - segment.ay);
+      if (axis === "h" ? dy > dx * 0.08 : dx > dy * 0.08) continue;
       const fixed = axis === "h" ? (segment.ay + segment.by) / 2 : (segment.ax + segment.bx) / 2;
       const key = Math.round(fixed / 2);
       const entry = buckets.get(key) ?? [];
@@ -163,7 +176,7 @@ export function stripJoineryRuns(segments: VectorSegment[], metresPerPoint: numb
     const lines: Line[] = [];
     for (const entry of buckets.values()) {
       const sorted = [...entry].sort((first, second) =>
-        (axis === "h" ? Math.min(first.ax, first.bx) - Math.min(second.ax, second.bx) : Math.min(first.ay, second.ay) - Math.min(second.ay, second.ay)));
+        (axis === "h" ? Math.min(first.ax, first.bx) - Math.min(second.ax, second.bx) : Math.min(first.ay, first.by) - Math.min(second.ay, second.by)));
       const fixed = sorted.reduce((total, segment) => total + (axis === "h" ? (segment.ay + segment.by) / 2 : (segment.ax + segment.bx) / 2), 0) / sorted.length;
       const spans = sorted.map((segment) => axis === "h"
         ? [Math.min(segment.ax, segment.bx), Math.max(segment.ax, segment.bx)] as [number, number]
@@ -177,10 +190,12 @@ export function stripJoineryRuns(segments: VectorSegment[], metresPerPoint: numb
       merged.push(current);
       for (const [lo, hi] of merged) lines.push({ fixed, lo, hi, segments: sorted.filter((segment) => ((axis === "h" ? Math.min(segment.ax, segment.bx) : Math.min(segment.ay, segment.by)) >= lo - 0.1 && (axis === "h" ? Math.max(segment.ax, segment.bx) : Math.max(segment.ay, segment.by)) <= hi + 0.1)) });
     }
-    return lines;
+    return lines.sort((a, b) => a.fixed - b.fixed || a.lo - b.lo);
   };
 
-  const removed = new Set<VectorSegment>();
+  const removed = new Map<VectorSegment, Array<[number, number]>>();
+  const decisions: RasterJoineryDecision[] = [];
+  const sourceIndex = new Map(segments.map((segment, index) => [segment, index]));
   const runs: Array<{ axis: "h" | "v"; fixed: number; lo: number; hi: number; gap: number }> = [];
   for (const axis of ["h", "v"] as const) {
     const lines = linesOf(axis);
@@ -192,27 +207,84 @@ export function stripJoineryRuns(segments: VectorSegment[], metresPerPoint: numb
         const lo = Math.max(pair[0].lo, pair[1].lo), hi = Math.min(pair[0].hi, pair[1].hi);
         const length = (hi - lo) * metresPerPoint;
         if (length < 1.2) continue;
-        // LA PREUVE DE MUR : une paire de faces plus large (0,15-0,60 m) sur la même ligne,
-        // couvrant le run — la menuiserie vit DANS son mur, jamais seule.
-        const host = lines.some((candidate) => {
-          const other = lines.find((o) => o !== candidate
+        // Encadrement géométrique historique (15–60 cm) : indice de classification,
+        // pas encore une preuve de menuiserie. Sa version indépendante exclut
+        // les faces qui appartiennent à la paire examinée.
+        const host = (independent: boolean) => lines.some((candidate) => {
+          if (independent && pair.includes(candidate)) return false;
+          const other = lines.find((o) => o !== candidate && (!independent || !pair.includes(o))
             && Math.abs(o.fixed - candidate.fixed) * metresPerPoint >= 0.15 && Math.abs(o.fixed - candidate.fixed) * metresPerPoint <= 0.6
-            && Math.abs(o.fixed - candidate.fixed) > 0 && Math.min(o.fixed, candidate.fixed) < Math.min(pair[0].fixed, pair[1].fixed) + 0.01
-            && Math.max(o.fixed, candidate.fixed) > Math.max(pair[0].fixed, pair[1].fixed) - 0.01
+            && Math.abs(o.fixed - candidate.fixed) > 0 && Math.min(o.fixed, candidate.fixed) < Math.min(pair[0].fixed, pair[1].fixed) + (independent ? -0.01 : 0.01)
+            && Math.max(o.fixed, candidate.fixed) > Math.max(pair[0].fixed, pair[1].fixed) + (independent ? 0.01 : -0.01)
             && Math.min(candidate.hi, o.hi) - Math.max(candidate.lo, o.lo) > (hi - lo) * 0.8);
           return other !== undefined && Math.min(candidate.hi, hi) - Math.max(candidate.lo, lo) > (hi - lo) * 0.6;
         });
-        if (!host) continue;
-        runs.push({ axis, fixed: (pair[0].fixed + pair[1].fixed) / 2, lo, hi, gap });
+        if (!host(false)) continue;
+        const independentHost = host(true);
+        // Une paire fine n'est une menuiserie que si ses deux tableaux sont dessinés.
+        // Les lignes de dalle ou les faces d'un mur plein peuvent être encadrées par
+        // d'autres parallèles : cet encadrement seul ne prouve pas une baie.
+        const hasJamb = (at: number) => segments.some((segment) => {
+          const crossLo = axis === "h" ? Math.min(segment.ay, segment.by) : Math.min(segment.ax, segment.bx);
+          const crossHi = axis === "h" ? Math.max(segment.ay, segment.by) : Math.max(segment.ax, segment.bx);
+          const near = axis === "h" ? (segment.ax + segment.bx) / 2 : (segment.ay + segment.by) / 2;
+          const drift = axis === "h" ? Math.abs(segment.ax - segment.bx) : Math.abs(segment.ay - segment.by);
+          return drift <= 2 && Math.abs(near - at) <= 2
+            && crossLo <= pair[0].fixed + 2 && crossHi >= pair[1].fixed - 2
+            && (crossHi - crossLo) * metresPerPoint <= 0.6;
+        });
+        const jambs: [boolean, boolean] = [hasJamb(lo), hasJamb(hi)];
+        const confirmed = independentHost && jambs.every(Boolean);
+        // Sans ces preuves, ne pas annoncer une menuiserie et ne pas convertir
+        // automatiquement son encre en murs. La décision persistée garde le cas à résoudre.
+        decisions.push({ axis, fixed: (pair[0].fixed + pair[1].fixed) / 2, lo, hi,
+          sourceSegmentIndices: [...new Set(pair.flatMap(line => line.segments.map(segment => sourceIndex.get(segment)!)))].sort((a, b) => a - b),
+          gapM: gap, lengthM: length, independentHost, jambs,
+          status: confirmed ? "joinery" : "requires_user_resolution",
+          exclusionScope: confirmed ? "interval" : "none" });
+        if (confirmed) runs.push({ axis, fixed: (pair[0].fixed + pair[1].fixed) / 2, lo, hi, gap });
+        // UNE HYPOTHÈSE NON PROUVÉE NE RETIRE PAS D'ENCRE. Faute de preuve de menuiserie, le trait
+        // reste ce que la vectorisation en a lu : de la maçonnerie candidate. L'effacer reviendrait
+        // à trancher dans l'autre sens sans preuve — et supprimait ici des faces de mur réelles
+        // (mesuré : plus grande pièce fermée ramenée de 9,7 m² à 0,7 m², donc plan refusé).
+        // La décision reste tracée, à résoudre ; l'encre, elle, reste disponible.
+        if (!confirmed) continue;
         for (const line of pair) for (const segment of line.segments) {
           const along = axis === "h"
             ? [Math.min(segment.ax, segment.bx), Math.max(segment.ax, segment.bx)]
             : [Math.min(segment.ay, segment.by), Math.max(segment.ay, segment.by)];
-          if (along[1] >= lo - 0.1 && along[0] <= hi + 0.1) removed.add(segment);
+          if (along[1] > lo && along[0] < hi) {
+            const intervals = removed.get(segment) ?? [];
+            intervals.push([Math.max(along[0], lo), Math.min(along[1], hi)]);
+            removed.set(segment, intervals);
+          }
         }
       }
     }
   }
-  void M;
-  return { masonry: segments.filter((segment) => !removed.has(segment)), runs };
+  // Une menuiserie confirmée ne retire que son intervalle : un trait CV peut traverser un tableau et
+  // continuer sur une face de maçonnerie. Effacer tout le trait détruirait cette face.
+  const masonry = segments.flatMap((segment) => {
+    const intervals = removed.get(segment);
+    if (!intervals) return [segment];
+    const horizontal = Math.abs(segment.bx - segment.ax) >= Math.abs(segment.by - segment.ay);
+    const start = horizontal ? segment.ax : segment.ay;
+    const end = horizontal ? segment.bx : segment.by;
+    let cursor = Math.min(start, end);
+    const parts: VectorSegment[] = [];
+    const append = (lo: number, hi: number) => {
+      if (hi <= lo) return;
+      const a = (lo - start) / (end - start), b = (hi - start) / (end - start);
+      const point = (t: number) => ({ x: segment.ax + (segment.bx - segment.ax) * t, y: segment.ay + (segment.by - segment.ay) * t });
+      const first = point(start < end ? a : b), last = point(start < end ? b : a);
+      parts.push({ ...segment, ax: first.x, ay: first.y, bx: last.x, by: last.y });
+    };
+    for (const [lo, hi] of intervals.sort((a, b) => a[0] - b[0])) {
+      append(cursor, lo);
+      cursor = Math.max(cursor, hi);
+    }
+    append(cursor, Math.max(start, end));
+    return parts;
+  });
+  return { masonry, runs, decisions };
 }

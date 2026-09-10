@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildVectorGeometry, masonryStrokeWidth, metresPerPoint, pairRuns, parseScaleLabel, verifyScale,
+  printedFloorSurfaces, scaleContradiction,
   MIN_STROKES_PER_CLASS, MAX_WALL_THICKNESS_M, type VectorSegment,
 } from "../src/lib/plan-import/pdf-vector-walls.ts";
 import { classifySource, readVectorPlanPage, VectorPlanError } from "../src/lib/plan-import/pdf-vector-plan.ts";
@@ -177,6 +178,30 @@ test("l'échelle vient du cartouche et doit être confirmée par les cotes impri
 
   // Sans repère indépendant, on ne confirme rien — on ne suppose pas non plus.
   assert.equal(verifyScale({ metresPerPoint: K, extent: { width: 31.7, height: 14.4 }, thicknesses: [], texts: [] }).ok, false);
+});
+
+test("une planche ne contient pas un plancher plus grand qu'elle : l'échelle du cartouche est réfutée", () => {
+  // La surface de niveau IMPRIMÉE par l'architecte, dans les graphies que l'OCR d'un scan produit.
+  assert.deepEqual(printedFloorSurfaces(["Surfaçe", ":", "376m°"]), [376]);
+  assert.deepEqual(printedFloorSurfaces(["128,50 m2"]), [128.5]);
+  assert.deepEqual(printedFloorSurfaces(["Surface : 376 m²"]), [376]);
+  // Ni une cote, ni un numéro, ni une pièce : seul un NIVEAU est comparé à sa planche.
+  assert.deepEqual(printedFloorSurfaces(["31.71", "1/50", "03/18", "12 m²"]), []);
+
+  // A3 (1191 × 842 pt) au 1/50 : la planche entière mesure 312 m². Un rez-de-chaussée de 376 m²
+  // n'y tient pas — la planche est une réduction, et son cartouche annonce l'échelle d'origine.
+  const page = { width: 1191, height: 842 };
+  const refuted = scaleContradiction({ metresPerPoint: metresPerPoint(50), statedDenominator: 50, page, texts: ["1/50", "Surface : 376m²"] });
+  assert.ok(refuted, "l'inégalité est géométrique, pas une tolérance");
+  assert.equal(refuted.printedSurfaceM2, 376);
+  assert.equal(refuted.sheetSurfaceM2, 312);
+  // Ce qui est PROUVÉ est un minorant, jamais la vraie échelle : rien n'est redimensionné de force.
+  assert.equal(refuted.minimumDenominator, 55);
+
+  // La même planche au 1/100 contient largement ce plancher : aucune contradiction à signaler.
+  assert.equal(scaleContradiction({ metresPerPoint: metresPerPoint(100), statedDenominator: 100, page, texts: ["1/100", "Surface : 376m²"] }), null);
+  // Une planche qui n'imprime aucune surface de niveau ne prouve rien — et n'accuse donc rien.
+  assert.equal(scaleContradiction({ metresPerPoint: metresPerPoint(50), statedDenominator: 50, page, texts: ["1/50", "31.71"] }), null);
 });
 
 test("un vrai PDF vectoriel devient des murs en mètres justes ; une page sans traits est refusée", async () => {

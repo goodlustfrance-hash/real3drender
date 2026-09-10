@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assembledPlanFindings, geometryFindings, openingsAgainstElevationsFindings, reliabilityOf, BLOCKING_CEILING } from "../src/lib/projects/plan-plausibility.ts";
+import { assembledPlanFindings, geometryFindings, openingsAgainstElevationsFindings, reliabilityOf, unresolvedScaleFindings, BLOCKING_CEILING } from "../src/lib/projects/plan-plausibility.ts";
 import { assembleMultiLevelPlan } from "../src/lib/projects/multi-level-plan.ts";
 import { crossCheckVerticalConstraints, appliedHeight } from "../src/lib/architecture/vertical-constraints.ts";
 import { parseElevationReading } from "../src/lib/architecture/section-reading-provider.ts";
@@ -236,4 +236,24 @@ test("le croisement plan ↔ façade sur les ouvertures ne parle que quand il y 
   // d'accuser un dossier qui ne contient simplement pas de façade.
   assert.deepEqual(openingsAgainstElevationsFindings({ doors: [], windows: [], openings: [] }, []), []);
   assert.deepEqual(openingsAgainstElevationsFindings({ doors: [], windows: [], openings: [] }, [{ documentName: "facade.png", openings: [] }]), []);
+});
+
+test("une échelle de planche impossible est signalée sans jamais bloquer la lecture", () => {
+  const scaleUnresolved = {
+    id: "level-0-scale-unresolved-p2", type: "other" as const,
+    name: "Échelle à confirmer", position: { x: 0, y: 0 }, confidence: 1,
+    metadata: { status: "requires_user_resolution", kind: "page-scale", page: 2, statedDenominator: 50, minimumDenominator: 55, printedSurfaceM2: 376, sheetSurfaceM2: 311.9 },
+  };
+  const findings = unresolvedScaleFindings([scaleUnresolved]);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].code, "PAGE_SCALE_UNCONFIRMED");
+  // JAMAIS bloquant : ce qui a été mesuré reste mesuré, et seule l'échelle est à confirmer.
+  assert.equal(findings[0].severity, "warning");
+  assert.equal(reliabilityOf(findings).trustworthy, true);
+  assert.match(findings[0].measured, /1\/50/);
+  assert.match(findings[0].measured, /au moins 1\/55/);
+  // Un candidat de résolution d'une AUTRE nature (profondeur de bassin) ne devient pas un
+  // constat d'échelle, et une piscine confirmée n'en produit aucun.
+  assert.deepEqual(unresolvedScaleFindings([{ ...scaleUnresolved, metadata: { status: "requires_user_resolution", page: 2 } }]), []);
+  assert.deepEqual(unresolvedScaleFindings([{ ...scaleUnresolved, metadata: { ...scaleUnresolved.metadata, status: "user_resolved" } }]), []);
 });

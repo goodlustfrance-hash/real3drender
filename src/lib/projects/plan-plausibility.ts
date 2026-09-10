@@ -191,6 +191,31 @@ function footprintsByLevel(plan: Pick<ProjectPlan, "walls" | "levels">): Array<{
   });
 }
 
+/** L'ÉCHELLE D'UNE PLANCHE RESTÉE À CONFIRMER, remontée jusqu'à l'avertissement du Studio.
+ *
+ *  Une planche réduite garde le cartouche de son ORIGINAL : la lecture mesure alors un bâtiment à
+ *  la mauvaise taille sans qu'aucun mur ne paraisse absurde. La contradiction est relevée à la
+ *  lecture de la page (`scaleContradiction`) et voyage avec le plan comme point de résolution
+ *  utilisateur ; ici elle redevient un CONSTAT affiché, pour que personne ne prenne des dimensions
+ *  provisoires pour des dimensions mesurées.
+ *
+ *  Elle n'est jamais BLOQUANTE : ce qui a été lu reste lu, et l'utilisateur seul peut donner la
+ *  vraie échelle — la déduire d'une inégalité serait l'inventer. */
+export function unresolvedScaleFindings(elements: ProjectPlan["detectedElements"]): PlausibilityFinding[] {
+  const findings: PlausibilityFinding[] = [];
+  for (const element of elements) {
+    if (element.metadata?.kind !== "page-scale" || element.metadata.status !== "requires_user_resolution") continue;
+    const { page, statedDenominator, minimumDenominator, printedSurfaceM2, sheetSurfaceM2 } = element.metadata;
+    findings.push({
+      code: "PAGE_SCALE_UNCONFIRMED",
+      severity: "warning",
+      message: `Échelle de la page ${page} à confirmer : les dimensions de ce niveau sont provisoires.`,
+      measured: `cartouche 1/${statedDenominator} → planche ${sheetSurfaceM2} m², alors que le plan porte « ${printedSurfaceM2} m² » ; l'échelle réelle est au moins 1/${minimumDenominator}.`,
+    });
+  }
+  return findings;
+}
+
 /** Contradictions visibles seulement une fois les niveaux réunis. Ne fusionne, n'aligne et ne
  *  redimensionne RIEN : deux niveaux incompatibles restent tels quels et le disent (point 7 :
  *  « si deux documents se contredisent : afficher une incohérence »). */

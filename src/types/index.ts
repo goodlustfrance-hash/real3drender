@@ -78,7 +78,7 @@ export interface Revision { revisionId: string; entityId: string; action: "creat
 /** Constat de VRAISEMBLANCE architecturale sur une géométrie déjà produite (voir
  *  src/lib/projects/plan-plausibility.ts). Le contrat vit ici parce qu'il voyage avec le
  *  ProjectPlan : il est enregistré avec lui et lu par l'interface. */
-export type PlausibilityCode = "FABRICATED_GRID" | "NO_PERIMETER_WALL" | "NO_INTERIOR_WALL" | "NO_OPENING" | "LEVEL_SCALE_MISMATCH" | "OPENINGS_CONTRADICT_ELEVATION";
+export type PlausibilityCode = "FABRICATED_GRID" | "NO_PERIMETER_WALL" | "NO_INTERIOR_WALL" | "NO_OPENING" | "LEVEL_SCALE_MISMATCH" | "OPENINGS_CONTRADICT_ELEVATION" | "PAGE_SCALE_UNCONFIRMED";
 export interface PlausibilityFinding { code: PlausibilityCode; severity: "blocking" | "warning"; message: string; measured: string; levelId?: string; }
 /** `trustworthy: false` interdit de présenter la scène comme une reconstruction fidèle du dossier.
  *  `ceiling` est le plafond de confiance imposé par les constats. */

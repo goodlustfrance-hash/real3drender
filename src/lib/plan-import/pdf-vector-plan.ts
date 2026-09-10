@@ -23,7 +23,8 @@ import type { RasterUnderstanding } from "./raster-understanding.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
   buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale, largestEnclosedRoom, enclosedRoomsFromWalls,
-  type ScaleCheck, type VectorPlanGeometry,
+  scaleContradiction,
+  type ScaleCheck, type ScaleContradiction, type VectorPlanGeometry,
 } from "./pdf-vector-walls.ts";
 
 /** Ce que la page est, du point de vue de la lecture. `pdf_vector` = les traits sont là et on les
@@ -52,6 +53,11 @@ export interface VectorPlanReading {
   scale: ScaleCheck;
   /** Échelle lue dans le cartouche, telle quelle (« 1/100 »). */
   scaleLabel: string;
+  /** L'échelle du cartouche est-elle géométriquement impossible sur cette planche ? Présent
+   *  uniquement dans ce cas, avec de quoi le dire à l'utilisateur et lui demander la vraie valeur
+   *  (voir `scaleContradiction`). La lecture n'est PAS interrompue : ce qui a été mesuré reste
+   *  mesuré, mais il est dit que sa taille n'est pas confirmée. */
+  scaleContradiction?: ScaleContradiction;
   findings: PlausibilityFinding[];
   page: { width: number; height: number; number: number };
 }
@@ -167,7 +173,8 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   // lignes fines (4-12 cm) qui courent le long d'un mur sont des dormants dessinés DANS leurs
   // baies — les laisser ferme la baie en mur plein (le coulissant de 7 m du dossier scanné
   // réel). Retirées, chaque baie redevient l'intervalle que ses jambages délimitent.
-  const segments = sourceKind === "raster" ? stripJoineryRuns(page.segments, perPoint).masonry : page.segments;
+  const rasterJoinery = sourceKind === "raster" ? stripJoineryRuns(page.segments, perPoint) : null;
+  const segments = rasterJoinery?.masonry ?? page.segments;
   const stairs = extractStairs(
     segments.map((segment) => ({ ax: segment.ax * perPoint, ay: segment.ay * perPoint, bx: segment.bx * perPoint, by: segment.by * perPoint })),
     page.texts.map((entry) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint })),
@@ -365,7 +372,39 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   });
   if (!scale.ok) throw new VectorPlanError("SCALE_UNVERIFIED", scale.reason ?? "Échelle non confirmée.", sourceKind);
 
+  // L'ÉCHELLE ANNONCÉE EST-ELLE SEULEMENT POSSIBLE ? Une planche ne contient pas un plancher plus
+  // grand qu'elle. Ce contrôle ne mesure aucun mur : il compare la surface de niveau IMPRIMÉE par
+  // l'architecte à la surface de la page à l'échelle du cartouche. Il ne refuse pas la page — la
+  // vraie échelle n'est pas déductible de cette seule inégalité — mais il refuse de laisser passer
+  // le bâtiment comme s'il était à sa taille : la contradiction devient un point de résolution
+  // utilisateur explicite, et rien n'est redimensionné de force.
+  const contradiction = scaleContradiction({
+    metresPerPoint: perPoint,
+    statedDenominator: denominator,
+    page: { width: page.width, height: page.height },
+    texts: page.texts.map((entry) => entry.text),
+  });
+
   const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, sourceKind === "raster" ? "pdf-raster" : "pdf-vector");
+  if (contradiction) {
+    plan.detectedElements.push({
+      id: `${input.levelId}-scale-unresolved-p${input.pageNumber}`,
+      type: "other",
+      name: `Échelle à confirmer : le cartouche annonce 1/${contradiction.statedDenominator}, mais la planche ne mesurerait que ${contradiction.sheetSurfaceM2} m² alors que le plan porte « ${contradiction.printedSurfaceM2} m² ».`,
+      position: { x: (page.width * perPoint) / 2, y: (page.height * perPoint) / 2 },
+      confidence: 1,
+      metadata: {
+        status: "requires_user_resolution",
+        kind: "page-scale",
+        page: input.pageNumber,
+        statedDenominator: contradiction.statedDenominator,
+        minimumDenominator: contradiction.minimumDenominator,
+        printedSurfaceM2: contradiction.printedSurfaceM2,
+        sheetSurfaceM2: contradiction.sheetSurfaceM2,
+        action: `Indiquer l'échelle réelle de cette planche (au moins 1/${contradiction.minimumDenominator}) : les dimensions lues sont provisoires tant qu'elle n'est pas confirmée.`,
+      },
+    });
+  }
   if (unmeasuredPools.length > 0) {
     plan.detectedElements.push(...unmeasuredPools.map((candidate) => ({
       id: candidate.id,
@@ -397,7 +436,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
       refused: [],
     };
   }
-  plan.pdfEvidence = { page: input.pageNumber, metresPerPoint: perPoint, segments: page.segments, geometry, marks };
+  plan.pdfEvidence = { page: input.pageNumber, metresPerPoint: perPoint, segments: page.segments, geometry, marks, ...(rasterJoinery ? { rasterJoineryDecisions: rasterJoinery.decisions } : {}) };
   // HABITABLE ? Une planche de TOITURE ne porte ni portes ni fenêtres : ses espaces sont des
   // terrasses. Le rôle de page LU par la compréhension décide — jamais le nom du projet.
   const findings = geometryFindings(plan, { levelId: input.levelId, habitable: understanding?.pageRole !== "plan_toiture" });
@@ -405,7 +444,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     throw new VectorPlanError("IMPLAUSIBLE", findings.map((finding) => `${finding.message} (${finding.measured})`).join(" "), sourceKind);
   }
 
-  return { sourceKind, plan, geometry, scale, scaleLabel: `1/${denominator}`, findings, page: { width: page.width, height: page.height, number: input.pageNumber } };
+  return { sourceKind, plan, geometry, scale, scaleLabel: `1/${denominator}`, ...(contradiction ? { scaleContradiction: contradiction } : {}), findings, page: { width: page.width, height: page.height, number: input.pageNumber } };
 }
 
 /** Traduction en ProjectPlan. Les murs portent leur épaisseur MESURÉE (`thicknessStatus: "known"`) ;
