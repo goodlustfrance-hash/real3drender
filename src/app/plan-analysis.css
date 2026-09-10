@@ -316,6 +316,19 @@
 /* Render Studio (étape "REFONTE VISUELLE", point 13) : la logique n'est pas touchée, seule sa
    présentation change — vraies cartes de qualité, CTA dominant, grande image de résultat et
    actions groupées sous elle. */
+/* Mise en situation (staging-catalog.ts) : une vignette par décor, mêmes codes visuels que les
+   cartes de qualité et de source — carte cliquable, bordure d'accent à l'état actif. Deux colonnes
+   pour rester lisible dans un panneau étroit, une seule sur mobile. */
+.staging-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.staging-card { display: grid; gap: 0; padding: 0; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--background); color: inherit; font-family: inherit; text-align: left; cursor: pointer; transition: border-color .18s, background .18s; }
+.staging-card:hover { border-color: var(--text-secondary); }
+.staging-card.is-active { border-color: var(--accent); background: var(--accent-soft); }
+.staging-card-thumb { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; }
+.staging-card-body { display: grid; gap: 2px; padding: 8px 10px 10px; }
+.staging-card strong { font-size: 12px; font-weight: 600; color: var(--text-primary); }
+.staging-card small { color: var(--text-secondary); font-size: 10.5px; line-height: 1.4; }
+@media (max-width: 520px) { .staging-grid { grid-template-columns: 1fr; } }
+
 .render-quality-grid { display: grid; gap: 6px; }
 .render-quality { display: grid; gap: 3px; padding: 11px 13px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--background); color: inherit; font-family: inherit; text-align: left; cursor: pointer; transition: border-color .18s, background .18s; }
 .render-quality:hover:not(:disabled) { border-color: var(--text-secondary); }

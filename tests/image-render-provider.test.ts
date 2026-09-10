@@ -59,7 +59,10 @@ test("render() : envoie modalities: [\"image\",\"text\"] et l'image de référen
     async () => {
       await new OpenRouterImageRenderProvider().render(INPUT);
       assert.deepEqual(capturedBody!.modalities, ["image", "text"]);
-      const content = (capturedBody!.messages as Array<{ content: Array<{ type: string; image_url?: { url: string } }> }>)[0].content;
+      // messages[0] est le message SYSTÈME (le verrou) ; l'image voyage dans le message UTILISATEUR.
+      const messages = capturedBody!.messages as Array<{ role: string; content: unknown }>;
+      assert.equal(messages[0].role, "system");
+      const content = messages[1].content as Array<{ type: string; image_url?: { url: string } }>;
       assert.ok(content.some((item) => item.type === "image_url" && item.image_url?.url === INPUT.referenceImage));
     },
   );

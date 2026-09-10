@@ -1,4 +1,4 @@
-import { LOCK_SYSTEM } from "./geometry-lock.ts";
+import { lockSystemFor } from "./geometry-lock.ts";
 import type { RenderSnapshot } from "../3d/types";
 import { findStagingPreset } from "./staging-catalog.ts";
 
@@ -32,6 +32,23 @@ Améliore UNIQUEMENT :
 - les ombres portées ;
 - les détails de surface (finitions, reflets, grain) ;
 - la qualité photographique générale (netteté, exposition, absence d'artefacts de rendu 3D).`;
+
+// Variante MISE EN SITUATION : le bâtiment reste intégralement verrouillé, mais l'ENVIRONNEMENT
+// devient l'objet de la demande. Sans cette variante, le préambule ci-dessus interdisait tout
+// « élément d'aménagement extérieur » dans la même requête qui demandait un jardin méditerranéen :
+// les deux phrases se contredisaient et c'est le modèle qui tranchait, en général vers le refus.
+const FIDELITY_PREAMBLE_STAGED = `Tu reçois une image de référence rendue en 3D d'une scène architecturale réelle, vue depuis une caméra précise. Ta tâche est d'en produire une version PHOTORÉALISTE et de la METTRE EN SITUATION dans le décor décrit plus bas, en conservant EXACTEMENT :
+- les murs, leur position et leurs proportions ;
+- les ouvertures (portes, fenêtres) : nombre, position, taille ;
+- la toiture : forme, pente, débord ;
+- les volumes du bâtiment, ses niveaux et sa silhouette ;
+- la piscine, les terrasses et la clôture déjà visibles : forme, position, dimensions ;
+- la perspective et le cadrage de la caméra, à l'identique ;
+- la disposition du mobilier visible (position, taille, orientation).
+
+N'ajoute, ne supprime et ne déplace AUCUN mur, AUCUNE ouverture, AUCUN meuble, AUCUN élément de toiture. Ne modifie ni les volumes, ni la piscine, ni les terrasses existantes, ni le cadrage.
+
+Tu DOIS en revanche composer l'ENVIRONNEMENT autour du bâtiment, tel qu'il est décrit dans la mise en situation ci-dessous : sol et revêtements du terrain, plantations, arbres et arbustes, ciel et météo, qualité de la lumière. Ce décor s'installe AUTOUR du bâti et ne le recouvre jamais : aucune plantation ne doit masquer une façade, traverser une ouverture, empiéter sur la piscine ou sur une terrasse. Améliore par ailleurs le réalisme des matériaux, de la lumière, des ombres portées, des reflets et la qualité photographique générale.`;
 
 function materialsSummary(snapshot: RenderSnapshot): string {
   const entries = Object.entries(snapshot.materials);
@@ -107,7 +124,11 @@ function ambianceSummary(snapshot: RenderSnapshot): string {
 function stagingSummary(stagingId?: string): string {
   const staging = findStagingPreset(stagingId);
   if (!staging) return "";
-  return `Ambiance demandée — ${staging.name}. Applique uniquement une nuance de lumière et de matériaux aux objets déjà visibles. Ne crée, supprime ou réorganise aucun paysage, arbre, clôture, terrasse ou accessoire.`;
+  // L'instruction RÉELLE du preset, et non un résumé de son nom : c'est elle qui décrit le décor
+  // (essences, sol, ciel, lumière) et c'est la seule raison d'être du catalogue. Elle porte déjà
+  // sa propre clause de non-modification de l'architecture (ARCHITECTURE_GUARD, staging-catalog.ts)
+  // et elle est encadrée par ARCHITECTURE_LOCK en tête et par le rappel final en queue.
+  return `Mise en situation demandée — ${staging.name}. ${staging.instruction}`;
 }
 
 /** Construit l'instruction envoyée au provider pour un RenderSnapshot donné — fonction pure,
@@ -117,10 +138,13 @@ function stagingSummary(stagingId?: string): string {
  *  situation du catalogue (staging-catalog.ts) : elle habille le CONTEXTE, jamais le bâtiment. */
 export function buildRenderInstruction(snapshot: RenderSnapshot, userInstruction?: string, stagingId?: string, finalPrompt?: string): string {
   if (finalPrompt !== undefined) return finalPrompt + (userInstruction?.trim() ? `\nModification demandée : ${userInstruction.trim()}` : "");
+  // Une mise en situation n'existe que si le catalogue la connaît : un identifiant inconnu ne
+  // change RIEN à l'instruction (c'est ce que garantit le test « n'ajoute rien et ne casse rien »).
+  const staged = findStagingPreset(stagingId) !== null;
   const sections = [
     ARCHITECTURE_LOCK,
-    LOCK_SYSTEM,
-    FIDELITY_PREAMBLE,
+    lockSystemFor(stagingId),
+    staged ? FIDELITY_PREAMBLE_STAGED : FIDELITY_PREAMBLE,
     `Murs visibles dans le cadrage : ${snapshot.visibleWalls.length > 0 ? snapshot.visibleWalls.join(", ") : "aucun identifiant disponible, fie-toi à l'image de référence."}`,
     materialsSummary(snapshot),
     floorMaterialsSummary(snapshot),
@@ -134,6 +158,8 @@ export function buildRenderInstruction(snapshot: RenderSnapshot, userInstruction
     `Point de vue utilisé : ${snapshot.camera.name} (champ de vision ${Math.round(snapshot.camera.fov)}°). Ce cadrage a été choisi explicitement — reproduis-le à l'identique.`,
   ].filter((section) => section.length > 0);
   if (userInstruction && userInstruction.trim().length > 0) sections.push(`Nuance demandée par l'utilisateur (ambiance/style uniquement, ne justifie jamais un changement d'architecture ou de disposition) : ${userInstruction.trim()}`);
-  sections.push(`Rappel final : ne redessine jamais la scène. Conserve l'architecture, la toiture, les ouvertures, les aménagements extérieurs, les proportions, la perspective et la disposition du mobilier à l'identique ; améliore uniquement le rendu photographique. ${ARCHITECTURE_LOCK}`);
+  sections.push(staged
+    ? `Rappel final : le décor demandé s'installe AUTOUR du bâtiment, jamais à sa place. Conserve l'architecture, la toiture, les ouvertures, les volumes, la piscine, les terrasses, les proportions, la perspective et la disposition du mobilier à l'identique ; compose l'environnement décrit ci-dessus et améliore le rendu photographique. ${ARCHITECTURE_LOCK}`
+    : `Rappel final : ne redessine jamais la scène. Conserve l'architecture, la toiture, les ouvertures, les aménagements extérieurs, les proportions, la perspective et la disposition du mobilier à l'identique ; améliore uniquement le rendu photographique. ${ARCHITECTURE_LOCK}`);
   return sections.join("\n\n");
 }

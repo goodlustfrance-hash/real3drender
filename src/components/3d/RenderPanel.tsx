@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 import { ProfessionalRenderControls } from "./ProfessionalRenderControls";
 import { fidelityLabel } from "@/lib/render/professional-presets";
 import { CreditCost } from "@/components/credits/CreditCost";
@@ -8,6 +9,7 @@ import type { RenderMetadata } from "@/lib/render/render-store";
 import type { CameraPresetTemplate } from "@/lib/3d/camera-catalog";
 import { SEASON_PRESETS } from "@/lib/3d/season-catalog";
 import { AMBIANCE_PRESETS, type AmbianceChoice } from "@/lib/3d/ambiance-presets";
+import { STAGING_GROUPS, STAGING_PRESETS } from "@/lib/render/staging-catalog";
 import type { RenderSource } from "@/lib/render/render-key-selection";
 import type { CompatibleModel } from "@/lib/ai-guard/provider-catalog";
 import { OperationProgress } from "@/components/ui/OperationProgress";
@@ -38,7 +40,7 @@ const AMBIANCE_GROUPS: Array<AmbianceChoice["group"]> = ["Intérieur", "Extérie
 // le panneau Lumière (mêmes catalogues, mêmes callbacks remontant au même SceneEdits) — les
 // afficher aussi dans le Render Studio évite d'avoir à quitter l'écran de rendu pour les changer,
 // mais il n'existe toujours qu'un seul état.
-export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId, comparison, projectId, status, quality, onQualityChange, onGenerate, onEditRender, versions, activeRenderId, onSelectVersion, image, error, disabledReason, views, activeViewId, activeViewName, onSelectView, onRecenter, onSaveView, onClose, onCreateVideo, onUseForVideo, activeSeasonId, onPickSeason, activeAmbianceId, onPickAmbiance, source, onSourceChange, provider, onProviderChange, model, onModelChange, resultSource }: {
+export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId, comparison, projectId, status, quality, onQualityChange, onGenerate, onEditRender, versions, activeRenderId, onSelectVersion, image, error, disabledReason, views, activeViewId, activeViewName, onSelectView, onRecenter, onSaveView, onClose, onCreateVideo, onUseForVideo, activeSeasonId, onPickSeason, activeAmbianceId, onPickAmbiance, stagingId, onStagingChange, source, onSourceChange, provider, onProviderChange, model, onModelChange, resultSource }: {
   basePrompt: string;
   architectureValidation?: import("@/lib/render/shadow-validation").ArchitectureValidation | null;
   evidenceJobId?: string | null;
@@ -70,6 +72,11 @@ export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId,
   onPickSeason: (seasonId: string | null) => void;
   activeAmbianceId: string | null;
   onPickAmbiance: (choice: AmbianceChoice) => void;
+  /** Mise en situation choisie (staging-catalog.ts), ou `null` pour « Conforme au projet ». C'est
+   *  le SEUL réglage du panneau qui autorise le moteur à composer un décor : sans lui, le rendu
+   *  reste une amélioration photographique de ce qui est déjà dans la scène (voir lockSystemFor). */
+  stagingId: string | null;
+  onStagingChange: (stagingId: string | null) => void;
   source: RenderSource;
   onSourceChange: (source: RenderSource) => void;
   provider: string;
@@ -170,6 +177,26 @@ export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId,
         </div>
       </div>
 
+      {/* MISE EN SITUATION (staging-catalog.ts). Le catalogue existait, ses 13 vignettes étaient
+         livrées, la route acceptait `stagingId` — mais aucun écran ne l'envoyait jamais : le décor
+         était donc inatteignable depuis le produit. C'est ce sélecteur qui le branche. Choisir un
+         décor ouvre DECOR_LOCK ; l'architecture, elle, reste verrouillée dans tous les cas. */}
+      <div className="structure-group" data-section="staging">
+        <p className="structure-group-title">Mise en situation</p>
+        <div className="staging-grid" data-testid="staging-grid">
+          <button type="button" data-staging="" className={`staging-card${stagingId === null ? " is-active" : ""}`} aria-pressed={stagingId === null} onClick={() => onStagingChange(null)}>
+            <span className="staging-card-body"><strong>Conforme au projet</strong><small>Aucun décor ajouté : la scène est rendue telle qu&apos;elle est composée.</small></span>
+          </button>
+          {STAGING_GROUPS.map((group) => STAGING_PRESETS.filter((preset) => preset.group === group).map((preset) => (
+            <button key={preset.id} type="button" data-staging={preset.id} className={`staging-card${stagingId === preset.id ? " is-active" : ""}`} aria-pressed={stagingId === preset.id} onClick={() => onStagingChange(preset.id)}>
+              <Image src={preset.thumbnail} alt="" width={132} height={88} className="staging-card-thumb" unoptimized />
+              <span className="staging-card-body"><strong>{preset.name}</strong><small>{preset.summary}</small></span>
+            </button>
+          )))}
+        </div>
+        <p className="edit-hint">Le décor est composé AUTOUR du bâtiment. Murs, ouvertures, toiture, volumes, piscine et terrasses restent verrouillés — les vignettes sont des indicateurs d&apos;ambiance produits depuis notre propre rendu, pas des résultats.</p>
+      </div>
+
       <div className="structure-group" data-section="ambiance">
         <p className="structure-group-title">Ambiance</p>
         {AMBIANCE_GROUPS.map((group) => (
@@ -181,7 +208,7 @@ export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId,
         ))}
       </div>
 
-      <ProfessionalRenderControls key={projectId} projectId={projectId} basePrompt={basePrompt} onPromptChange={setFinalPrompt} />
+      <ProfessionalRenderControls key={projectId} projectId={projectId} basePrompt={basePrompt} stagingId={stagingId} onPromptChange={setFinalPrompt} />
       {/* 5 — Source IA, 6 — Provider, 7 — Modèle (point 2). « Ma clé API » n'utilise QUE la clé de
          l'utilisateur : si elle manque ou échoue, le rendu échoue en le disant — il ne bascule
          jamais silencieusement sur la clé de la plateforme (garanti côté serveur, voir

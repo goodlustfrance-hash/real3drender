@@ -9,6 +9,7 @@ import { resolveImageRenderCredentials, isRenderCredentialsFailure, DEFAULT_OPEN
 import { parseRenderKeySelection, isRenderSelectionError, isValidModelId } from "../src/lib/render/render-key-selection.ts";
 import { buildRenderInstruction, ARCHITECTURE_LOCK } from "../src/lib/render/render-instruction.ts";
 import { STAGING_PRESETS, findStagingPreset, STAGING_GROUPS } from "../src/lib/render/staging-catalog.ts";
+import { ARCHITECTURE_LOCK_SYSTEM, DECOR_LOCK_SYSTEM, DECOR_STAGING_SYSTEM, lockSystemFor } from "../src/lib/render/geometry-lock.ts";
 import { createRenderHandler, type RenderProviderResolution } from "../src/lib/render/render-handler.ts";
 import type { RenderSnapshot } from "../src/lib/3d/types.ts";
 import type { AuthenticatedUser } from "../src/lib/auth/users.ts";
@@ -280,4 +281,52 @@ test("la mise en situation choisie voyage jusqu'à l'entrée du provider", async
   const handler = handlerWith({ provider: { async render(input) { received = input; return { image: "data:image/png;base64,ZZZZ" }; } }, source: "platform" });
   await handler(request({ ...VALID_BODY, stagingId: "pool-resort" }), context);
   assert.equal((received as unknown as { stagingId?: string })?.stagingId, "pool-resort");
+});
+
+// --- DEUX VERROUS : l'architecture toujours, le décor seulement quand personne ne l'a demandé ----
+//
+// Le défaut corrigé : un seul verrou interdisait « add or remove landscape elements » dans la même
+// requête qui demandait un jardin méditerranéen. Les deux phrases se contredisaient, et le rendu
+// revenait sur fond neutre.
+
+test("sans mise en situation, le décor reste verrouillé — comportement historique inchangé", () => {
+  const lock = lockSystemFor();
+  assert.ok(lock.startsWith(ARCHITECTURE_LOCK_SYSTEM));
+  assert.ok(lock.includes(DECOR_LOCK_SYSTEM));
+  assert.equal(lock.includes(DECOR_STAGING_SYSTEM), false);
+  assert.match(lock, /Never add or remove landscape elements/);
+});
+
+test("avec une mise en situation, le décor s'ouvre et l'architecture reste verrouillée", () => {
+  const lock = lockSystemFor("garden-mediterranean");
+  assert.ok(lock.startsWith(ARCHITECTURE_LOCK_SYSTEM), "l'architecture ouvre toujours le verrou");
+  assert.ok(lock.includes(DECOR_STAGING_SYSTEM));
+  assert.equal(lock.includes(DECOR_LOCK_SYSTEM), false, "les deux volets ne coexistent jamais");
+  // Ce que le décor n'autorise JAMAIS, même ouvert.
+  for (const locked of ["ARCHITECTURE LOCKED", "opening count/size/positions", "pool shape", "camera framing"]) {
+    assert.ok(lock.includes(locked), `doit rester verrouillé : ${locked}`);
+  }
+  assert.match(lock, /no added element may cover, cross, shorten or reshape the building/);
+});
+
+test("un identifiant inconnu ne déverrouille PAS le décor", () => {
+  assert.equal(lockSystemFor("inexistant"), lockSystemFor());
+});
+
+test("la mise en situation remplace le préambule de fidélité par sa variante, sans se contredire", () => {
+  const staged = buildRenderInstruction(SNAPSHOT, undefined, "garden-mediterranean");
+  assert.match(staged, /Tu DOIS en revanche composer l'ENVIRONNEMENT autour du bâtiment/);
+  // La phrase qui interdisait tout aménagement extérieur ne doit plus être là : c'est elle qui
+  // annulait la demande de décor.
+  assert.equal(staged.includes("AUCUN élément de toiture ni d'aménagement extérieur"), false);
+  // ... et le rappel final parle bien de décor AUTOUR du bâtiment.
+  assert.match(staged, /le décor demandé s'installe AUTOUR du bâtiment, jamais à sa place/);
+});
+
+test("chaque preset du catalogue est réellement injectable et porte sa garde d'architecture", () => {
+  for (const preset of STAGING_PRESETS) {
+    const instruction = buildRenderInstruction(SNAPSHOT, undefined, preset.id);
+    assert.ok(instruction.includes(preset.instruction), `${preset.id} : instruction absente du prompt`);
+    assert.match(preset.instruction, /n'ajoute, ne déplace et ne redimensionne aucun mur/i);
+  }
 });
