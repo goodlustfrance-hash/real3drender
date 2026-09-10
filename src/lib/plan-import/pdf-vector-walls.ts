@@ -856,6 +856,9 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kep
   // SYMÉTRIQUE : une jonction en T pose l'about d'une cloison au MILIEU d'un mur — l'about touche
   // le corps, mais aucune extrémité du mur ne touche la cloison. Tester un seul sens élagueait le
   // mur porteur puis, privé de son appui, la cloison elle-même : toute une aile disparaissait.
+  const axisOfWall = (wall: ExtractedWall) => (Math.abs(wall.end.y - wall.start.y) <= Math.abs(wall.end.x - wall.start.x)
+    ? { horizontal: true, fixed: (wall.start.y + wall.end.y) / 2 }
+    : { horizontal: false, fixed: (wall.start.x + wall.end.x) / 2 });
   const touches = (a: ExtractedWall, b: ExtractedWall): boolean =>
     distanceToWall(a.start, b) <= tolerance || distanceToWall(a.end, b) <= tolerance
     || distanceToWall(b.start, a) <= tolerance || distanceToWall(b.end, a) <= tolerance;
@@ -1210,6 +1213,50 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kep
         const survivors = kept.filter((wall) => sparedIds.has(wall.id) || !drop6.has(wall.id));
         kept.length = 0;
         kept.push(...survivors);
+      }
+    }
+  }
+  // 7. SEGMENTS RESTAURÉS PAR PREUVE : un mur que le CV a EXTRAIT (l'encre existe) mais que les
+  //    filtres ont écarté est réadmis lorsque sa CONTINUÏTÉ le pruit : ses deux abouts rejoignent
+  //    des murs conservés (≤ 0,50 m), dans l'alignement (colinéaire ± 0,12 ou jonction
+  //    perpendiculaire). C'est la restauration d'un segment architecturale dessiné — jamais une
+  //    ligne inventée : sans l'encre, rien n'est restauré (et la zone reste à résoudre).
+  {
+    const dropped = walls.filter((wall) => !kept.some((kept2) => kept2.id === wall.id) && !droppedParallel.some((dropped2) => dropped2.id === wall.id));
+    // La chaîne se PROPAGE de maillon en maillon, mais chaque attache est PROUVÉE :
+    //  - CONTINUITÉ COLINÉAIRE au-delà d'un passage (≤ 1,60 m, alignement ± 0,12) : le pan
+    //    restauré prolonge un mur conservé de l'autre côté d'une porte — l'axe porte la preuve ;
+    //  - JONCTION PROCHE (≤ 0,50 m) colinéaire ou perpendiculaire : about contre corps de mur.
+    // Un pan qui ne satisfait aucune des deux reste écarté — un lit contre un mur n'est pas un mur.
+    const collinearContinuation = (wall: ExtractedWall, anchor: ExtractedWall): boolean => {
+      const first = axisOfWall(wall), second = axisOfWall(anchor);
+      if (first.horizontal !== second.horizontal || Math.abs(first.fixed - second.fixed) > 0.12) return false;
+      return [wall.start, wall.end].some((point) => {
+        const near = first.horizontal ? point.x : point.y;
+        const lo = second.horizontal ? Math.min(anchor.start.x, anchor.end.x) : Math.min(anchor.start.y, anchor.end.y);
+        const hi = second.horizontal ? Math.max(anchor.start.x, anchor.end.x) : Math.max(anchor.start.y, anchor.end.y);
+        const gap = near < lo ? lo - near : near > hi ? near - hi : -1;
+        return gap > 0.05 && gap <= 1.6;
+      });
+    };
+    const closeJunction = (wall: ExtractedWall, anchor: ExtractedWall): boolean => {
+      if (!(distanceToWall(wall.start, anchor) <= 0.5 || distanceToWall(wall.end, anchor) <= 0.5)) return false;
+      const first = axisOfWall(wall), second = axisOfWall(anchor);
+      if (first.horizontal === second.horizontal) return Math.abs(first.fixed - second.fixed) <= 0.12;
+      return true;
+    };
+    let restoredCount = -1;
+    while (restoredCount !== 0) {
+      restoredCount = 0;
+      for (const wall of [...dropped]) {
+        if (kept.some((kept2) => kept2.id === wall.id)) continue;
+        const continuation = kept.some((anchor) => collinearContinuation(wall, anchor));
+        // SIGNATURE MOBILIER (épais > 0,45 m et court < 1,50 m — un lit, une paire de faces de
+        // comptoir) : réadmissible SEULEMENT par continuité colinéaire, jamais par simple voisinage.
+        const furnitureSignature = (wall.thickness ?? 0) > 0.45 && Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) < 1.5;
+        if (furnitureSignature && !continuation) continue;
+        const proven = continuation || kept.some((anchor) => closeJunction(wall, anchor));
+        if (proven) { kept.push(wall); restoredCount += 1; }
       }
     }
   }
