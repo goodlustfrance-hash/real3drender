@@ -956,10 +956,20 @@ export async function requestVisionJson(input: { image: { bytes: Uint8Array; mim
   const encoded = Buffer.from(input.image.bytes).toString("base64");
   const configuredTimeout = Number(process.env.PLAN_ANALYSIS_TIMEOUT_MS || 60_000);
   const timeout = input.timeoutMs ?? (Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 60_000);
+  // Un modèle de vision enveloppe souvent son JSON dans une clôture markdown, ou l'escamote
+  // d'une phrase d'introduction : on extrait le PREMIER objet JSON complet de la réponse avant
+  // de juger — le contenu est ensuite validé champ par champ par l'appelant, jamais cru sur parole.
   const parse = (text: string | undefined | null): unknown => {
     if (!text) throw new Error("ANALYSIS_PROVIDER_EMPTY_RESULT");
-    try { return JSON.parse(text); }
-    catch { throw new Error("ANALYSIS_PROVIDER_INVALID_JSON"); }
+    const trimmed = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+    try { return JSON.parse(trimmed); }
+    catch {
+      const start = trimmed.indexOf("{"), end = trimmed.lastIndexOf("}");
+      if (start >= 0 && end > start) {
+        try { return JSON.parse(trimmed.slice(start, end + 1)); } catch { /* vraiment pas du JSON */ }
+      }
+      throw new Error("ANALYSIS_PROVIDER_INVALID_JSON");
+    }
   };
   if (configured.provider === "openai") {
     const apiKey = resolveOpenAIApiKey();
@@ -973,7 +983,7 @@ export async function requestVisionJson(input: { image: { bytes: Uint8Array; mim
   const apiKey = configured.provider === "openrouter" ? resolveOpenRouterApiKey() : (resolveConfiguredApiKey("plan-analysis")?.apiKey ?? "");
   const baseUrl = configured.baseUrl ?? "https://openrouter.ai/api/v1";
   if (configured.baseUrl) await assertPublicHost(configured.baseUrl);
-  const response = await fetch(`${baseUrl}/chat/completions`, { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(timeout), body: JSON.stringify({ model: configured.model, temperature: 0, response_format: { type: "json_object" }, messages: [{ role: "user", content: [{ type: "text", text: input.instruction }, { type: "image_url", image_url: { url: `data:${input.image.mimeType};base64,${encoded}` } }] }] }) });
+  const response = await fetch(`${baseUrl}/chat/completions`, { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(timeout), body: JSON.stringify({ model: configured.model, temperature: 0, max_tokens: 8192, response_format: { type: "json_object" }, messages: [{ role: "user", content: [{ type: "text", text: input.instruction }, { type: "image_url", image_url: { url: `data:${input.image.mimeType};base64,${encoded}` } }] }] }) });
   if (!response.ok) throw new Error(`ANALYSIS_PROVIDER_FAILED_${response.status}`);
   const result = await response.json() as OpenRouterChatResult;
   return parse(result.choices?.[0]?.message?.content);

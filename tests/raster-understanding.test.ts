@@ -36,6 +36,16 @@ test("normalizeUnderstanding rejette l'illisible et garde le lisible", () => {
   assert.equal(normalized.openings[0].confidence, 1);
   assert.equal(normalized.pools[0].confidence, 0.5, "confiance absente = 0,5, jamais une invention");
   assert.equal((normalized as unknown as Record<string, unknown>)["champInconnu"], undefined, "champ hors schéma ignoré");
+
+test("normalizeUnderstanding accepte les paires compactes [x,y] des modèles de vision", () => {
+  const normalized = normalizeUnderstanding({
+    pageRole: "plan_toiture",
+    pools: [{ polygon: [[0.1, 0.2], [0.4, 0.2], [0.4, 0.5], [0.1, 0.5]], type: "piscine", confidence: 0.9 }],
+    ignoredRegions: [{ polygon: [[0.6, 0.6], [0.7, 0.6], [0.7, 0.7], [0.6, 0.7]], type: "mobilier" }],
+  }, 3);
+  assert.deepEqual(normalized.pools[0].polygon, [{ x: 0.1, y: 0.2 }, { x: 0.4, y: 0.2 }, { x: 0.4, y: 0.5 }, { x: 0.1, y: 0.5 }]);
+  assert.equal(normalized.ignoredRegions[0].type, "mobilier");
+});
 });
 
 test("normalizeUnderstanding produit un objet complet depuis n'importe quelle entrée", () => {

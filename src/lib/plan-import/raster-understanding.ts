@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { renderPdfPage } from "../projects/pdf-pages.ts";
 import { requestVisionJson, describeConfiguredProvider } from "../plan-analysis-provider.ts";
 
-export const UNDERSTANDING_PROMPT_VERSION = "understanding-v1";
+export const UNDERSTANDING_PROMPT_VERSION = "understanding-v2";
 
 /** Un candidat sémantique : polygone en coordonnées normalisées de la PAGE (0-1), type libre mais
  *  listé, repère écrit éventuel (texte copié tel quel, jamais interprété en dimension), confiance
@@ -46,29 +46,21 @@ export interface RasterUnderstanding {
   ignoredRegions: UnderstandingCandidate[];
 }
 
-const INSTRUCTION = `Tu es un lecteur de planches d'architecture scannées. Analyse cette page et réponds UNIQUEMENT par un objet JSON valide, sans aucun texte hors JSON.
-Schéma (toutes les coordonnées sont NORMALISÉES 0-1 relatives à la page : x vers la droite, y vers le bas) :
-{
- "pageRole": "plan_rdc" | "plan_etage" | "plan_toiture" | "facade" | "coupe" | "nomenclature" | "detail" | "site" | "autre",
- "buildingRegion": [{x,y}] | null,
- "walls": [{"polygon":[{x,y}],"type":"mur|cloison|refend","text":"repère écrit éventuel","confidence":0-1}],
- "openings": [{"polygon":[{x,y}],"type":"baie|fenetre|porte|portail","text":"repère écrit éventuel (ex. A10)","confidence":0-1}],
- "dimensions": [{"polygon":[{x,y}],"type":"cote","text":"valeur imprimée éventuelle","confidence":0-1}],
- "stairs": [{"polygon":[{x,y}],"type":"escalier","confidence":0-1}],
- "terraces": [{"polygon":[{x,y}],"type":"terrasse","confidence":0-1}],
- "pools": [{"polygon":[{x,y}],"type":"piscine|bassin","confidence":0-1}],
- "roofs": [{"polygon":[{x,y}],"type":"toiture","confidence":0-1}],
- "railings": [{"polygon":[{x,y}],"type":"garde-corps","confidence":0-1}],
- "vegetationZones": [{"polygon":[{x,y}],"type":"vegetation","confidence":0-1}],
- "annotations": [{"polygon":[{x,y}],"type":"texte|cartouche|logo","text":"contenu","confidence":0-1}],
- "ignoredRegions": [{"polygon":[{x,y}],"type":"mobilier|symbole|cote|cartouche|marge","confidence":0-1}]
-}
-Règles STRICTES :
-- Entoure chaque zone par un polygone SIMPLE (4-8 sommets) collé à ce qui est dessiné.
-- Le mobilier (lits, canapés, comptoirs, sanitaires, tables) va dans ignoredRegions, JAMAIS dans walls.
-- N'invente AUCUNE dimension métrique : ne recopie que des repères/textes réellement imprimés.
-- ignoredRegions couvre aussi cartouches, logos, tableaux de texte et zones de marge hors dessin.
-- Si la page n'est pas un dessin d'architecture, mets pageRole correct et des tableaux vides.`;
+const INSTRUCTION = `Tu es un lecteur de planches d'architecture scannées. Réponds UNIQUEMENT par un JSON COMPACT (sans espaces superflus), aucun texte hors JSON.
+Coordonnées NORMALISÉES 0-1 (x droite, y bas), chaque point en paire [x,y].
+Schéma :
+{"pageRole":"plan_rdc|plan_etage|plan_toiture|facade|coupe|nomenclature|detail|site|autre",
+ "buildingRegion":[[x,y],...] | null,
+ "walls":[],
+ "openings":[{"polygon":[[x,y],...],"type":"baie|fenetre|porte","text":"repère imprimé éventuel (ex. A10)","confidence":0-1}] (max 15, uniquement les baies/portes vitrées avec leur repère),
+ "dimensions":[],
+ "stairs":[{"polygon":[[x,y],...],"type":"escalier","confidence":0-1}] (max 4),
+ "terraces":[{"polygon":[[x,y],...],"type":"terrasse","confidence":0-1}] (max 6),
+ "pools":[{"polygon":[[x,y],...],"type":"piscine","confidence":0-1}] (max 4),
+ "roofs":[], "railings":[], "vegetationZones":[],
+ "annotations":[{"polygon":[[x,y],...],"type":"cartouche|texte","text":"contenu","confidence":0-1}] (max 6),
+ "ignoredRegions":[{"polygon":[[x,y],...],"type":"mobilier|symbole|cartouche|marge","confidence":0-1}] (max 15)}
+Règles : "walls" reste VIDE (la géométrie des murs est mesurée ailleurs). Le MOBILIER (lits, canapés, comptoirs, sanitaires, tables) va dans ignoredRegions, jamais ailleurs. Polygones simples de 4 sommets. N'invente AUCUNE dimension : ne recopie que des repères/textes réellement imprimés. Chaque tableau reste présent même vide.`;
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 
@@ -82,6 +74,11 @@ function candidateOf(raw: unknown): UnderstandingCandidate | null {
   if (!Array.isArray(polygonRaw) || polygonRaw.length < 3 || polygonRaw.length > 12) return null;
   const polygon: Array<{ x: number; y: number }> = [];
   for (const point of polygonRaw) {
+    // Deux formats admis, tels qu'un modèle les rend : la paire compacte [x,y], ou l'objet {x,y}.
+    if (Array.isArray(point) && point.length === 2 && typeof point[0] === "number" && typeof point[1] === "number" && Number.isFinite(point[0]) && Number.isFinite(point[1])) {
+      polygon.push({ x: clamp01(point[0]), y: clamp01(point[1]) });
+      continue;
+    }
     if (!point || typeof point !== "object") return null;
     const { x, y } = point as Record<string, unknown>;
     if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) return null;
@@ -137,7 +134,10 @@ export async function understandRasterPage(input: { bytes: ArrayBuffer; pageNumb
   const dir = process.env.PDF_PRIMITIVES_CACHE_DIR ?? join(process.cwd(), "data", "vision-understanding");
   const file = join(dir, `${key}.json`);
   try { return JSON.parse(await readFile(file, "utf8")) as RasterUnderstanding; } catch { /* pas encore comprise */ }
-  const rendered = await renderPdfPage(input.bytes, input.pageNumber, 2);
+  // Rendu à l'échelle 1 : la compréhension n'a pas besoin de pixels fins (le CV mesure), et un
+  // payload d'image léger répond en secondes là où une pleine résolution fait pendre l'appel
+  // (mesuré : 313 Ko → 1,9 s ; pleine échelle → abandon après 180 s).
+  const rendered = await renderPdfPage(input.bytes, input.pageNumber, 1);
   const raw = await requestVisionJson({ image: { bytes: new Uint8Array(rendered.bytes), mimeType: "image/png" }, instruction: INSTRUCTION });
   const understanding = normalizeUnderstanding(raw, input.pageNumber);
   await mkdir(dir, { recursive: true });

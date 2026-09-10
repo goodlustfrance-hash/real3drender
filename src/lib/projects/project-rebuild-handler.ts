@@ -81,7 +81,7 @@ export interface ProjectRebuildDeps {
    *  perdre une géométrie exacte, et la payer. Facultative : sans elle, le comportement est
    *  exactement celui d'avant. Un refus de lecture (page raster, échelle non vérifiable, géométrie
    *  invraisemblable) fait retomber sur l'analyse d'image, jamais sur un plan inventé. */
-  readPdfVector?: (input: { bytes: ArrayBuffer; pageNumber: number; levelId: string; understanding?: RasterUnderstanding | null }) => Promise<ProjectPlan>;
+  readPdfVector?: (input: { bytes: ArrayBuffer; pageNumber: number; levelId: string; understand?: () => Promise<RasterUnderstanding | null> }) => Promise<ProjectPlan>;
   /** COMPRÉHENSION VISUELLE d'une page scannée (mission « PIPELINE RASTER PROFESSIONNEL ») :
    *  candidats sémantiques (mobilier à ignorer, bassins, baies repérées) mesurés ensuite par le
    *  CV. Facultative : sans elle ou sans fournisseur configuré, le pipeline raster garde son
@@ -242,13 +242,14 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           //   2. page PDF vectorielle -> ses traits sont mesurables ;
           //   3. analyse d'image -> uniquement quand il n'y a rien à mesurer.
           // LA COMPRÉHENSION VISUELLE est un appel PAYANT comme l'analyse d'image : elle n'a lieu
-          // que sous la même garantie allowAi, et son échec ou son absence ne change RIEN au
-          // pipeline — le CV mesure seul, comme avant.
-          const understanding = allowAi && deps.understandPage && pageNumber !== null && document.mimeType === "application/pdf"
-            ? await deps.understandPage({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber }).catch(() => null)
-            : null;
+          // que sous la même garantie allowAi, et — c'est la closure qui le garantit — que si la
+          // page s'avère RASTER au moment de sa lecture. Son échec ou son absence ne change RIEN
+          // au pipeline : le CV mesure seul, comme avant.
+          const understand = allowAi && deps.understandPage && pageNumber !== null && document.mimeType === "application/pdf"
+            ? () => deps.understandPage!({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber })
+            : undefined;
           const vector = !cad && deps.readPdfVector && pageNumber !== null && document.mimeType === "application/pdf"
-            ? await deps.readPdfVector({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber, levelId: `level-${String(document.level)}`, understanding }).catch(() => null)
+            ? await deps.readPdfVector({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber, levelId: `level-${String(document.level)}`, understand }).catch(() => null)
             : null;
           const plan = cad
             ? await deps.readCad!({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, filename: document.filename, mimeType: document.mimeType, ...(document.viewId ? { viewId: document.viewId } : {}) })

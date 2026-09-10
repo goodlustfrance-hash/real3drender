@@ -81,9 +81,11 @@ export async function readVectorPlanPage(input: {
   levelId: string;
   /** Échelle imposée par l'utilisateur, quand le cartouche est illisible. Jamais devinée. */
   scaleDenominator?: number;
-  /** Compréhension sémantique de la page (couche vision, candidates uniquement). `null`/absent :
-   *  chemin CV seul, inchangé — le fallback économique du pipeline hybride. */
-  understanding?: RasterUnderstanding | null;
+  /** Compréhension sémantique de la page (couche vision, candidates uniquement), en CLOSURE
+   *  paresseuse : elle n'est appelée que si la page s'avère RASTER — un dossier vectoriel ne
+   *  paie jamais pour une compréhension qu'il n'utilise pas. `null`/absent : chemin CV seul,
+   *  inchangé — le fallback économique du pipeline hybride. */
+  understand?: () => Promise<RasterUnderstanding | null>;
 }): Promise<VectorPlanReading> {
   const page = await extractPdfVectorPage(input.bytes, input.pageNumber);
   const classified = classifySource(page.segments.length, page.images);
@@ -97,7 +99,8 @@ export async function readVectorPlanPage(input: {
     throw new VectorPlanError("NOT_VECTOR", `Page essentiellement raster : ${page.segments.length} traits vectoriels, ${page.images} image(s), aucune encre mesurable.`, sourceKind);
   }
   try {
-    return await measurePlanPage(source, sourceKind, input);
+    const understanding = sourceKind === "raster" && input.understand ? await input.understand().catch(() => null) : null;
+    return await measurePlanPage(source, sourceKind, { ...input, understanding });
   } catch (error) {
     // Sur une page raster, un refus de lecture (géométrie, échelle, invraisemblance) signifie que
     // l'encre détectée n'était pas un dessin de plan mesurable — couverture, photo, tableau. Le refus
