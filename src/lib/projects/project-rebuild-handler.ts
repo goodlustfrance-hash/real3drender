@@ -29,7 +29,8 @@ import { associateAltitudes, elevationLevelsOf, DETERMINISTIC_CONFIDENCE, type A
 import { mergeSchedules, type JoineryItem, type MenuiserieScheduleReading } from "../architecture/menuiserie-schedule.ts";
 import { matchJoinery, type JoineryMatch, type PlanMark } from "../architecture/joinery-matching.ts";
 import type { RasterUnderstanding } from "../plan-import/raster-understanding.ts";
-import { facadeRowsOf, matchFacadeConstraints, splitAtPiers, type LineOpenings } from "../plan-import/semantic-constraints.ts";
+import { facadeRowsOf, withBuildingExtents, matchFacadeConstraints, splitAtPiers, type LineOpenings } from "../plan-import/semantic-constraints.ts";
+import { extractPdfRasterPage } from "../plan-import/pdf-raster-extract.ts";
 import { applyJoinery, applyDocumentedBayGaps, accommodateDocumentedOpenings, buildCeilingZones, checkBeforeExtrusion, type LevelEnrichment } from "../architecture/plan-enrichment.ts";
 import type { PageEnrichmentRead } from "../architecture/dossier-marks-reader.ts";
 import { randomUUID } from "node:crypto";
@@ -312,7 +313,13 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.sourceDocumentId ?? document.id });
           if (!bytes || pageNumber === null || document.mimeType !== "application/pdf") continue;
           const understood = await deps.understandPage({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber }).catch(() => null);
-          if (understood && understood.openings.length > 0) facadeSequences.push(facadeRowsOf(understood.openings));
+          if (understood && understood.openings.length > 0) {
+            // LE CADRE ARCHITECTURAL UTILE : les limites réelles du bâtiment de chaque élévation
+            // sont LUES PAR LE CV (ligne de base), pas supposées depuis les ouvertures ni la page.
+            const rasterPage = await extractPdfRasterPage(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, pageNumber).catch(() => null);
+            const rows = facadeRowsOf(understood.openings);
+            facadeSequences.push(rasterPage ? withBuildingExtents(rows, rasterPage.segments, rasterPage.width, rasterPage.height) : rows);
+          }
         }
       }
       // --- Repérages menuiserie et plans de faux plafond ----------------------------------------

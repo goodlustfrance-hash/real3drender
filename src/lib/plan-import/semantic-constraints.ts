@@ -21,6 +21,36 @@ export interface FacadeRow {
   piers: Array<[number, number]>;
   extent: [number, number];
   door: boolean;
+  /** Bande verticale de l'élévation sur la planche (y normalisé). */
+  band?: [number, number];
+  /** LIMITES RÉELLES DU BÂTIMENT sur cette élévation (ligne de base lue par le CV), normalisées.
+   *  C'est LE domaine de projection : normaliser par l'étendue des ouvertures étirait les baies
+   *  et les jetait sur les pleins (mesuré : ouvertures [0,204-0,640] pour un bâtiment
+   *  [0,144-0,861] — 1,65× d'étirement). Absent = pas de cadre prouvé = pas de contrainte. */
+  building?: [number, number];
+}
+
+/** Le CADRE ARCHITECTURAL UTILE d'une rangée : la LIGNE DE BASE du bâtiment — le plus long
+ *  trait horizontal du CV dans la bande de l'élévation, sous les ouvertures. Elle porte les
+ *  limites gauche/droite RÉELLES du bâtiment, jamais celles des ouvertures ni de la page. Une
+ *  ligne de base qui ne couvrirait pas les ouvertures n'est pas une ligne de base : la rangée
+ *  reste sans cadre, donc sans contrainte. */
+export function withBuildingExtents(rows: FacadeRow[], segments: Array<{ ax: number; ay: number; bx: number; by: number }>, pageWidthPt: number, pageHeightPt: number): FacadeRow[] {
+  return rows.map((row) => {
+    if (!row.band) return row;
+    const y0 = (row.band[0] - 0.05) * pageHeightPt, y1 = (row.band[1] + 0.05) * pageHeightPt;
+    const lines = segments
+      .filter((segment) => Math.abs(segment.by - segment.ay) <= 2 && segment.ay >= y0 && segment.ay <= y1)
+      .map((segment) => ({ lo: Math.min(segment.ax, segment.bx), hi: Math.max(segment.ax, segment.bx) }))
+      .filter((line) => line.hi - line.lo > pageWidthPt * 0.25);
+    if (lines.length === 0) return row;
+    const base = lines.reduce((best, line) => (line.hi - line.lo > best.hi - best.lo ? line : best));
+    const b0 = base.lo / pageWidthPt, b1 = base.hi / pageWidthPt;
+    // La ligne de base PORTE le bâtiment : elle couvre ses ouvertures. Sinon ce n'est pas sa
+    // ligne de base — la rangée reste sans cadre, donc sans contrainte.
+    if (b0 > row.extent[0] || b1 < row.extent[1]) return row;
+    return { ...row, building: [b0, b1] };
+  });
 }
 
 const xSpan = (candidate: UnderstandingCandidate): [number, number] => {
@@ -58,7 +88,8 @@ export function facadeRowsOf(openings: UnderstandingCandidate[]): FacadeRow[] {
       else { piers.push([current[1], entry.x[0]]); bays.push(current); current = [entry.x[0], entry.x[1]]; }
     }
     bays.push(current);
-    return { bays, piers, extent: [sorted[0].x[0], sorted[sorted.length - 1].x[1]] as [number, number], door: sorted.some((entry) => /porte|entr/i.test(entry.candidate.type)) };
+    const y0 = Math.min(...row.map((entry) => entry.y[0])), y1 = Math.max(...row.map((entry) => entry.y[1]));
+    return { bays, piers, extent: [sorted[0].x[0], sorted[sorted.length - 1].x[1]] as [number, number], door: sorted.some((entry) => /porte|entr/i.test(entry.candidate.type)), band: [y0, y1] as [number, number] };
   }).filter((row) => row.bays.length > 0);
 }
 
@@ -80,9 +111,12 @@ export interface FacadeConstraint {
 /** Projette une rangée sur une ligne du plan (alignement proportionnel de l'étendue des baies sur
  *  l'étendue de la ligne) et mesure le recouvrement (IoU) des baies avec les ouvertures mesurées. */
 function projectRow(row: FacadeRow, line: LineOpenings): { iou: number; bays: Array<[number, number]>; piers: Array<[number, number]> } {
-  const span = row.extent[1] - row.extent[0];
-  if (span <= 0) return { iou: 0, bays: [], piers: [] };
-  const toLine = (x: number) => line.lineLo + ((x - row.extent[0]) / span) * (line.lineHi - line.lineLo);
+  // DOMAINE DE PROJECTION : les LIMITES RÉELLES DU BÂTIMENT lues par le CV (ligne de base).
+  // Sans cadre prouvé, la rangée ne contraint rien — normaliser par l'étendue des ouvertures
+  // étirait les baies sur les pleins du dessin source.
+  if (!row.building || row.building[1] - row.building[0] <= 0) return { iou: 0, bays: [], piers: [] };
+  const [d0, d1] = row.building;
+  const toLine = (x: number) => line.lineLo + ((x - d0) / (d1 - d0)) * (line.lineHi - line.lineLo);
   const bays = row.bays.map(([x0, x1]) => [toLine(x0), toLine(x1)] as [number, number]);
   const piers = row.piers.map(([x0, x1]) => [toLine(x0), toLine(x1)] as [number, number]);
   const inter = (a: [number, number], b: [number, number]) => Math.max(0, Math.min(a[1], b[1]) - Math.max(a[0], b[0]));
