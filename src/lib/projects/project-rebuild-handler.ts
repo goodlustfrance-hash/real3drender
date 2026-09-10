@@ -663,6 +663,32 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       // niveaux montent à la hauteur que leurs baies documentées exigent — sinon le renderer
       // refuse leurs découpes et une fiche lue partout devient invisible nulle part.
       const accommodated = accommodateDocumentedOpenings(enriched);
+      // L'ACROTÈRE N'EST PAS UN ÉTAGE (bug production « gros volume supérieur ») : un niveau
+      // TOITURE dont la hauteur n'est pas cotée recevait la hauteur d'aperçu (2,70 m) et ses
+      // murs d'acrotère devenaient un volume plein qui écrasait la façade. Sa hauteur est celle
+      // que le dossier DOCUMENTE : l'acrotère lu sur la coupe, sinon l'altitude la plus haute
+      // écrite sur les façades au-dessus de sa dalle. Sans preuve, la hauteur d'aperçu reste —
+      // mais elle est bornée par ce qu'un acrotère peut mesurer, jamais un étage.
+      {
+        const roofLevels = accommodated.levels.filter((level) => /toiture|roof|terrasse/i.test(level.name));
+        if (roofLevels.length > 0) {
+          const documentedAcroterium = constraints.roof.acroteriumHeight?.value ?? null;
+          const highestAltitude = altitudeMarks.length > 0 ? Math.max(...altitudeMarks.map((mark) => mark.altitude)) : null;
+          for (const level of roofLevels) {
+            if (level.heightStatus === "known") continue;
+            const fromAltitude = highestAltitude !== null ? highestAltitude - level.elevationZ : null;
+            const parapet = documentedAcroterium ?? (fromAltitude !== null && fromAltitude >= 0.05 && fromAltitude <= 3 ? fromAltitude : null);
+            // Sans preuve : une APERTE d'acrotère (1,00 m), même statut d'aperçu que la hauteur
+            // d'étage qu'elle remplace — jamais une cote, jamais un étage plein.
+            const PREVIEW_PARAPET_M = 1.0;
+            const height = parapet ?? PREVIEW_PARAPET_M;
+            level.height = Math.round(height * 100) / 100;
+            accommodated.walls.forEach((wall) => {
+              if (wall.levelId === level.id && wall.heightStatus !== "known" && wall.height > level.height) wall.height = level.height;
+            });
+          }
+        }
+      }
       const plan = withReliability(accommodated, [
         ...(assembled.plan.reliability?.findings ?? []),
         ...openingsAgainstElevationsFindings(accommodated, elevations),
