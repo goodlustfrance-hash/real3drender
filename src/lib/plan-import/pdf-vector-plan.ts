@@ -18,6 +18,7 @@ import { geometryFindings, reliabilityOf } from "../projects/plan-plausibility.t
 import { extractPdfVectorPage, type PdfVectorPage } from "./pdf-vector-extract.ts";
 import { extractPdfRasterPage, type RasterPage } from "./pdf-raster-extract.ts";
 import { stripJoineryRuns } from "./raster-vectorize.ts";
+import type { RasterUnderstanding } from "./raster-understanding.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
   buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale, largestEnclosedRoom,
@@ -80,6 +81,9 @@ export async function readVectorPlanPage(input: {
   levelId: string;
   /** Échelle imposée par l'utilisateur, quand le cartouche est illisible. Jamais devinée. */
   scaleDenominator?: number;
+  /** Compréhension sémantique de la page (couche vision, candidates uniquement). `null`/absent :
+   *  chemin CV seul, inchangé — le fallback économique du pipeline hybride. */
+  understanding?: RasterUnderstanding | null;
 }): Promise<VectorPlanReading> {
   const page = await extractPdfVectorPage(input.bytes, input.pageNumber);
   const classified = classifySource(page.segments.length, page.images);
@@ -105,6 +109,17 @@ export async function readVectorPlanPage(input: {
   }
 }
 
+/** Point dans un polygone (ray-casting) — en POINTS DE PAGE pour les zones désignées par la
+ *  compréhension, en MÈTRES pour la géométrie mesurée : l'un et l'autre ne se mélangent jamais. */
+function pointInPolygon(point: { x: number; y: number }, polygon: Array<{ x: number; y: number }>): boolean {
+  let inside = false;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
+    const a = polygon[previous], b = polygon[index];
+    if ((b.y > point.y) !== (a.y > point.y) && point.x < ((a.x - b.x) * (point.y - b.y)) / (a.y - b.y) + b.x) inside = !inside;
+  }
+  return inside;
+}
+
 /** Le pipeline canonique lui-même, IDENTIQUE pour une page vectorielle et une page raster : seul le
  *  moyen d'obtenir traits et textes change en amont. */
 async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, input: {
@@ -112,6 +127,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   pageNumber: number;
   levelId: string;
   scaleDenominator?: number;
+  understanding?: RasterUnderstanding | null;
 }): Promise<VectorPlanReading> {
   // L'échelle vient du CARTOUCHE, jamais d'une estimation à partir du dessin.
   const cartouche = page.texts.map((entry) => entry.text).join(" ");
@@ -127,6 +143,12 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     const match = PLAN_MARK.exec(entry.text.trim());
     return match ? [{ reference: `${match[1]}-${Number(match[2])}`, position: { x: entry.x * perPoint, y: entry.y * perPoint } }] : [];
   });
+  // Les repères écrits désignés par la compréhension ne sont PAS injectés ici : un repère vu par
+  // un modèle est positionnellement APPROXIMATIF, et influencer la preuve de jambage avec une
+  // position décalée détruit la baie qu'il désigne (mesuré : A-7 perdue par marque décalée de
+  // 0,5 m). Un repère sémantique ne deviendra une preuve qu'accroché à une ouverture MESURÉE
+  // dans son polygone — la réconciliation le validera le moment venu, pas l'amont.
+  const understanding = input.understanding && sourceKind === "raster" ? input.understanding : null;
   // Les COTES imprimées : elles confirment la largeur d'une travée de façade, qui n'a pas de mur
   // pour la mesurer. Une cote porte des décimales — les entiers nus d'un plan sont des numéros.
   const dimensions = page.texts.flatMap((entry) => {
@@ -150,6 +172,10 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   const geometry = buildVectorGeometry(segments, perPoint, input.levelId, { marks, dimensions, ...(sourceKind === "raster" ? { gap: SCAN_GAP_M } : {}) });
   /** Bassins lus sur la page raster (hachuris d'eau) — deviennent `plan.site` plus bas. */
   let waterSite: SitePool[] | null = null;
+  /** Bassins DÉSIGNÉS par la compréhension mais non mesurables dans l'image (ni hachuris, ni
+   *  aplat) : ils ne deviennent jamais une géométrie — ils rejoignent la résolution utilisateur,
+   *  visibles et honnêtes, au lieu de disparaître. */
+  let unmeasuredPools: Array<{ id: string; position: { x: number; y: number }; confidence: number }> = [];
   if (!geometry || geometry.walls.length === 0) {
     throw new VectorPlanError("NO_GEOMETRY", "Aucun mur n'a pu être mesuré : aucun trait de maçonnerie apparié sur cette page.", sourceKind);
   }
@@ -162,6 +188,29 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     let walls = structural.kept;
     if (walls.length === 0) {
       throw new VectorPlanError("NO_GEOMETRY", "Aucun mur relié à une structure : les traits appariés ne forment pas de maçonnerie.", sourceKind);
+    }
+    // LE VETO SÉMANTIQUE : la compréhension de la page désigne les zones de MOBILIER, de symboles
+    // et de marge — ce que la topologie seule ne peut pas savoir (un lit apparié en « mur » épais
+    // Jonché de jonctions en T boucle comme une pièce). Un mur dont le milieu tombe dans une zone
+    // ignorée n'est pas de la maçonnerie : il part. La décision reste MESURÉE — on ne retire que
+    // des murs que le CV a effectivement extraits dans la zone désignée, on n'en crée jamais.
+    if (understanding) {
+      const ignored = understanding.ignoredRegions.map((region) => region.polygon.map((point) => ({ x: point.x * page.width, y: point.y * page.height })));
+      const semanticPoolPolygons = understanding.pools.map((region) => region.polygon.map((point) => ({ x: point.x * page.width, y: point.y * page.height })));
+      // ... et ÉCHELLE MOBILIER seulement : court (< 2,2 m) et fin (< 35 cm). Une désignation
+      // approximative peut recouvrir un vrai mur — un mur porteur qui traverse une zone dite
+      // « mobilier » survit toujours (mesuré : le polygone d'une table recouvrait 1 m de l'hôte
+      // d'une baie documentée).
+      const vetoed = walls.filter((wall) => {
+        const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+        if (length >= 2.2 || (wall.thickness ?? 0) >= 0.35) return false;
+        return ignored.some((polygon) => pointInPolygon({ x: (wall.start.x + wall.end.x) / 2 / perPoint, y: (wall.start.y + wall.end.y) / 2 / perPoint }, polygon));
+      });
+      if (vetoed.length > 0 && vetoed.length < walls.length) {
+        const vetoedIds = new Set(vetoed.map((wall) => wall.id));
+        walls = walls.filter((wall) => !vetoedIds.has(wall.id));
+      }
+      (understanding as RasterUnderstanding & { semanticPoolPolygonsPt?: Array<Array<{ x: number; y: number }>> }).semanticPoolPolygonsPt = semanticPoolPolygons;
     }
     // LA PLUS GRANDE PIÈCE FERMÉE — la topologie avant extrusion : une maçonnerie ferme des
     // pièces. Des lettres océrisées en traits s'apparient en « murs » et relient leurs extrémités,
@@ -186,6 +235,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     // Ne deviennent bassin que les zones d'au moins 6 m² dont le centre est HORS du bâtiment —
     // le pochè de maçonnerie partage la signature du hachuris mais vit dans ses murs. Les murs
     // tombant DANS le bassin sont les lignes du plan d'eau, pas de la maçonnerie : ils partent.
+    const semanticPoolPolygons: Array<Array<{ x: number; y: number }>> = understanding ? understanding.pools.map((region) => region.polygon.map((point) => ({ x: point.x * page.width, y: point.y * page.height }))) : [];
     const waterZones = ((page as RasterPage).waterZones ?? [])
       .map((zone) => ({ ...zone, polygon: zone.polygon.map((point) => ({ x: point.x * perPoint, y: point.y * perPoint })) }))
       .filter((zone) => zone.areaPt2 * perPoint * perPoint >= 6);
@@ -205,7 +255,15 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
         const centre = { x: zone.polygon.reduce((total, point) => total + point.x, 0) / zone.polygon.length, y: zone.polygon.reduce((total, point) => total + point.y, 0) / zone.polygon.length };
         return { zone, centre };
       })
-      .filter(({ centre }) => centre.x < envelope.minX || centre.x > envelope.maxX || centre.y < envelope.minY || centre.y > envelope.maxY)
+      .filter(({ centre, zone }) => {
+        const outsideEnvelope = centre.x < envelope.minX || centre.x > envelope.maxX || centre.y < envelope.minY || centre.y > envelope.maxY;
+        if (outsideEnvelope) return true;
+        // DÉSIGNÉ piscine par la compréhension : un bassin dessiné DANS l'emprise du bâtiment
+        // (patio water) reste un bassin. La texture d'eau reste MESURÉE par le CV — la
+        // désignation ne crée rien, elle qualifie une zone d'eau déjà lue.
+        const pt = { x: centre.x / perPoint, y: centre.y / perPoint };
+        return semanticPoolPolygons.some((polygon) => pointInPolygon(pt, polygon));
+      })
       .map(({ zone }, index) => {
         const zoneXs = zone.polygon.map((point) => point.x), zoneYs = zone.polygon.map((point) => point.y);
         const length = Math.max(Math.max(...zoneXs) - Math.min(...zoneXs), Math.max(...zoneYs) - Math.min(...zoneYs));
@@ -235,6 +293,14 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
       totalWallLength: round(walls.reduce((total, wall) => total + Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y), 0)),
     });
     waterSite = pools.length > 0 ? pools : null;
+    if (understanding) {
+      understanding.pools.forEach((region, index) => {
+        const polygonPt = region.polygon.map((point) => ({ x: point.x * page.width, y: point.y * page.height }));
+        const centroid = { x: polygonPt.reduce((total, point) => total + point.x, 0) / polygonPt.length, y: polygonPt.reduce((total, point) => total + point.y, 0) / polygonPt.length };
+        const measured = waterZones.some((zone) => pointInPolygon(centroid, zone.polygon));
+        if (!measured) unmeasuredPools.push({ id: `${input.levelId}-poolcandidate${index}`, position: { x: centroid.x * perPoint, y: centroid.y * perPoint }, confidence: region.confidence });
+      });
+    }
   }
 
   const scale = verifyScale({
@@ -251,6 +317,16 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   if (!scale.ok) throw new VectorPlanError("SCALE_UNVERIFIED", scale.reason ?? "Échelle non confirmée.", sourceKind);
 
   const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, sourceKind === "raster" ? "pdf-raster" : "pdf-vector");
+  if (unmeasuredPools.length > 0) {
+    plan.detectedElements.push(...unmeasuredPools.map((candidate) => ({
+      id: candidate.id,
+      type: "other" as const,
+      name: "Bassin désigné par la lecture visuelle, non mesuré sur cette planche",
+      position: candidate.position,
+      confidence: candidate.confidence,
+      metadata: { status: "requires_user_resolution", page: input.pageNumber },
+    })));
+  }
   // LE SITE LU SUR LA PAGE RASTER : une piscine hachurée au plan est un élément de site. Le
   // recalage sur le bâtiment est ici l'IDENTITÉ — le bassin est dessiné dans le repère du plan qui
   // vient d'être lu ; l'assemblage des niveaux appliquera son propre décalage, comme à tout le reste.

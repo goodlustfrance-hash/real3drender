@@ -943,3 +943,38 @@ export function getPlanAnalysisProvider(): PlanAnalysisProvider | null {
   if (!stored || !configured.baseUrl) return null;
   return new OpenRouterPlanAnalysisProvider({ providerName: configured.provider, baseUrl: configured.baseUrl, apiKey: stored.apiKey, model: configured.model });
 }
+
+// --- COUCHE DE COMPRÉHENSION VISUELLE GÉNÉRIQUE (mission « PIPELINE RASTER PROFESSIONNEL ») ------
+//
+// Un appel de VISION pur : une image, une instruction, un JSON strict. Il ne produit NI plan NI
+// dimensions — uniquement des candidats sémantiques (polygones normalisés, types, repères écrits,
+// confiances) que le moteur CV mesure ensuite. Réutilise exactement la résolution de fournisseur,
+// de clé et d'endpoint des providers d'analyse de plan ci-dessus : aucune capacité inventée.
+export async function requestVisionJson(input: { image: { bytes: Uint8Array; mimeType: string }; instruction: string; timeoutMs?: number }): Promise<unknown> {
+  const configured = describeConfiguredProvider();
+  if (!configured) throw new Error("ANALYSIS_PROVIDER_NOT_CONFIGURED");
+  const encoded = Buffer.from(input.image.bytes).toString("base64");
+  const configuredTimeout = Number(process.env.PLAN_ANALYSIS_TIMEOUT_MS || 60_000);
+  const timeout = input.timeoutMs ?? (Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 60_000);
+  const parse = (text: string | undefined | null): unknown => {
+    if (!text) throw new Error("ANALYSIS_PROVIDER_EMPTY_RESULT");
+    try { return JSON.parse(text); }
+    catch { throw new Error("ANALYSIS_PROVIDER_INVALID_JSON"); }
+  };
+  if (configured.provider === "openai") {
+    const apiKey = resolveOpenAIApiKey();
+    const response = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(timeout), body: JSON.stringify({ model: configured.model, input: [{ role: "user", content: [{ type: "input_image", image_url: `data:${input.image.mimeType};base64,${encoded}`, detail: "high" }, { type: "input_text", text: input.instruction }] }], text: { format: { type: "json_object" } } }) });
+    if (!response.ok) throw new Error(`ANALYSIS_PROVIDER_FAILED_${response.status}`);
+    const result = await response.json() as { output_text?: string };
+    return parse(result.output_text);
+  }
+  // OpenRouter et tout endpoint compatible OpenAI (Mistral, NVIDIA, passerelle) : chat
+  // completions, images en content[].image_url.url — même protocole que ci-dessus.
+  const apiKey = configured.provider === "openrouter" ? resolveOpenRouterApiKey() : (resolveConfiguredApiKey("plan-analysis")?.apiKey ?? "");
+  const baseUrl = configured.baseUrl ?? "https://openrouter.ai/api/v1";
+  if (configured.baseUrl) await assertPublicHost(configured.baseUrl);
+  const response = await fetch(`${baseUrl}/chat/completions`, { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(timeout), body: JSON.stringify({ model: configured.model, temperature: 0, response_format: { type: "json_object" }, messages: [{ role: "user", content: [{ type: "text", text: input.instruction }, { type: "image_url", image_url: { url: `data:${input.image.mimeType};base64,${encoded}` } }] }] }) });
+  if (!response.ok) throw new Error(`ANALYSIS_PROVIDER_FAILED_${response.status}`);
+  const result = await response.json() as OpenRouterChatResult;
+  return parse(result.choices?.[0]?.message?.content);
+}

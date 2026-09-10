@@ -10,6 +10,7 @@ import { detectCADViews, extractCADView } from "../cad/cad-views.ts";
 import { rasterizeCanonicalDocument } from "../cad/cad-raster.ts";
 import type { DocumentReadingInput } from "../architecture/section-reading-provider.ts";
 import { readVectorPlanPage } from "../plan-import/pdf-vector-plan.ts";
+import { understandRasterPage } from "../plan-import/raster-understanding.ts";
 import { readSitePlanPage } from "../plan-import/pdf-site-reader.ts";
 import { readPageEnrichment } from "../architecture/dossier-marks-reader.ts";
 import { readPdfPages } from "./pdf-page-reading.ts";
@@ -70,6 +71,9 @@ export const rebuildProject = createRebuildProjectHandler({
   getFile: projectDocumentFileStore.get,
   analyze: (file, page) => service.analyze({ file, ...(page ? { page } : {}) }),
   readPdfVector: async (input) => (await readVectorPlanPage(input)).plan,
+  // Compréhension visuelle des pages scannées : candidats sémantiques mesurés par le CV. Sans
+  // fournisseur configuré, understandRasterPage renvoie null et le pipeline reste CV seul.
+  understandPage: (input) => understandRasterPage(input),
   // Repérages menuiserie, altitudes de façade, hauteurs sous plafond : lus dans le texte du PDF,
   // sans aucun appel payant (ticket « MENUISERIES + FAÇADES + COUPES + HSP »).
   readPageMarks: readPageEnrichment,
