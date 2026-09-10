@@ -21,7 +21,17 @@ import type { PhotoZone, PhotoZoneAction } from "./photo-zone.ts";
 // `zone` (ticket « PHOTO STUDIO MULTI-RÉFÉRENCES ») : zone de destination PROPRE à cette référence,
 // indépendante de celle des autres et de la zone globale. Absente = placement automatique pour CET
 // objet — jamais une zone héritée d'un autre objet.
-export interface PhotoProductReference { image: string; name?: string; category?: string; source?: "common" | "user" | "upload"; zone?: PhotoZone; brandId?: string; productId?: string; variantId?: string; sku?: string; }
+// `dimensions` / `views` (parcours « remplacer un meuble ») : les DEUX catalogues enregistrent déjà
+// l'encombrement réel d'un produit et ses vues supplémentaires — ils ne quittaient simplement jamais
+// le serveur. Sans l'encombrement, l'échelle du meuble inséré est laissée à la devinette du modèle ;
+// sans une seconde vue, il doit inventer les faces que la miniature ne montre pas. Ils restent
+// FACULTATIFS : un produit qui ne les déclare pas n'en fabrique aucun (voir photo-product-resolver).
+export interface PhotoProductDimensions { width?: number; depth?: number; height?: number; unit: "cm" | "m" }
+export interface PhotoProductReference { image: string; name?: string; category?: string; source?: "common" | "user" | "upload"; zone?: PhotoZone; dimensions?: PhotoProductDimensions; views?: string[]; brandId?: string; productId?: string; variantId?: string; sku?: string; }
+
+/** Nombre de vues supplémentaires réellement envoyées par produit. Chaque vue est une image de plus
+ *  dans l'appel : au-delà d'une, le coût et la latence montent sans que la fidélité suive. */
+export const MAX_PRODUCT_VIEWS = 1;
 
 /** `photo` : la photo ACTIVE de la pièce (l'originale, ou une version déjà générée pour une édition
  *  progressive — voir photo-redesign-history.ts), jamais une capture 3D. `prompt` : la description
@@ -46,6 +56,25 @@ export interface PhotoRedesignInput { photo: string; prompt: string; zone?: Phot
  *  fournisseur, ni le service, ni l'instruction ne la recalculent séparément. */
 export function photoProductList(input: Pick<PhotoRedesignInput, "product" | "products">): PhotoProductReference[] {
   return [...(input.product ? [input.product] : []), ...(input.products ?? [])];
+}
+
+/** UNE SEULE AUTORITÉ POUR L'ORDRE DES IMAGES ENVOYÉES, et donc pour leur NUMÉROTATION dans
+ *  l'instruction. L'instruction écrit « Image 2, Image 3… » et le fournisseur reçoit des blocs
+ *  image dans un ordre : si les deux étaient calculés séparément, ils divergeraient au premier
+ *  ajout (c'est exactement ce qui est arrivé avec le masque et les vues produit). Le texte et les
+ *  blocs dérivent donc tous deux de cette liste. Fonction pure.
+ *
+ *  Ordre : la pièce, puis son masque s'il existe, puis chaque produit suivi de ses vues. */
+export interface PhotoImageSlot { image: string; role: "room" | "mask" | "product" | "view"; product?: PhotoProductReference }
+
+export function photoImageSlots(input: { photo: string; mask?: string | null; products: PhotoProductReference[] }): PhotoImageSlot[] {
+  const slots: PhotoImageSlot[] = [{ image: input.photo, role: "room" }];
+  if (input.mask) slots.push({ image: input.mask, role: "mask" });
+  for (const product of input.products) {
+    slots.push({ image: product.image, role: "product", product });
+    for (const view of (product.views ?? []).slice(0, MAX_PRODUCT_VIEWS)) slots.push({ image: view, role: "view", product });
+  }
+  return slots;
 }
 
 // costUsd (facultatif) : coût réel renvoyé par le fournisseur pour CET appel — jamais un tarif

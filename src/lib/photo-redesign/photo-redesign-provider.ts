@@ -1,5 +1,6 @@
 import type { PhotoRedesignInput, PhotoRedesignProvider, PhotoRedesignResult } from "./types";
-import { photoProductList } from "./types.ts";
+import { photoImageSlots, photoProductList } from "./types.ts";
+import { buildZoneMask, maskAppliesTo } from "./photo-mask.ts";
 import { buildPhotoRedesignInstruction } from "./photo-redesign-instruction.ts";
 import { DEFAULT_OPENROUTER_IMAGE_MODEL } from "../render/image-render-provider.ts";
 import { DEFAULT_MODEL_BY_PROVIDER } from "../render/image-render-adapters.ts";
@@ -79,13 +80,23 @@ export class OpenRouterPhotoRedesignProvider implements PhotoRedesignProvider {
     const client = createImageEditClient(configured.provider, "PHOTO_REDESIGN", this.fetchImpl);
     if (!client) throw new Error("PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED");
     const products = photoProductList(input);
+    // LE MASQUE PIXEL : dessiné ici, sur la photo réellement envoyée, quand l'utilisateur a tracé
+    // une zone ET demandé d'y changer ou d'y supprimer quelque chose (voir photo-mask.ts). Un
+    // fournisseur qui n'accepte qu'une seule image ne peut pas le recevoir — la zone reste alors
+    // décrite en texte, comme avant, plutôt que de faire échouer la génération.
+    const mask = input.zone && maskAppliesTo(input.zoneAction) && client.supportsMultipleReferences
+      ? await buildZoneMask(input.photo, input.zone)
+      : null;
     // Plusieurs références = plusieurs images RÉELLEMENT envoyées : un fournisseur qui n'en accepte
     // qu'une échoue en le disant (voir image-edit-core.ts), jamais un produit silencieusement ignoré.
+    // L'ORDRE des images et leur NUMÉROTATION dans l'instruction viennent de la même liste
+    // (photoImageSlots) : ils ne peuvent pas diverger.
+    const slots = photoImageSlots({ photo: input.photo, mask, products });
     const configuredTimeout = Number(process.env.PHOTO_REDESIGN_TIMEOUT_MS || 90_000);
     const timeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 90_000;
     const outcome = await client.edit({
-      prompt: buildPhotoRedesignInstruction(input.prompt, input.zone, input.zoneAction, products),
-      images: [input.photo, ...products.map((product) => product.image)],
+      prompt: buildPhotoRedesignInstruction(input.prompt, input.zone, input.zoneAction, products, { mask: mask !== null }),
+      images: slots.map((slot) => slot.image),
       model: configured.model,
       apiKey: resolveApiKey(),
       timeoutMs: timeout,

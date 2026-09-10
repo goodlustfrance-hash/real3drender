@@ -58,7 +58,7 @@ test("plusieurs produits : chacun est numéroté dans l'ordre exact des images e
   assert.ok(instruction.includes("Image 2 : Canapé cuir 3 places (Canapés)"));
   assert.ok(instruction.includes("Image 3 : Table basse pierre (Tables)"));
   assert.ok(instruction.includes("Image 4 : Suspension verre (Luminaires)"));
-  assert.ok(instruction.includes("3 images de produits RÉELS"));
+  assert.ok(instruction.includes("3 produits RÉELS"));
 });
 
 test("plusieurs produits : la fidélité produit est exigée pour CHACUN, silhouette et pieds compris", () => {
@@ -77,7 +77,7 @@ test("plusieurs produits SANS zone : chacun reçoit un emplacement naturel dédu
 });
 
 test("plusieurs produits AVEC zone : la zone prime sur l'emplacement naturel, pour tous", () => {
-  const instruction = buildPhotoRedesignInstruction("", { x: 0.1, y: 0.5, width: 0.4, height: 0.4 }, undefined, [SOFA, TABLE]);
+  const instruction = buildPhotoRedesignInstruction("", { x: 0.1, y: 0.5, width: 0.4, height: 0.4 }, "add", [SOFA, TABLE]);
   assert.ok(instruction.includes("Place TOUS ces produits dans la zone"));
   assert.ok(instruction.includes("(10%, 50%)"));
   assert.equal(instruction.includes("à placer dans l'espace salon"), false, "aucun emplacement déduit quand une zone est explicite");

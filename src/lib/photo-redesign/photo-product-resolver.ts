@@ -10,7 +10,8 @@
 //    qu'un client prétendrait.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { PhotoProductReference } from "./types.ts";
+import type { PhotoProductDimensions, PhotoProductReference } from "./types.ts";
+import { MAX_PRODUCT_VIEWS } from "./types.ts";
 import type { PhotoProductSelection } from "./photo-product-selection.ts";
 import { commonCatalogStore } from "../catalog/common-catalog-store.ts";
 import { resolveCommonCatalog } from "../catalog/common-catalog-resolve.ts";
@@ -43,6 +44,23 @@ async function readCommonThumbnail(assetId: string, thumbnailRef: string): Promi
   }
 }
 
+
+/** L'ENCOMBREMENT enregistré, dans son unité RÉELLE. Le catalogue commun stocke des MÈTRES
+ *  (AssetDefinition.defaultDimensions, l'échelle du modèle 3D) ; le catalogue vendeur stocke ce que
+ *  le vendeur a saisi, avec son unité. Aucune conversion, aucune valeur par défaut : un produit qui
+ *  ne déclare rien n'envoie rien, et le modèle n'est pas contraint par une dimension inventée. */
+function dimensionsOf(raw: { width?: number; depth?: number; height?: number; unit?: "cm" | "m" } | undefined, unit: "cm" | "m"): PhotoProductDimensions | undefined {
+  if (!raw) return undefined;
+  const width = raw.width, depth = raw.depth, height = raw.height;
+  if (![width, depth, height].some((value) => typeof value === "number" && Number.isFinite(value) && value > 0)) return undefined;
+  return {
+    unit: raw.unit ?? unit,
+    ...(typeof width === "number" && width > 0 ? { width } : {}),
+    ...(typeof depth === "number" && depth > 0 ? { depth } : {}),
+    ...(typeof height === "number" && height > 0 ? { height } : {}),
+  };
+}
+
 /** Résout les sélections en références produit COMPLÈTES (image réelle + nom + catégorie). Une
  *  sélection qui ne peut pas être résolue (asset inconnu, produit d'un autre compte non publié,
  *  produit sans image) est simplement ABSENTE du résultat : la génération part alors des produits
@@ -60,7 +78,17 @@ export async function resolvePhotoProducts(selections: PhotoProductSelection[], 
       if (!asset?.thumbnailRef) continue;
       const image = await readCommonThumbnail(asset.id, asset.thumbnailRef);
       if (!image) continue;
-      resolved.push({ image, name: asset.name, category: asset.categoryLabel, source: "common", productId: asset.id });
+      // Vues supplémentaires : la galerie porte la miniature EN PREMIER (voir ResolvedCommonAsset),
+      // on repart donc de la deuxième. Une vue illisible est simplement absente.
+      const views: string[] = [];
+      for (const view of (asset.gallery ?? []).slice(1)) {
+        if (views.length >= MAX_PRODUCT_VIEWS) break;
+        const encoded = await readCommonThumbnail(asset.id, view.url);
+        if (encoded) views.push(encoded);
+      }
+      const commonDimensions = dimensionsOf(asset.defaultDimensions, "m");
+      resolved.push({ image, name: asset.name, category: asset.categoryLabel, source: "common", productId: asset.id,
+        ...(commonDimensions ? { dimensions: commonDimensions } : {}), ...(views.length > 0 ? { views } : {}) });
       continue;
     }
     const product = await catalogProductStore.getById(selection.id);
@@ -70,9 +98,17 @@ export async function resolvePhotoProducts(selections: PhotoProductSelection[], 
     if (product.ownerId !== userId && product.status !== "published") continue;
     const file = await catalogProductStore.readAssetFile(product.id, product.files.thumbnail);
     if (!file || !file.mimeType.startsWith("image/")) continue;
+    const userViews: string[] = [];
+    for (const galleryFile of product.files.gallery) {
+      if (userViews.length >= MAX_PRODUCT_VIEWS) break;
+      const view = await catalogProductStore.readAssetFile(product.id, galleryFile);
+      if (view && view.mimeType.startsWith("image/")) userViews.push(toDataUri(view.bytes, view.mimeType));
+    }
+    const userDimensions = dimensionsOf(product.dimensions, "cm");
     resolved.push({
       image: toDataUri(file.bytes, file.mimeType), name: product.name,
       category: CATALOG_PRODUCT_CATEGORY_LABELS[product.category], source: "user", productId: product.id,
+      ...(userDimensions ? { dimensions: userDimensions } : {}), ...(userViews.length > 0 ? { views: userViews } : {}),
       ...(product.brandId ? { brandId: product.brandId } : {}), ...(product.sku ? { sku: product.sku } : {}),
     });
   }
