@@ -1,0 +1,373 @@
+{
+  "status": "PARTIEL",
+  "baseCommit": "062e76b1fb8d42b089f59793f6c6800ca9724094",
+  "scope": "SE raster rejection trace only; no pipeline or project mutation",
+  "source": {
+    "page": 2,
+    "pdfSha256": "bfe1f9ddfb2aadba759b937751a8471521a0dabcc528c243e0df8a3fee12ee79",
+    "snapshotProjectId": "4783e44b-a42b-4f21-a88f-28ea4dc3b2ea",
+    "planSha256": "c7f07739ec480fafc8ebdee2e7c9dad9e04b01867517f42ec2b4b98fbec06815",
+    "rasterSegments": 2533
+  },
+  "reproduction": {
+    "freshReadVectorPlanPage": {
+      "scaleDenominator": 50,
+      "aiCalls": 0,
+      "walls": 158,
+      "rooms": 2
+    },
+    "buildVectorGeometryAfterStripJoineryRuns": {
+      "walls": 196
+    },
+    "structuralWalls": {
+      "kept": 158,
+      "droppedParallel": 0
+    },
+    "savedPlan": {
+      "canonicalWalls": 171,
+      "rdcSourceWalls": 158,
+      "rdcRooms": 2,
+      "allLevelRooms": 5
+    }
+  },
+  "seCandidatesInspected": [
+    {
+      "id": "level-0-wh81",
+      "axis": "h",
+      "thickness": 0.17,
+      "start": {
+        "x": 14.87,
+        "y": 9.787
+      },
+      "end": {
+        "x": 15.499,
+        "y": 9.787
+      },
+      "status": "requires_user_resolution",
+      "reason": "Paired raster candidate; architectural identity and corroborating source not established by this review. Do not force restoration.",
+      "firstRejectedAtStructuralStep": 4,
+      "restoredAtStep7": false,
+      "source": {
+        "page": 2,
+        "coordinateUnit": "m",
+        "metresPerPoint": 0.017638888888888888
+      }
+    },
+    {
+      "id": "level-0-wh83",
+      "axis": "h",
+      "thickness": 0.123,
+      "start": {
+        "x": 17.321,
+        "y": 10.11
+      },
+      "end": {
+        "x": 17.668,
+        "y": 10.11
+      },
+      "status": "requires_user_resolution",
+      "reason": "Paired raster candidate; architectural identity and corroborating source not established by this review. Do not force restoration.",
+      "firstRejectedAtStructuralStep": 1,
+      "restoredAtStep7": false,
+      "source": {
+        "page": 2,
+        "coordinateUnit": "m",
+        "metresPerPoint": 0.017638888888888888
+      }
+    },
+    {
+      "id": "level-0-wv71",
+      "axis": "v",
+      "thickness": 0.163,
+      "start": {
+        "x": 13.915,
+        "y": 9.866
+      },
+      "end": {
+        "x": 13.915,
+        "y": 10.336
+      },
+      "status": "requires_user_resolution",
+      "reason": "Paired raster candidate; architectural identity and corroborating source not established by this review. Do not force restoration.",
+      "firstRejectedAtStructuralStep": 1,
+      "restoredAtStep7": false,
+      "source": {
+        "page": 2,
+        "coordinateUnit": "m",
+        "metresPerPoint": 0.017638888888888888
+      }
+    },
+    {
+      "id": "level-0-wv84",
+      "axis": "v",
+      "thickness": 0.318,
+      "start": {
+        "x": 15.337,
+        "y": 9.866
+      },
+      "end": {
+        "x": 15.337,
+        "y": 10.495
+      },
+      "status": "requires_user_resolution",
+      "reason": "Paired raster candidate; architectural identity and corroborating source not established by this review. Do not force restoration.",
+      "firstRejectedAtStructuralStep": 4,
+      "restoredAtStep7": false,
+      "source": {
+        "page": 2,
+        "coordinateUnit": "m",
+        "metresPerPoint": 0.017638888888888888
+      }
+    }
+  ],
+  "upstreamSouthTraceLoss": {
+    "traces": [
+      {
+        "index": 1116,
+        "ax": 888,
+        "ay": 585.3333333333334,
+        "bx": 956,
+        "by": 585.3333333333334,
+        "width": 2,
+        "colour": "#000000",
+        "paint": 20,
+        "retained": false
+      },
+      {
+        "index": 1120,
+        "ax": 888,
+        "ay": 585.8333333333334,
+        "bx": 966.3333333333334,
+        "by": 585.8333333333334,
+        "width": 2,
+        "colour": "#000000",
+        "paint": 20,
+        "retained": false
+      },
+      {
+        "index": 1126,
+        "ax": 878,
+        "ay": 592.6666666666666,
+        "bx": 975.6666666666666,
+        "by": 592.6666666666666,
+        "width": 2,
+        "colour": "#000000",
+        "paint": 20,
+        "retained": false
+      },
+      {
+        "index": 1128,
+        "ax": 790.3333333333334,
+        "ay": 594.5,
+        "bx": 879,
+        "by": 594.5,
+        "width": 2,
+        "colour": "#000000",
+        "paint": 20,
+        "retained": false
+      },
+      {
+        "index": 1130,
+        "ax": 756.3333333333334,
+        "ay": 595,
+        "bx": 975.6666666666666,
+        "by": 595,
+        "width": 2,
+        "colour": "#000000",
+        "paint": 20,
+        "retained": false
+      },
+      {
+        "index": 1145,
+        "ax": 756.3333333333334,
+        "ay": 599.3333333333334,
+        "bx": 975.6666666666666,
+        "by": 599.3333333333334,
+        "width": 2,
+        "colour": "#000000",
+        "paint": 20,
+        "retained": false
+      },
+      {
+        "index": 1147,
+        "ax": 756.3333333333334,
+        "ay": 605.3333333333334,
+        "bx": 906.3333333333334,
+        "by": 605.3333333333334,
+        "width": 2,
+        "colour": "#000000",
+        "paint": 20,
+        "retained": false
+      },
+      {
+        "index": 1148,
+        "ax": 907.6666666666666,
+        "ay": 605.3333333333334,
+        "bx": 958.3333333333334,
+        "by": 605.3333333333334,
+        "width": 2,
+        "colour": "#000000",
+        "paint": 20,
+        "retained": false
+      },
+      {
+        "index": 1149,
+        "ax": 959.6666666666666,
+        "ay": 605.3333333333334,
+        "bx": 975.6666666666666,
+        "by": 605.3333333333334,
+        "width": 2,
+        "colour": "#000000",
+        "paint": 20,
+        "retained": false
+      }
+    ],
+    "runs": [
+      {
+        "axis": "h",
+        "fixed": 589.2222222222222,
+        "lo": 262,
+        "hi": 369,
+        "gap": 0.12151234567901278
+      },
+      {
+        "axis": "h",
+        "fixed": 589.2222222222222,
+        "lo": 373.3333333333333,
+        "hi": 784.6666666666666,
+        "gap": 0.12151234567901278
+      },
+      {
+        "axis": "h",
+        "fixed": 589.2222222222222,
+        "lo": 888,
+        "hi": 966.3333333333334,
+        "gap": 0.12151234567901278
+      },
+      {
+        "axis": "h",
+        "fixed": 594.0555555555555,
+        "lo": 255,
+        "hi": 794,
+        "gap": 0.048996913580247804
+      },
+      {
+        "axis": "h",
+        "fixed": 596,
+        "lo": 255,
+        "hi": 794,
+        "gap": 0.11759259259259393
+      },
+      {
+        "axis": "h",
+        "fixed": 594.0555555555555,
+        "lo": 878,
+        "hi": 975.6666666666666,
+        "gap": 0.048996913580247804
+      },
+      {
+        "axis": "h",
+        "fixed": 596,
+        "lo": 878,
+        "hi": 975.6666666666666,
+        "gap": 0.11759259259259393
+      },
+      {
+        "axis": "h",
+        "fixed": 596.9166666666667,
+        "lo": 780,
+        "hi": 879,
+        "gap": 0.08525462962963029
+      },
+      {
+        "axis": "h",
+        "fixed": 597.3888888888889,
+        "lo": 252.66666666666666,
+        "hi": 975.6666666666666,
+        "gap": 0.06859567901234612
+      },
+      {
+        "axis": "h",
+        "fixed": 602.3333333333334,
+        "lo": 252.66666666666666,
+        "hi": 975.6666666666666,
+        "gap": 0.10583333333333333
+      },
+      {
+        "axis": "h",
+        "fixed": 608.5,
+        "lo": 708.3333333333334,
+        "hi": 893.3333333333334,
+        "gap": 0.11171296296296163
+      }
+    ]
+  },
+  "findings": [
+    "The four inspected SE candidates are not sufficient to close the ground floor. They have not been established as the exact four referred to in the handoff (no IDs supplied).",
+    "Two inspected candidates are removed at step 1; the other two at step 4. None is restored at step 7. droppedParallel is empty for this input.",
+    "The south raster traces listed here are removed by stripJoineryRuns BEFORE face pairing and structuralWalls. Increasing the anchoring threshold cannot restore absent paired candidates.",
+    "Architectural identity must be resolved from the source before changing this upstream classifier; all ink is not masonry.",
+    "The current room extractor also bridges endpoints up to 2 m, dilates by 0.6 m and constructs an additional 1.1 m barrier. Its outputs cannot alone prove an architectural graph. This code was not changed."
+  ],
+  "counterfactual": {
+    "scope": "in-memory diagnostic only; NEVER saved as ProjectPlan",
+    "action": "Append the four inspected candidates to structural.kept",
+    "beforeEnclosedRooms": 2,
+    "afterEnclosedRooms": 1,
+    "conclusion": "Restoration alone does not meet requested completion; room count is not wall evidence."
+  },
+  "preserved": {
+    "runtimeFilesModified": false,
+    "productionProjectModified": false,
+    "pool": [
+      {
+        "id": "level-0-pool0",
+        "polygon": [
+          {
+            "x": 4.41,
+            "y": 3.564
+          },
+          {
+            "x": 10.921,
+            "y": 3.564
+          },
+          {
+            "x": 10.921,
+            "y": 5.495
+          },
+          {
+            "x": 4.41,
+            "y": 5.495
+          }
+        ],
+        "length": 6.511,
+        "width": 1.931,
+        "depth": null,
+        "depthStatus": "undocumented",
+        "depthMarks": [],
+        "waterElevationZ": 0,
+        "label": null,
+        "confidence": 0.54
+      }
+    ],
+    "note": "All existing fields preserved byte-for-byte in source project; missing documented dimensions/depth were not supplied by inference.",
+    "sourceProjectPlanIdenticalAtEnd": true
+  },
+  "persistence": {
+    "identical": true,
+    "scope": "unchanged baseline only",
+    "localProjectId": "d2e839cc-b78d-4fb4-8f28-656f676b5900",
+    "productionModified": false
+  },
+  "studio": {
+    "newCaptures": false,
+    "reason": "No corrected reconstructed plan exists to verify; existing captures are not claimed as new evidence."
+  },
+  "validation": {
+    "mimounTargetedTests": "4 passed, 0 skipped; includes 186 canonical walls / 204 sources / 39 openings / 30 cuts",
+    "typescript": "tsc --noEmit --incremental false: exit 0"
+  },
+  "nextRequiredWork": "Resolve south face classification in stripJoineryRuns from source evidence, then prove candidate acceptance and replace unsupported topological closure with walls/openings evidence before Studio validation. A structuralWalls-only anchor change is insufficient.",
+  "push": false,
+  "deploy": false
+}
