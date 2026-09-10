@@ -24,15 +24,33 @@ const service = new PlanAnalysisService();
 // résolu à CHAQUE requête, jamais au chargement du module : une clé configurée depuis l'admin doit
 // prendre effet sans redémarrage. Absent -> les deux dépendances restent undefined et la
 // reconstruction se comporte exactement comme avant ce ticket.
+// CACHE DES LECTURES IA DE COUPE/FAÇADE : un modèle de vision n'est pas déterministe — deux
+// reconstructions du même dossier pouvaient lire deux hauteurs différentes (mesuré : une coupe
+// lue à 4,05 m puis 3,20 m au rejeu, perdant le niveau toiture entier). Chaque lecture est
+// mise en cache par SHA des octets + page + kind : le dossier relit TOUJOURS la même cote, et
+// une planche déjà lue n'est jamais refacturée.
+const readingCache = async <T>(kind: "section" | "elevation", input: DocumentReadingInput, read: () => Promise<T>): Promise<T> => {
+  const { createHash } = await import("node:crypto");
+  const { readFile, mkdir, writeFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const key = createHash("sha256").update(new Uint8Array(input.bytes)).update(`:${kind}:${input.page ?? 1}:${input.documentId}`).digest("hex");
+  const dir = process.env.PDF_PRIMITIVES_CACHE_DIR ?? join(process.cwd(), "data", "vision-understanding");
+  const file = join(dir, `reading-${key}.json`);
+  try { return JSON.parse(await readFile(file, "utf8")) as T; } catch { /* pas encore lue */ }
+  const result = await read();
+  await mkdir(dir, { recursive: true });
+  await writeFile(file, JSON.stringify(result));
+  return result;
+};
 const readSection = (input: DocumentReadingInput) => {
   const provider = getDocumentReadingProvider();
   if (!provider) throw new Error("DOCUMENT_READING_PROVIDER_NOT_CONFIGURED");
-  return provider.readSection(input);
+  return readingCache("section", input, () => provider.readSection(input));
 };
 const readElevation = (input: DocumentReadingInput) => {
   const provider = getDocumentReadingProvider();
   if (!provider) throw new Error("DOCUMENT_READING_PROVIDER_NOT_CONFIGURED");
-  return provider.readElevation(input);
+  return readingCache("elevation", input, () => provider.readElevation(input));
 };
 
 // Un DXF/DWG déposé dans un dossier multi-plans suit EXACTEMENT le même parcours que les autres

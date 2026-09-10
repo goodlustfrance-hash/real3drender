@@ -13,15 +13,16 @@
 // Un refus n'est jamais silencieux : il porte sa raison et ce qui a été mesuré. Et il ne se rattrape
 // jamais en « forçant » une échelle pour faire entrer le dessin — c'est explicitement interdit par
 // le ticket, et c'est ce qui produirait un bâtiment faux mais crédible.
-import type { PlausibilityFinding, ProjectPlan, SitePool } from "../../types";
+import type { PlausibilityFinding, ProjectPlan, SitePool, Wall } from "../../types";
 import { geometryFindings, reliabilityOf } from "../projects/plan-plausibility.ts";
 import { extractPdfVectorPage, type PdfVectorPage } from "./pdf-vector-extract.ts";
 import { extractPdfRasterPage, type RasterPage } from "./pdf-raster-extract.ts";
 import { stripJoineryRuns } from "./raster-vectorize.ts";
+import { roomsFromWalls } from "./rooms-from-walls.ts";
 import type { RasterUnderstanding } from "./raster-understanding.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
-  buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale, largestEnclosedRoom,
+  buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale, largestEnclosedRoom, enclosedRoomsFromWalls,
   type ScaleCheck, type VectorPlanGeometry,
 } from "./pdf-vector-walls.ts";
 
@@ -317,15 +318,38 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
       extent: { width: round(Math.max(...xs) - Math.min(...xs)), height: round(Math.max(...ys) - Math.min(...ys)) },
       totalWallLength: round(walls.reduce((total, wall) => total + Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y), 0)),
     });
-    waterSite = pools.length > 0 ? pools : null;
     if (understanding) {
       understanding.pools.forEach((region, index) => {
         const polygonPt = region.polygon.map((point) => ({ x: point.x * page.width, y: point.y * page.height }));
         const centroid = { x: polygonPt.reduce((total, point) => total + point.x, 0) / polygonPt.length, y: polygonPt.reduce((total, point) => total + point.y, 0) / polygonPt.length };
         const measured = waterZones.some((zone) => pointInPolygon(centroid, zone.polygon));
-        if (!measured) unmeasuredPools.push({ id: `${input.levelId}-poolcandidate${index}`, position: { x: centroid.x * perPoint, y: centroid.y * perPoint }, confidence: region.confidence });
+        if (measured) return;
+        // BASSIN DÉSIGNÉ, CONSTRUIT : la région désignée par la lecture visuelle porte une
+        // position et une emprise MESURABLES (le polygone, à l'échelle de la planche) — le bassin
+        // existe en 3D avec ces dimensions-là. Seule la PROFONDEUR n'est pas prouvée : elle reste
+        // à confirmer, la 3D l'affiche comme telle, et la piscine ne reste jamais une ligne de
+        // liste sans objet (mission « MAQUETTE 3D »).
+        const polygonM = polygonPt.map((point) => ({ x: Math.round(point.x * perPoint * 1000) / 1000, y: Math.round(point.y * perPoint * 1000) / 1000 }));
+        const pxs = polygonM.map((point) => point.x), pys = polygonM.map((point) => point.y);
+        const length = Math.max(Math.max(...pxs) - Math.min(...pxs), Math.max(...pys) - Math.min(...pys));
+        const width = Math.min(Math.max(...pxs) - Math.min(...pxs), Math.max(...pys) - Math.min(...pys));
+        if (length < 1.5 || width < 0.8) { unmeasuredPools.push({ id: `${input.levelId}-poolcandidate${index}`, position: { x: centroid.x * perPoint, y: centroid.y * perPoint }, confidence: region.confidence }); return; }
+        pools.push({
+          id: `${input.levelId}-pool${pools.length}`,
+          polygon: polygonM,
+          length: Math.round(length * 1000) / 1000,
+          width: Math.round(width * 1000) / 1000,
+          depth: null,
+          depthStatus: "undocumented" as const,
+          depthMarks: [],
+          waterElevationZ: 0,
+          label: null,
+          confidence: Math.round(region.confidence * 0.6 * 100) / 100,
+        });
+        unmeasuredPools.push({ id: `${input.levelId}-poolcandidate${index}`, position: { x: centroid.x * perPoint, y: centroid.y * perPoint }, confidence: region.confidence });
       });
     }
+    waterSite = pools.length > 0 ? pools : null;
   }
 
   const scale = verifyScale({
@@ -346,7 +370,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     plan.detectedElements.push(...unmeasuredPools.map((candidate) => ({
       id: candidate.id,
       type: "other" as const,
-      name: "Bassin désigné par la lecture visuelle, non mesuré sur cette planche",
+      name: "Piscine construite d'après la région désignée — confirmer la profondeur",
       position: candidate.position,
       confidence: candidate.confidence,
       metadata: { status: "requires_user_resolution", page: input.pageNumber },
@@ -374,7 +398,9 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     };
   }
   plan.pdfEvidence = { page: input.pageNumber, metresPerPoint: perPoint, segments: page.segments, geometry, marks };
-  const findings = geometryFindings(plan, { levelId: input.levelId });
+  // HABITABLE ? Une planche de TOITURE ne porte ni portes ni fenêtres : ses espaces sont des
+  // terrasses. Le rôle de page LU par la compréhension décide — jamais le nom du projet.
+  const findings = geometryFindings(plan, { levelId: input.levelId, habitable: understanding?.pageRole !== "plan_toiture" });
   if (!reliabilityOf(findings).trustworthy) {
     throw new VectorPlanError("IMPLAUSIBLE", findings.map((finding) => `${finding.message} (${finding.measured})`).join(" "), sourceKind);
   }
@@ -408,7 +434,10 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
       imageToPlan: { scaleX: perPoint, scaleY: perPoint, offsetX: 0, offsetY: 0, rotationDegrees: 0 },
     },
     levels: [{ id: levelId, name: levelId, index: 0, elevationZ: 0, height: PREVIEW_WALL_HEIGHT_M, heightStatus: "preview-default", unit: "m", provenance }],
-    rooms: [],
+    // LES PIÈCES D'UN PLAN SCANNÉ : le parcours de faces exact exige un graphe fermé, un scan
+    // porte ses portes et ses baies comme des interruptions — l'inondation de grille les
+    // rebouche et livre les espaces réellement fermés (voir enclosedRoomsFromWalls).
+    rooms: provider === "pdf-raster" ? enclosedRoomsFromWalls(geometry.walls, levelId) : roomsFromWalls(geometry.walls.map((wall) => ({ id: wall.id, start: wall.start, end: wall.end, thickness: wall.thickness })) as Wall[]),
     walls: geometry.walls.map((wall) => ({
       id: wall.id,
       start: wall.start,

@@ -1460,7 +1460,10 @@ export function roomRegionCount(walls: Array<{ start: { x: number; y: number }; 
         const lo = b.horizontal ? Math.min(other.start.x, other.end.x) : Math.min(other.start.y, other.end.y);
         const hi = b.horizontal ? Math.max(other.start.x, other.end.x) : Math.max(other.start.y, other.end.y);
         const gap = near < lo ? lo - near : near > hi ? near - hi : 0;
-        if (distance > 0.05 && distance <= 1.2) markSegment(point.x, point.y, projection.x, projection.y, CELL);
+        // PASSAGE (porte, entrée, couloir ouvert) : toute interruption de maçonnerie ≤ 1,60 m
+        // est franchissable par un usager, pas par l'inondation — la pièce existe derrière sa
+        // porte. Les BAIES restent couvertes par la continuité colinéaire ci-dessous.
+        if (distance > 0.05 && distance <= 1.6) markSegment(point.x, point.y, projection.x, projection.y, CELL);
         else if (collinear && gap > 0.05 && gap <= 8) {
           const target = a.horizontal ? { x: near < lo ? lo : hi, y: point.y } : { x: point.x, y: near < lo ? lo : hi };
           markSegment(point.x, point.y, target.x, target.y, CELL);
@@ -1501,6 +1504,227 @@ export function roomRegionCount(walls: Array<{ start: { x: number; y: number }; 
       }
     }
     if (size * CELL * CELL >= 4) rooms += 1;
+  }
+  return rooms;
+}
+
+/** LES PIÈCES D'UN PLAN SCANNÉ, par inondation de grille. Le parcours de faces exact
+ *  (rooms-from-walls.ts, fait pour le CAO) exige un graphe fermé : un plan raster porte ses
+ *  PORTES et ses BAIES comme des interruptions, et ne ferme aucune face. Ici, la maçonnerie est
+ *  rasterisée, les passages rebouchés pour l'inondation (porte ≤ 1,20 m, baie colinéaire ≤ 8 m —
+ *  le mur continue au-dessus), l'extérieur inondé depuis les bords : chaque enclave atteignable
+ *  est une pièce, son contour tracé cellule par cellule. Déterministe, générique, sans nommage
+ *  inventé — « Pièce 1, 2, 3… », l'usage réel n'est écrit nulle part. */
+export function enclosedRoomsFromWalls(walls: Array<{ id?: string; start: { x: number; y: number }; end: { x: number; y: number }; thickness?: number }>, levelId: string, unit: "m" | "cm" | "mm" = "m"): Array<{ id: string; name: string; type: string; estimatedArea: number; position: { x: number; y: number }; polygon: Array<{ x: number; y: number }>; levelId: string; confidence: number }> {
+  if (walls.length === 0) return [];
+  const scale = unit === "m" ? 1 : unit === "cm" ? 0.01 : 0.001;
+  const scaled = walls.map((wall) => ({ start: { x: wall.start.x * scale, y: wall.start.y * scale }, end: { x: wall.end.x * scale, y: wall.end.y * scale }, thickness: (wall.thickness ?? 0.2) * scale }));
+  const xs = scaled.flatMap((wall) => [wall.start.x, wall.end.x]);
+  const ys = scaled.flatMap((wall) => [wall.start.y, wall.end.y]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const CELL = 0.15;
+  const cols = Math.max(3, Math.ceil((maxX - minX) / CELL) + 1);
+  const rows = Math.max(3, Math.ceil((maxY - minY) / CELL) + 1);
+  const marked = new Uint8Array(cols * rows);
+  const colOf = (x: number) => Math.round((x - minX) / CELL);
+  const rowOf = (y: number) => Math.round((y - minY) / CELL);
+  const markSegment = (ax: number, ay: number, bx: number, by: number, radius: number) => {
+    const length = Math.hypot(bx - ax, by - ay);
+    const steps = Math.max(1, Math.ceil(length / (CELL * 0.5)));
+    const reach = Math.ceil(radius / CELL);
+    for (let step = 0; step <= steps; step += 1) {
+      const t = step / steps;
+      const cx = colOf(ax + (bx - ax) * t), cy = rowOf(ay + (by - ay) * t);
+      for (let dy = -reach; dy <= reach; dy += 1) for (let dx = -reach; dx <= reach; dx += 1) {
+        if (dx * dx + dy * dy > reach * reach + 0.5) continue;
+        const nx = cx + dx, ny = cy + dy;
+        if (nx >= 0 && ny >= 0 && nx < cols && ny < rows) marked[ny * cols + nx] = 1;
+      }
+    }
+  };
+  for (const wall of scaled) markSegment(wall.start.x, wall.start.y, wall.end.x, wall.end.y, Math.max(wall.thickness / 2, CELL * 0.75));
+  // REBOUCHAGE : portes (≤ 1,20 m toute direction) et baies (interruption colinéaire ≤ 8 m).
+  const axisFixed = (wall: { start: { x: number; y: number }; end: { x: number; y: number } }) => (Math.abs(wall.end.y - wall.start.y) <= Math.abs(wall.end.x - wall.start.x)
+    ? { horizontal: true, fixed: (wall.start.y + wall.end.y) / 2 }
+    : { horizontal: false, fixed: (wall.start.x + wall.end.x) / 2 });
+  for (const wall of scaled) {
+    for (const point of [wall.start, wall.end]) {
+      for (const other of scaled) {
+        if (other === wall) continue;
+        const dx = other.end.x - other.start.x, dy = other.end.y - other.start.y;
+        const lengthSq = dx * dx + dy * dy;
+        const t = lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - other.start.x) * dx + (point.y - other.start.y) * dy) / lengthSq));
+        const projection = { x: other.start.x + dx * t, y: other.start.y + dy * t };
+        const distance = Math.hypot(point.x - projection.x, point.y - projection.y);
+        const a = axisFixed(wall), b = axisFixed(other);
+        const collinear = a.horizontal === b.horizontal && Math.abs(a.fixed - b.fixed) <= 0.12;
+        const near = a.horizontal ? point.x : point.y;
+        const lo = b.horizontal ? Math.min(other.start.x, other.end.x) : Math.min(other.start.y, other.end.y);
+        const hi = b.horizontal ? Math.max(other.start.x, other.end.x) : Math.max(other.start.y, other.end.y);
+        const gap = near < lo ? lo - near : near > hi ? near - hi : -1;
+        if (distance > 0.05 && distance <= 1.2) markSegment(point.x, point.y, projection.x, projection.y, CELL);
+        else if (collinear && gap > 0.05 && gap <= 8) {
+          const target = a.horizontal ? { x: near < lo ? lo : hi, y: point.y } : { x: point.x, y: near < lo ? lo : hi };
+          markSegment(point.x, point.y, target.x, target.y, CELL);
+        }
+      }
+    }
+  }
+  // COIN ET PAN MANQUANT : deux abouts de murs censés se rejoindre (coin) — ou se faire face
+  // de part et d'autre d'un pan que le scan n'a pas livré — sont raccordés directement. Un pan
+  // entier absent laisse les deux abouts de ses murs voisins face à face : les raccorder referme
+  // le bâtiment sans inventer de mur (le raccord sert l'INONDATION, jamais la maçonnerie).
+  for (let i = 0; i < scaled.length; i += 1) for (const point of [scaled[i].start, scaled[i].end]) {
+    for (let j = i + 1; j < scaled.length; j += 1) {
+      for (const other of [scaled[j].start, scaled[j].end]) {
+        if (Math.hypot(point.x - other.x, point.y - other.y) <= 2.0) markSegment(point.x, point.y, other.x, other.y, CELL);
+      }
+    }
+  }
+  // FERMETURE MORPHOLOGIQUE : un scan laisse des jours d'épaisseur de plume entre murs et ponts
+  // (diagonales, raccords obliques) par lesquels l'extérieur s'infiltre et vide toutes les pièces.
+  // Dilater la maçonnerie de 60 cm referme ces jours sans déplacer une seule pièce : les portes
+  // et baies ouvertes restent couvertes par leurs ponts, seuls les VRAIS manques de mur fuient.
+  {
+    const dilated = new Uint8Array(marked.length);
+    const reach = Math.ceil(0.6 / CELL);
+    for (let at = 0; at < marked.length; at += 1) {
+      if (!marked[at]) continue;
+      const x = at % cols, y = (at - x) / cols;
+      for (let dy = -reach; dy <= reach; dy += 1) for (let dx = -reach; dx <= reach; dx += 1) {
+        if (dx * dx + dy * dy > reach * reach + 0.5) continue;
+        const nx = x + dx, ny = y + dy;
+        if (nx >= 0 && ny >= 0 && nx < cols && ny < rows) dilated[ny * cols + nx] = 1;
+      }
+    }
+    marked.set(dilated);
+  }
+  // LE SQUELETTE DU BÂTIMENT referme ses propres manques : la plus grande composante connexe
+  // de maçonnerie, dilatée de 1,10 m, forme une bande que l'extérieur ne franchit pas — un pan de
+  // mur non extrait (jour de scan, angle ouvert) laisse un vide ≤ 2,20 m que la bande recouvre.
+  // Un patio INTÉRIEUR reste de l'autre côté : c'est un espace du bâtiment, pas du terrain.
+  const barrier = new Uint8Array(cols * rows);
+  {
+    const wallCells: number[] = [];
+    for (let at = 0; at < marked.length; at += 1) if (marked[at]) wallCells.push(at);
+    const component = new Uint8Array(cols * rows);
+    const label = new Int32Array(cols * rows).fill(-1);
+    let bestLabel = -1, bestSize = 0, nextLabel = 0;
+    for (const start of wallCells) {
+      if (label[start] !== -1) continue;
+      const stack = [start];
+      label[start] = nextLabel;
+      let size = 0;
+      while (stack.length > 0) {
+        const at = stack.pop()!;
+        size += 1;
+        const x = at % cols, y = (at - x) / cols;
+        for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+          const candidate = ny * cols + nx;
+          if (marked[candidate] && label[candidate] === -1) { label[candidate] = nextLabel; stack.push(candidate); }
+        }
+      }
+      if (size > bestSize) { bestSize = size; bestLabel = nextLabel; }
+      nextLabel += 1;
+    }
+    const reach = Math.ceil(1.1 / CELL);
+    for (let at = 0; at < marked.length; at += 1) {
+      if (label[at] !== bestLabel) continue;
+      const x = at % cols, y = (at - x) / cols;
+      for (let dy = -reach; dy <= reach; dy += 1) for (let dx = -reach; dx <= reach; dx += 1) {
+        if (dx * dx + dy * dy > reach * reach + 0.5) continue;
+        const nx = x + dx, ny = y + dy;
+        if (nx >= 0 && ny >= 0 && nx < cols && ny < rows) component[ny * cols + nx] = 1;
+      }
+    }
+    for (let at = 0; at < barrier.length; at += 1) if (!marked[at] && component[at]) barrier[at] = 1;
+    void component;
+  }
+  // Extérieur inondé depuis les bords.
+  const reached = new Uint8Array(cols * rows);
+  const queue: number[] = [];
+  for (let x = 0; x < cols; x += 1) for (const y of [0, rows - 1]) { const at = y * cols + x; if (!marked[at] && !barrier[at] && !reached[at]) { reached[at] = 1; queue.push(at); } }
+  for (let y = 0; y < rows; y += 1) for (const x of [0, cols - 1]) { const at = y * cols + x; if (!marked[at] && !barrier[at] && !reached[at]) { reached[at] = 1; queue.push(at); } }
+  while (queue.length > 0) {
+    const at = queue.pop()!;
+    const x = at % cols, y = (at - x) / cols;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+      const next = ny * cols + nx;
+      if (!marked[next] && !barrier[next] && !reached[next]) { reached[next] = 1; queue.push(next); }
+    }
+  }
+  // Chaque enclave non atteinte ≥ 4 m² est une pièce ; son contour est tracé sur la grille.
+  const rooms: Array<{ id: string; name: string; type: string; estimatedArea: number; position: { x: number; y: number }; polygon: Array<{ x: number; y: number }>; levelId: string; confidence: number }> = [];
+  const seen = new Uint8Array(cols * rows);
+  let index = 0;
+  for (let start = 0; start < marked.length; start += 1) {
+    if (marked[start] || reached[start] || seen[start]) continue;
+    const cells: number[] = [start];
+    seen[start] = 1;
+    const members: number[] = [];
+    while (cells.length > 0) {
+      const here = cells.pop()!;
+      members.push(here);
+      const x = here % cols, y = (here - x) / cols;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+        const next = ny * cols + nx;
+        if (!marked[next] && !reached[next] && !seen[next]) { seen[next] = 1; cells.push(next); }
+      }
+    }
+    if (members.length * CELL * CELL < 4) continue;
+    const member = new Set(members);
+    // Contour : arêtes entre une cellule de la pièce et une cellule extérieure à la pièce.
+    const edges: Array<[[number, number], [number, number]]> = [];
+    for (const at of members) {
+      const cx = at % cols, cy = (at - cx) / cols;
+      if (!member.has((cy - 1) * cols + cx)) edges.push([[cx, cy], [cx + 1, cy]]);
+      if (!member.has((cy + 1) * cols + cx)) edges.push([[cx + 1, cy + 1], [cx, cy + 1]]);
+      if (!member.has(cy * cols + cx - 1)) edges.push([[cx, cy + 1], [cx, cy]]);
+      if (!member.has(cy * cols + cx + 1)) edges.push([[cx + 1, cy], [cx + 1, cy + 1]]);
+    }
+    const byStart = new Map<string, Array<[[number, number], [number, number]]>>();
+    for (const edge of edges) { const key = `${edge[0][0]},${edge[0][1]}`; if (!byStart.has(key)) byStart.set(key, []); byStart.get(key)!.push(edge); }
+    const remaining = [...edges];
+    const loops: Array<Array<{ x: number; y: number }>> = [];
+    for (let guard = 0; guard < edges.length && remaining.length > 0; guard += 1) {
+      const edge = remaining.pop()!;
+      const loop: Array<{ x: number; y: number }> = [{ x: edge[0][0], y: edge[0][1] }];
+      let cursor = edge[1];
+      for (let step = 0; step < edges.length + 2; step += 1) {
+        loop.push({ x: cursor[0], y: cursor[1] });
+        const key = `${cursor[0]},${cursor[1]}`;
+        const next = byStart.get(key)?.find((candidate) => remaining.includes(candidate));
+        if (!next) break;
+        remaining.splice(remaining.indexOf(next), 1);
+        cursor = next[1];
+      }
+      if (loop.length > 3) loops.push(loop);
+    }
+    const contour = loops.sort((a, b) => b.length - a.length)[0];
+    if (!contour) continue;
+    const corners = contour.filter((point, i) => {
+      const previous = contour[(i - 1 + contour.length) % contour.length], next = contour[(i + 1) % contour.length];
+      return (previous.x - point.x) !== (point.x - next.x) || (previous.y - point.y) !== (point.y - next.y);
+    });
+    index += 1;
+    const cxCells = members.reduce((total, at) => total + (at % cols), 0) / members.length;
+    const cyCells = members.reduce((total, at) => total + Math.floor(at / cols), 0) / members.length;
+    rooms.push({
+      id: `${levelId}-room${index}`,
+      name: `Pièce ${index}`,
+      type: "unknown",
+      estimatedArea: Math.round(members.length * CELL * CELL * 10) / 10,
+      position: { x: Math.round((minX + cxCells * CELL) / scale * 1000) / 1000, y: Math.round((minY + cyCells * CELL) / scale * 1000) / 1000 },
+      polygon: corners.map((point) => ({ x: Math.round((minX + point.x * CELL) / scale * 1000) / 1000, y: Math.round((minY + point.y * CELL) / scale * 1000) / 1000 })),
+      levelId,
+      confidence: 0.75,
+    });
   }
   return rooms;
 }

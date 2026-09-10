@@ -165,7 +165,10 @@ export function geometryFindings(
     }));
   }
 
-  // 4. Un bâtiment habité sans une seule ouverture n'existe pas.
+  // 4. Un bâtiment habité sans une seule ouverture n'existe pas. Un plan de TOITURE, lui, n'en
+  //    porte légitimement AUCUNE (option habitable:false, décidée par le rôle de page lu par la
+  //    compréhension) : ses « pièces » sont les surfaces de toiture-terrasse, pas des espaces
+  //    habités — l'exiger lui ferait refuser le niveau toiture entier.
   const openingCount = plan.doors.length + plan.windows.length + plan.openings.length;
   if (habitable && openingCount === 0 && walls.length >= 4 && plan.rooms.length >= 1) {
     findings.push(withLevel({
