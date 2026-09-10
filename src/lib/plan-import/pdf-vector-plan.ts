@@ -192,6 +192,28 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     if (walls.length === 0) {
       throw new VectorPlanError("NO_GEOMETRY", "Aucun mur relié à une structure : les traits appariés ne forment pas de maçonnerie.", sourceKind);
     }
+    // LA RÉSERVE PISCINE : une région désignée « piscine » ne porte JAMAIS de mur bâtiment —
+    // ses traits sont le plan d'eau, pas de la maçonnerie. La réserve s'applique au cœur du
+    // polygone (bord rogné d'un cinquième) : les murs qui BORDENT le bassin à sa limite sont son
+    // enclosure, celle qui le traverse est enlevée. Le bassin non mesuré reste un candidat en
+    // résolution utilisateur : la zone est spatialement réservée, jamais interprétée comme bâtiment.
+    if (understanding) {
+      for (const region of understanding.pools) {
+        const xs = region.polygon.map((point) => point.x * page.width);
+        const ys = region.polygon.map((point) => point.y * page.height);
+        const inset = 0.1;
+        const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+        const mx0 = x0 + (x1 - x0) * inset, mx1 = x1 - (x1 - x0) * inset, my0 = y0 + (y1 - y0) * inset, my1 = y1 - (y1 - y0) * inset;
+        const reserved = walls.filter((wall) => {
+          const px = (wall.start.x + wall.end.x) / 2 / perPoint, py = (wall.start.y + wall.end.y) / 2 / perPoint;
+          return px > mx0 && px < mx1 && py > my0 && py < my1;
+        });
+        if (reserved.length > 0 && reserved.length < walls.length) {
+          const reservedIds = new Set(reserved.map((wall) => wall.id));
+          walls = walls.filter((wall) => !reservedIds.has(wall.id));
+        }
+      }
+    }
     // LE VETO SÉMANTIQUE : la compréhension de la page désigne les zones de MOBILIER, de symboles
     // et de marge — ce que la topologie seule ne peut pas savoir (un lit apparié en « mur » épais
     // Jonché de jonctions en T boucle comme une pièce). Un mur dont le milieu tombe dans une zone

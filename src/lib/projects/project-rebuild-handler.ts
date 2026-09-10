@@ -29,6 +29,7 @@ import { associateAltitudes, elevationLevelsOf, DETERMINISTIC_CONFIDENCE, type A
 import { mergeSchedules, type JoineryItem, type MenuiserieScheduleReading } from "../architecture/menuiserie-schedule.ts";
 import { matchJoinery, type JoineryMatch, type PlanMark } from "../architecture/joinery-matching.ts";
 import type { RasterUnderstanding } from "../plan-import/raster-understanding.ts";
+import { facadeRowsOf, matchFacadeConstraints, splitAtPiers, type LineOpenings } from "../plan-import/semantic-constraints.ts";
 import { applyJoinery, applyDocumentedBayGaps, accommodateDocumentedOpenings, buildCeilingZones, checkBeforeExtrusion, type LevelEnrichment } from "../architecture/plan-enrichment.ts";
 import type { PageEnrichmentRead } from "../architecture/dossier-marks-reader.ts";
 import { randomUUID } from "node:crypto";
@@ -293,6 +294,27 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
        *  telles quelles : un garde-corps à +5.65 est une donnée du dossier, même s'il ne contraint
        *  aucun niveau. */
       const altitudeMarks: AltitudeMark[] = [];
+      // --- RYTHMES DE FAÇADE (mission « sémantique → contraintes → canonique ») --------------------
+      //
+      // La compréhension d'une planche de FAÇADE donne sa SÉQUENCE horizontale : ouvertures
+      // dessinées séparées par des trumeaux. Séquence qui CONTRAINT le canonique — une ouverture
+      // du plan qui recouvre un trumeau projeté avait fusionné des baies distinctes. L'appel est
+      // PAYANT (allowAi) et CACHÉ par page : cette planche comprise n'est jamais refacturée.
+      const facadeSequences: Array<ReturnType<typeof facadeRowsOf>> = [];
+      // GARDE ÉCONOMIQUE ET DE NON-RÉGRESSION : le rythme de façade ne contraint que le chemin
+      // RASTER — un dossier vectoriel porte sa géométrie exacte (Mimoun : zéro appel, zéro
+      // scission, exactement le comportement d'avant).
+      const rasterDriven = sources.some((source) => source.plan.provenance?.provider === "pdf-raster");
+      if (allowAi && rasterDriven && deps.understandPage) {
+        for (const document of project.documents) {
+          if (!document.pageType || !String(document.pageType).startsWith("facade_")) continue;
+          const pageNumber = pageNumberOf(document.viewId);
+          const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.sourceDocumentId ?? document.id });
+          if (!bytes || pageNumber === null || document.mimeType !== "application/pdf") continue;
+          const understood = await deps.understandPage({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber }).catch(() => null);
+          if (understood && understood.openings.length > 0) facadeSequences.push(facadeRowsOf(understood.openings));
+        }
+      }
       // --- Repérages menuiserie et plans de faux plafond ----------------------------------------
       //
       // Ces pages ne portent AUCUNE géométrie : elles qualifient ce que les plans ont mesuré. Elles
@@ -500,6 +522,69 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         for (const span of enriched.facadeSpans ?? []) facadeSpansByLevel.push({ levelId, reference: span.reference, width: Math.round(Math.hypot(span.end.x - span.start.x, span.end.y - span.start.y) * 1000) / 1000, printedWidth: span.printedWidth, height: span.height, sillHeight: span.sillHeight });
       });
 
+      // --- LA SÉQUENCE DE FAÇADE CONTRAINT LES OUVERTURES DU PLAN --------------------------------
+      //
+      // Une fenêtre du plan qui recouvre un TRUMEAU projeté de sa façade a fusionné des baies
+      // distinctes : elle est scindée aux trumeaux, chaque morceau gardant hôte, hauteur et fiche.
+      // La scission est une DONNÉE du document (positions relatives des trumeaux), pas un seuil.
+      let facadeSplitCount = 0;
+      if (facadeSequences.length > 0 && rasterDriven) {
+        const rows = facadeSequences.flat();
+        if (rows.length > 0) {
+          sources.forEach((source, index) => {
+            const wallById = new Map(source.plan.walls.map((wall) => [wall.id, wall] as const));
+            const linesByKey = new Map<string, { line: LineOpenings; hostIds: Set<string>; horizontal: boolean }>();
+            for (const window of source.plan.windows) {
+              const host = window.hostWallId ? wallById.get(window.hostWallId) : undefined;
+              if (!host || window.width === undefined) continue;
+              const horizontal = Math.abs(host.end.y - host.start.y) <= Math.abs(host.end.x - host.start.x);
+              const fixed = horizontal ? (host.start.y + host.end.y) / 2 : (host.start.x + host.end.x) / 2;
+              const key = `${horizontal ? "h" : "v"}${fixed.toFixed(1)}`;
+              const along = (point: { x: number; y: number }) => horizontal ? point.x : point.y;
+              const entry = linesByKey.get(key) ?? { line: { lineKey: key, lineLo: Infinity, lineHi: -Infinity, windows: [] }, hostIds: new Set<string>(), horizontal };
+              const lo = Math.min(along(host.start), along(host.end)), hi = Math.max(along(host.start), along(host.end));
+              entry.line.lineLo = Math.min(entry.line.lineLo, lo);
+              entry.line.lineHi = Math.max(entry.line.lineHi, hi);
+              entry.hostIds.add(host.id);
+              entry.line.windows.push({ id: window.id, lo: along(window.position) - window.width / 2, hi: along(window.position) + window.width / 2 });
+              linesByKey.set(key, entry);
+            }
+            const matched = matchFacadeConstraints(rows, [...linesByKey.values()].map((entry) => entry.line));
+            if (matched.length === 0) return;
+            let windows = [...source.plan.windows];
+            for (const constraint of matched) {
+              const entry = linesByKey.get(constraint.lineKey);
+              if (!entry) continue;
+              const bayWidths = constraint.bays.map((bay) => bay[1] - bay[0]).sort((first, second) => first - second);
+              const bayMedian = bayWidths[bayWidths.length >> 1] || 1;
+              const rebuilt: typeof windows = [];
+              for (const window of windows) {
+                const host = window.hostWallId ? wallById.get(window.hostWallId) : undefined;
+                if (!host || !window.hostWallId || !entry.hostIds.has(window.hostWallId) || window.width === undefined) { rebuilt.push(window); continue; }
+                const along = (point: { x: number; y: number }) => entry.horizontal ? point.x : point.y;
+                const pieces = splitAtPiers({ lo: along(window.position) - window.width / 2, hi: along(window.position) + window.width / 2 }, constraint.piers, bayMedian);
+                if (pieces.length === 1) { rebuilt.push(window); continue; }
+                const hostLo = Math.min(along(host.start), along(host.end)), hostSpan = Math.max(along(host.start), along(host.end)) - hostLo;
+                for (const [piece = 0, index2 = 0] of [] as [number, number][]) void piece, void index2;
+                pieces.forEach(([p0, p1], pieceIndex) => {
+                  const centre = (p0 + p1) / 2;
+                  rebuilt.push({
+                    ...window,
+                    id: `${window.id}-bay${pieceIndex}`,
+                    width: Math.round((p1 - p0) * 1000) / 1000,
+                    position: entry.horizontal ? { x: Math.round(centre * 1000) / 1000, y: window.position.y } : { x: window.position.x, y: Math.round(centre * 1000) / 1000 },
+                    positionOnWall: hostSpan > 0 ? Math.min(1, Math.max(0, (centre - hostLo) / hostSpan)) : window.positionOnWall,
+                    joinery: window.joinery ? { ...window.joinery, warnings: [...(window.joinery.warnings ?? []), "Baie scindée selon le rythme de la façade (trumeaux projetés de la planche d'élévation)."] } : window.joinery,
+                  });
+                });
+                facadeSplitCount += pieces.length - 1;
+              }
+              windows = rebuilt;
+            }
+            sources[index] = { ...source, plan: { ...source.plan, windows } };
+          });
+        }
+      }
       const constraints = crossCheckVerticalConstraints({ levels: levelContexts, sections, elevations });
       progress("assembly");
       const assembled = assembleMultiLevelPlan(sources, { constraints });
@@ -689,6 +774,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           // Baies nées du croisement plan scanné × nomenclature (intervalle entre murs colinéaires
           // + fiche de cette largeur) : comptées séparément des ouvertures mesurées seules.
           documentedBays: documentedBays.length,
+          facadeSplits: facadeSplitCount,
         },
         // CE QUE LE PLAN DE MASSE A DONNÉ, ou pourquoi il n'a rien donné.
         site: site
