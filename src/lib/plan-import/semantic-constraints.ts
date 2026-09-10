@@ -146,21 +146,15 @@ export function matchFacadeConstraints(rows: FacadeRow[], lines: LineOpenings[])
   return constraints;
 }
 
-/** Scinde une ouverture aux trumeaux projetés qu'elle recouvre : les morceaux sont les baies
- *  DISTINCTES que la façade dessine. Un morceau plus étroit qu'un tiers de baie projetée n'est pas
- *  une baie — c'est un résidu de découpe, il redevient mur. */
-export function splitAtPiers(window: { lo: number; hi: number }, piers: Array<[number, number]>, bayWidthMedian: number): Array<[number, number]> {
-  const cutting = piers.filter(([p0, p1]) => p0 > window.lo + 0.05 && p1 < window.hi - 0.05 && p1 > p0);
-  if (cutting.length === 0) return [[window.lo, window.hi]];
-  const pieces: Array<[number, number]> = [];
-  let cursor = window.lo;
-  for (const [p0, p1] of cutting.sort((first, second) => first[0] - second[0])) {
-    if (p0 - cursor >= bayWidthMedian / 3) pieces.push([cursor, p0]);
-    cursor = Math.max(cursor, p1);
+/** CLIPSE une ouverture aux intervalles OPENING de la façade : chaque morceau vit DANS une
+ *  baie source, sans jamais traverser ni border un SOLID prouvé. Les intervalles vides
+ *  (l'ouverture du plan recouvre une zone que la façade dessine pleine) sont une contradiction
+ *  plan↔façade : rendue à l'utilisateur, jamais tranchée en silence. */
+export function clipToBays(window: { lo: number; hi: number }, bays: Array<[number, number]>): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  for (const [b0, b1] of [...bays].sort((first, second) => first[0] - second[0])) {
+    const lo = Math.max(window.lo, b0), hi = Math.min(window.hi, b1);
+    if (hi - lo > 0.05) spans.push([lo, hi]);
   }
-  if (window.hi - cursor >= bayWidthMedian / 3) pieces.push([cursor, window.hi]);
-  // Une pièce survivante suffit : l'autre côté est redevenu mur. AUCUNE pièce (le trumeau
-  // recouvre toute l'ouverture lue) : le plan et la façade se contredisent — l'ouverture lue
-  // reste telle quelle, sa résolution appartient à l'utilisateur, pas à un effacement silencieux.
-  return pieces.length >= 1 ? pieces : [[window.lo, window.hi]];
+  return spans;
 }

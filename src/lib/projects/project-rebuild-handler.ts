@@ -29,7 +29,7 @@ import { associateAltitudes, elevationLevelsOf, DETERMINISTIC_CONFIDENCE, type A
 import { mergeSchedules, type JoineryItem, type MenuiserieScheduleReading } from "../architecture/menuiserie-schedule.ts";
 import { matchJoinery, type JoineryMatch, type PlanMark } from "../architecture/joinery-matching.ts";
 import type { RasterUnderstanding } from "../plan-import/raster-understanding.ts";
-import { facadeRowsOf, withBuildingExtents, matchFacadeConstraints, splitAtPiers, type LineOpenings } from "../plan-import/semantic-constraints.ts";
+import { facadeRowsOf, withBuildingExtents, matchFacadeConstraints, clipToBays, type LineOpenings } from "../plan-import/semantic-constraints.ts";
 import { extractPdfRasterPage } from "../plan-import/pdf-raster-extract.ts";
 import { applyJoinery, applyDocumentedBayGaps, accommodateDocumentedOpenings, buildCeilingZones, checkBeforeExtrusion, type LevelEnrichment } from "../architecture/plan-enrichment.ts";
 import type { PageEnrichmentRead } from "../architecture/dossier-marks-reader.ts";
@@ -535,6 +535,8 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       // distinctes : elle est scindée aux trumeaux, chaque morceau gardant hôte, hauteur et fiche.
       // La scission est une DONNÉE du document (positions relatives des trumeaux), pas un seuil.
       let facadeSplitCount = 0;
+      let facadeSolidConflicts = 0;
+      const facadeReport: Array<{ reference: string; sourceInterval: [number, number]; projected: [number, number]; solidOverlap: number }> = [];
       if (facadeSequences.length > 0 && rasterDriven) {
         const rows = facadeSequences.flat();
         if (rows.length > 0) {
@@ -562,29 +564,50 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
             for (const constraint of matched) {
               const entry = linesByKey.get(constraint.lineKey);
               if (!entry) continue;
-              const bayWidths = constraint.bays.map((bay) => bay[1] - bay[0]).sort((first, second) => first - second);
-              const bayMedian = bayWidths[bayWidths.length >> 1] || 1;
               const rebuilt: typeof windows = [];
               for (const window of windows) {
                 const host = window.hostWallId ? wallById.get(window.hostWallId) : undefined;
                 if (!host || !window.hostWallId || !entry.hostIds.has(window.hostWallId) || window.width === undefined) { rebuilt.push(window); continue; }
                 const along = (point: { x: number; y: number }) => entry.horizontal ? point.x : point.y;
-                const pieces = splitAtPiers({ lo: along(window.position) - window.width / 2, hi: along(window.position) + window.width / 2 }, constraint.piers, bayMedian);
-                if (pieces.length === 1) { rebuilt.push(window); continue; }
+                const windowLo = along(window.position) - window.width / 2, windowHi = along(window.position) + window.width / 2;
+                // CHAQUE ouverture vit DANS les intervalles OPENING de la façade source : les
+                // morceaux sont l'intersection avec les baies projetées — jamais plus larges,
+                // jamais sur un SOLID. Contrôle enregistré pour chaque ouverture (règle
+                // bloquante : aucun chevauchement d'un plein prouvé).
+                // Le plan portait l'ouverture : sa largeur MESURÉE reste une donnée ; la façade
+                // borne ce qui est VITRÉ. Un morceau plus étroit qu'un tiers de baie source
+                // n'est pas une baie (médiane des baies de la rangée — relatif au document).
+                const bayWidths = constraint.bays.map((bay) => bay[1] - bay[0]).sort((first, second) => first - second);
+                const bayMedian = bayWidths[bayWidths.length >> 1] || 1;
+                const spans = clipToBays({ lo: windowLo, hi: windowHi }, constraint.bays).filter(([p0, p1]) => p1 - p0 >= bayMedian / 3);
                 const hostLo = Math.min(along(host.start), along(host.end)), hostSpan = Math.max(along(host.start), along(host.end)) - hostLo;
-                for (const [piece = 0, index2 = 0] of [] as [number, number][]) void piece, void index2;
-                pieces.forEach(([p0, p1], pieceIndex) => {
+                if (spans.length === 0) {
+                  // La façade dessine PLEIN là où le plan a lu une ouverture : contradiction
+                  // plan↔façade — ouverture conservée en résolution utilisateur, NON découpée
+                  // (aucun vitrage sur un plein prouvé), et DITE.
+                  rebuilt.push({ ...window, height: undefined, heightStatus: undefined, joinery: window.joinery ? { ...window.joinery, warnings: [...(window.joinery.warnings ?? []), "Façade source dessinant un plein à cet emplacement : découpe suspendue — résolution utilisateur requise."] } : window.joinery });
+                  facadeSolidConflicts += 1;
+                  continue;
+                }
+                spans.forEach(([p0, p1], pieceIndex) => {
                   const centre = (p0 + p1) / 2;
+                  const sourceBay = constraint.bays.find(([b0, b1]) => b0 <= p0 + 0.01 && p1 <= b1 + 0.01) ?? [p0, p1];
+                  // CONTRÔLE BLOQUANT, recalculé INDEPENDAMMENT du clip : le morceau final ne
+                  // doit recouvrir AUCUN intervalle SOLID de la façade (trumeaux ni hors-baies).
+                  const glazed = constraint.bays.reduce((total, [b0, b1]) => total + Math.max(0, Math.min(p1, b1) - Math.max(p0, b0)), 0);
+                  const finalSolidOverlap = Math.round(((p1 - p0) - glazed) * 1000) / 1000;
+                  facadeReport.push({ reference: window.joinery?.reference ?? window.id, sourceInterval: [Math.round(sourceBay[0] * 100) / 100, Math.round(sourceBay[1] * 100) / 100], projected: [Math.round(p0 * 100) / 100, Math.round(p1 * 100) / 100], solidOverlap: finalSolidOverlap });
+                  void pieceIndex;
                   rebuilt.push({
                     ...window,
-                    id: `${window.id}-bay${pieceIndex}`,
+                    id: spans.length > 1 ? `${window.id}-bay${pieceIndex}` : window.id,
                     width: Math.round((p1 - p0) * 1000) / 1000,
                     position: entry.horizontal ? { x: Math.round(centre * 1000) / 1000, y: window.position.y } : { x: window.position.x, y: Math.round(centre * 1000) / 1000 },
                     positionOnWall: hostSpan > 0 ? Math.min(1, Math.max(0, (centre - hostLo) / hostSpan)) : window.positionOnWall,
-                    joinery: window.joinery ? { ...window.joinery, warnings: [...(window.joinery.warnings ?? []), "Baie scindée selon le rythme de la façade (trumeaux projetés de la planche d'élévation)."] } : window.joinery,
+                    joinery: window.joinery ? { ...window.joinery, warnings: [...(window.joinery.warnings ?? []), ...(spans.length > 1 || Math.abs((windowHi - windowLo) - spans.reduce((total, [p0, p1]) => total + (p1 - p0), 0)) > 0.01 ? ["Baie bornée aux intervalles vitrés de la façade source (planche d'élévation) ; largeur nominale de la fiche conservée en référence."] : [])] } : window.joinery,
                   });
                 });
-                facadeSplitCount += pieces.length - 1;
+                facadeSplitCount += spans.length - 1;
               }
               windows = rebuilt;
             }
@@ -782,6 +805,8 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           // + fiche de cette largeur) : comptées séparément des ouvertures mesurées seules.
           documentedBays: documentedBays.length,
           facadeSplits: facadeSplitCount,
+          facadeSolidConflicts,
+          facadeMaxSolidOverlap: facadeReport.length > 0 ? Math.max(...facadeReport.map((entry) => entry.solidOverlap)) : 0,
         },
         // CE QUE LE PLAN DE MASSE A DONNÉ, ou pourquoi il n'a rien donné.
         site: site

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { facadeRowsOf, matchFacadeConstraints, splitAtPiers, type FacadeRow, type LineOpenings } from "../src/lib/plan-import/semantic-constraints.ts";
+import { facadeRowsOf, matchFacadeConstraints, clipToBays, type FacadeRow, type LineOpenings } from "../src/lib/plan-import/semantic-constraints.ts";
 
 // Mission « SÉMANTIQUE CORRECTE MAIS CANONICAL ARCHITECTURE FAUSSE » : la séquence d'une planche
 // de façade est une CONTRAINTE, pas une annotation. Ces tests fixent les deux invariants :
@@ -31,11 +31,13 @@ test("une rangée sans trumeau ne contraint rien", () => {
   assert.equal(matchFacadeConstraints(rows, [line]).length, 0, "une baie unique recouvre trivialement tout — aucune alternation à imposer");
 });
 
-test("splitAtPiers défait la fusion aux trumeaux, en repère de ligne", () => {
-  const pieces = splitAtPiers({ lo: 1, hi: 9 }, [[3, 4]], 2);
-  assert.deepEqual(pieces, [[1, 3], [4, 9]], "la baie continue est scindée au trumeau");
-  // Un trumeau qui mord le bord ne découpe pas : ce n'est pas une fusion interne.
-  assert.deepEqual(splitAtPiers({ lo: 1, hi: 9 }, [[0.5, 2]], 2), [[1, 9]]);
-  // Un résidu plus étroit qu'un tiers de baie redevient mur.
-  assert.deepEqual(splitAtPiers({ lo: 1, hi: 9 }, [[2.9, 4]], 6), [[4, 9]]);
+test("clipToBays borne chaque ouverture aux intervalles vitrés de la façade", () => {
+  // La baie continue du plan recouvre deux baies source : deux morceaux DISTINCTS, chacun DANS
+  // sa baie — jamais sur le trumeau [3,4], jamais plus large que la zone vitrée prouvée.
+  const spans = clipToBays({ lo: 1, hi: 9 }, [[2, 3], [4, 8]]);
+  assert.deepEqual(spans, [[2, 3], [4, 8]]);
+  // Le débord sur les pleins de bord est retiré : l'ouverture vit dans sa baie, point.
+  assert.deepEqual(clipToBays({ lo: 1, hi: 9 }, [[2, 7]]), [[2, 7]]);
+  // Le plan lit une ouverture où la façade dessine plein : contradiction rendue à l'utilisateur.
+  assert.deepEqual(clipToBays({ lo: 1, hi: 9 }, [[20, 25]]), []);
 });
