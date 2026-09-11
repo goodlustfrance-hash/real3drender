@@ -677,26 +677,42 @@ export function buildVectorGeometry(
   levelId: string,
   options: { marks?: PlanMarkPoint[]; dimensions?: PrintedDimension[]; gap?: number } = {},
 ): VectorPlanGeometry | null {
-  // RATTRAPAGE DE PLUME. masonryStrokeWidth retient la classe noire la plus épaisse, ce qui est
-  // juste sur la quasi-totalité des planches. Sur un dossier réel mesuré ici (plan RDC au 1/75,
-  // 22 760 traits), cette classe était une plume de cadre : elle donnait 5 murs bruts et AUCUN mur
-  // structurel, et toute la planche était refusée — non pas faute d'encre, mais parce qu'on avait
-  // choisi la mauvaise plume. La classe juste en dessous en donnait 23.
+  // QUELLE PLUME DESSINE LA MAÇONNERIE ?
   //
-  // On ne RECLASSE pas pour autant : sur Villa Mimoun, la plus épaisse donne 19 murs structurels et
-  // les autres 0 à 3 — la règle historique y est manifestement la bonne, et la remplacer par « celle
-  // qui produit le plus de faces » cassait sa lecture. On se contente donc d'un RECOURS, déclenché
-  // par un échec complet : zéro mur structurel. Une planche qui lit correctement n'est jamais
-  // recalculée, et une planche qui ne lisait rien a sa chance.
+  // La règle historique retenait la classe noire la plus ÉPAISSE. Elle est juste sur beaucoup de
+  // planches, et fausse dès que l'épaisseur ne trie plus : mesuré sur un plan RDC réel au 1/75
+  // (22 760 traits, quatre classes noires), la plus épaisse était un cadre — 5 murs bruts, AUCUN
+  // mur structurel ; la deuxième dessinait un détail dans un coin — 13 murs sur 3,6 × 7,9 m ; et
+  // c'est la TROISIÈME, la plus fine des trois, qui portait la maison : 23 murs structurels sur
+  // 18,9 × 9,6 m, soit exactement les cotes hors-tout imprimées sur la planche.
+  //
+  // Ce qui départage n'est ni l'épaisseur du trait, ni le NOMBRE de murs — compter les murs fait
+  // gagner une plume de mobilier dès qu'elle dessine trois meubles fermés plutôt qu'une pièce, et
+  // c'est exactement ce qui cassait la lecture de Villa Mimoun. Ce qui départage, c'est l'ÉTENDUE :
+  // la maçonnerie est l'enveloppe du bâtiment, elle couvre la planche. Un cadre n'apparie aucun
+  // mur, un détail et un meuble restent locaux — 28 m² et 4 m² d'emprise contre 181 m².
+  //
+  // À égalité, la plus épaisse l'emporte : la règle historique décide donc partout où elle décidait
+  // déjà. Chaque classe est effectivement construite — il n'existe aucun moyen de connaître
+  // l'emprise d'une plume sans extraire ses murs — et elles sont peu nombreuses (deux à cinq sur
+  // les planches mesurées).
   const classes = blackStrokeClasses(segments);
   if (classes.length === 0) return null;
-  let result = buildWithStroke(segments, metresPerPoint, levelId, options, classes[0]);
-  if (result && structuralWalls(result.walls).kept.length === 0) {
-    for (const fallback of classes.slice(1)) {
-      const candidate = buildWithStroke(segments, metresPerPoint, levelId, options, fallback);
-      if (candidate && structuralWalls(candidate.walls).kept.length > 0) { result = candidate; break; }
-    }
+  let result: VectorPlanGeometry | null = null;
+  let best = 0;
+  for (const width of classes) {
+    const candidate = buildWithStroke(segments, metresPerPoint, levelId, options, width);
+    if (!candidate) continue;
+    const kept = structuralWalls(candidate.walls).kept;
+    const xs = kept.flatMap((wall) => [wall.start.x, wall.end.x]);
+    const ys = kept.flatMap((wall) => [wall.start.y, wall.end.y]);
+    const covered = kept.length === 0 ? 0 : (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+    // `>` et non `>=` : les classes arrivent de la plus épaisse à la plus fine, donc la première à
+    // atteindre une étendue la garde — c'est la règle d'égalité annoncée ci-dessus.
+    if (result === null || covered > best) { best = covered; result = candidate; }
   }
+  // Aucune plume ne dessine de mur structurel : on rend quand même ce qu'a donné la plus épaisse,
+  // pour que l'appelant dispose de la mesure au lieu d'un simple `null` — c'est lui qui refuse.
   return result;
 }
 
