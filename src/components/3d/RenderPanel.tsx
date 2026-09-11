@@ -208,12 +208,13 @@ export function RenderPanel({ onCancel, basePrompt, architectureValidation, evid
          qu'aucun crédit n'est consommé — la source choisie ici est la même que celle envoyée au
          serveur, qui la revérifie de son côté. */}
       {/* CTA dominant (point 13) : c'est l'action du panneau, elle ne ressemble plus aux autres. */}
-      <button type="button" className="button button-primary render-generate" data-testid="render-generate" onClick={() => onGenerate(finalPrompt)} disabled={status === "loading" || !!aiUnavailable}>
+      <button type="button" className="button button-primary render-generate" data-testid="render-generate" title={status === "loading" ? "Génération en cours." : aiUnavailable ?? "Lancer la génération"} onClick={() => onGenerate(finalPrompt)} disabled={status === "loading" || !!aiUnavailable}>
         {status === "loading" ? "Génération en cours…" : status === "failed" ? "Réessayer" : "Générer le rendu"}
       </button>
       {/* ANNULER (point 1) : interrompt RÉELLEMENT la requête en cours via AbortController — ce
          n'est pas un bouton qui se contente de masquer le spinner. Un appel déjà parti chez le
          fournisseur peut néanmoins aboutir de son côté : l'écran le dit plutôt que de le taire. */}
+      {aiUnavailable && status !== "loading" && <p className="edit-hint" role="status" data-testid="render-blocked">{aiUnavailable}</p>}
       {status === "loading" && onCancel && <button type="button" className="button button-secondary" data-testid="render-cancel" onClick={onCancel}>Annuler la génération</button>}
       {status === "loading" && <OperationProgress label="Création de votre rendu" steps={PIPELINE_STEPS.imageRender} note="Laissez cette page ouverte : le rendu s'affiche ici dès qu'il est prêt. Délai maximum : 120 secondes." compact />}
       {architectureValidation?.mode === "shadow" && <p data-architecture-validation-mode="shadow">Validation architecturale : shadow — observation uniquement, sans effet sur votre rendu.</p>}

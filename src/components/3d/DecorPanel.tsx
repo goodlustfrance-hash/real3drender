@@ -111,9 +111,10 @@ export function DecorPanel({ onCancel, section, onSectionChange, mode, onClose, 
 
       {disabledReason
         ? <p className="entity-panel-empty">{disabledReason}</p>
-        : <button type="button" className="button button-primary render-generate" data-testid="decor-generate" disabled={status === "loading" || !!aiUnavailable} onClick={() => onRun({ ...intent, kind: "render", section: "all", ...(stagingId ? { stagingId } : {}) })}>
+        : <button type="button" className="button button-primary render-generate" data-testid="decor-generate" title={status === "loading" ? "Génération en cours." : aiUnavailable ?? "Lancer la génération"} disabled={status === "loading" || !!aiUnavailable} onClick={() => onRun({ ...intent, kind: "render", section: "all", ...(stagingId ? { stagingId } : {}) })}>
           {status === "loading" ? "Génération en cours…" : status === "failed" ? "Réessayer" : "Générer"}
         </button>}
+      {aiUnavailable && status !== "loading" && <p className="edit-hint" role="status" data-testid="decor-blocked">{aiUnavailable}</p>}
       {status === "loading" && onCancel && <button type="button" className="button button-secondary" data-testid="decor-cancel" onClick={onCancel}>Annuler la génération</button>}
       {status === "loading" && <OperationProgress label="Création de votre visuel" steps={PIPELINE_STEPS.imageRender} note="Laissez cette page ouverte : le résultat s'affiche ici dès qu'il est prêt. Délai maximum : 120 secondes." compact />}
       {status === "failed" && error && <p className="edit-rejected" role="status">{error}</p>}
