@@ -190,10 +190,10 @@ test("compte : le solde renvoyé est TOUJOURS celui de la session, jamais d'un i
     requireUser: async () => ({ userId: "user-1", email: "user@exemple.fr" }),
     snapshot: async (userId) => { asked.push(userId); return { balance: 80, held: 0, entries: [], capabilities: [], period: "2026-09" }; },
   });
-  const payload = await (await handler()).json();
+  const payload = await (await handler(new Request("https://local/test"))).json();
   assert.equal(payload.balance, 80);
   assert.deepEqual(asked, ["user-1"]);
 
   const anonymous = createAccountCreditsHandler({ requireUser: async () => { throw new AuthError(); }, snapshot: async () => { throw new Error("jamais appelé"); } });
-  assert.equal((await anonymous()).status, 401);
+  assert.equal((await anonymous(new Request("https://local/test"))).status, 401);
 });

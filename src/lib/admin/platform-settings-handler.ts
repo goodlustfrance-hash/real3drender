@@ -150,7 +150,7 @@ export function buildQuotaViews(settings: PlatformSettings): QuotaConfigView[] {
  *  modèles réellement disponibles chez ce fournisseur — l'écran les redemande à chaque changement
  *  de fournisseur plutôt que d'afficher ceux d'un autre. */
 export function createPlatformSettingsListHandler(deps: PlatformSettingsDependencies & { envConfigured: (capability: ProviderCapability) => boolean; creditModel?: (capability: QuotaCapability) => string | null }) {
-  return async function GET(request?: Request) {
+  return async function GET(request: Request) {
     try {
       const admin = await deps.requireAdmin();
       const settings = deps.getSettings();

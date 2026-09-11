@@ -55,8 +55,11 @@ async function listModels(provider: string, capability: ProviderCapability = "im
 export const platformSettingsDeps = { requireAdmin, getSettings: getPlatformSettings, saveSettings: savePlatformSettings, getStatuses: getProviderConfigStatuses, listModels, effectiveModel };
 export const platformSettingsListHandler = createPlatformSettingsListHandler({ ...platformSettingsDeps, envConfigured, creditModel: effectiveModelForCredit });
 
-/** État initial de /admin/systeme, obtenu via le handler lui-même. */
+/** État initial de /admin/systeme, obtenu via le handler lui-même. Il n'y a pas de requête HTTP ici
+ *  — la page rend côté serveur — mais le handler en attend une : le contrôle de types que Next
+ *  génère pour chaque route refuse un paramètre facultatif. On lui passe donc l'URL de la route
+ *  qu'il sert, ce qui est exactement ce qu'il lirait d'une vraie requête. */
 export async function loadPlatformSettingsPayload(): Promise<unknown> {
-  const response = await platformSettingsListHandler();
+  const response = await platformSettingsListHandler(new Request("https://real3drender.com/api/admin/platform-settings"));
   return response.json();
 }

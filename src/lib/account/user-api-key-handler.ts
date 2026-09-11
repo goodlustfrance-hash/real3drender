@@ -60,7 +60,7 @@ export const CAPABILITY_LABELS: Record<ProviderCapability, string> = {
 /** GET /api/account/api-keys : l'état des clés DE L'UTILISATEUR COURANT, plus le catalogue réel des
  *  fournisseurs et des modèles image compatibles (voir provider-catalog.ts). */
 export function createUserApiKeyListHandler(deps: Pick<UserApiKeyDependencies, "requireUser" | "getPersonalStatuses" | "listModels" | "providerAvailability">) {
-  return async function GET(request?: Request) {
+  return async function GET(request: Request) {
     try {
       const user = await deps.requireUser();
       const statuses = deps.getPersonalStatuses(user.userId).filter((entry) => USER_CONFIGURABLE_CAPABILITIES.includes(entry.capability));

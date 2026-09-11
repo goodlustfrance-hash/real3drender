@@ -69,7 +69,7 @@ for (const role of ["particulier", "professionnel", "super_admin"] as const) {
 
 test("un visiteur anonyme ne peut ni lire ni écrire de clé", async () => {
   await freshStore();
-  const list = await createUserApiKeyListHandler({ requireUser: anonymous, getPersonalStatuses: getPersonalProviderStatuses })();
+  const list = await createUserApiKeyListHandler({ requireUser: anonymous, getPersonalStatuses: getPersonalProviderStatuses })(new Request("https://local/test"));
   assert.equal(list.status, 401);
   const set = await createUserApiKeySetHandler({ requireUser: anonymous, setPersonal: setPersonalProviderConfig })(putRequest({ provider: "openrouter", apiKey: "sk-x" }), context("image-render"));
   assert.equal(set.status, 401);
@@ -88,7 +88,7 @@ test("la clé est chiffrée sur disque : le fichier ne contient jamais le secret
 test("la lecture ne renvoie JAMAIS la clé en clair, seulement un masque", async () => {
   await freshStore();
   setPersonalProviderConfig("u-1", "image-render", "openrouter", "sk-or-abcdefgh1234");
-  const response = await createUserApiKeyListHandler(deps("u-1"))();
+  const response = await createUserApiKeyListHandler(deps("u-1"))(new Request("https://local/test"));
   const payload = await response.json() as { keys: Array<{ capability: string; personal: { maskedKey?: string; configured: boolean } }> };
   const entry = payload.keys.find((item) => item.capability === "image-render");
   assert.equal(entry?.personal.configured, true);
@@ -101,7 +101,7 @@ test("la lecture ne renvoie JAMAIS la clé en clair, seulement un masque", async
 test("ownership : la route n'expose que les clés du compte connecté, jamais celles d'un autre", async () => {
   await freshStore();
   setPersonalProviderConfig("alice", "image-render", "openrouter", "sk-or-alice-9999");
-  const response = await createUserApiKeyListHandler(deps("bob"))();
+  const response = await createUserApiKeyListHandler(deps("bob"))(new Request("https://local/test"));
   const payload = await response.json() as { keys: Array<{ capability: string; personal: { configured: boolean } }> };
   assert.equal(payload.keys.find((item) => item.capability === "image-render")?.personal.configured, false);
   assert.equal(JSON.stringify(payload).includes("9999"), false);
@@ -118,7 +118,7 @@ test("aucun administrateur ne peut lire la clé d'un utilisateur, même en clair
   assert.equal(adminView.find((entry) => entry.capability === "image-render")?.personal.configured, false);
   // Et la route utilisateur elle-même n'accepte aucun identifiant d'utilisateur en paramètre :
   // un admin qui l'appelle ne voit que SES propres clés.
-  const response = await createUserApiKeyListHandler(deps("super-admin-1"))();
+  const response = await createUserApiKeyListHandler(deps("super-admin-1"))(new Request("https://local/test"));
   assert.equal(JSON.stringify(await response.json()).includes("4242"), false);
 });
 
@@ -135,7 +135,7 @@ test("un utilisateur ne peut pas écraser la clé PLATEFORME depuis sa page de p
 test("la clé plateforme n'est jamais décrite à un utilisateur, pas même par son masque", async () => {
   await freshStore();
   setPlatformProviderConfig("image-render", "openrouter", "sk-or-plateforme-7777", "super-admin-1");
-  const response = await createUserApiKeyListHandler(deps("u-1"))();
+  const response = await createUserApiKeyListHandler(deps("u-1"))(new Request("https://local/test"));
   const body = await response.text();
   assert.equal(body.includes("7777"), false);
   assert.equal(body.includes("••••7777"), false);

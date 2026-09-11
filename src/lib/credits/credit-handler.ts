@@ -16,7 +16,7 @@ export interface AccountCreditsDependencies {
  *  réellement utilisé, la présence d'une clé personnelle et le quota anti-abus. C'est la seule
  *  source des montants affichés avant un clic — l'interface n'en calcule aucun. */
 export function createAccountCreditsHandler(deps: AccountCreditsDependencies) {
-  return async function GET(request?: Request): Promise<Response> {
+  return async function GET(request: Request): Promise<Response> {
     try {
       const user = await deps.requireUser();
       const params = request ? new URL(request.url).searchParams : null;
