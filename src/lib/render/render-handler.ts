@@ -77,7 +77,7 @@ export interface RenderRouteDependencies {
 
 export type RenderProviderResolution = { provider: ImageRenderProvider; source: "personal" | "platform" } | { error: "PERSONAL_KEY_MISSING" | "NOT_CONFIGURED" };
 
-interface RenderRequestBody { geometryGuides?: unknown; referenceImage?: unknown; snapshot?: unknown; quality?: unknown; width?: unknown; height?: unknown; finalPrompt?: unknown; instruction?: unknown; stagingId?: unknown; source?: unknown; provider?: unknown; model?: unknown; baseRenderId?: unknown; requestId?: unknown; }
+interface RenderRequestBody { timeoutMs?: unknown; geometryGuides?: unknown; referenceImage?: unknown; snapshot?: unknown; quality?: unknown; width?: unknown; height?: unknown; finalPrompt?: unknown; instruction?: unknown; stagingId?: unknown; source?: unknown; provider?: unknown; model?: unknown; baseRenderId?: unknown; requestId?: unknown; }
 
 /** Clé d'IDEMPOTENCE du clic (ticket « CRÉDITS ») : stable si la requête est rejouée, ce qui rend
  *  un retry technique incapable de débiter deux fois. Absente (client antérieur, appel direct) :
@@ -96,6 +96,7 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
   return async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
     let evidenceIdentity: { renderJobId: string; sourceHash: string } | undefined;
     try {
+      const requestAt = Date.now();
       const user = await deps.requireUser();
       const { id } = await context.params;
       // Un projet inexistant ou appartenant à un autre utilisateur reçoit exactement la même
@@ -146,7 +147,7 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
           // A previous generated image must never replace the current Studio geometry source.
           basedOn = body.baseRenderId;
         }
-        let input = { ...(typeof body.finalPrompt === "string" ? {finalPrompt:body.finalPrompt} : {}), geometryGuides: body.geometryGuides as import("./geometry-lock.ts").GeometryGuides, referenceImage, snapshot: body.snapshot as RenderSnapshot, quality, width: body.width as number, height: body.height as number, ...(instruction ? { instruction } : {}), ...(staging ? { stagingId: staging.id } : {}) };
+        let input = { ...(typeof body.timeoutMs === "number" && Number.isFinite(body.timeoutMs) && body.timeoutMs > 0 ? { timeoutMs: Math.min(body.timeoutMs, 110_000) } : {}), ...(typeof body.finalPrompt === "string" ? {finalPrompt:body.finalPrompt} : {}), geometryGuides: body.geometryGuides as import("./geometry-lock.ts").GeometryGuides, referenceImage, snapshot: body.snapshot as RenderSnapshot, quality, width: body.width as number, height: body.height as number, ...(instruction ? { instruction } : {}), ...(staging ? { stagingId: staging.id } : {}) };
 
         if (input.snapshot?.projectId !== id) return Response.json({ error: "Projet de capture invalide.", code: "RENDER_INVALID_INPUT" }, { status: 400 });
 
@@ -205,6 +206,7 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
         if (hold?.status === "insufficient") return insufficientCreditsResponse(hold.required, hold.balance);
         if (hold?.status === "busy") return creditsBusyResponse();
 
+        if (input.timeoutMs !== undefined) input.timeoutMs = Math.max(1, input.timeoutMs - (Date.now() - requestAt));
         const startedAt = Date.now();
         try {
           const result = await new ImageRenderService(() => provider).render(input, jobScope && deps.evidence ? {
@@ -219,15 +221,18 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
           // coût EXACT si le fournisseur le renvoie (voir image-render-provider.ts,
           // response.usage.cost) — jamais l'image de référence, le base64 généré, le prompt
           // complet ou une clé API (voir AiCallLogEntry, liste blanche stricte).
-          deps.log({ capability: AI_CAPABILITY, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: true, resolution: `${input.width}x${input.height}`, keySource: resolution.source, ...(selection.taskType ? { taskType: selection.taskType } : {}), ...(result.architectureValidation ? { architectureValidation: { mode: "shadow" as const, potentialVerdict: result.architectureValidation.potentialVerdict, status: result.architectureValidation.status, archiveErrors: result.architectureValidation.archiveErrors } } : {}), ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) });
+
           // Un rendu réussi est retourné à l'utilisateur même si sa PERSISTANCE échoue (disque
           // indisponible) : même principe que trySavePlan dans plan-analyze-handler.ts — un échec
           // d'écriture ne doit jamais transformer un rendu réussi en échec affiché au particulier.
+          const storageAt = Date.now();
           const metadata = await deps.renders.save({ userId: user.userId, projectId: id, image: result.image, quality, providerName: result.providerName, model: result.model, ...(basedOn ? { basedOn } : {}), ...evidenceIdentity, ...(result.architectureValidation ? { architectureValidation: { mode: result.architectureValidation.mode, potentialVerdict: result.architectureValidation.potentialVerdict, calibrated: result.architectureValidation.calibrated, status: result.architectureValidation.status, archiveErrors: result.architectureValidation.archiveErrors } } : {}) }).catch(() => null);
+          const timings = { ...result.timings, preparation: startedAt - requestAt, storage: Date.now() - storageAt, total: Date.now() - requestAt };
+          deps.log({ capability: AI_CAPABILITY, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: true, timings, resolution: `${input.width}x${input.height}`, keySource: resolution.source, ...(selection.taskType ? { taskType: selection.taskType } : {}), ...(result.architectureValidation ? { architectureValidation: { mode: "shadow" as const, potentialVerdict: result.architectureValidation.potentialVerdict, status: result.architectureValidation.status, archiveErrors: result.architectureValidation.archiveErrors } } : {}), ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) });
           // `source`/`model` renvoyés au client : le Render Studio affiche noir sur blanc quelle
           // clé a produit l'image (point 2, « vérifier que la clé utilisateur est utilisée ») —
           // jamais la clé, seulement son origine.
-          return Response.json({ render: { id: metadata?.id ?? null, image: result.image, quality, createdAt: metadata?.createdAt ?? new Date().toISOString(), saved: metadata !== null, source: resolution.source, model: result.model ?? null, basedOn: basedOn ?? null, ...evidenceIdentity, architectureValidation: result.architectureValidation } }, { headers: rateLimitHeaders(decision) });
+          return Response.json({ timings, ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}), render: { providerName: result.providerName, id: metadata?.id ?? null, image: result.image, quality, createdAt: metadata?.createdAt ?? new Date().toISOString(), saved: metadata !== null, source: resolution.source, model: result.model ?? null, basedOn: basedOn ?? null, ...evidenceIdentity, architectureValidation: result.architectureValidation } }, { headers: rateLimitHeaders(decision) });
         } catch (error) {
           const errorCode = error instanceof RenderError ? error.code : "UNKNOWN_ERROR";
           deps.log({ capability: AI_CAPABILITY, provider: provider?.providerName, model: provider?.model, durationMs: Date.now() - startedAt, success: false, errorCode, resolution: `${input.width}x${input.height}`, keySource: resolution.source, ...(selection.taskType ? { taskType: selection.taskType } : {}) });

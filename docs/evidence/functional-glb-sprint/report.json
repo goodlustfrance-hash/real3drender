@@ -1,0 +1,150 @@
+{
+  "status": "PARTIEL",
+  "baseCommit": "1edea46",
+  "localOnly": true,
+  "paidCalls": 3,
+  "totalCostUsd": 0.1793804,
+  "budgetUsd": 0.25,
+  "noRetries": true,
+  "tests": {
+    "A": {
+      "model": "google/gemini-2.5-flash-image",
+      "startedAt": "2026-09-11T01:56:41.354Z",
+      "reservedUsd": 0.056080000000000005,
+      "durationMs": 8818,
+      "status": 200,
+      "costUsd": 0.0402834,
+      "actualModel": "google/gemini-2.5-flash-image",
+      "generationId": "gen-1789091802-8lP4ScVJYIJuWEtyNfba",
+      "browserHttpMs": 14996.699999809265,
+      "serverTimingsMs": {
+        "prompt": 0,
+        "provider": 8829,
+        "validation": 22,
+        "preparation": 272,
+        "storage": 11,
+        "total": 9135
+      },
+      "stagingId": "garden-mediterranean",
+      "taskType": "render-staging",
+      "requestProvider": "openrouter",
+      "requestModel": "google/gemini-2.5-flash-image",
+      "visualVerdict": "Mediterranean gravel, olive trees, cypresses and lavender appear. Main building recognizable. Shadow geometry verdict REJECTED; strict architectural invariance is not established."
+    },
+    "B": {
+      "model": "google/gemini-3.1-flash-image",
+      "startedAt": "2026-09-11T01:59:22.854Z",
+      "reservedUsd": 0.08199999999999999,
+      "durationMs": 13545,
+      "status": 200,
+      "costUsd": 0.069754,
+      "actualModel": "google/gemini-3.1-flash-image",
+      "generationId": "gen-1789091963-G1apm11BhUtpLsqv6trS",
+      "browserHttpMs": 17814,
+      "serverTimingsMs": {
+        "prompt": 0,
+        "provider": 13571,
+        "validation": 351,
+        "preparation": 363,
+        "storage": 7,
+        "total": 14294
+      },
+      "stagingId": "garden-mediterranean",
+      "taskType": "render-staging",
+      "requestProvider": "openrouter",
+      "requestModel": "google/gemini-3.1-flash-image",
+      "visualVerdict": "Requested different model confirmed in provider response. Mediterranean context visible. Shadow geometry verdict ACCEPTED, not a guarantee of pixel-exact architecture.",
+      "sameSourceRgbAsA": true
+    },
+    "C": {
+      "model": "google/gemini-3.1-flash-image",
+      "startedAt": "2026-09-11T02:05:35.605Z",
+      "reservedUsd": 0.08199999999999999,
+      "durationMs": 17104,
+      "status": 200,
+      "costUsd": 0.069343,
+      "actualModel": "google/gemini-3.1-flash-image",
+      "generationId": "gen-1789092336-VWFukfoXDhfxwCDKpICN",
+      "browserHttpMs": 21798.700000286102,
+      "serverTimingsMs": {
+        "preparation": 3075,
+        "prompt": 0,
+        "provider": 17271,
+        "references": 4,
+        "glb": 0,
+        "storage": 146,
+        "total": 20536
+      },
+      "stagingId": null,
+      "taskType": "photo-replace",
+      "requestProvider": "openrouter",
+      "requestModel": "google/gemini-3.1-flash-image",
+      "zone": {
+        "x": 0.00800000524228336,
+        "y": 0.3230000303310806,
+        "width": 0.7489999408370878,
+        "height": 0.333000019097347
+      },
+      "zoneAction": "change",
+      "products": [
+        {
+          "origin": "user",
+          "id": "33eabdd4-5957-44e8-9b78-5416d7fb9042"
+        }
+      ],
+      "glbAvailable": false,
+      "identityVerdict": "NOT_VALIDATED: the generated sofa does not clearly reproduce the two-sided sculptural geometry of the catalog Mira",
+      "maskEvidence": "Recomputed deterministically with buildZoneMask from the actual request photo and zone; not an independent mask captured on the provider network."
+    }
+  },
+  "reloadC": {
+    "domSameImage": true,
+    "persistedSameImage": true,
+    "sameOriginal": true
+  },
+  "glb": {
+    "source": "public/models/sofa-leather-02/model.gltf",
+    "operation": "Embedding existing buffers and textures into a GLB container; no geometry, materials or dimensions changed",
+    "meshes": 2,
+    "materials": 1,
+    "sha256": "db2bdf259b54a229cd8da123f6003bd46a2dbd36d846e39f80d53b2835d8bad6",
+    "bytes": 425580,
+    "dimensionsMeters": {
+      "width": 1.81,
+      "depth": 0.82,
+      "height": 0.71
+    },
+    "finalBrowserPreviewVerified": true
+  },
+  "limitations": [
+    "Mira has no GLB; exact identity failed visual acceptance. No further paid calls authorized.",
+    "GLB RGB and silhouette were rendered in Chromium and provider transmission tested with a fake transport, not a fourth paid generation.",
+    "Camera is manually adjustable; no automatic camera calibration or metric scale recovery from a single photo.",
+    "A GLB image reference and prompt constrain generation but do not enforce immutable product pixels or guarantee occlusions.",
+    "Client display timing and extra validation timing were added after A/B; complete per-stage wall time was not measured for all three real calls."
+  ],
+  "technicalValidation": {
+    "typescript": "passed",
+    "targetedTests": 223,
+    "passed": 223
+  },
+  "artifacts": {
+    "C-zone-dom.png": "3e2276dc9e5c781813463631978b607a8a0f266a18997241ee0ce87eb64ee783",
+    "GLB-rgb.png": "67ac788be23658d62fb806954cb149ef51f65d26f31ba5f213f8b53cf7c51637",
+    "C-zone-mask.png": "dba2e1832cd0fbc7e123211bd1f678a97633514ba2827d5c2be5eaedacfc67e9",
+    "C-before-source.png": "5e9ab11959fa6d82906a92fabbe2222f563211b5f8719c74d70aebd36d8e06e4",
+    "C-choice-dom.png": "6f606cf22ac5346d8fb26c1cce01cce91c4a07cde15e47ad4902a9edddda968b",
+    "C-result-dom.png": "31759fb3e13ad14505180b031238f3fbb9a54aa85dfffcb4f55ca11e1a296038",
+    "A-result.png": "3256716e053467a9d0093e34e72864307e26ad62bd5efc31ba34e7c1a625267c",
+    "GLB-preview-dom.png": "6ac7167a29321b35593ad91590bde046179d143ff418203f171e2b13f67e67e4",
+    "C-result.png": "9df95e4106b5b352e51112d7f45e94d601bfc26b704adf9ed63840e3683a92ff",
+    "A-before.png": "8c471872f3c8750c10c966e1237ee75924093b18a0ffed45e06a2a208ec0da6e",
+    "B-result-dom.png": "c835a604ed3cc7b46e41db1614c486391556a7376823542d2e3068589cedbac8",
+    "B-choice-dom.png": "3a9d1b4441308f567032d4c089d121961a586d0aa229648c5b66d4a5bd8e4350",
+    "A-result-dom.png": "f28d8d7ef205ac5bba0caeb820fa6204c0c7b85b5ea727dc1a6c4245c4a013b4",
+    "C-product-source.png": "04f7512b2741765a199198f7ec42bac78eb7c0febd487df50bca8d929d335cef",
+    "GLB-mask.png": "4d4a1ee55b5666c03a3d4d7fc536af87eb46874e62afa68cc4235a181de08a7e",
+    "C-reload-dom.png": "f976869690d8af14f8ced43679f0bbb3ad76a89f40d769b0e112504f827679d8",
+    "B-result.png": "4aa45fe1d2317404451bfe0cff49d24b04edbcc6daa0b63a897dec951b40f0fb"
+  }
+}

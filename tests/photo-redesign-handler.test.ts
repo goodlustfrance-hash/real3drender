@@ -318,7 +318,7 @@ test("journalisation d'un succès : provider/modèle/durée/succès/coût, JAMAI
   assert.equal(entry.capability, "photo-redesign");
   assert.equal(entry.success, true);
   assert.equal(entry.costUsd, 0.000789);
-  assert.deepEqual(Object.keys(entry).sort(), ["capability", "costUsd", "durationMs", "model", "provider", "success"]);
+  assert.deepEqual(Object.keys(entry).sort(), ["capability", "costUsd", "durationMs", "model", "provider", "success", "taskType", "timings"]);
   const serialized = JSON.stringify(entry);
   for (const forbidden of [PHOTO, VALID_BODY.prompt, result.image, "base64"]) assert.equal(serialized.includes(forbidden), false, `le log contient une donnée interdite : ${forbidden}`);
 });
@@ -329,7 +329,7 @@ test("journalisation d'un succès AVEC un produit (étape 'Produit → Pièce') 
   const handler = createPhotoRedesignHandler({ requireUser: authenticated, rateLimit: createRateLimiter().rateLimit, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning(result), log: (entry) => logCalls.push(entry as unknown as Record<string, unknown>), projects: fakeProjects("owned-photo") });
   await handler(request("project-1", { photo: PHOTO, prompt: "", product: { image: PRODUCT_IMAGE, sku: "SKU-123" } }), context("project-1"));
   const entry = logCalls[0];
-  assert.deepEqual(Object.keys(entry).sort(), ["capability", "durationMs", "model", "provider", "success"]);
+  assert.deepEqual(Object.keys(entry).sort(), ["capability", "durationMs", "model", "provider", "success", "taskType", "timings"]);
   const serialized = JSON.stringify(entry);
   for (const forbidden of [PHOTO, PRODUCT_IMAGE, result.image, "base64", "SKU-123"]) assert.equal(serialized.includes(forbidden), false, `le log contient une donnée interdite : ${forbidden}`);
 });

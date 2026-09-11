@@ -56,7 +56,7 @@ export async function toDataUri(url: string, errorPrefix: string, fetchImpl: typ
 
 // --- OpenRouter --------------------------------------------------------------------------------
 
-interface OpenRouterImageChatResult { choices?: Array<{ message?: { images?: Array<{ image_url?: { url?: string } }> } }>; usage?: { cost?: number } }
+interface OpenRouterImageChatResult { model?: string; choices?: Array<{ message?: { images?: Array<{ image_url?: { url?: string } }> } }>; usage?: { cost?: number } }
 
 class OpenRouterImageEditClient implements ImageEditClient {
   readonly providerName = "openrouter";
@@ -71,6 +71,7 @@ class OpenRouterImageEditClient implements ImageEditClient {
       signal: AbortSignal.timeout(request.timeoutMs),
       body: JSON.stringify({
         model: request.model,
+        provider: { allow_fallbacks: false },
         modalities: ["image", "text"],
         messages: [...(request.systemPrompt ? [{ role: "system", content: request.systemPrompt }] : []), { role: "user", content: [
           { type: "text", text: request.prompt },
@@ -80,6 +81,7 @@ class OpenRouterImageEditClient implements ImageEditClient {
     });
     if (!response.ok) throw new Error(`${this.errorPrefix}_PROVIDER_FAILED_${response.status}`);
     const result = await response.json() as OpenRouterImageChatResult;
+    if (result.model && result.model !== request.model) throw new Error(`${this.errorPrefix}_PROVIDER_MODEL_MISMATCH`);
     const image = result.choices?.[0]?.message?.images?.[0]?.image_url?.url;
     if (typeof image !== "string" || !image.startsWith("data:image/")) throw new Error(`${this.errorPrefix}_INVALID_RESULT`);
     const costUsd = typeof result.usage?.cost === "number" ? result.usage.cost : undefined;
@@ -261,9 +263,22 @@ class FalImageEditClient implements ImageEditClient {
 export const IMAGE_EDIT_PROVIDERS = ["openrouter", "google", "replicate", "fal"] as const;
 
 export function createImageEditClient(provider: string, errorPrefix: string, fetchImpl: typeof fetch = fetch): ImageEditClient | null {
-  if (provider === "openrouter") return new OpenRouterImageEditClient(errorPrefix, fetchImpl);
-  if (provider === "google") return new GoogleImageEditClient(errorPrefix, fetchImpl);
-  if (provider === "replicate") return new ReplicateImageEditClient(errorPrefix, fetchImpl);
-  if (provider === "fal") return new FalImageEditClient(errorPrefix, fetchImpl);
-  return null;
+  const factory = provider === "openrouter" ? OpenRouterImageEditClient : provider === "google" ? GoogleImageEditClient : provider === "replicate" ? ReplicateImageEditClient : provider === "fal" ? FalImageEditClient : null;
+  if (!factory) return null;
+  return {
+    providerName: provider,
+    supportsMultipleReferences: provider !== "replicate",
+    async edit(request) {
+      const timeout = Math.min(Number.isFinite(request.timeoutMs) && request.timeoutMs > 0 ? request.timeoutMs : 90_000, 110_000);
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<never>((_, reject) => { timer = setTimeout(() => {
+        const error = new DOMException("Délai de génération dépassé", "TimeoutError");
+        controller.abort(error); reject(error);
+      }, timeout); });
+      const boundedFetch: typeof fetch = (url, init) => fetchImpl(url, { ...init, signal: init?.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal });
+      try { return await Promise.race([new factory(errorPrefix, boundedFetch).edit({ ...request, timeoutMs: timeout }), deadline]); }
+      finally { clearTimeout(timer); }
+    },
+  };
 }

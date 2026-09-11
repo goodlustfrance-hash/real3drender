@@ -70,7 +70,7 @@ class RenderAdapter implements ImageRenderProvider {
       images: [input.referenceImage],
       model: this.model,
       apiKey: this.credentials.apiKey,
-      timeoutMs: renderTimeout(),
+      timeoutMs: Math.max(1, Math.min(renderTimeout(), input.timeoutMs ?? 110_000)),
     });
     return { image: outcome.image, providerName: this.providerName, model: this.model, guideUsage: { sentToProvider: ["rgb"], nativeConditioning: [], validationOnly: ["depth", "normals", "segmentation"] }, ...(outcome.costUsd !== undefined ? { costUsd: outcome.costUsd } : {}) };
   }

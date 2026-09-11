@@ -74,11 +74,14 @@ export class PhotoRedesignService {
   constructor(providerFactory: () => PhotoRedesignProvider | null = getPhotoRedesignProvider) { this.providerFactory = providerFactory; }
 
   async redesign(input: PhotoRedesignInput): Promise<PhotoRedesignResult> {
+    const validationAt = Date.now();
     if (!isValidPhotoRedesignInput(input)) throw new PhotoRedesignError("PHOTO_REDESIGN_INVALID_INPUT", "Les données transmises pour le redesign photo sont invalides.");
+    const validationMs = Date.now() - validationAt;
     const provider = this.providerFactory();
     if (!provider) throw new PhotoRedesignError("PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED", "Le redesign photo n'est pas encore configuré.");
     try {
-      return await provider.redesign(input);
+      const result = await provider.redesign(input);
+      return result.timings ? { ...result, timings: { ...result.timings, validation: validationMs } } : result;
     } catch (error) {
       if (error instanceof PhotoRedesignError) throw error;
       if (error instanceof Error && error.message === "PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED") throw new PhotoRedesignError("PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED", "Le redesign photo n'est pas encore configuré.");

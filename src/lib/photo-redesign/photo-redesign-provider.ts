@@ -1,3 +1,4 @@
+import { capabilitiesFor } from "../ai-guard/model-capabilities.ts";
 import type { PhotoRedesignInput, PhotoRedesignProvider, PhotoRedesignResult } from "./types";
 import { photoImageSlots, photoProductList } from "./types.ts";
 import { buildZoneMask, maskAppliesTo } from "./photo-mask.ts";
@@ -88,6 +89,7 @@ export class OpenRouterPhotoRedesignProvider implements PhotoRedesignProvider {
     // fournisseur qui n'est plus celui de la clé enregistrée n'appelle jamais avec la mauvaise clé.
     const client = createImageEditClient(configured.provider, "PHOTO_REDESIGN", this.fetchImpl);
     if (!client) throw new Error("PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED");
+    const startedAt = Date.now();
     const products = photoProductList(input);
     // LE MASQUE PIXEL : dessiné ici, sur la photo réellement envoyée, quand l'utilisateur a tracé
     // une zone ET demandé d'y changer ou d'y supprimer quelque chose (voir photo-mask.ts). Un
@@ -101,16 +103,20 @@ export class OpenRouterPhotoRedesignProvider implements PhotoRedesignProvider {
     // L'ORDRE des images et leur NUMÉROTATION dans l'instruction viennent de la même liste
     // (photoImageSlots) : ils ne peuvent pas diverger.
     const slots = photoImageSlots({ photo: input.photo, mask, products });
+    if (slots.length > capabilitiesFor(configured.provider, configured.model).maxReferenceImages) throw new Error("PHOTO_REDESIGN_MODEL_REFERENCE_LIMIT");
     const configuredTimeout = Number(process.env.PHOTO_REDESIGN_TIMEOUT_MS || 90_000);
-    const timeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 90_000;
+    const timeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? Math.min(configuredTimeout, 110_000) : 90_000;
+    const promptAt = Date.now();
+    const prompt = buildPhotoRedesignInstruction(input.prompt, input.zone, input.zoneAction, products, { mask: mask !== null });
+    const providerAt = Date.now();
     const outcome = await client.edit({
-      prompt: buildPhotoRedesignInstruction(input.prompt, input.zone, input.zoneAction, products, { mask: mask !== null }),
+      prompt,
       images: slots.map((slot) => slot.image),
       model: configured.model,
       apiKey: this.credentials ? this.credentials.apiKey : resolveApiKey(),
-      timeoutMs: timeout,
+      timeoutMs: Math.max(1, Math.min(timeout, input.timeoutMs ?? 110_000) - (Date.now() - startedAt)),
     });
-    return { image: outcome.image, providerName: configured.provider, model: configured.model, ...(outcome.costUsd !== undefined ? { costUsd: outcome.costUsd } : {}) };
+    return { timings: { preparation: promptAt - startedAt, prompt: providerAt - promptAt, provider: Date.now() - providerAt }, image: outcome.image, providerName: configured.provider, model: configured.model, ...(outcome.costUsd !== undefined ? { costUsd: outcome.costUsd } : {}) };
   }
 }
 

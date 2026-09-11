@@ -27,10 +27,11 @@ export interface AiChoiceValue { source: RenderSource; provider: string; model: 
 
 interface KeyState { hasPersonal: boolean; providers: Array<{ id: string; name: string }>; models: CompatibleModel[] }
 
-export function AiChoice({ capability, task, mode, value, onChange, resultSource, personalOverride }: {
+export function AiChoice({ referenceImageCount = 1, capability, task, mode, value, onChange, resultSource, personalOverride }: {
   /** La capacité facturable concernée. Bornée aux capacités qui ont réellement un coût et un
    *  sélecteur de clé — c'est le même type que celui du bloc de coût, donc aucun écran ne peut
    *  demander un prix pour une capacité qui n'en a pas. */
+  referenceImageCount?: number;
   capability: CreditCapability;
   /** La tâche RÉELLE que l'utilisateur s'apprête à lancer. C'est elle qui filtre les modèles. */
   task: AiTaskType;
@@ -59,14 +60,20 @@ export function AiChoice({ capability, task, mode, value, onChange, resultSource
   // rendu et re-calcule les trois listes dérivées ci-dessous à chaque frappe de l'utilisateur.
   const models = useMemo(() => keyState?.models ?? [], [keyState]);
   // Les modèles RÉELLEMENT capables d'exécuter CETTE tâche, du plus adapté au moins adapté.
-  const compatible = useMemo(() => rankModelsForTask(value.provider, models, task), [value.provider, models, task]);
-  const recommended = useMemo(() => recommendModelForTask(value.provider, models, task), [value.provider, models, task]);
+  const compatible = useMemo(() => rankModelsForTask(value.provider, models, task, referenceImageCount), [value.provider, models, task, referenceImageCount]);
+  const recommended = useMemo(() => recommendModelForTask(value.provider, models, task, referenceImageCount), [value.provider, models, task, referenceImageCount]);
   const rejected = useMemo(() => models.filter((model) => !compatible.some((entry) => entry.profile.model === model.id)), [models, compatible]);
+  useEffect(() => {
+    if ((mode === "simple" || !value.model) && recommended && value.model !== recommended.profile.model) {
+      onChange({ ...value, model: recommended.profile.model });
+    }
+  }, [mode, recommended, value, onChange]);
   const profile = value.model ? capabilitiesFor(value.provider, value.model) : recommended?.profile ?? null;
   const taskProfile = TASK_PROFILES[task];
 
   // Un modèle explicitement choisi qui ne sait PAS faire la tâche demandée : on le dit, on ne le
   // remplace pas en douce. Le serveur, lui, appellera bien celui-là (point 11).
+  const chosenReferenceLimit = !!value.model && !!profile && profile.maxReferenceImages < referenceImageCount;
   const chosenGaps = value.model ? missingCapabilities(value.provider, value.model, task) : [];
 
   return <div className="structure-group ai-choice" data-section="ai" data-task={task}>
@@ -108,6 +115,7 @@ export function AiChoice({ capability, task, mode, value, onChange, resultSource
         <p className="structure-group-title">Modèle</p>
         {compatible.length > 0
           ? <select className="render-model-select" value={value.model} onChange={(event) => onChange({ ...value, model: event.target.value })} aria-label="Modèle IA">
+            {chosenReferenceLimit && <option disabled value={value.model}>{value.model} — incompatible : maximum {profile?.maxReferenceImages} images, {referenceImageCount} nécessaires</option>}
             <option value="">{recommended ? `Recommandée pour cette tâche — ${recommended.profile.model}` : "Modèle par défaut de Real3DRender"}</option>
             {compatible.map((entry) => <option key={entry.profile.model} value={entry.profile.model}>{entry.profile.model}{entry.profile.evidence === "verified" ? " ✓ vérifié" : ""}</option>)}
           </select>

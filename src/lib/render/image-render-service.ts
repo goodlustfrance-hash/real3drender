@@ -21,6 +21,7 @@ export class ImageRenderService {
     try {
       const source = structuredClone(input);
       const result = await provider.render(structuredClone(source));
+      const validationAt = Date.now();
       let validation = shadowValidation();
       let outputArchiveFailed = false;
       if (evidence) {
@@ -34,7 +35,7 @@ export class ImageRenderService {
       if (evidence) {
         try { await evidence.comparison(validation); } catch { validation.archiveErrors.push("metrics"); }
       }
-      return { ...result, architectureValidation: validation };
+      return { ...result, timings: { ...result.timings, validation: Date.now() - validationAt }, architectureValidation: validation };
     } catch (error) {
       if (error instanceof RenderError) throw error;
       if (error instanceof Error && error.message === "RENDER_PROVIDER_NOT_CONFIGURED") throw new RenderError("RENDER_PROVIDER_NOT_CONFIGURED", "Le rendu photoréaliste n'est pas encore configuré.");

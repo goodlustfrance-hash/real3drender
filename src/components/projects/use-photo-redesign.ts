@@ -1,3 +1,5 @@
+import type { PhotoProductReference, PhotoGlbReference } from "@/lib/photo-redesign/types";
+import { renderProductGlb } from "@/lib/photo-redesign/render-product-glb";
 import { newRequestId } from "@/lib/credits/request-id";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { PhotoRedesignProposal } from "@/lib/projects/project-types";
@@ -34,7 +36,7 @@ export interface PhotoComparison { a: PhotoComparisonEntry; b: PhotoComparisonEn
 /** Un produit CHOISI dans le sélecteur catalogue (étape "CONSOLIDATION PRODUIT", point 11). Seuls
  *  `source` et `id` partent au serveur : `name`/`category`/`thumbnail` ne servent qu'à afficher la
  *  sélection — c'est le serveur qui relit l'image réelle du produit (photo-product-resolver.ts). */
-export interface PhotoProductChoice { source: PhotoProductSource; id: string; name: string; category?: string; thumbnail?: string }
+export interface PhotoProductChoice { referenceImages?: number; source: PhotoProductSource; id: string; name: string; category?: string; thumbnail?: string }
 
 export interface UsePhotoRedesignOptions {
   // Photo/historique déjà sauvegardés pour ce projet (rechargement de /projets/[id]) : seed l'état
@@ -100,6 +102,10 @@ export interface PhotoRedesignApi {
    *  confirmé par l'utilisateur AVANT l'appel (point 12). */
   generateComparison: (projectId: string, modelB: string) => Promise<void>;
   comparison: PhotoComparison | null;
+  glbReferences: Record<string, PhotoGlbReference>;
+  glbCamera: PhotoGlbReference["camera"];
+  previewProducts: (projectId: string) => Promise<void>;
+  setGlbCamera: (camera: PhotoGlbReference["camera"]) => void;
   setZone: (zone: PhotoZone | null) => void;
   setZoneAction: (action: PhotoZoneAction) => void;
   // Références (ticket « PHOTO STUDIO MULTI-RÉFÉRENCES ») : UNE seule liste ordonnée pour les
@@ -123,6 +129,7 @@ export interface PhotoRedesignApi {
  *  (la seule origine dont le contenu voyage dans la requête) ; un produit catalogue n'a qu'une
  *  miniature d'AFFICHAGE et son identifiant — son image réelle est lue côté serveur. */
 export interface PhotoReferenceItem {
+  referenceImages?: number;
   key: string;
   origin: PhotoReferenceOrigin;
   id?: string;
@@ -163,9 +170,12 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
   // Résultat d'une comparaison « 2 IA » : les DEUX versions réellement générées, avec ce qui a servi
   // à les produire. Elles restent aussi dans l'historique — une comparaison ne crée pas un second
   // système de versions.
+  const [glbCamera, updateGlbCamera] = useState({ azimuth: 25, elevation: 12, fov: 40 });
+  const [glbReferences, setGlbReferences] = useState<Record<string, PhotoGlbReference>>({});
+  const setGlbCamera = useCallback((camera: PhotoGlbReference["camera"]) => { updateGlbCamera(camera); setGlbReferences({}); }, []);
   const [comparison, setComparison] = useState<PhotoComparison | null>(null);
   const [references, setReferences] = useState<PhotoReferenceItem[]>(() =>
-    (options.initialProducts ?? []).slice(0, MAX_PHOTO_REFERENCES).map((choice) => ({ key: `${choice.source}:${choice.id}`, origin: choice.source, id: choice.id, name: choice.name, category: choice.category, thumbnail: choice.thumbnail, zone: null })));
+    (options.initialProducts ?? []).slice(0, MAX_PHOTO_REFERENCES).map((choice) => ({ key: `${choice.source}:${choice.id}`, origin: choice.source, id: choice.id, name: choice.name, category: choice.category, thumbnail: choice.thumbnail, referenceImages: choice.referenceImages, zone: null })));
   const guard = useRef<InFlightGuard>(createInFlightGuard());
 
   const composedPrompt = useMemo(() => composePhotoPrompt(actionIds, inspiration, prompt), [actionIds, inspiration, prompt]);
@@ -175,13 +185,14 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
   }, []);
 
   const toggleProduct = useCallback((choice: PhotoProductChoice) => {
+    setGlbReferences({});
     setReferences((current) => {
       const existing = current.findIndex((item) => item.origin === choice.source && item.id === choice.id);
       if (existing >= 0) return current.filter((_, index) => index !== existing);
       // Plafond appliqué ici ET côté serveur (voir isValidPhotoRedesignInput) : l'interface ne
       // laisse jamais composer une sélection que le serveur refuserait ensuite.
       if (current.length >= MAX_PHOTO_REFERENCES) return current;
-      return [...current, { key: `${choice.source}:${choice.id}`, origin: choice.source, id: choice.id, name: choice.name, category: choice.category, thumbnail: choice.thumbnail, zone: null }];
+      return [...current, { key: `${choice.source}:${choice.id}`, origin: choice.source, id: choice.id, name: choice.name, category: choice.category, thumbnail: choice.thumbnail, referenceImages: choice.referenceImages, zone: null }];
     });
   }, []);
 
@@ -189,7 +200,7 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
     setReferences((current) => current.filter((item) => !(item.origin === source && item.id === id)));
   }, []);
 
-  const removeReference = useCallback((key: string) => { setReferences((current) => current.filter((item) => item.key !== key)); }, []);
+  const removeReference = useCallback((key: string) => { setGlbReferences({}); setReferences((current) => current.filter((item) => item.key !== key)); }, []);
   const setReferenceZone = useCallback((key: string, zone: PhotoZone | null) => {
     setReferences((current) => current.map((item) => (item.key === key ? { ...item, zone } : item)));
   }, []);
@@ -197,7 +208,7 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
 
   // Vue dérivée pour le sélecteur de catalogue : jamais un second état à tenir synchronisé.
   const selectedProducts = useMemo<PhotoProductChoice[]>(
-    () => references.filter((item) => item.origin !== "upload").map((item) => ({ source: item.origin as PhotoProductSource, id: item.id as string, name: item.name, category: item.category, thumbnail: item.thumbnail })),
+    () => references.filter((item) => item.origin !== "upload").map((item) => ({ source: item.origin as PhotoProductSource, id: item.id as string, name: item.name, category: item.category, thumbnail: item.thumbnail, referenceImages: item.referenceImages })),
     [references],
   );
 
@@ -247,6 +258,26 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
   // part au serveur, qui refuse un modèle incapable plutôt que d'en substituer un autre.
   const task: AiTaskType = photoTaskFor({ zone: zone !== null, zoneAction, hasProduct: references.length > 0 });
 
+  const prepareGlbReferences = useCallback(async (projectId: string, signal: AbortSignal) => {
+    const artifacts: Record<string, PhotoGlbReference> = {};
+    const selections = references.filter(item => item.origin !== "upload").map(item => ({ source: item.origin, id: item.id }));
+    if (selections.length) {
+      const preparation = await fetch(`/api/projects/${projectId}/photo-products`, { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ selections }) });
+      if (!preparation.ok) throw new Error("Préparation des produits impossible. Aucun appel IA lancé.");
+      const prepared = await preparation.json() as { products: PhotoProductReference[] };
+      for (const product of prepared.products) if (product.modelUrl) {
+        artifacts[`${product.source}:${product.productId}`] = await renderProductGlb(product, signal, glbCamera);
+      }
+    }
+    signal.throwIfAborted();
+    setGlbReferences(artifacts);
+    return artifacts;
+  }, [references, glbCamera]);
+  const previewProducts = useCallback(async (projectId: string) => {
+    try { setError(""); await prepareGlbReferences(projectId, AbortSignal.timeout(30_000)); }
+    catch (error) { setError(error instanceof Error ? error.message : "Préparation 3D impossible."); }
+  }, [prepareGlbReferences]);
+
   /** Une génération, avec ses paramètres EXPLICITES. `model` et `baseImage` sont passés plutôt que
    *  relus depuis l'état : c'est ce qui permet à « Comparer 2 IA » de lancer deux appels sur
    *  EXACTEMENT la même source avec deux modèles différents — sinon la seconde partirait du résultat
@@ -268,11 +299,14 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
     setError("");
     const startedAt = Date.now();
     try {
+      const signal = AbortSignal.timeout(120_000);
+      const artifacts = await prepareGlbReferences(projectId, signal);
       const response = await fetch(`/api/projects/${projectId}/photo-redesign`, {
+        signal,
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           // Clé du clic (ticket « CRÉDITS ») : un rejeu technique ne peut pas débiter deux fois.
-          requestId: newRequestId(),
+          requestId: newRequestId(), glbReferences: artifacts, timeoutMs: Math.max(1, 110_000 - (Date.now() - startedAt)),
           photo: baseImage, prompt: trimmedPrompt, basedOnVersionId: activeProposalId,
           ...(zone ? { zone, zoneAction } : {}),
           // CHOIX DE L'IA (points 7 et 11) : ce que l'utilisateur a choisi part tel quel. Le serveur
@@ -287,9 +321,13 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
             : { origin: item.origin, id: item.id, ...(item.zone ? { zone: item.zone } : {}) }) } : {}),
         }),
       });
-      const payload = await response.json().catch(() => ({})) as { proposal?: PhotoRedesignProposal; photo?: string; code?: string; resultSource?: "personal" | "platform" };
+      const payload = await response.json().catch(() => ({})) as { proposal?: PhotoRedesignProposal; photo?: string; code?: string; timings?: Record<string, number>; costUsd?: number; resultSource?: "personal" | "platform" };
       if (!response.ok || !payload.proposal) throw new Error(messageForPhotoRedesignResponse(response.status, payload.code));
       const proposal = payload.proposal;
+      const displayAt = Date.now();
+      const decoded = new Image(); decoded.src = proposal.image;
+      await decoded.decode();
+      console.info(JSON.stringify({ type: "generation_display", capability: "photo-redesign", provider: proposal.providerName, model: proposal.model, costUsd: payload.costUsd, timings: { ...payload.timings, display: Date.now() - displayAt, total: Date.now() - startedAt } }));
       setProposals((current) => [...current, proposal]);
       setActiveProposalId(proposal.id);
       if (payload.photo) setPhoto(payload.photo);
@@ -298,13 +336,13 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
       setStatus("done");
       return { proposal, durationMs: Date.now() - startedAt, baseImage };
     } catch (redesignError) {
-      setError(redesignError instanceof Error ? redesignError.message : "Le redesign a échoué.");
+      setError(redesignError instanceof Error && (redesignError.name === "TimeoutError" || redesignError.name === "AbortError") ? "Délai de 120 secondes dépassé. Cette IA a échoué. Réessayez explicitement pour lancer un nouvel appel." : redesignError instanceof Error ? redesignError.message : "Le redesign a échoué.");
       setStatus("failed");
       return null;
     } finally {
       guard.current.exit();
     }
-  }, [photo, proposals, activeProposalId, composedPrompt, zone, zoneAction, references, ai]);
+  }, [photo, proposals, activeProposalId, composedPrompt, zone, zoneAction, references, ai, prepareGlbReferences]);
 
   const generate = useCallback(async (projectId: string) => { setComparison(null); await runGeneration(projectId); }, [runGeneration]);
 
@@ -342,7 +380,7 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
     actionIds, toggleAction, inspiration, setInspiration, composedPrompt,
     selectFile, generate, selectProposal, undo, canUndo: activeProposalId !== null,
     zone, zoneAction, setZone, setZoneAction,
-    ai, setAi, task, resultSource, generateComparison, comparison,
+    ai, setAi, task, resultSource, generateComparison, comparison, glbReferences, glbCamera, setGlbCamera, previewProducts,
     references, addUploadReference, removeReference, setReferenceZone, clearReferences,
     selectedProducts, toggleProduct, removeProduct,
   };

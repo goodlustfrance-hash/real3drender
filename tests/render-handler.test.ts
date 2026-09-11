@@ -112,7 +112,7 @@ test("journalisation d'un rendu réussi : provider/modèle/durée/résolution/su
   // fait partie de la liste blanche d'AiCallLogEntry et ne contient que des verdicts et des
   // compteurs — jamais une image, un prompt ni une clé, ce que vérifie l'assertion ci-dessous.
   // `taskType` n'apparaît que si le client a déclaré une tâche ; VALID_BODY n'en déclare pas.
-  assert.deepEqual(Object.keys(entry).sort(), ["architectureValidation", "capability", "costUsd", "durationMs", "keySource", "model", "provider", "resolution", "success"]);
+  assert.deepEqual(Object.keys(entry).sort(), ["architectureValidation", "capability", "costUsd", "durationMs", "keySource", "model", "provider", "resolution", "success", "timings"]);
   assert.equal("taskType" in entry, false, "aucune clé vide : une tâche non déclarée n'est pas journalisée");
   const serialized = JSON.stringify(entry);
   for (const forbidden of [VALID_BODY.referenceImage, "base64", "OPENROUTER_API_KEY", "sk-or-", result.image]) assert.equal(serialized.includes(forbidden), false, `le log contient une donnée interdite : ${forbidden}`);

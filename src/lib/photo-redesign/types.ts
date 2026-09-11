@@ -27,7 +27,8 @@ import type { PhotoZone, PhotoZoneAction } from "./photo-zone.ts";
 // sans une seconde vue, il doit inventer les faces que la miniature ne montre pas. Ils restent
 // FACULTATIFS : un produit qui ne les déclare pas n'en fabrique aucun (voir photo-product-resolver).
 export interface PhotoProductDimensions { width?: number; depth?: number; height?: number; unit: "cm" | "m" }
-export interface PhotoProductReference { image: string; name?: string; category?: string; source?: "common" | "user" | "upload"; zone?: PhotoZone; dimensions?: PhotoProductDimensions; views?: string[]; brandId?: string; productId?: string; variantId?: string; sku?: string; }
+export interface PhotoGlbReference { modelUrl: string; rgb: string; silhouette: string; dimensions: { width: number; depth: number; height: number }; camera: { azimuth: number; elevation: number; fov: number }; renderMs: number }
+export interface PhotoProductReference { modelUrl?: string; glb?: PhotoGlbReference; image: string; name?: string; category?: string; source?: "common" | "user" | "upload"; zone?: PhotoZone; dimensions?: PhotoProductDimensions; views?: string[]; brandId?: string; productId?: string; variantId?: string; sku?: string; }
 
 /** Nombre de vues supplémentaires réellement envoyées par produit. Chaque vue est une image de plus
  *  dans l'appel : au-delà d'une, le coût et la latence montent sans que la fidélité suive. */
@@ -46,7 +47,7 @@ export const MAX_PRODUCT_VIEWS = 1;
  *  une SECONDE image de référence envoyée au fournisseur en plus de `photo` (audit confirmé : l'API
  *  chat completions utilisée ici accepte plusieurs blocs image_url dans un même message — voir
  *  photo-redesign-provider.ts). */
-export interface PhotoRedesignInput { photo: string; prompt: string; zone?: PhotoZone; zoneAction?: PhotoZoneAction; product?: PhotoProductReference; products?: PhotoProductReference[]; }
+export interface PhotoRedesignInput { timeoutMs?: number; photo: string; prompt: string; zone?: PhotoZone; zoneAction?: PhotoZoneAction; product?: PhotoProductReference; products?: PhotoProductReference[]; }
 
 /** Liste EFFECTIVE des produits d'une génération (étape "CONSOLIDATION PRODUIT", point 11 :
  *  multi-sélection) : `product` (une image importée à la main, parcours historique "Produit →
@@ -65,13 +66,14 @@ export function photoProductList(input: Pick<PhotoRedesignInput, "product" | "pr
  *  blocs dérivent donc tous deux de cette liste. Fonction pure.
  *
  *  Ordre : la pièce, puis son masque s'il existe, puis chaque produit suivi de ses vues. */
-export interface PhotoImageSlot { image: string; role: "room" | "mask" | "product" | "view"; product?: PhotoProductReference }
+export interface PhotoImageSlot { image: string; role: "room" | "mask" | "product" | "view" | "silhouette"; product?: PhotoProductReference }
 
 export function photoImageSlots(input: { photo: string; mask?: string | null; products: PhotoProductReference[] }): PhotoImageSlot[] {
   const slots: PhotoImageSlot[] = [{ image: input.photo, role: "room" }];
   if (input.mask) slots.push({ image: input.mask, role: "mask" });
   for (const product of input.products) {
-    slots.push({ image: product.image, role: "product", product });
+    slots.push({ image: product.glb?.rgb ?? product.image, role: "product", product });
+    if (product.glb) { slots.push({ image: product.glb.silhouette, role: "silhouette", product }); continue; }
     for (const view of (product.views ?? []).slice(0, MAX_PRODUCT_VIEWS)) slots.push({ image: view, role: "view", product });
   }
   return slots;
@@ -79,7 +81,7 @@ export function photoImageSlots(input: { photo: string; mask?: string | null; pr
 
 // costUsd (facultatif) : coût réel renvoyé par le fournisseur pour CET appel — jamais un tarif
 // catalogue estimé, même principe que ImageRenderResult (image-render/types.ts).
-export interface PhotoRedesignResult { image: string; providerName?: string; model?: string; costUsd?: number; }
+export interface PhotoRedesignResult { timings?: Record<string, number>; image: string; providerName?: string; model?: string; costUsd?: number; }
 
 export interface PhotoRedesignProvider { redesign(input: PhotoRedesignInput): Promise<PhotoRedesignResult>; readonly providerName?: string; readonly model?: string; }
 

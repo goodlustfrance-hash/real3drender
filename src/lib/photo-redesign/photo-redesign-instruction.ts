@@ -79,6 +79,7 @@ function describeDimensions(product: PhotoProductReference): string {
  *  immédiatement l'image principale du produit (voir photoImageSlots) : la numérotation écrite ici
  *  et l'ordre des blocs image envoyés dérivent de la même liste. */
 function describeViews(product: PhotoProductReference, firstViewNumber: number): string {
+  if (product.glb) return ` La référence principale est le RGB du modèle 3D RÉEL, à ses dimensions catalogue. Image ${firstViewNumber} : sa silhouette blanche sur fond noir, et non un second produit. Verrouille la forme, le nombre de places, les accoudoirs, le dossier, les pieds, les proportions, le matériau principal et la couleur de référence. Ne redessine pas ce produit. Seuls lumière, ombres, contact au sol, colorimétrie d'intégration et occlusions par les objets existants sont autorisés. Conserve la caméra du rendu fourni.`;
   const views = (product.views ?? []).slice(0, MAX_PRODUCT_VIEWS);
   if (views.length === 0) return "";
   const numbers = views.map((_, index) => `image ${firstViewNumber + index}`).join(", ");
@@ -133,7 +134,7 @@ N'en place qu'UN SEUL EXEMPLAIRE. Une zone large ne veut pas dire plusieurs obje
 
 ${placement}
 
-Tu peux seulement adapter, sur ce produit : sa perspective, son échelle, son orientation, ses ombres et la lumière qu'il reçoit, afin de l'intégrer naturellement dans la pièce — il doit poser au sol de façon crédible, avec une ombre de contact cohérente avec la lumière de la photo. ${erase
+${product?.glb ? "Sur ce rendu GLB, conserve la perspective, les proportions, les matériaux et la couleur de référence. Adapte seulement ses ombres et la lumière reçue," : "Tu peux seulement adapter, sur ce produit : sa perspective, son échelle, son orientation, ses ombres et la lumière qu’il reçoit,"} afin de l'intégrer naturellement dans la pièce — il doit poser au sol de façon crédible, avec une ombre de contact cohérente avec la lumière de la photo. ${erase
     ? "En dehors de la zone traitée, ne modifie rien d'autre dans la pièce."
     : "En dehors de cette intégration, ne modifie rien d'autre dans la pièce."}`;
 }
@@ -166,7 +167,7 @@ Chacun de ces produits est une RÉFÉRENCE VISUELLE PRIORITAIRE : ne les redessi
 
 ${placementParagraph}
 
-Tu peux seulement adapter, sur chaque produit : sa perspective, son échelle, son orientation, ses ombres et la lumière qu'il reçoit, afin de l'intégrer naturellement dans la pièce — chacun doit poser au sol de façon crédible. En dehors de cette intégration, ne modifie rien d'autre dans la pièce.`;
+Pour les références photographiques, adapte la perspective et l’échelle. Pour les rendus GLB, conserve strictement caméra, proportions, matériaux et couleur de référence ; adapte seulement les ombres, la lumière et les occlusions, afin de l'intégrer naturellement dans la pièce — chacun doit poser au sol de façon crédible. En dehors de cette intégration, ne modifie rien d'autre dans la pièce.`;
 }
 
 /** Construit l'instruction envoyée au fournisseur — fonction pure, aucun appel réseau.

@@ -16,6 +16,7 @@ export interface AiCallLogEntry {
   errorCode?: string;
   resolution?: string;
   costUsd?: number;
+  timings?: Record<string, number>;
   // `keySource` (étape "FINITION RENDU + CLÉS API UTILISATEURS", point 2) : "personal" ou
   // "platform" — QUELLE clé a servi, jamais la clé elle-même ni un fragment de celle-ci. C'est la
   // seule trace serveur permettant de vérifier après coup qu'un rendu demandé avec « Ma clé API »

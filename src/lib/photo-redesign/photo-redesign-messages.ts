@@ -12,6 +12,9 @@ export function messageForPhotoRedesignResponse(status: number, code: string | u
   if (code === "PROJECT_NOT_FOUND") return "Projet introuvable.";
   if (code === "PROJECT_NOT_PHOTO") return "Ce projet n'est pas un projet photo.";
   if (code === "PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED") return "Le redesign photo n'est pas encore disponible sur cet environnement.";
+  if (code === "PHOTO_REDESIGN_PROVIDER_TIMEOUT") return "Cette IA a dépassé le délai autorisé. Réessayez pour lancer un nouvel appel.";
+  if (code === "PHOTO_REDESIGN_MODEL_INCAPABLE") return "Cette IA ne possède pas les capacités nécessaires. Choisissez un modèle compatible.";
+  if (code === "PHOTO_REDESIGN_PROVIDER_FAILED") return "Cette IA a échoué. Aucun autre modèle n’a été appelé. Vous pouvez réessayer.";
   // PHOTO_REDESIGN_INVALID_INPUT, PHOTO_REDESIGN_INVALID_RESULT, PHOTO_REDESIGN_PROVIDER_FAILED,
   // PHOTO_REDESIGN_PROVIDER_TIMEOUT et tout statut serveur inattendu (>=500) : toujours le même
   // message générique, jamais le code, jamais le fournisseur.

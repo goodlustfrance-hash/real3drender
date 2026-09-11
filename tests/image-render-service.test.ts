@@ -50,7 +50,8 @@ test("un provider qui réussit renvoie le résultat tel quel, plus la mesure sha
   const service = new ImageRenderService(() => fakeProvider({ result }));
   const rendered = await service.render(validInput());
   // L'IMAGE, le fournisseur et le modèle sortent inchangés : c'est ce que ce test protège.
-  const { architectureValidation, ...provided } = rendered;
+  const { architectureValidation, timings, ...provided } = rendered;
+  assert.ok(typeof timings?.validation === "number" && timings.validation >= 0);
   assert.deepEqual(provided, result);
   // La validation architecturale « shadow » est attachée à chaque rendu depuis l'étape du même nom.
   // Elle est en OBSERVATION SEULE : elle n'a pas modifié le résultat ci-dessus, et sur une entrée de

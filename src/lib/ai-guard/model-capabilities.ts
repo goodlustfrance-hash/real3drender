@@ -238,7 +238,7 @@ export function capabilitiesFor(provider: string, model: string): ModelProfile {
   if (provider === "fal" && !/\/edit$|image_urls|multi/i.test(model)) {
     return { provider, model, capabilities: capabilities.filter((entry) => entry !== "multi_image_reference"), evidence: family.evidence, note: `${family.note} Sur fal.ai, cet endpoint n'est pas vérifié comme acceptant plusieurs images.`, maxReferenceImages: 1 };
   }
-  return { provider, model, capabilities, evidence: family.evidence, note: family.note, maxReferenceImages: family.maxReferenceImages };
+  return { provider, model, capabilities, evidence: family.evidence, note: family.note, maxReferenceImages: /gemini-2\.5-/.test(model) ? 3 : family.maxReferenceImages };
 }
 
 export function modelSupportsTask(provider: string, model: string, task: AiTaskType): boolean {
@@ -264,9 +264,9 @@ function scoreOf(profile: ModelProfile, task: AiTaskType): { score: number; matc
 
 /** Les modèles RÉELLEMENT utilisables pour cette tâche, du plus adapté au moins adapté. Un modèle
  *  qui ne remplit pas les capacités requises est ABSENT, jamais grisé en bas de liste. */
-export function rankModelsForTask(provider: string, models: Array<{ id: string; name?: string }>, task: AiTaskType): RankedModel[] {
+export function rankModelsForTask(provider: string, models: Array<{ id: string; name?: string }>, task: AiTaskType, referenceImageCount = 1): RankedModel[] {
   return models
-    .filter((model) => modelSupportsTask(provider, model.id, task))
+    .filter((model) => modelSupportsTask(provider, model.id, task) && capabilitiesFor(provider, model.id).maxReferenceImages >= referenceImageCount)
     .map((model) => {
       const profile = capabilitiesFor(provider, model.id);
       return { profile, ...scoreOf(profile, task) };
@@ -276,6 +276,6 @@ export function rankModelsForTask(provider: string, models: Array<{ id: string; 
 
 /** Le modèle recommandé pour cette tâche, ou `null` si aucun ne convient — auquel cas l'interface
  *  doit le DIRE, pas retomber sur un modèle incapable. */
-export function recommendModelForTask(provider: string, models: Array<{ id: string; name?: string }>, task: AiTaskType): RankedModel | null {
-  return rankModelsForTask(provider, models, task)[0] ?? null;
+export function recommendModelForTask(provider: string, models: Array<{ id: string; name?: string }>, task: AiTaskType, referenceImageCount = 1): RankedModel | null {
+  return rankModelsForTask(provider, models, task, referenceImageCount)[0] ?? null;
 }

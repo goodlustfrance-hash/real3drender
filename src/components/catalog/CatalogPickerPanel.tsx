@@ -8,7 +8,7 @@ import { CATALOG_PRODUCT_CATEGORY_LABELS } from "@/lib/catalog/catalog-product-t
 import { MAX_PHOTO_PRODUCTS, type PhotoProductSource } from "@/lib/photo-redesign/photo-product-selection";
 import type { PhotoProductChoice } from "@/components/projects/use-photo-redesign";
 
-interface PickerEntry { source: PhotoProductSource; id: string; name: string; category: string; thumbnail?: string; premium: boolean; hasModel: boolean; dimensions?: string }
+interface PickerEntry { referenceImages: number; source: PhotoProductSource; id: string; name: string; category: string; thumbnail?: string; premium: boolean; hasModel: boolean; dimensions?: string }
 
 function formatDimensions(width?: number, depth?: number, height?: number, unit?: "cm" | "m"): string | undefined {
   if (!width || !depth || !height) return undefined;
@@ -45,7 +45,8 @@ export function CatalogPickerPanel({ selected, onToggle, onClose }: { selected: 
     if (tab === "common") {
       return (common ?? []).filter((asset) => asset.thumbnailRef).map((asset) => ({
         source: "common" as const, id: asset.id, name: asset.name, category: asset.categoryLabel,
-        thumbnail: asset.thumbnailRef, premium: asset.premium, hasModel: Boolean(asset.modelRef),
+        thumbnail: asset.thumbnailRef, premium: asset.premium, hasModel: Boolean(asset.modelRef && !asset.modelRef.startsWith("placeholder:")),
+        referenceImages: asset.modelRef && !asset.modelRef.startsWith("placeholder:") ? 2 : 1 + ((asset.gallery?.length ?? 0) > 1 ? 1 : 0),
         dimensions: formatDimensions(asset.defaultDimensions?.width, asset.defaultDimensions?.depth, asset.defaultDimensions?.height, "m"),
       }));
     }
@@ -53,6 +54,7 @@ export function CatalogPickerPanel({ selected, onToggle, onClose }: { selected: 
       source: "user" as const, id: product.id, name: product.name, category: CATALOG_PRODUCT_CATEGORY_LABELS[product.category],
       thumbnail: `/api/catalog/products/${product.id}/files/${encodeURIComponent(product.files.thumbnail as string)}`,
       premium: false, hasModel: Boolean(product.files.model),
+      referenceImages: product.files.model && product.files.model.format !== "obj" ? 2 : 1 + (product.files.gallery.length > 0 ? 1 : 0),
       dimensions: formatDimensions(product.dimensions?.width, product.dimensions?.depth, product.dimensions?.height, product.dimensions?.unit),
     }));
   }, [tab, common, mine]);
@@ -96,7 +98,7 @@ export function CatalogPickerPanel({ selected, onToggle, onClose }: { selected: 
           {shown.map((entry) => {
             const active = isSelected(entry);
             return <button key={`${entry.source}:${entry.id}`} type="button" className={`picker-card${active ? " is-selected" : ""}`} disabled={!active && full}
-              onClick={() => onToggle({ source: entry.source, id: entry.id, name: entry.name, category: entry.category, thumbnail: entry.thumbnail })}>
+              onClick={() => onToggle({ source: entry.source, id: entry.id, name: entry.name, category: entry.category, thumbnail: entry.thumbnail, referenceImages: entry.referenceImages })}>
               <span className="picker-card-visual">
                 {entry.thumbnail && <Image src={entry.thumbnail} alt="" fill sizes="160px" style={{ objectFit: "contain" }} unoptimized />}
                 {entry.premium && <span className="picker-badge picker-badge-premium">Premium</span>}
@@ -109,6 +111,7 @@ export function CatalogPickerPanel({ selected, onToggle, onClose }: { selected: 
                  parfaitement valable ici (son image part au fournisseur) mais n'existe pas dans la
                  scène 3D — l'absence d'un badge « Modèle 3D » ne le disait pas. */}
               <ProductAvailability hasModel={entry.hasModel} compact />
+              {!entry.hasModel && <small>Fidélité géométrique exacte non garantie sans modèle 3D.</small>}
             </button>;
           })}
         </div>

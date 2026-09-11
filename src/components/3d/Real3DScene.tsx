@@ -803,7 +803,9 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   const renderDisabledReason = !plan ? "Aucune scène 3D à rendre pour le moment." : !projectId ? "Le rendu réaliste nécessite un projet enregistré." : null;
 
   // Une reprise conserve son lignage, mais repart toujours de la caméra et du RGB Studio.
-  const generateRender = useCallback(async (baseRenderId?: string, instruction?: string, finalPrompt?: string) => {
+  const generateRender = useCallback(async (baseRenderId?: string, instruction?: string, finalPrompt?: string, requestedStagingId?: string) => {
+    const effectiveStagingId = requestedStagingId ?? stagingId;
+    const renderStartedAt = Date.now();
     if (renderInFlight.current || renderDisabledReason || !plan || !projectId) return;
     const namedGuides: Record<string, keyof typeof import("@/lib/render/geometry-lock").GUIDE_CLASSES> = Object.fromEntries((plan.site?.surfaces ?? []).map(surface => [surface.id, "terrace"]));
     for (const object of history.present.exterior) {
@@ -820,7 +822,9 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     const actualCamera = controlsRef.current?.captureView();
     if (!actualCamera) { setRenderStatus("failed"); setRenderError("La caméra actuelle ne peut pas être capturée."); return; }
     snapshot.camera = { ...snapshot.camera, ...actualCamera, name: "Vue actuelle du Studio" };
-    const input = buildImageRenderInput({ finalPrompt, geometryGuides: frame.geometryGuides, referenceImage: frame.dataUrl, captureWidth: frame.width, captureHeight: frame.height, snapshot, quality: renderQuality, ...(stagingId ? { stagingId } : {}), ...(instruction && instruction.trim().length > 0 ? { instruction: instruction.trim() } : {}) });
+    const input = buildImageRenderInput({ finalPrompt, geometryGuides: frame.geometryGuides, referenceImage: frame.dataUrl, captureWidth: frame.width, captureHeight: frame.height, snapshot, quality: renderQuality, ...(effectiveStagingId ? { stagingId: effectiveStagingId } : {}), ...(instruction && instruction.trim().length > 0 ? { instruction: instruction.trim() } : {}) });
+    const preparationMs = Date.now() - renderStartedAt;
+    if (preparationMs >= 120_000) { setRenderStatus("failed"); setRenderError("La préparation a dépassé 120 secondes. Aucun appel IA lancé."); return; }
     renderInFlight.current = true;
     setRenderStatus("loading");
     setRenderError(null);
@@ -834,9 +838,12 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       // `source`/`provider`/`model` accompagnent l'entrée de rendu : c'est le serveur qui résout la
       // clé correspondante (voir resolveImageRenderCredentials) — le navigateur ne voit jamais
       // aucune clé API, ni celle de l'utilisateur ni celle de la plateforme.
-      const response = await fetch(`/api/projects/${projectId}/renders`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, requestId: newRequestId(), source: renderAi.source, provider: renderAi.provider, ...(renderAi.model ? { model: renderAi.model } : {}), taskType: stagingId ? "render-staging" : "render-architecture", ...(baseRenderId ? { baseRenderId } : {}) }) });
-      const payload = await response.json().catch(() => ({})) as { render?: { id?: string | null; image?: string; source?: "personal" | "platform"; basedOn?: string | null; renderJobId?: string; architectureValidation?: import("@/lib/render/shadow-validation").ArchitectureValidation }; code?: string; renderJobId?: string; comparison?: import("@/lib/render/geometry-validation").GeometryComparison };
+      const response = await fetch(`/api/projects/${projectId}/renders`, { signal: AbortSignal.timeout(120_000 - preparationMs), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, timeoutMs: Math.max(1, 110_000 - preparationMs), requestId: newRequestId(), source: renderAi.source, provider: renderAi.provider, ...(renderAi.model ? { model: renderAi.model } : {}), taskType: effectiveStagingId ? "render-staging" : "render-architecture", ...(baseRenderId ? { baseRenderId } : {}) }) });
+      const payload = await response.json().catch(() => ({})) as { timings?: Record<string, number>; costUsd?: number; render?: { model?: string; providerName?: string; id?: string | null; image?: string; source?: "personal" | "platform"; basedOn?: string | null; renderJobId?: string; architectureValidation?: import("@/lib/render/shadow-validation").ArchitectureValidation }; code?: string; renderJobId?: string; comparison?: import("@/lib/render/geometry-validation").GeometryComparison };
       if (!response.ok || !payload.render?.image) { setRenderStatus("failed"); setRenderError(messageForRenderResponse(response.status, payload.code)); setRenderComparison(payload.comparison ?? null); setRenderEvidenceJobId(payload.renderJobId ?? null); return; }
+      const displayAt = Date.now();
+      const decoded = new Image(); decoded.src = payload.render.image; await decoded.decode();
+      console.info(JSON.stringify({ type: "generation_display", capability: "image-render", provider: payload.render.providerName, model: payload.render.model, costUsd: payload.costUsd, timings: { ...payload.timings, capture: preparationMs, display: Date.now() - displayAt, total: Date.now() - renderStartedAt } }));
       setRenderImage(payload.render.image);
       setRenderArchitectureValidation(payload.render.architectureValidation ?? null);
       setRenderEvidenceJobId(payload.render.renderJobId ?? null);
@@ -852,9 +859,9 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       }
       setRenderResultSource(payload.render.source ?? null);
       setRenderStatus("done");
-    } catch {
+    } catch (error) {
       setRenderStatus("failed");
-      setRenderError(messageForRenderResponse(0, undefined));
+      setRenderError(error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError") ? "Délai de 120 secondes dépassé. Cette IA a échoué. Vous pouvez réessayer explicitement." : messageForRenderResponse(0, undefined));
     } finally {
       renderInFlight.current = false;
     }
@@ -868,7 +875,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   const runDecorIntent = useCallback((intent: DecorIntent) => {
     if (intent.stagingId) setStagingId(intent.stagingId);
     if (intent.kind !== "staging" && intent.kind !== "render") { setDecorSection(intent.section); return; }
-    void generateRender(undefined, decorRequest.trim().length > 0 ? decorRequest.trim() : undefined);
+    void generateRender(undefined, decorRequest.trim().length > 0 ? decorRequest.trim() : undefined, undefined, intent.stagingId);
   }, [generateRender, decorRequest]);
 
   // Imagine (V1) : pièce ciblée par défaut = la pièce déjà sélectionnée dans la scène (voir

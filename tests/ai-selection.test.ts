@@ -47,7 +47,7 @@ test("le fournisseur ET le modèle choisis sont ceux réellement appelés, et ce
   const handler = createPhotoRedesignHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: () => null, providerFactoryFor: spyFactory(calls), log: (entry) => logs.push(entry as unknown as Record<string, unknown>), projects: fakeProjects() });
   const response = await handler(request({ ...BODY, source: "credits", provider: "fal", model: "fal-ai/nano-banana/edit" }), context());
   assert.equal(response.status, 200);
-  assert.deepEqual(calls, [{ source: "credits", provider: "fal", model: "fal-ai/nano-banana/edit" }]);
+  assert.deepEqual(calls, [{ source: "credits", provider: "fal", model: "fal-ai/nano-banana/edit", taskType: "photo-edit" }]);
   assert.equal(logs[0].provider, "fal");
   assert.equal(logs[0].model, "fal-ai/nano-banana/edit");
   assert.equal(logs[0].keySource, "platform");

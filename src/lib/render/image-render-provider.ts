@@ -47,7 +47,7 @@ function resolveOpenRouterApiKey(): string { return resolveConfiguredApiKey("ima
 // `usage.cost` (coût réel en dollars pour CET appel) est renvoyé automatiquement par OpenRouter
 // dans chaque réponse, sans paramètre de requête particulier (voir le rapport d'étape) — jamais
 // dérivé nous-mêmes d'un tarif catalogue, qui pourrait diverger du coût réellement facturé.
-interface OpenRouterImageChatResult { choices?: Array<{ message?: { images?: Array<{ image_url?: { url?: string } }> } }>; usage?: { cost?: number }; }
+interface OpenRouterImageChatResult { model?: string; choices?: Array<{ message?: { images?: Array<{ image_url?: { url?: string } }> } }>; usage?: { cost?: number }; }
 
 // API "chat completions" d'OpenRouter avec modalities: ["image","text"] (voir le rapport d'étape
 // pour la source de ce format) : même endpoint et même forme d'image d'entrée
@@ -74,26 +74,31 @@ export class OpenRouterImageRenderProvider implements ImageRenderProvider {
     if (!configured) throw new Error("RENDER_PROVIDER_NOT_CONFIGURED");
     const apiKey = this.credentials ? this.credentials.apiKey : resolveOpenRouterApiKey();
     const configuredTimeout = Number(process.env.IMAGE_RENDER_TIMEOUT_MS || 90_000);
-    const timeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 90_000;
+    const timeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? Math.min(configuredTimeout, 110_000) : 90_000;
+    const promptAt = Date.now();
+    const prompt = buildRenderInstruction(input.snapshot, input.instruction, input.stagingId, input.finalPrompt);
+    const providerAt = Date.now();
     const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(timeout),
+      signal: AbortSignal.timeout(Math.max(1, Math.min(timeout, input.timeoutMs ?? 110_000))),
       body: JSON.stringify({
         model: configured.model,
+        provider: { allow_fallbacks: false },
         modalities: ["image", "text"],
         messages: [{ role: "system", content: lockSystemFor(input.stagingId) }, { role: "user", content: [
-          { type: "text", text: buildRenderInstruction(input.snapshot, input.instruction, input.stagingId, input.finalPrompt) + `\nThe reference is the actual Studio RGB frame. Requested output ${input.width} x ${input.height}; preserve the exact source aspect ratio.` },
+          { type: "text", text: prompt + `\nThe reference is the actual Studio RGB frame. Requested output ${input.width} x ${input.height}; preserve the exact source aspect ratio.` },
           { type: "image_url", image_url: { url: input.referenceImage } },
         ] }],
       }),
     });
     if (!response.ok) throw new Error(`RENDER_PROVIDER_FAILED_${response.status}`);
     const result = await response.json() as OpenRouterImageChatResult;
+    if (result.model && result.model !== configured.model) throw new Error("RENDER_PROVIDER_MODEL_MISMATCH");
     const image = result.choices?.[0]?.message?.images?.[0]?.image_url?.url;
     if (typeof image !== "string" || !image.startsWith("data:image/")) throw new Error("RENDER_INVALID_RESULT");
     const costUsd = typeof result.usage?.cost === "number" ? result.usage.cost : undefined;
-    return { image, providerName: this.providerName, model: configured.model, guideUsage: { sentToProvider: ["rgb"], nativeConditioning: [], validationOnly: ["depth", "normals", "segmentation"] }, ...(costUsd !== undefined ? { costUsd } : {}) };
+    return { timings: { prompt: providerAt - promptAt, provider: Date.now() - providerAt }, image, providerName: this.providerName, model: configured.model, guideUsage: { sentToProvider: ["rgb"], nativeConditioning: [], validationOnly: ["depth", "normals", "segmentation"] }, ...(costUsd !== undefined ? { costUsd } : {}) };
   }
 }
 

@@ -215,18 +215,18 @@ test("aucune sélection : la proposition n'a pas de clé `products` (comportemen
   assert.equal("products" in appendCalls[0].proposal, false);
 });
 
-test("une sélection que le serveur ne peut pas résoudre ne fabrique jamais un produit fantôme", async () => {
+test("un produit introuvable bloque la génération avant tout appel IA", async () => {
   const { deps, providerCalls } = baseDeps({ resolveProducts: async () => [] });
   const handler = createPhotoRedesignHandler(deps as never);
   const response = await handler(request({ photo: PHOTO, prompt: "change le sol", productSelections: [{ source: "common", id: "inconnu" }] }), context);
-  assert.equal(response.status, 200);
-  assert.equal(providerCalls[0].products, undefined, "aucun produit transmis quand aucun n'a pu être résolu");
+  assert.equal(response.status, 400);
+  assert.equal(providerCalls.length, 0);
 });
 
-test("productSelections sans résolveur configuré : la requête reste valide, simplement sans produit", async () => {
+test("productSelections sans résolveur : échec explicite, jamais une génération sans le produit choisi", async () => {
   const { deps, providerCalls } = baseDeps();
   const handler = createPhotoRedesignHandler(deps as never);
   const response = await handler(request({ photo: PHOTO, prompt: "change le sol", productSelections: [{ source: "common", id: "x" }] }), context);
-  assert.equal(response.status, 200);
-  assert.equal(providerCalls[0].products, undefined);
+  assert.equal(response.status, 400);
+  assert.equal(providerCalls.length, 0);
 });

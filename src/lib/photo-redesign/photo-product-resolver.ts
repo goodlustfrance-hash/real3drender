@@ -88,6 +88,7 @@ export async function resolvePhotoProducts(selections: PhotoProductSelection[], 
       }
       const commonDimensions = dimensionsOf(asset.defaultDimensions, "m");
       resolved.push({ image, name: asset.name, category: asset.categoryLabel, source: "common", productId: asset.id,
+        ...(asset.modelRef && !asset.modelRef.startsWith("placeholder:") ? { modelUrl: asset.modelRef } : {}),
         ...(commonDimensions ? { dimensions: commonDimensions } : {}), ...(views.length > 0 ? { views } : {}) });
       continue;
     }
@@ -108,6 +109,7 @@ export async function resolvePhotoProducts(selections: PhotoProductSelection[], 
     resolved.push({
       image: toDataUri(file.bytes, file.mimeType), name: product.name,
       category: CATALOG_PRODUCT_CATEGORY_LABELS[product.category], source: "user", productId: product.id,
+      ...(product.files.model && product.files.model.format !== "obj" ? { modelUrl: `/api/catalog/products/${product.id}/files/${encodeURIComponent(product.files.model.file)}` } : {}),
       ...(userDimensions ? { dimensions: userDimensions } : {}), ...(userViews.length > 0 ? { views: userViews } : {}),
       ...(product.brandId ? { brandId: product.brandId } : {}), ...(product.sku ? { sku: product.sku } : {}),
     });

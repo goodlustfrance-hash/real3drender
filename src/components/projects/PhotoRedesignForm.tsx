@@ -1,4 +1,5 @@
 "use client";
+import type { PhotoGlbReference } from "@/lib/photo-redesign/types";
 import { AiChoice, type AiChoiceValue } from "@/components/ai/AiChoice";
 import { AiCompare, AiCompareResult } from "@/components/ai/AiCompare";
 import Image from "next/image";
@@ -43,6 +44,7 @@ const HANDLE_RADIUS_TOUCH = 30;
  *  `disabled` pendant une génération : ni tracé ni édition tant qu'une réponse est en cours. */
 function PhotoZoneOverlay({ src, alt, zone, drawing, onZoneDrawn, onZoneChange, disabled }: { src: string; alt: string; zone: PhotoZone | null; drawing: boolean; onZoneDrawn: (zone: PhotoZone | null) => void; onZoneChange: (zone: PhotoZone) => void; disabled: boolean }) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const [imageAspect, setImageAspect] = useState<number | undefined>(undefined);
   const [gesture, setGesture] = useState<ZoneGesture | null>(null);
   const [hover, setHover] = useState<ZoneTarget>(null);
 
@@ -107,14 +109,14 @@ function PhotoZoneOverlay({ src, alt, zone, drawing, onZoneDrawn, onZoneChange, 
   return <div
     ref={wrapperRef}
     className={`photo-zone-wrapper${drawing ? " is-drawing" : ""}${zone && !drawing ? " is-editable" : ""}`}
-    style={{ cursor }}
+    style={{ cursor, ...(imageAspect ? { aspectRatio: imageAspect } : {}) }}
     onPointerDown={handlePointerDown}
     onPointerMove={handlePointerMove}
     onPointerUp={handlePointerUp}
     onPointerCancel={handlePointerUp}
     onPointerLeave={() => { setHover(null); handlePointerUp(); }}
   >
-    <Image src={src} alt={alt} width={960} height={640} unoptimized draggable={false} />
+    <Image src={src} alt={alt} width={960} height={640} unoptimized draggable={false} onLoad={event => { const image = event.currentTarget; if (image.naturalWidth && image.naturalHeight) setImageAspect(image.naturalWidth / image.naturalHeight); }} />
     {drawing && <div className="photo-zone-hint">Tracez un rectangle sur la zone à modifier</div>}
     {liveRect && <div className="photo-zone-rect" style={{ left: liveRect.left, top: liveRect.top, width: liveRect.width, height: liveRect.height }} />}
     {!liveRect && zone && <div className={`photo-zone-rect${drawing ? "" : " is-editable"}`} style={{ left: `${zone.x * 100}%`, top: `${zone.y * 100}%`, width: `${zone.width * 100}%`, height: `${zone.height * 100}%` }}>
@@ -139,7 +141,7 @@ function PhotoZoneOverlay({ src, alt, zone, drawing, onZoneDrawn, onZoneChange, 
  *  parcours de création (NewProjectForm) et le studio d'un projet photo déjà sauvegardé
  *  (PhotoStudio), entièrement piloté par usePhotoRedesign, jamais un second état. Chaque génération
  *  part de la version ACTIVE : "Annuler" déplace ce curseur sans jamais rien supprimer. */
-export function PhotoRedesignForm({ ai, onAiChange, task, resultSource, mode, onModeChange, onCompare, comparison, photo, proposals, activeProposalId, status, error, prompt, onPromptChange, actionIds, onToggleAction, inspiration, onInspirationChange, composedPrompt, onSelectFile, onGenerate, onSelectProposal, onUndo, canUndo, zone, zoneAction, onZoneChange, onZoneActionChange, references, onAddUploadReference, onRemoveReference, onSetReferenceZone, selectedProducts, onToggleProduct }: {
+export function PhotoRedesignForm({ onPreviewProducts, glbReferences, glbCamera, onGlbCameraChange, ai, onAiChange, task, resultSource, mode, onModeChange, onCompare, comparison, photo, proposals, activeProposalId, status, error, prompt, onPromptChange, actionIds, onToggleAction, inspiration, onInspirationChange, composedPrompt, onSelectFile, onGenerate, onSelectProposal, onUndo, canUndo, zone, zoneAction, onZoneChange, onZoneActionChange, references, onAddUploadReference, onRemoveReference, onSetReferenceZone, selectedProducts, onToggleProduct }: {
   photo: string | null;
   proposals: PhotoRedesignProposal[];
   activeProposalId: string | null;
@@ -164,6 +166,10 @@ export function PhotoRedesignForm({ ai, onAiChange, task, resultSource, mode, on
   // Références multiples (ticket « PHOTO STUDIO MULTI-RÉFÉRENCES ») : UNE liste ordonnée, imports
   // et produits catalogue mêlés. `zoneTarget` désigne la référence dont on trace la zone — `null`
   // quand c'est la zone globale qui est en cours de tracé.
+  onPreviewProducts?: () => void;
+  glbReferences?: Record<string, PhotoGlbReference>;
+  glbCamera?: PhotoGlbReference["camera"];
+  onGlbCameraChange?: (camera: PhotoGlbReference["camera"]) => void;
   references: PhotoReferenceItem[];
   onAddUploadReference: (file: File | undefined) => void;
   onRemoveReference: (key: string) => void;
@@ -210,6 +216,7 @@ export function PhotoRedesignForm({ ai, onAiChange, task, resultSource, mode, on
       {inspiration && <p className="photo-product-note" data-testid="preselected-style">Style choisi : <strong>{inspiration}</strong>. Ajoutez la photo de l&apos;espace pour l&apos;appliquer.</p>}
       {references.length > 0 && <div className="photo-selection" data-testid="preselected-products">
         <p className="photo-block-title">Vos produits ({references.length}/{MAX_PHOTO_REFERENCES})</p>
+        <p>Fidélité géométrique exacte non garantie sans modèle 3D.</p>
         <ul className="photo-selection-list">
           {references.map((reference) => (
             <li key={reference.key} className="photo-selection-item">
@@ -335,6 +342,13 @@ export function PhotoRedesignForm({ ai, onAiChange, task, resultSource, mode, on
          sélecteur est ouvert. */}
       {references.length > 0 && <div className="photo-selection" data-testid="reference-list">
         <p className="photo-block-title">Mes références ({references.length}/{MAX_PHOTO_REFERENCES})</p>
+        <p>Fidélité géométrique exacte non garantie sans modèle 3D.</p>
+        {glbCamera && onGlbCameraChange && <details><summary>Perspective du produit 3D</summary>
+          <p>Réglez la vue selon la photo cible. Une photo seule ne détermine pas automatiquement la caméra ni l'échelle de la pièce.</p>
+          {(["azimuth", "elevation", "fov"] as const).map(key => <label key={key}>{({ azimuth: "Orientation", elevation: "Plongée", fov: "Champ de vision" })[key]} (°)<input type="number" min={key === "fov" ? 10 : key === "elevation" ? -80 : -180} max={key === "fov" ? 100 : key === "elevation" ? 80 : 180} value={glbCamera[key]} onChange={e => onGlbCameraChange({ ...glbCamera, [key]: Number(e.target.value) })} /></label>)}
+          {onPreviewProducts && <button type="button" disabled={isGenerating} onClick={onPreviewProducts}>Prévisualiser le produit 3D (sans IA)</button>}
+        </details>}
+        {Object.entries(glbReferences ?? {}).map(([key, ref]) => <figure key={key} data-testid="glb-reference"><figcaption>Référence 3D et silhouette — {ref.dimensions.width} × {ref.dimensions.depth} × {ref.dimensions.height} m</figcaption><img src={ref.rgb} alt="Rendu du modèle 3D réel utilisé" width="220" /><img src={ref.silhouette} alt="Silhouette du modèle 3D réel utilisée" width="220" /></figure>)}
         <div className="photo-selection-list">
           {references.map((reference, index) => (
             <div key={reference.key} className="photo-selection-item" data-reference={reference.key}>
@@ -380,7 +394,7 @@ export function PhotoRedesignForm({ ai, onAiChange, task, resultSource, mode, on
          le modèle et ses capacités — filtrés sur ce que la tâche courante exige RÉELLEMENT. Photo
          Studio n'offrait jusqu'ici aucun choix : le fournisseur était imposé par la configuration
          plateforme. Le bloc de coût est porté par ce composant, il n'est plus dupliqué ici. */}
-      <AiChoice capability="photo-redesign" task={task} mode={mode} value={ai} onChange={onAiChange} resultSource={resultSource} />
+      <AiChoice referenceImageCount={1 + (zone && (zoneAction === "change" || zoneAction === "remove") ? 1 : 0) + references.reduce((sum, ref) => sum + (ref.origin === "upload" ? 1 : (ref.referenceImages ?? 2)), 0)} capability="photo-redesign" task={task} mode={mode} value={ai} onChange={onAiChange} resultSource={resultSource} />
       {/* COMPARER 2 IA (point 12) : mode Pro uniquement, et jamais sans confirmation explicite du
          double coût — la confirmation vit dans AiCompare, qui ne montre le bouton de lancement
          qu'une fois donnée. */}
