@@ -24,7 +24,7 @@ import { roomsFromWalls } from "./rooms-from-walls.ts";
 import type { RasterUnderstanding } from "./raster-understanding.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
-  buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale, largestEnclosedRoom, enclosedRoomsFromWalls,
+  buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale, largestEnclosedRoom, enclosedRoomsFromWalls, VECTOR_CLOSURE,
   scaleContradiction, scaleFromPrintedCotes,
   type ScaleCheck, type ScaleContradiction, type VectorPlanGeometry,
 } from "./pdf-vector-walls.ts";
@@ -104,7 +104,13 @@ function nearestSill(position: { x: number; y: number }, sills: SillMark[], clai
 
 function exactOrFloodedRooms(walls: VectorPlanGeometry["walls"], levelId: string): ProjectPlan["rooms"] {
   const exact = roomsFromWalls(walls.map((wall) => ({ id: wall.id, start: wall.start, end: wall.end, thickness: wall.thickness })) as Wall[]);
-  return exact.length > 0 ? exact : enclosedRoomsFromWalls(walls, levelId) as unknown as ProjectPlan["rooms"];
+  // LA FERMETURE D'UN DESSIN VECTORIEL N'EST PAS CELLE D'UN SCAN. Les rayons par défaut rebouchent
+  // les jours de plume que la compression d'une image laisse entre deux traits ; sur un dessin
+  // vectoriel il n'y en a aucun, et dilater la maçonnerie de 60 cm coûte 1,20 m sur la largeur de
+  // chaque pièce — un dégagement, une salle d'eau ou un placard disparaissent. Mesuré : Villa
+  // Mimoun passe de 7 à 14 pièces, et la pièce à vivre d'un plan au 1/75 tombe à 36,8 m² contre
+  // 36,87 m² imprimés sur la planche.
+  return exact.length > 0 ? exact : enclosedRoomsFromWalls(walls, levelId, "m", VECTOR_CLOSURE) as unknown as ProjectPlan["rooms"];
 }
 
 export function classifySource(segments: number, images: number): PageSourceKind {
