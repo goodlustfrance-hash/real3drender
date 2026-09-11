@@ -1,0 +1,19 @@
+{
+  "blocked": {
+    "model": "google/gemini-2.5-flash-image",
+    "reason": "Ce parcours demande 4 images, mais cette IA en accepte au maximum 3 dans Real3DRender. Choisissez une IA compatible ou retirez une référence.",
+    "disabled": true,
+    "product": "1. Table basse ronde marbre — modèle personnel de validation\nMes objets · Table\nZone sélectionnée dans la photo\nDéfinir sa zone\n✕"
+  },
+  "ready": {
+    "model": "google/gemini-3.1-flash-image",
+    "disabled": false
+  },
+  "comparison": [
+    "",
+    "google/gemini-3-pro-image",
+    "google/gemini-3-pro-image-preview",
+    "google/gemini-3.1-flash-image-preview"
+  ],
+  "paidCalls": 0
+}

@@ -31,6 +31,7 @@ export interface UserApiKeyDependencies {
   /** Modèles réellement disponibles pour UN fournisseur donné, avec la clé de cet utilisateur
    *  quand le fournisseur en exige une (ticket « PROVIDERS IA »). */
   listModels?: (provider: string, userId: string, capability: ProviderCapability) => Promise<CompatibleModel[]>;
+  providerAvailability?: (capability: ProviderCapability, provider: string, userId: string) => { credits: boolean; personal: boolean } | undefined;
 }
 
 function unauthenticated(error: unknown) {
@@ -58,7 +59,7 @@ export const CAPABILITY_LABELS: Record<ProviderCapability, string> = {
 
 /** GET /api/account/api-keys : l'état des clés DE L'UTILISATEUR COURANT, plus le catalogue réel des
  *  fournisseurs et des modèles image compatibles (voir provider-catalog.ts). */
-export function createUserApiKeyListHandler(deps: Pick<UserApiKeyDependencies, "requireUser" | "getPersonalStatuses" | "listModels">) {
+export function createUserApiKeyListHandler(deps: Pick<UserApiKeyDependencies, "requireUser" | "getPersonalStatuses" | "listModels" | "providerAvailability">) {
   return async function GET(request?: Request) {
     try {
       const user = await deps.requireUser();
@@ -76,7 +77,7 @@ export function createUserApiKeyListHandler(deps: Pick<UserApiKeyDependencies, "
       const provider = requested && isProviderAllowedFor(capability, requested) ? requested : (capability === "image-render" ? "openrouter" : "");
       const models = provider ? await (deps.listModels ?? ((id: string, _userId: string, forCapability: ProviderCapability) => listModelsForProvider(id, null, fetch, forCapability)))(provider, user.userId, capability) : [];
       return Response.json({
-        keys: statuses.map((entry) => ({ ...entry, label: CAPABILITY_LABELS[entry.capability], providers: providersForCapability(entry.capability), openAiCompatible: entry.personal.provider ? Boolean(OPENAI_COMPATIBLE_PROVIDERS[entry.personal.provider]) : false })),
+        keys: statuses.map((entry) => ({ ...entry, label: CAPABILITY_LABELS[entry.capability], providers: providersForCapability(entry.capability).map(choice => ({ ...choice, availability: deps.providerAvailability?.(entry.capability, choice.id, user.userId) })), openAiCompatible: entry.personal.provider ? Boolean(OPENAI_COMPATIBLE_PROVIDERS[entry.personal.provider]) : false })),
         imageModels: models,
         imageModelProvider: provider,
         imageModelCapability: capability,

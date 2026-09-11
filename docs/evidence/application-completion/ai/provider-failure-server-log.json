@@ -1,0 +1,12 @@
+{
+  "type": "ai_call",
+  "requestId": "2bb556f1-015a-4965-995d-7526f738b625",
+  "capability": "photo-redesign",
+  "taskType": "photo-edit",
+  "provider": "openrouter",
+  "model": "google/gemini-3.1-flash-image",
+  "durationMs": 11,
+  "success": false,
+  "errorCode": "PHOTO_REDESIGN_PROVIDER_FAILED",
+  "keySource": "platform"
+}

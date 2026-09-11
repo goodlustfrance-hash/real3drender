@@ -84,6 +84,7 @@ export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId,
   onAiChange: (value: AiChoiceValue) => void;
   resultSource: "personal" | "platform" | null;
 }) {
+  const [aiUnavailable, setAiUnavailable] = useState<string | null>("Vérification des IA disponibles…");
   const [finalPrompt, setFinalPrompt] = useState(basePrompt);
   const [history, setHistory] = useState<RenderMetadata[] | null>(null);
   // `refreshKey` (plutôt qu'une fonction loadHistory() appelée depuis l'effet) : même principe que
@@ -184,7 +185,7 @@ export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId,
          un rendu d'architecture. « Ma clé API » n'utilise QUE la clé de l'utilisateur : si elle
          manque ou échoue, le rendu échoue en le disant — jamais de bascule silencieuse sur la clé
          plateforme (garanti côté serveur, voir resolveImageRenderCredentials). */}
-      <AiChoice capability="image-render" task={stagingId ? "render-staging" : "render-architecture"} mode={mode} value={ai} onChange={onAiChange} resultSource={resultSource} />
+      <AiChoice capability="image-render" task={stagingId ? "render-staging" : "render-architecture"} mode={mode} value={ai} onChange={onAiChange} resultSource={resultSource} onAvailabilityChange={setAiUnavailable} />
 
       {/* 8 — Qualité, en vraies cartes de choix (étape "REFONTE VISUELLE", point 13) : chacune dit
          ce qu'elle produit, au lieu de deux boutons interchangeables. */}
@@ -205,7 +206,7 @@ export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId,
          qu'aucun crédit n'est consommé — la source choisie ici est la même que celle envoyée au
          serveur, qui la revérifie de son côté. */}
       {/* CTA dominant (point 13) : c'est l'action du panneau, elle ne ressemble plus aux autres. */}
-      <button type="button" className="button button-primary render-generate" onClick={() => onGenerate(finalPrompt)} disabled={status === "loading"}>
+      <button type="button" className="button button-primary render-generate" onClick={() => onGenerate(finalPrompt)} disabled={status === "loading" || !!aiUnavailable}>
         {status === "loading" ? "Génération en cours…" : "Générer le rendu"}
       </button>
       {status === "loading" && <OperationProgress label="Création de votre rendu" steps={PIPELINE_STEPS.imageRender} note="Laissez cette page ouverte : le rendu s'affiche ici dès qu'il est prêt." compact />}

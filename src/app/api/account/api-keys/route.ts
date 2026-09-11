@@ -1,5 +1,7 @@
 import { requireUser } from "../../../../lib/auth/session.ts";
-import { getPersonalProviderStatuses, resolvePersonalProviderKey, resolvePlatformProviderKey } from "../../../../lib/ai-guard/provider-config-store.ts";
+import { getPersonalProviderStatuses, platformCapabilityOverride, resolvePersonalProviderKey, resolvePlatformProviderKey } from "../../../../lib/ai-guard/provider-config-store.ts";
+import { resolvePhotoRedesignCredentials } from "../../../../lib/photo-redesign/photo-redesign-provider.ts";
+import { resolveImageRenderCredentials } from "../../../../lib/render/image-render-provider.ts";
 import { listModelsForProviderServer } from "../../../../lib/ai-guard/provider-models-server.ts";
 import { createUserApiKeyListHandler, USER_CONFIGURABLE_CAPABILITIES } from "../../../../lib/account/user-api-key-handler.ts";
 
@@ -13,6 +15,14 @@ import { createUserApiKeyListHandler, USER_CONFIGURABLE_CAPABILITIES } from "../
 export const GET = createUserApiKeyListHandler({
   requireUser,
   getPersonalStatuses: getPersonalProviderStatuses,
+  providerAvailability: (capability, provider, userId) => {
+    if (capability !== "image-render" && capability !== "photo-redesign") return undefined;
+    if (!platformCapabilityOverride(capability).enabled) return { credits: false, personal: false };
+    const resolve = capability === "photo-redesign" ? resolvePhotoRedesignCredentials : resolveImageRenderCredentials;
+    // Les mêmes résolveurs que la génération, y compris la configuration .env.
+    // Seuls deux booléens sortent ; aucune clé ni fragment de clé n'est sérialisé ici.
+    return { credits: !("error" in resolve({ provider, source: "credits" }, userId)), personal: !("error" in resolve({ provider, source: "personal" }, userId)) };
+  },
   // La clé ET la base URL sont cherchées sur TOUTES les capacités configurables : un utilisateur
   // qui a enregistré Mistral pour l'analyse de plan doit voir ses modèles sans avoir à ressaisir sa
   // clé ailleurs. Aucune clé ne sort d'ici — elle ne sert qu'à interroger le catalogue du

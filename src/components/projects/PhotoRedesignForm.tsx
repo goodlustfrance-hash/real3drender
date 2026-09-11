@@ -2,6 +2,7 @@
 import { NO_GLB_FIDELITY_WARNING } from "@/lib/photo-redesign/product-glb-reference";
 import type { PhotoGlbReference } from "@/lib/photo-redesign/types";
 import { AiChoice, type AiChoiceValue } from "@/components/ai/AiChoice";
+import { photoReferenceImageCount } from "@/lib/photo-redesign/types";
 import { AiCompare, AiCompareResult } from "@/components/ai/AiCompare";
 import Image from "next/image";
 import { DragEvent, PointerEvent, useRef, useState } from "react";
@@ -194,6 +195,7 @@ export function PhotoRedesignForm({ onCancelGeneration, savingPhoto = false, pre
   onCompare?: (modelB: string) => void;
   comparison?: PhotoComparison | null;
 }) {
+  const [aiUnavailable, setAiUnavailable] = useState<string | null>("Vérification des IA disponibles…");
   const [zoneDrawing, setZoneDrawing] = useState(false);
   // Référence dont on trace/édite la zone. `null` = la zone GLOBALE (comportement historique).
   const [zoneTarget, setZoneTarget] = useState<string | null>(null);
@@ -208,7 +210,8 @@ export function PhotoRedesignForm({ onCancelGeneration, savingPhoto = false, pre
   const hasProduct = references.length > 0;
   const productActionConflict = references.length > 0 && zone && (zoneAction === "remove" || (zoneAction === "material" && references.some(r => r.hasModel)));
   const missingModelZone = references.some(r => r.hasModel && !r.zone && !zone);
-  const canGenerate = !preparingProducts && !productActionConflict && !missingModelZone && Boolean(activeImage) && (composedPrompt.trim().length > 0 || hasProduct) && status !== "generating";
+  const referenceImageCount = photoReferenceImageCount({ zone: !!zone, zoneAction, references });
+  const canGenerate = !aiUnavailable && !preparingProducts && !productActionConflict && !missingModelZone && Boolean(activeImage) && (composedPrompt.trim().length > 0 || hasProduct) && status !== "generating";
   const isGenerating = status === "generating";
 
   if (!photo) {
@@ -404,11 +407,11 @@ export function PhotoRedesignForm({ onCancelGeneration, savingPhoto = false, pre
          le modèle et ses capacités — filtrés sur ce que la tâche courante exige RÉELLEMENT. Photo
          Studio n'offrait jusqu'ici aucun choix : le fournisseur était imposé par la configuration
          plateforme. Le bloc de coût est porté par ce composant, il n'est plus dupliqué ici. */}
-      <AiChoice referenceImageCount={1 + (zone && (zoneAction === "change" || zoneAction === "remove") ? 1 : 0) + references.reduce((sum, ref) => sum + (ref.origin === "upload" ? 1 : (ref.referenceImages ?? 2)), 0)} capability="photo-redesign" task={task} mode={mode} value={ai} onChange={onAiChange} resultSource={resultSource} />
+      <AiChoice referenceImageCount={referenceImageCount} capability="photo-redesign" task={task} mode={mode} value={ai} onChange={onAiChange} resultSource={resultSource} onAvailabilityChange={setAiUnavailable} />
       {/* COMPARER 2 IA (point 12) : mode Pro uniquement, et jamais sans confirmation explicite du
          double coût — la confirmation vit dans AiCompare, qui ne montre le bouton de lancement
          qu'une fois donnée. */}
-      {mode === "pro" && onCompare && <AiCompare capability="photo-redesign" task={task} provider={ai.provider} modelA={ai.model} disabled={!canGenerate} onRun={onCompare} />}
+      {mode === "pro" && onCompare && <AiCompare referenceImageCount={referenceImageCount} capability="photo-redesign" task={task} provider={ai.provider} modelA={ai.model} disabled={!canGenerate} onRun={onCompare} />}
       {productActionConflict && <p role="status">Retirez les références produit pour supprimer un objet ou modifier une surface, ou choisissez Changer / Ajouter pour intégrer le produit.</p>}
       {missingModelZone && <p role="status">Définissez une zone de destination pour chaque produit 3D avant de générer.</p>}
       <button type="button" className="button button-primary button-lg" disabled={!canGenerate} onClick={onGenerate}>{selectedProducts.length > 0 && status === "idle" ? "Générer avec cette sélection" : STATUS_LABEL[status]}</button>

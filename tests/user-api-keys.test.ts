@@ -258,3 +258,22 @@ test("une réponse de catalogue inexploitable ne fabrique jamais de faux modèle
   assert.deepEqual(selectImageCapableModels(null), []);
   assert.deepEqual(selectImageCapableModels({ data: "pas un tableau" }), []);
 });
+
+test("la liste expose uniquement la disponibilité par fournisseur, capacité et utilisateur connecté", async () => {
+  await freshStore();
+  const calls: Array<[string, string, string]> = [];
+  const handler = createUserApiKeyListHandler({ ...deps("owner"), providerAvailability: (capability, provider, userId) => {
+    calls.push([capability, provider, userId]);
+    return { credits: capability === "photo-redesign" && provider === "openrouter", personal: capability === "image-render" && provider === "google" };
+  } });
+  const response = await handler(new Request("http://localhost/api/account/api-keys?capability=photo-redesign&provider=openrouter&userId=someone-else"));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.imageModelProvider, "openrouter");
+  assert.equal(body.imageModelCapability, "photo-redesign");
+  assert.ok(calls.length > 0);
+  assert.ok(calls.every(([, , userId]) => userId === "owner"));
+  const photo = body.keys.find((entry: { capability: string }) => entry.capability === "photo-redesign");
+  assert.deepEqual(photo.providers.find((entry: { id: string }) => entry.id === "openrouter").availability, { credits: true, personal: false });
+  assert.ok(photo.providers.every((entry: { availability: object }) => Object.keys(entry.availability).sort().join() === "credits,personal"));
+});

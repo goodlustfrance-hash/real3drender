@@ -1,6 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { AiChoice, type AiChoiceValue } from "@/components/ai/AiChoice";
 import { StagingPicker } from "./StagingPicker";
 import { OperationProgress } from "@/components/ui/OperationProgress";
@@ -52,6 +52,7 @@ export function DecorPanel({ section, onSectionChange, mode, onClose, request, o
 }) {
   // L'intention est relue à CHAQUE frappe : l'utilisateur voit le système comprendre pendant qu'il
   // écrit, plutôt que de découvrir l'aiguillage après avoir payé une génération.
+  const [aiUnavailable, setAiUnavailable] = useState<string | null>("Vérification des IA disponibles…");
   const intent = useMemo(() => readDecorIntent(request), [request]);
   // La tâche envoyée au sélecteur d'IA dépend de ce que l'utilisateur demande : avec un décor, le
   // modèle doit savoir composer un environnement EN PLUS de préserver l'architecture.
@@ -86,7 +87,7 @@ export function DecorPanel({ section, onSectionChange, mode, onClose, request, o
           <strong>Compris :</strong> {intent.explanation}
           {intent.matched.length > 0 && <span className="decor-intent-words"> (reconnu : {intent.matched.join(", ")})</span>}
         </p>}
-        <button type="button" className="button button-secondary" data-testid="decor-run" disabled={request.trim().length === 0 || status === "loading" || ((intent.kind === "render" || intent.kind === "staging") && Boolean(disabledReason))} onClick={() => onRun(intent)}>
+        <button type="button" className="button button-secondary" data-testid="decor-run" disabled={request.trim().length === 0 || status === "loading" || ((intent.kind === "render" || intent.kind === "staging") && Boolean(disabledReason || aiUnavailable))} onClick={() => onRun(intent)}>
           {intent.kind === "staging" || intent.kind === "render" ? "Appliquer et générer" : intent.ambianceId ? "Appliquer cette ambiance" : `Ouvrir ${DECOR_SECTION_LABELS[intent.section]}`}
         </button>
       </div>
@@ -104,11 +105,11 @@ export function DecorPanel({ section, onSectionChange, mode, onClose, request, o
 
       <StagingPicker stagingId={stagingId} onStagingChange={onStagingChange} />
 
-      <AiChoice capability="image-render" task={task} mode={mode} value={ai} onChange={onAiChange} resultSource={resultSource} />
+      <AiChoice capability="image-render" task={task} mode={mode} value={ai} onChange={onAiChange} resultSource={resultSource} onAvailabilityChange={setAiUnavailable} />
 
       {disabledReason
         ? <p className="entity-panel-empty">{disabledReason}</p>
-        : <button type="button" className="button button-primary render-generate" data-testid="decor-generate" disabled={status === "loading"} onClick={() => onRun({ ...intent, kind: "render", section: "all", ...(stagingId ? { stagingId } : {}) })}>
+        : <button type="button" className="button button-primary render-generate" data-testid="decor-generate" disabled={status === "loading" || !!aiUnavailable} onClick={() => onRun({ ...intent, kind: "render", section: "all", ...(stagingId ? { stagingId } : {}) })}>
           {status === "loading" ? "Génération en cours…" : "Générer"}
         </button>}
       {status === "loading" && <OperationProgress label="Création de votre visuel" steps={PIPELINE_STEPS.imageRender} note="Laissez cette page ouverte : le résultat s'affiche ici dès qu'il est prêt." compact />}

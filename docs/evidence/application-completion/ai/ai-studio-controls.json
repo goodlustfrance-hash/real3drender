@@ -1,0 +1,23 @@
+{
+  "decorReady": {
+    "disabled": true,
+    "model": "IA\n\nActualiser les IA disponibles\nCrédits Real3DRender\nInclus dans votre compte, décompté de votre quota mensuel.\nMa clé API\nAucune clé personnelle confirmée pour cette fonctionnalité.\n\nPour utiliser votre propre clé : Paramètres → IA → Mes clés API ↗\n\nFOURNISSEUR\n\nOpenRouter\nGoogle Gemini — non configuré\nReplicate — non configuré\nfal.ai — non configuré\n\nMODÈLE\n\nRecommandée pour cette tâche — google/gemini-2.5-flash-image\ngoogle/gemini-2.5-flash-image · essais réels disponibles\ngoogle/gemini-3.1-flash-image · essais réels disponibles\ngoogle/gemini-3-pro-image · capacités annoncées\ngoogle/gemini-3-pro-image-preview · capacités annoncées\ngoogle/gemini-3.1-flash-image-preview · capacités annoncées\n\n4 modèles du catalogue sont écartés : rendu photoréaliste du projet exige modifie une image existante, préserve l'architecture.\n\nGénère une image depuis du texte · annoncé, à vérifier\nModifie une image existante · vérifié ici\nReconstruit une zone effacée · annoncé, à vérifier\nLit plusieurs images de référence · annoncé, à vérifier\nPrend un produit en référence · annoncé, à vérifier\nPréserve l'identité du produit · annoncé, à vérifier\nPréserve l'architecture · annoncé, à vérifier\nCompose un environnement · vérifié ici\n\nÉdition, effacement par instruction et cohérence visuelle annoncés par Google. Ce parcours utilise une image de zone, pas un masque natif. La forme du produit et l'architecture doivent être contrôlées sur chaque résultat ; elles ne sont pas garanties par le modèle.\n\nCoût estimé\nCoût non disponible\n\nAucun tarif n'est encore configuré pour cette génération : aucun crédit ne sera débité."
+  },
+  "decorError": {
+    "disabled": true,
+    "reason": "La liste des IA n'a pas pu être chargée dans le délai prévu. Vérifiez votre connexion puis réessayez."
+  },
+  "nonAi": {
+    "disabled": false,
+    "intent": "Compris : Mobilier : choisissez l'objet à poser dans la scène. (reconnu : table)"
+  },
+  "renderError": {
+    "disabled": true,
+    "reason": "La liste des IA n'a pas pu être chargée dans le délai prévu. Vérifiez votre connexion puis réessayez."
+  },
+  "renderReady": {
+    "disabled": false,
+    "ai": "IA\n\nActualiser les IA disponibles\nCrédits Real3DRender\nInclus dans votre compte, décompté de votre quota mensuel.\nMa clé API\nAucune clé personnelle confirmée pour cette fonctionnalité.\n\nPour utiliser votre propre clé : Paramètres → IA → Mes clés API ↗\n\nFOURNISSEUR\n\nOpenRouter\nGoogle Gemini — non configuré\nReplicate — non configuré\nfal.ai — non configuré\n\nMODÈLE\n\nRecommandée pour cette tâche — google/gemini-2.5-flash-image\ngoogle/gemini-2.5-flash-image · essais réels disponibles\ngoogle/gemini-3.1-flash-image · essais réels disponibles\ngoogle/gemini-3-pro-image · capacités annoncées\ngoogle/gemini-3-pro-image-preview · capacités annoncées\ngoogle/gemini-3.1-flash-image-preview · capacités annoncées\n\n4 modèles du catalogue sont écartés : rendu photoréaliste du projet exige modifie une image existante, préserve l'architecture.\n\nGénère une image depuis du texte · annoncé, à vérifier\nModifie une image existante · vérifié ici\nReconstruit une zone effacée · annoncé, à vérifier\nLit plusieurs images de référence · annoncé, à vérifier\nPrend un produit en référence · annoncé, à vérifier\nPréserve l'identité du produit · annoncé, à vérifier\nPréserve l'architecture · annoncé, à vérifier\nCompose un environnement · vérifié ici\n\nÉdition, effacement par instruction et cohérence visuelle annoncés par Google. Ce parcours utilise une image de zone, pas un masque natif. La forme du produit et l'architecture doivent être contrôlées sur chaque résultat ; elles ne sont pas garanties par le modèle.\n\nCoût estimé\nCoût non disponible\n\nAucun tarif n'est encore configuré pour cette génération : aucun crédit ne sera débité."
+  },
+  "paidCalls": 0
+}

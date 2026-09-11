@@ -9,8 +9,8 @@
 //
 // Règle de fond, identique à celle de provider-catalog.ts : on ne déclare QUE ce qui est vrai.
 // Chaque profil porte donc son niveau de preuve :
-//   "verified"  -> constaté dans CE dépôt par une génération réelle, ou imposé par notre propre
-//                  code d'appel (image-edit-core.ts) ;
+//   "verified"  -> toutes les capacités listées sont constatées dans CE dépôt ;
+//   "mixed"     -> seules verifiedCapabilities sont constatées pour ce couple fournisseur/modèle ;
 //   "declared"  -> annoncé par le fournisseur dans son catalogue public, jamais vérifié ici.
 // Un modèle inconnu ne reçoit AUCUNE capacité qualitative : il garde le strict minimum que le
 // catalogue a déjà prouvé (savoir lire une image et en produire une), et rien de plus.
@@ -89,7 +89,7 @@ export const TASK_PROFILES: Record<AiTaskType, TaskProfile> = {
   },
   "photo-remove": {
     id: "photo-remove", label: "Supprimer un objet d'une photo",
-    required: ["image_edit"],
+    required: ["image_edit", "inpainting"],
     preferred: ["inpainting", "mask_input", "multi_image_reference"],
     priority: "Reconstruction du fond",
   },
@@ -132,8 +132,11 @@ export interface ModelProfile {
   provider: string;
   model: string;
   capabilities: ModelCapability[];
-  /** "verified" = constaté ici ; "declared" = annoncé par le fournisseur, non vérifié ici. */
-  evidence: "verified" | "declared";
+  /** Une preuve partielle reste « mixed » ; elle ne certifie jamais le profil entier. */
+  evidence: "verified" | "declared" | "mixed";
+  /** Capacités observées lors d'un appel réel avec CE fournisseur et CET identifiant.
+   * Une génération réussie ne certifie ni l'identité du produit ni l'architecture. */
+  verifiedCapabilities: ModelCapability[];
   /** Une phrase affichable disant D'OÙ vient cette information. Jamais une promesse commerciale. */
   note: string;
   /** Nombre d'images de référence RÉELLEMENT envoyables. 1 = mono-référence. */
@@ -168,9 +171,9 @@ const FAMILIES: FamilyRule[] = [
     // seule image (voir FalImageEditClient : deux références lèvent MODEL_SINGLE_REFERENCE).
     id: "flux-kontext",
     pattern: /flux[-/]?(pro\/)?kontext/i,
-    capabilities: ["text_to_image", "image_edit", "product_reference", "architecture_preservation", "environment_generation"],
+    capabilities: ["text_to_image", "image_edit", "inpainting", "product_reference", "architecture_preservation", "environment_generation"],
     evidence: "declared",
-    note: "Édition d'image annoncée par le fournisseur. Une seule image de référence : ce modèle ne peut pas voir un produit en plus de la photo.",
+    note: "Retouche et suppression annoncées par Black Forest Labs (docs.bfl.ml/kontext/kontext_overview). Une seule image de référence : ce modèle ne peut pas voir un produit en plus de la photo.",
     maxReferenceImages: 1,
   },
   {
@@ -185,14 +188,13 @@ const FAMILIES: FamilyRule[] = [
     maxReferenceImages: 1,
   },
   {
-    // Nano Banana / Gemini Image. C'est la famille utilisée par défaut, et la seule dont ce dépôt
-    // possède des preuves : remplacement de canapé avec identité produit conservée, et mise en
-    // situation méditerranéenne sans altération du bâtiment (générations réelles, septembre 2026).
+    // Aptitudes annoncées : https://ai.google.dev/gemini-api/docs/image-generation
+    // Les preuves locales sont attachées ci-dessous aux identifiants réellement appelés.
     id: "gemini-image",
     pattern: /(nano-banana|gemini[-.\d]*(flash|pro)?-?image)/i,
-    capabilities: ["text_to_image", "image_edit", "multi_image_reference", "product_reference", "product_identity", "architecture_preservation", "environment_generation"],
-    evidence: "verified",
-    note: "Générations testées dans Real3DRender : retouche avec références et mise en situation. La fidélité produit et la conservation du bâtiment restent à valider sur chaque résultat.",
+    capabilities: ["text_to_image", "image_edit", "inpainting", "multi_image_reference", "product_reference", "product_identity", "architecture_preservation", "environment_generation"],
+    evidence: "declared",
+    note: "Édition, effacement par instruction et cohérence visuelle annoncés par Google. Ce parcours utilise une image de zone, pas un masque natif. La forme du produit et l'architecture doivent être contrôlées sur chaque résultat ; elles ne sont pas garanties par le modèle.",
     maxReferenceImages: 4,
   },
   {
@@ -213,22 +215,35 @@ const FAMILIES: FamilyRule[] = [
   },
 ];
 
+// Preuves : docs/evidence/functional-glb-sprint (A/B/C) et application-completion/photo.
+// A/B prouvent l'édition et le décor ; C et l'essai 3D prouvent la transmission des
+// références, mais ont justement échoué au contrôle d'identité/intégration.
+const VERIFIED_CAPABILITIES: Record<string, ModelCapability[]> = {
+  "openrouter:google/gemini-2.5-flash-image": ["image_edit", "environment_generation"],
+  "openrouter:google/gemini-3.1-flash-image": ["image_edit", "multi_image_reference", "product_reference", "environment_generation"],
+};
+
+function withEvidence(profile: Omit<ModelProfile, "verifiedCapabilities">): ModelProfile {
+  const verifiedCapabilities = (VERIFIED_CAPABILITIES[`${profile.provider}:${profile.model}`] ?? []).filter(capability => profile.capabilities.includes(capability));
+  return { ...profile, verifiedCapabilities, evidence: verifiedCapabilities.length === 0 ? "declared" : verifiedCapabilities.length === profile.capabilities.length ? "verified" : "mixed" };
+}
+
 /** Profil d'un modèle pour un fournisseur donné. Un fournisseur sans client d'édition d'image ne
  *  reçoit AUCUNE capacité : ce n'est pas un modèle inconnu, c'est un appel que ce code ne sait pas
  *  faire. */
 export function capabilitiesFor(provider: string, model: string): ModelProfile {
   if (!IMAGE_EDIT_PROVIDERS.has(provider)) {
-    return { provider, model, capabilities: [], evidence: "declared", note: "Aucun client d'édition d'image n'existe pour ce fournisseur dans ce produit.", maxReferenceImages: 0 };
+    return withEvidence({ provider, model, capabilities: [], evidence: "declared", note: "Aucun client d'édition d'image n'existe pour ce fournisseur dans ce produit.", maxReferenceImages: 0 });
   }
   const family = FAMILIES.find((rule) => rule.pattern.test(model));
   if (!family) {
     // Modèle inconnu : le catalogue du fournisseur a déjà prouvé qu'il lit une image et en produit
     // une (voir selectImageCapableModels/selectFalImageModels). On s'en tient EXACTEMENT à ça.
-    return {
+    return withEvidence({
       provider, model, capabilities: ["text_to_image", "image_edit"], evidence: "declared",
       note: "Modèle non répertorié ici. Le catalogue du fournisseur le déclare capable de partir d'une image et d'en produire une ; rien d'autre n'est garanti.",
       maxReferenceImages: 1,
-    };
+    });
   }
   const capabilities = [...family.capabilities];
   if (NATIVE_MASK_PROVIDERS.has(provider) && !capabilities.includes("mask_input")) capabilities.push("mask_input");
@@ -236,9 +251,9 @@ export function capabilitiesFor(provider: string, model: string): ModelProfile {
   // endpoint fal en `image_url` refuse la seconde image (MODEL_SINGLE_REFERENCE). On ne promet donc
   // le multi-références sur fal que pour les endpoints d'édition qui l'acceptent réellement.
   if (provider === "fal" && !/\/edit$|image_urls|multi/i.test(model)) {
-    return { provider, model, capabilities: capabilities.filter((entry) => entry !== "multi_image_reference"), evidence: family.evidence, note: `${family.note} Sur fal.ai, cet endpoint n'est pas vérifié comme acceptant plusieurs images.`, maxReferenceImages: 1 };
+    return withEvidence({ provider, model, capabilities: capabilities.filter((entry) => entry !== "multi_image_reference"), evidence: family.evidence, note: `${family.note} Sur fal.ai, cet endpoint n'est pas vérifié comme acceptant plusieurs images.`, maxReferenceImages: 1 });
   }
-  return { provider, model, capabilities, evidence: family.evidence, note: family.note, maxReferenceImages: /gemini-2\.5-/.test(model) ? 3 : family.maxReferenceImages };
+  return withEvidence({ provider, model, capabilities, evidence: family.evidence, note: family.note, maxReferenceImages: /gemini-2\.5-/.test(model) ? 3 : family.maxReferenceImages });
 }
 
 export function modelSupportsTask(provider: string, model: string, task: AiTaskType): boolean {
@@ -259,7 +274,7 @@ export interface RankedModel { profile: ModelProfile; score: number; matched: Mo
  *  modèles équivalents. Aucun poids commercial, aucune préférence de marque. */
 function scoreOf(profile: ModelProfile, task: AiTaskType): { score: number; matched: ModelCapability[] } {
   const matched = TASK_PROFILES[task].preferred.filter((capability) => profile.capabilities.includes(capability));
-  return { score: matched.length * 2 + (profile.evidence === "verified" ? 1 : 0), matched };
+  return { score: matched.length * 2 + (profile.verifiedCapabilities.some(capability => [...TASK_PROFILES[task].required, ...TASK_PROFILES[task].preferred].includes(capability)) ? 1 : 0), matched };
 }
 
 /** Les modèles RÉELLEMENT utilisables pour cette tâche, du plus adapté au moins adapté. Un modèle

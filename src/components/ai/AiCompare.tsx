@@ -13,7 +13,8 @@ import { rankModelsForTask, type AiTaskType } from "@/lib/ai-guard/model-capabil
 // doublera le coût." Confirmation obligatoire. » La confirmation est donc un ÉTAT de ce composant,
 // pas une case pré-cochée : tant qu'elle n'a pas été donnée, le bouton de lancement n'existe pas.
 // Changer le modèle B la reprend à zéro — on ne confirme pas une comparaison qu'on n'a pas lue.
-export function AiCompare({ capability, task, provider, modelA, disabled, onRun }: {
+export function AiCompare({ capability, task, provider, modelA, disabled, onRun, referenceImageCount = 1 }: {
+  referenceImageCount?: number;
   capability: CreditCapability;
   task: AiTaskType;
   provider: string;
@@ -24,21 +25,33 @@ export function AiCompare({ capability, task, provider, modelA, disabled, onRun 
 }) {
   const [open, setOpen] = useState(false);
   const [modelB, setModelB] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
-  const [models, setModels] = useState<CompatibleModel[]>([]);
+  const [confirmedKey, setConfirmedKey] = useState<string | null>(null);
+  const [catalog, setCatalog] = useState<{ key: string; models: CompatibleModel[] } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const catalogKey = `${capability}:${provider}`;
+  const confirmationKey = `${catalogKey}:${task}:${referenceImageCount}:${modelA}:${modelB}`;
+  const confirmed = confirmedKey === confirmationKey;
 
   useEffect(() => {
+    if (!open) return;
     let cancelled = false;
-    fetch(`/api/account/api-keys?capability=${encodeURIComponent(capability)}&provider=${encodeURIComponent(provider)}`)
+    const controller = new AbortController();
+    fetch(`/api/account/api-keys?capability=${encodeURIComponent(capability)}&provider=${encodeURIComponent(provider)}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]) })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error("keys"))))
-      .then((payload: { imageModels?: CompatibleModel[] }) => { if (!cancelled) setModels(payload.imageModels ?? []); })
-      .catch(() => { /* catalogue indisponible : la comparaison reste simplement impossible */ });
-    return () => { cancelled = true; };
-  }, [capability, provider]);
+      .then((payload: { imageModels?: CompatibleModel[]; imageModelProvider?: string; imageModelCapability?: string }) => {
+        if (cancelled) return;
+        if (payload.imageModelProvider !== provider || payload.imageModelCapability !== capability) throw new Error("model catalogue mismatch");
+        setCatalog({ key: catalogKey, models: payload.imageModels ?? [] });
+        setLoadError(null);
+      })
+      .catch(() => { if (!cancelled) setLoadError(catalogKey); });
+    return () => { cancelled = true; controller.abort(); };
+  }, [capability, provider, catalogKey, open]);
 
   // Mêmes règles de capacité que le sélecteur principal : comparer contre un modèle incapable de la
   // tâche ne produirait pas une comparaison, mais un échec payant.
-  const candidates = useMemo(() => rankModelsForTask(provider, models, task).filter((entry) => entry.profile.model !== modelA), [provider, models, task, modelA]);
+  const candidates = useMemo(() => rankModelsForTask(provider, catalog?.key === catalogKey ? catalog.models : [], task, referenceImageCount).filter((entry) => entry.profile.model !== modelA), [provider, catalog, catalogKey, task, modelA, referenceImageCount]);
+  const candidateValid = loadError !== catalogKey && candidates.some(entry => entry.profile.model === modelB);
 
   if (!open) {
     return <button type="button" className="button button-secondary button-quiet" data-testid="compare-open" disabled={disabled} onClick={() => setOpen(true)}>⇄ Comparer 2 IA</button>;
@@ -49,20 +62,21 @@ export function AiCompare({ capability, task, provider, modelA, disabled, onRun 
     <p className="edit-hint">Même photo, même zone, même produit, même demande. Seul le modèle change.</p>
     <p className="ai-compare-line"><strong>A</strong> — {modelA || `modèle par défaut de ${provider}`}</p>
     <label className="ai-compare-line"><strong>B</strong>
-      <select className="render-model-select" aria-label="Second modèle à comparer" value={modelB} onChange={(event) => { setModelB(event.target.value); setConfirmed(false); }}>
+      <select className="render-model-select" aria-label="Second modèle à comparer" value={modelB} onChange={(event) => { setModelB(event.target.value); setConfirmedKey(null); }}>
         <option value="">Choisir un modèle…</option>
-        {candidates.map((entry) => <option key={entry.profile.model} value={entry.profile.model}>{entry.profile.model}{entry.profile.evidence === "verified" ? " ✓ vérifié" : ""}</option>)}
+        {candidates.map((entry) => <option key={entry.profile.model} value={entry.profile.model}>{entry.profile.model}{entry.profile.verifiedCapabilities.length > 0 ? " · essais réels disponibles" : " · capacités annoncées"}</option>)}
       </select>
     </label>
+    {loadError === catalogKey && <p role="alert">La liste des IA est indisponible. Actualisez la page avant de préparer une comparaison.</p>}
     {candidates.length === 0 && <p className="edit-hint" data-testid="compare-no-candidate">Aucun second modèle capable de cette tâche n&apos;est disponible chez ce fournisseur.</p>}
 
-    {modelB && !confirmed && <div className="ai-compare-confirm" data-testid="compare-confirm">
+    {candidateValid && !confirmed && <div className="ai-compare-confirm" data-testid="compare-confirm">
       <p>Cette comparaison générera <strong>2 images</strong> et <strong>doublera le coût</strong> de cette opération.</p>
-      <button type="button" className="button button-secondary" onClick={() => setConfirmed(true)}>J&apos;ai compris, préparer la comparaison</button>
+      <button type="button" className="button button-secondary" onClick={() => setConfirmedKey(confirmationKey)}>J&apos;ai compris, préparer la comparaison</button>
     </div>}
 
-    {modelB && confirmed && <button type="button" className="button button-primary" data-testid="compare-run" disabled={disabled} onClick={() => onRun(modelB)}>Générer les 2 versions</button>}
-    <button type="button" className="button button-secondary button-quiet" onClick={() => { setOpen(false); setConfirmed(false); }}>Annuler la comparaison</button>
+    {candidateValid && confirmed && <button type="button" className="button button-primary" data-testid="compare-run" disabled={disabled} onClick={() => onRun(modelB)}>Générer les 2 versions</button>}
+    <button type="button" className="button button-secondary button-quiet" onClick={() => { setOpen(false); setConfirmedKey(null); }}>Annuler la comparaison</button>
   </div>;
 }
 

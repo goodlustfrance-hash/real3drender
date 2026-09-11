@@ -1,0 +1,27 @@
+{
+  "requests": [
+    {
+      "provider": "openrouter",
+      "model": "google/gemini-3.1-flash-image",
+      "taskType": "photo-edit",
+      "requestId": "2bb556f1-015a-4965-995d-7526f738b625",
+      "at": 1431.9000000953674,
+      "status": 502,
+      "durationMs": 1090.3000001907349,
+      "response": {
+        "error": "Cette IA a échoué. Aucun autre modèle n’a été appelé. Réessayez ou choisissez une autre IA.",
+        "code": "PHOTO_REDESIGN_PROVIDER_FAILED"
+      }
+    }
+  ],
+  "error": "Cette IA a échoué. Aucun autre modèle n’a été appelé. Réessayez ou choisissez une autre IA.",
+  "buttons": [
+    {
+      "text": "Réessayer",
+      "disabled": false
+    }
+  ],
+  "model": "google/gemini-3.1-flash-image",
+  "realUpstreamCalls": 0,
+  "fault": "Consumed one-call guard rejects upstream POST before network; local app/backend/provider adapter actually executed"
+}

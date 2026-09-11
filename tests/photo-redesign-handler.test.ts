@@ -41,7 +41,7 @@ function fakeProjectsFailingToSave() {
   return { ...base, appendPhotoProposal: async () => { throw new Error("disque indisponible"); } };
 }
 
-function providerReturning(result: PhotoRedesignResult): () => PhotoRedesignProvider { return () => ({ providerName: "openrouter", model: "test-model", async redesign() { return result; } }); }
+function providerReturning(result: PhotoRedesignResult, model = "test-model"): () => PhotoRedesignProvider { return () => ({ providerName: "openrouter", model, async redesign() { return result; } }); }
 function providerThrowing(error: Error): () => PhotoRedesignProvider { return () => ({ async redesign() { throw error; } }); }
 
 function request(id: string, body: unknown): Request { return new Request(`http://localhost/api/projects/${id}/photo-redesign`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
@@ -142,9 +142,10 @@ test("zone (étape 'édition ciblée par zone') est reportée telle quelle dans 
 
 test("zoneAction explicite ('remove') est reportée telle quelle avec la zone", async () => {
   const projects = fakeProjects("owned-photo");
-  const handler = createPhotoRedesignHandler({ requireUser: authenticated, rateLimit: createRateLimiter().rateLimit, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: "data:image/png;base64,x" }), log: NOOP_LOG, projects });
+  const handler = createPhotoRedesignHandler({ requireUser: authenticated, rateLimit: createRateLimiter().rateLimit, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: "data:image/png;base64,x" }, "google/gemini-2.5-flash-image"), log: NOOP_LOG, projects });
   const zone = { x: 0.1, y: 0.2, width: 0.3, height: 0.3 };
-  await handler(request("project-1", { ...VALID_BODY, zone, zoneAction: "remove" }), context("project-1"));
+  const response = await handler(request("project-1", { ...VALID_BODY, zone, zoneAction: "remove" }), context("project-1"));
+  assert.equal(response.status, 200);
   assert.equal(projects.appendCalls[0].proposal.zoneAction, "remove");
 });
 

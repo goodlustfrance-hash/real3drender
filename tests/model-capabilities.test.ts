@@ -17,11 +17,14 @@ test("un modèle mono-référence n'est JAMAIS proposé pour remplacer un produi
   assert.equal(modelSupportsTask("replicate", KONTEXT, "photo-remove"), true);
 });
 
-test("la famille vérifiée dans ce dépôt couvre le remplacement produit et la mise en situation", () => {
+test("le modèle testé expose séparément ses aptitudes annoncées et les capacités observées", () => {
   assert.equal(modelSupportsTask("openrouter", GEMINI, "photo-replace"), true);
   assert.equal(modelSupportsTask("openrouter", GEMINI, "render-staging"), true);
   const profile = capabilitiesFor("openrouter", GEMINI);
-  assert.equal(profile.evidence, "verified");
+  assert.equal(profile.evidence, "mixed");
+  assert.ok(profile.verifiedCapabilities.includes("image_edit"));
+  assert.ok(!profile.verifiedCapabilities.includes("product_identity"));
+  assert.ok(!profile.verifiedCapabilities.includes("architecture_preservation"));
   assert.ok(profile.maxReferenceImages >= 3, "photo + masque + produit");
 });
 
@@ -35,8 +38,8 @@ test("un modèle inconnu ne reçoit aucune capacité qualitative inventée", () 
   const profile = capabilitiesFor("openrouter", "acme/mystere-v9");
   assert.deepEqual(profile.capabilities, ["text_to_image", "image_edit"]);
   assert.equal(profile.evidence, "declared");
-  // Il peut donc supprimer un objet, mais jamais prétendre préserver une architecture.
-  assert.equal(modelSupportsTask("openrouter", "acme/mystere-v9", "photo-remove"), true);
+  // Une simple modalité image ne prouve ni la suppression ni la préservation architecturale.
+  assert.equal(modelSupportsTask("openrouter", "acme/mystere-v9", "photo-remove"), false);
   assert.equal(modelSupportsTask("openrouter", "acme/mystere-v9", "render-architecture"), false);
 });
 
@@ -57,13 +60,22 @@ test("la recommandation classe par capacités utiles, pas par ordre d'arrivée",
   const ranked = rankModelsForTask("openrouter", models, "photo-replace");
   assert.deepEqual(ranked.map((entry) => entry.profile.model), [GEMINI], "les incompatibles sont absents, pas classés derniers");
   assert.equal(recommendModelForTask("openrouter", models, "photo-replace")?.profile.model, GEMINI);
-  // Sur une suppression, les trois sont éligibles et c'est le plus prouvé qui sort en tête.
+  // Sur une suppression, seuls les modèles dont cette aptitude est déclarée restent éligibles.
   assert.equal(recommendModelForTask("openrouter", models, "photo-remove")?.profile.model, GEMINI);
-  assert.equal(rankModelsForTask("openrouter", models, "photo-remove").length, 3);
+  assert.equal(rankModelsForTask("openrouter", models, "photo-remove").length, 2);
 });
 
 test("une tâche dont le moteur n'existe pas ne recommande RIEN plutôt qu'un modèle incapable", () => {
   // Visite 360 : aucun modèle de ce dépôt ne produit un équirectangulaire 2:1.
   assert.equal(recommendModelForTask("openrouter", [{ id: GEMINI }, { id: KONTEXT }], "tour-panorama"), null);
   assert.deepEqual(TASK_PROFILES["tour-panorama"].required, ["panorama"]);
+});
+
+test("les preuves d'un modèle OpenRouter ne sont pas transmises à un autre modèle ou fournisseur", () => {
+  for (const [provider, model] of [["google", "gemini-3.1-flash-image"], ["openrouter", "google/gemini-3-pro-image-preview"], ["replicate", "google/nano-banana"], ["fal", "fal-ai/nano-banana/edit"]]) {
+    assert.deepEqual(capabilitiesFor(provider, model).verifiedCapabilities, []);
+    assert.equal(capabilitiesFor(provider, model).evidence, "declared");
+  }
+  const earlier = capabilitiesFor("openrouter", "google/gemini-2.5-flash-image");
+  assert.deepEqual(earlier.verifiedCapabilities, ["image_edit", "environment_generation"]);
 });

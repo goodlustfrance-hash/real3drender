@@ -1,0 +1,28 @@
+{
+  "scope": "Disponibilité réelle du choix IA, capacités par preuve, références et absence de fallback",
+  "browser": "Chromium réel, preview isolée port 3112, desktop et laptop",
+  "checks": {
+    "metadataFailure": "Générer désactivé ; actualisation conserve exactement le choix manuel",
+    "configuredProviders": "OpenRouter disponible ; Google/Replicate/fal désactivés sans clé utilisable",
+    "GLB": "Produit personnel dae531cb-73ad-409d-86be-3968c0ad583e, quatre images ; Gemini 2.5 refusé sans substitution, 3.1 explicitement choisi",
+    "comparison": "Second modèle filtré aussi par nombre de références ; confirmation liée au couple/tâche",
+    "studio": "Décorer et Rendu bloquent si catalogue indisponible ; mobilier non IA reste accessible",
+    "providerFailure": "Une requête locale réelle, garde-fou avant réseau fournisseur ; 502 en 1090 ms ; bouton Réessayer, aucun fallback",
+    "evidence": "Preuves limitées aux identifiants OpenRouter réellement appelés ; identité/architecture et inpainting restent annoncés seulement"
+  },
+  "declaredCapabilitySources": [
+    "https://ai.google.dev/gemini-api/docs/generate-content/image-generation?hl=en",
+    "https://docs.bfl.ml/kontext/kontext_overview"
+  ],
+  "technical": {
+    "targetedTests": 99,
+    "typescript": "pass",
+    "eslint": "0 erreur ; avertissement img préexistant RenderPanel"
+  },
+  "newPaidCalls": 0,
+  "limitations": [
+    "Aucun nouveau rendu réussi revendiqué dans ce contrôle",
+    "Nouvelle validation payante du produit en attente de permission",
+    "Coût avant génération et certification architecturale restent les prochains contrôles"
+  ]
+}

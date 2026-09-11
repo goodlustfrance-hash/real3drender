@@ -69,6 +69,17 @@ export function photoProductList(input: Pick<PhotoRedesignInput, "product" | "pr
  *  Ordre : la pièce, puis son masque s'il existe, puis chaque produit suivi de ses vues. */
 export interface PhotoImageSlot { image: string; role: "room" | "mask" | "product" | "view" | "silhouette"; product?: PhotoProductReference }
 
+/** Nombre de références à préparer, avant le chargement des images. Un produit 3D
+ * placé dans sa propre zone utilise aussi le guide, même sans zone globale. */
+export function photoReferenceImageCount(input: {
+  zone: boolean; zoneAction: PhotoZoneAction;
+  references: Array<{ origin: string; hasModel?: boolean; referenceImages?: number }>;
+}): number {
+  const erasing = input.zoneAction === "change" || input.zoneAction === "remove";
+  const guide = input.zone ? erasing : input.references.some(reference => reference.hasModel);
+  return 1 + Number(guide) + input.references.reduce((sum, reference) => sum + (reference.hasModel ? 2 : reference.origin === "upload" ? 1 : reference.referenceImages ?? 2), 0);
+}
+
 export function photoImageSlots(input: { photo: string; mask?: string | null; products: PhotoProductReference[] }): PhotoImageSlot[] {
   const slots: PhotoImageSlot[] = [{ image: input.photo, role: "room" }];
   if (input.mask) slots.push({ image: input.mask, role: "mask" });
