@@ -54,15 +54,45 @@ function edgeDistance(edges: Float32Array, width: number, height: number, x: num
   }
   return distance;
 }
+/** UN MODÈLE D'IMAGE NE CHOISIT PAS SES DIMENSIONS.
+ *  Il produit dans une échelle FERMÉE de formats (1024×1024, 1280×800, 1536×864…), tandis que la
+ *  capture Studio porte le ratio EXACT du cadrage de l'utilisateur. Les deux ne coïncident donc
+ *  jamais, et la proposition revient étirée de quelques pour cent. Mesuré sur un appel réel :
+ *  source 1,571 (512 × 326), proposition 1280 × 800 (1,600) — un rendu payé, puis jeté, alors que
+ *  ses contours concordaient (15,7 % d'écarts pour un seuil de 20 %).
+ *
+ *  Cet étirement-là est une déformation RÉELLE de l'architecture, mais il est RÉPARABLE : remettre
+ *  l'image au ratio de la source restitue exactement les proportions du cadrage demandé. C'est donc
+ *  ce qu'on fait, au lieu de refuser. Ce qui n'est PAS réparable ainsi — un recadrage, des bandes
+ *  noires, un autre point de vue — ne l'est pas davantage après correction : la comparaison de
+ *  contours, elle, le voit et le refuse sur la mesure, pas sur le format. */
+export async function matchSourceFraming(input: ImageRenderInput, generated: string): Promise<{ image: string; aspectRatioError: number }> {
+  const guides = input.geometryGuides;
+  const sourceRatio = guides ? guides.width / guides.height : input.width / input.height;
+  const bytes = imageBytes(generated);
+  const meta = await sharp(bytes, { limitInputPixels: 20_000_000 }).metadata();
+  if (!meta.width || !meta.height || !Number.isFinite(sourceRatio) || sourceRatio <= 0) return { image: generated, aspectRatioError: 1 };
+  const aspectRatioError = Math.abs(meta.width / meta.height - sourceRatio);
+  // Sous un demi-pour-cent, redimensionner ne corrigerait rien et coûterait une passe de rééchan-
+  // tillonnage : l'image part telle que le fournisseur l'a rendue.
+  if (aspectRatioError / sourceRatio <= 0.005) return { image: generated, aspectRatioError };
+  // La définition est conservée : on garde le plus grand côté et on recalcule l'autre.
+  const [width, height] = meta.width >= meta.height
+    ? [meta.width, Math.max(1, Math.round(meta.width / sourceRatio))]
+    : [Math.max(1, Math.round(meta.height * sourceRatio)), meta.height];
+  const png = await sharp(bytes, { limitInputPixels: 20_000_000 }).resize(width, height, { fit: "fill", kernel: "lanczos3" }).png().toBuffer();
+  return { image: `data:image/png;base64,${png.toString("base64")}`, aspectRatioError };
+}
+
 /** This is a rejection screen, NOT a semantic proof of architectural fidelity.
  * Contours can coincide with texture or shadows. Passing the screen must never promote a
  * candidate to a successful final render; retain an explicit unverified state. */
-export async function compareRenderGeometry(input: ImageRenderInput, generated: string): Promise<GeometryComparison> {
+export async function compareRenderGeometry(input: ImageRenderInput, generated: string, sourceAspectRatioError?: number): Promise<GeometryComparison> {
   const g = input.geometryGuides!;
   const scale = Math.min(1, 512 / Math.max(g.width, g.height));
   const width = Math.round(g.width * scale), height = Math.round(g.height * scale), tolerancePixels = 2;
   const meta = await sharp(imageBytes(generated), { limitInputPixels: 20_000_000 }).metadata();
-  const aspectRatioError = meta.width && meta.height ? Math.abs(meta.width / meta.height - g.width / g.height) : 1;
+  const aspectRatioError = sourceAspectRatioError ?? (meta.width && meta.height ? Math.abs(meta.width / meta.height - g.width / g.height) : 1);
   const perspective = { aspectRatioError, cameraPoseVerified: false as const };
   if (!meta.width || !meta.height) return { status: "rejected", reason: "Le ratio du cadrage a changé.", width, height, tolerancePixels, perspective, groups: [] };
   const [source, result, segmentation] = await Promise.all([raster(input.referenceImage, width, height), raster(generated, width, height), raster(g.segmentation, width, height, true)]);
@@ -91,7 +121,12 @@ export async function compareRenderGeometry(input: ImageRenderInput, generated: 
     }
     groups.push({ name, samples, unmeasurableSamples, missingFraction: samples ? missing / samples : 0, meanDistancePixels: samples ? distanceSum / samples : 0 });
   }
-  const failed = aspectRatioError > 0.01 || groups.some(group => group.samples >= 12 && group.missingFraction > 0.2);
+  // Le format du fournisseur ne prouve RIEN sur l'architecture : c'est la divergence des contours
+  // qui la mesure, et le cadrage a déjà été remis au ratio de la source (matchSourceFraming).
+  // Le ratio ne redevient un motif de refus que lorsqu'AUCUN contour n'est mesurable : sans
+  // mesure, un cadrage qui a changé reste la seule anomalie constatable, et on ne livre pas.
+  const measurable = groups.filter(group => group.samples >= 12);
+  const failed = measurable.length > 0 ? measurable.some(group => group.missingFraction > 0.2) : aspectRatioError > 0.01;
   const png = await sharp(overlay, { raw: { width, height, channels: 3 } }).png().toBuffer();
-  return { status: failed ? "rejected" : "unverified", reason: aspectRatioError > 0.01 ? "Le ratio du cadrage a changé." : failed ? "Plus de 20 % des contours architecturaux observables dans la source divergent de plus de 2 pixels à cette résolution." : "Contours contrôlés, mais silhouette sémantique et absence de nouvelles ouvertures non démontrées.", width, height, tolerancePixels, perspective, groups, overlay: `data:image/png;base64,${png.toString("base64")}` };
+  return { status: failed ? "rejected" : "unverified", reason: failed && measurable.length === 0 ? "Le ratio du cadrage a changé et aucun contour n'est mesurable." : failed ? "Plus de 20 % des contours architecturaux observables dans la source divergent de plus de 2 pixels à cette résolution." : "Contours contrôlés, mais silhouette sémantique et absence de nouvelles ouvertures non démontrées.", width, height, tolerancePixels, perspective, groups, overlay: `data:image/png;base64,${png.toString("base64")}` };
 }

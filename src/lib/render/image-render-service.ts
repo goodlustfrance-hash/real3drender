@@ -1,5 +1,5 @@
 import { shadowValidation, type ArchitectureValidation } from "./shadow-validation.ts";
-import { validateGeometrySource, compareRenderGeometry, type GeometryComparison } from "./geometry-validation.ts";
+import { validateGeometrySource, compareRenderGeometry, matchSourceFraming, type GeometryComparison } from "./geometry-validation.ts";
 import type { ImageRenderInput, ImageRenderProvider, ImageRenderResult, RenderErrorCode } from "./types";
 import { isValidImageRenderInput } from "./render-input.ts";
 import { getImageRenderProvider } from "./image-render-provider.ts";
@@ -25,16 +25,27 @@ export class ImageRenderService {
         catch { throw new RenderError("RENDER_GEOMETRY_UNVERIFIED", "Guides Studio absents ou invalides — génération annulée avant appel IA."); }
       }
       const mode = source.stagingId ? "enforced" : "shadow";
-      const result = await provider.render(structuredClone(source));
+      const provided = await provider.render(structuredClone(source));
       const validationAt = Date.now();
       let validation = shadowValidation(undefined, mode);
       let outputArchiveFailed = false;
+      // Le dossier de preuves conserve la proposition BRUTE du fournisseur, avant toute correction
+      // de cadrage : c'est elle qu'il faut pouvoir réexaminer, pas notre version retouchée.
       if (evidence) {
-        try { await evidence.output(result); } catch { outputArchiveFailed = true; }
+        try { await evidence.output(provided); } catch { outputArchiveFailed = true; }
       }
+      // Remise au ratio EXACT du cadrage Studio (voir matchSourceFraming). Le fournisseur rend dans
+      // ses formats à lui ; l'utilisateur, lui, a demandé un rendu de CE cadrage-là.
+      let result = provided;
+      let framingError: number | undefined;
+      try {
+        const framed = await matchSourceFraming(source, provided.image);
+        result = { ...provided, image: framed.image };
+        framingError = framed.aspectRatioError;
+      } catch { /* Image illisible : la comparaison ci-dessous le constatera et ne certifiera rien. */ }
       try {
         await validateGeometrySource(source);
-        validation = shadowValidation(await compareRenderGeometry(source, result.image), mode);
+        validation = shadowValidation(await compareRenderGeometry(source, result.image, framingError), mode);
       } catch { /* A missing comparison stays unavailable; never certify the output. */ }
       if (outputArchiveFailed) validation.archiveErrors.push("output");
       if (evidence) {
