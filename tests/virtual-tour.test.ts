@@ -152,3 +152,15 @@ test("la visite virtuelle est un outil distinct de la vidéo « Visite intérieu
   assert.equal(video.videoPreview !== undefined, true, "la vidéo garde son aperçu vidéo");
   assert.equal(tour.videoPreview, undefined, "la visite interactive n'est pas illustrée par une vidéo");
 });
+
+test("a stored panorama survives save/reload, but moving its viewpoint invalidates it", () => {
+  const panoramaUrl = "/api/projects/project/panoramas/00000000-0000-0000-0000-000000000001.jpg";
+  const edits = apply(createSceneEdits(), [{ kind: "tour-point-add", point: { ...point("a", "Salon", "level-0", 0, 0), panoramaUrl } }]);
+  const serialized = serializeEditsDocument(createEditsDocument(edits));
+  const loaded = loadEditsDocument(serialized); assert.equal(loaded.ok, true);
+  if (loaded.ok) assert.equal(loaded.document.edits.tour[0].panoramaUrl, panoramaUrl);
+  const rotated = apply(edits, [{ kind: "tour-point-update", pointId: "a", patch: { yaw: 90 } }]);
+  assert.equal(rotated.tour[0].panoramaUrl, panoramaUrl);
+  const moved = apply(edits, [{ kind: "tour-point-update", pointId: "a", patch: { eyeHeight: 2 } }]);
+  assert.equal(moved.tour[0].panoramaUrl, undefined);
+});

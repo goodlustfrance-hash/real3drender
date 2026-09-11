@@ -1,0 +1,50 @@
+{
+  "points": [
+    {
+      "id": "tour-31e8c661-07d0-438d-ac30-3b57501b060e",
+      "name": "Jardin",
+      "levelId": "level-0",
+      "position": {
+        "x": 24.655,
+        "z": 27.054499999999997
+      },
+      "eyeHeight": 1.6,
+      "yaw": 318.3664606634298,
+      "pitch": 0,
+      "order": 0,
+      "panoramaUrl": "/api/projects/functional-garden/panoramas/96c109e0-d9f5-4ac7-83b6-2a70bc29f526.jpg"
+    },
+    {
+      "id": "tour-c8ba7a78-70fd-4446-a531-e60dcce0f85d",
+      "name": "Vue étage",
+      "levelId": "level-1",
+      "position": {
+        "x": 24.655,
+        "z": 27.054499999999997
+      },
+      "eyeHeight": 1.6,
+      "yaw": 318.3664606634298,
+      "pitch": 0,
+      "order": 1,
+      "panoramaUrl": "/api/projects/functional-garden/panoramas/0ec17e4d-4a58-4385-9f0f-4b57afe044f6.jpg"
+    }
+  ],
+  "unchanged": true,
+  "images": [
+    {
+      "url": "/api/projects/functional-garden/panoramas/96c109e0-d9f5-4ac7-83b6-2a70bc29f526.jpg",
+      "status": 200,
+      "width": 2048,
+      "height": 1024,
+      "hash": "8c59650d29005337bc4cb8ba37f107f6319fae7c1b79b7f367fdb68399a0d4b4"
+    },
+    {
+      "url": "/api/projects/functional-garden/panoramas/0ec17e4d-4a58-4385-9f0f-4b57afe044f6.jpg",
+      "status": 200,
+      "width": 2048,
+      "height": 1024,
+      "hash": "ea401c5d3bbc557f6702dae6baa43f2b247b203813f62620bb5737d8e4ee5c69"
+    }
+  ],
+  "paidCalls": 0
+}

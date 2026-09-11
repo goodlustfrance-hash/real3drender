@@ -9,7 +9,7 @@ import { Grid } from "@react-three/drei";
 // contraste est renforcé ici : lignes de cellule discrètes (1 m) et lignes de section marquées
 // (5 m), pour lire les distances sans que le sol ne devienne un quadrillage technique.
 export function SceneGrid() {
-  return <Grid
+  return <Grid name="studio-grid"
     args={[20, 20]}
     cellSize={1}
     cellThickness={0.5}

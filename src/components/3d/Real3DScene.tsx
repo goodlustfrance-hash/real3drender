@@ -3,7 +3,7 @@ import { buildRenderInstruction } from "@/lib/render/render-instruction";
 import { newRequestId } from "@/lib/credits/request-id";
 import { buildArchitecturalCompleteness } from "@/lib/architecture/completeness";
 import { countCutOpenings } from "@/lib/3d/opening-cut-count";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import Link from "next/link";
 import { Canvas } from "@react-three/fiber";
 import { Icon } from "@/components/ui/Icon";
@@ -648,6 +648,36 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     setTourPreview({ id: `tour-preview-${pointId}`, name: point.name, position: { x: point.position.x, y, z: point.position.z }, target, fov: 70 });
   }, [history.present.tour, levels, levelElevationMeters]);
 
+  const panoramaInFlight = useRef(false);
+  const panoramaSourceEdits = useRef(history.present);
+  useLayoutEffect(() => { panoramaSourceEdits.current = history.present; }, [history.present]);
+  const generateTourPanorama = useCallback(async (pointId: string, signal: AbortSignal): Promise<string | null> => {
+    if (panoramaInFlight.current) return "Une capture est déjà en cours.";
+    const point = history.present.tour.find(p => p.id === pointId);
+    const level = levels.find(l => l.id === point?.levelId);
+    if (!projectId || !point || !level || !captureRef.current) return "Enregistrez le projet et choisissez un point valide.";
+    if (previewVariant) return "Appliquez ou fermez l’aperçu du style avant de créer la visite.";
+    panoramaInFlight.current = true;
+    const started = performance.now();
+    try {
+      setActiveLevelId(ALL_LEVELS); setSelection(null);
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      signal.throwIfAborted();
+      const image = captureRef.current.capturePanorama({ x: point.position.x, y: toMeters(level.elevationZ, level.unit) + point.eyeHeight, z: point.position.z }, signal);
+      const captureMs = performance.now() - started;
+      const response = await fetch(`/api/projects/${projectId}/panoramas`, { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image }) });
+      const body = await response.json();
+      if (!response.ok) return body.error ?? "La sauvegarde du panorama a échoué. Réessayez.";
+      signal.throwIfAborted();
+      if (panoramaSourceEdits.current !== history.present) return "La scène ou le point a changé pendant la capture. Recréez le panorama pour conserver ces modifications.";
+      if (!commit({ kind: "tour-point-update", pointId, patch: { panoramaUrl: body.panoramaUrl } })) return "Le point a changé pendant la capture. Réessayez.";
+      console.info(JSON.stringify({ type: "panorama_capture", source: "studio-3d", pointId, width: body.width, height: body.height, costUsd: 0, timings: { capture: captureMs, total: performance.now() - started } }));
+      return null;
+    } catch (error) {
+      return signal.aborted ? "Capture annulée ou délai de 120 secondes dépassé. Vous pouvez réessayer." : error instanceof Error ? error.message : "La capture 360 a échoué. Réessayez.";
+    } finally { setActiveLevelId(activeLevelId); setSelection(selection); panoramaInFlight.current = false; }
+  }, [projectId, history.present.tour, levels, commit, activeLevelId, selection, previewVariant]);
+
   const roofTemplate = useCallback((kind: RoofKind) => targetLevelId ? defaultRoofForLevel(levelWalls, targetLevelId, kind, levelElevationMeters(targetLevel)) : null, [levelWalls, targetLevelId, targetLevel, levelElevationMeters]);
   const setRoof = useCallback((roof: RoofDefinition | null) => { if (commit({ kind: "roof-set", roof }) && roof) setSelection({ entityId: "roof", entityType: "roof", levelId: roof.levelId }); }, [commit]);
 
@@ -1036,13 +1066,14 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
           {activeAction === "tour" && <TourPanel onClose={() => { setActiveAction(null); setTourPreview(null); }} api={{
             points: tourPoints, levels, activeLevelId: tourLevelId,
             onAddHere: addTourPointHere,
+            onGeneratePanorama: generateTourPanorama,
             onUpdate: (pointId, patch) => { commit({ kind: "tour-point-update", pointId, patch }); },
             onDelete: (pointId) => { commit({ kind: "tour-point-delete", pointId }); },
             onMove: (pointId, direction) => { commit({ kind: "tour-point-move", pointId, direction }); },
             onRelocate: relocateTourPoint,
             onPreview: previewTourPoint,
             // La visite n'a d'URL que si le projet est enregistré : elle lit le projet du serveur.
-            tourHref: projectId ? `/projets/${projectId}/visite` : null,
+            tourHref: projectId && saveStatus !== "saving" && saveStatus !== "failed" ? `/projets/${projectId}/visite` : null,
           }} />}
           {activeAction === "sources" && <SourcesPanel projectId={projectId ?? null} onClose={() => setActiveAction(null)} />}
           {activeAction === null && plan && projectId && <ArchitecturalResolutionPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}

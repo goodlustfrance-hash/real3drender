@@ -410,6 +410,7 @@ export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditO
     const patch = { ...operation.patch };
     delete patch.order;
     const merged: TourPoint = { ...existing, ...defined(patch) };
+    if (patch.position !== undefined || patch.eyeHeight !== undefined || patch.levelId !== undefined) delete merged.panoramaUrl;
     if (patch.name !== undefined) merged.name = String(patch.name).trim();
     if (patch.yaw !== undefined) merged.yaw = normalizeYaw(merged.yaw);
     if (patch.pitch !== undefined) merged.pitch = clampPitch(merged.pitch);

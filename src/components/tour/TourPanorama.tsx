@@ -1,5 +1,5 @@
 "use client";
-import { useMemo } from "react";
+import { Component, useMemo, type ReactNode } from "react";
 import { BackSide, SRGBColorSpace } from "three";
 import { useTexture } from "@react-three/drei";
 import { ProjectPlanScene } from "@/components/3d/ProjectPlanScene";
@@ -29,20 +29,21 @@ import { ALL_LEVELS } from "@/lib/3d/level-visibility";
 
 /** Sphère inversée portant un panorama équirectangulaire. Rayon volontairement grand mais fini :
  *  le panorama doit rester derrière tout hotspot placé à distance réelle. */
-function EquirectangularPanorama({ url }: { url: string }) {
+function EquirectangularPanorama({ url, position }: { url: string; position?: { x: number; y: number; z: number } }) {
   // La conversion colorimétrique est appliquée AU CHARGEMENT (rappel de useTexture) et non pendant
   // le rendu : muter la texture en cours de rendu est un effet de bord interdit.
   const texture = useTexture(url, (loaded) => {
     for (const item of Array.isArray(loaded) ? loaded : [loaded]) item.colorSpace = SRGBColorSpace;
   });
-  return <mesh scale={[-1, 1, 1]} renderOrder={-1}>
+  return <mesh position={position ? [position.x, position.y, position.z] : [0, 0, 0]} rotation={[0, Math.PI / 2, 0]} renderOrder={-1}>
     <sphereGeometry args={[240, 60, 40]} />
     <meshBasicMaterial map={texture} side={BackSide} depthWrite={false} toneMapped={false} />
   </mesh>;
 }
 
-export function TourPanorama({ panoramaUrl, plan, edits, catalog }: {
+export function TourPanorama({ panoramaUrl, position, plan, edits, catalog }: {
   panoramaUrl?: string;
+  position?: { x: number; y: number; z: number };
   plan: ProjectPlan;
   edits: SceneEdits;
   catalog: FurnitureAssetRef[];
@@ -51,6 +52,14 @@ export function TourPanorama({ panoramaUrl, plan, edits, catalog }: {
   // depuis l'étage « en cours d'édition ». Les niveaux que l'auteur a explicitement masqués restent
   // masqués — ProjectPlanScene applique déjà cette règle.
   const noop = useMemo(() => () => {}, []);
-  if (panoramaUrl) return <EquirectangularPanorama url={panoramaUrl} />;
+  if (panoramaUrl) return <EquirectangularPanorama url={panoramaUrl} position={position} />;
   return <ProjectPlanScene plan={plan} furniture={[]} catalog={catalog} selection={null} activeLevelId={ALL_LEVELS} onSelect={noop} edits={edits} showOpeningMarkers={false} />;
+}
+
+/** A missing stored image must not leave a black canvas or crash the whole visit. */
+export class PanoramaBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { this.props.onError(); }
+  render() { return this.state.failed ? null : this.props.children; }
 }

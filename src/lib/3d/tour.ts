@@ -31,10 +31,8 @@ export interface TourPoint {
   pitch: number;
   /** Ordre de parcours, tel que l'auteur l'a rangé. */
   order: number;
-  /** Panorama photoréaliste équirectangulaire, quand il en existera un (généré par IA plus tard).
-   *  Absent aujourd'hui : le panorama est alors rendu en direct depuis la scène WebGL réelle. Le
-   *  lecteur de visite lit CE champ et rien d'autre pour choisir sa source — c'est tout ce qu'il
-   *  faudra remplir pour basculer un point vers un panorama IA, sans toucher au reste du système. */
+  /** Panorama équirectangulaire 2:1 capturé depuis la scène réelle, stocké sur une route privée.
+   * Sans image enregistrée, la visite utilise la scène 3D en direct. */
   panoramaUrl?: string;
 }
 

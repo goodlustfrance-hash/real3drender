@@ -27,11 +27,20 @@ export interface TourPanelApi {
   onRelocate: (pointId: string) => void;
   /** Cadre la scène du Studio sur ce point, pour vérifier ce qu'il montre avant d'ouvrir la visite. */
   onPreview: (pointId: string) => void;
+  onGeneratePanorama?: (pointId: string, signal: AbortSignal) => Promise<string | null>;
   tourHref: string | null;
 }
 
 function PointRow({ point, index, total, levels, api }: { point: TourPoint; index: number; total: number; levels: ResolvedLevel[]; api: TourPanelApi }) {
   const [open, setOpen] = useState(false);
+  const [capture, setCapture] = useState<AbortController | null>(null);
+  const [captureError, setCaptureError] = useState("");
+  async function generate() {
+    const controller = new AbortController(); setCapture(controller); setCaptureError("");
+    try { setCaptureError(await api.onGeneratePanorama?.(point.id, AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)])) ?? ""); }
+    catch { setCaptureError("La capture a échoué. Réessayez."); }
+    finally { setCapture(null); }
+  }
   const levelName = levels.find((level) => level.id === point.levelId)?.name;
   return <div className="tour-point" data-tour-point={point.id}>
     <div className="tour-point-head">
@@ -49,6 +58,12 @@ function PointRow({ point, index, total, levels, api }: { point: TourPoint; inde
         <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} data-action="edit-point">Régler</button>
       </div>
     </div>
+    {api.onGeneratePanorama && <div className="tour-point-form-actions">
+      <button type="button" data-action="capture-panorama" disabled={!!capture} onClick={() => void generate()}>{capture ? "Création du panorama…" : point.panoramaUrl ? "Actualiser le panorama 3D" : "Créer le panorama 3D"}</button>
+      {capture && <button type="button" onClick={() => capture.abort()}>Annuler</button>}
+      {point.panoramaUrl && <small>Panorama 3D enregistré · à actualiser après modification de la scène.</small>}
+      {captureError && <p role="alert">{captureError}</p>}
+    </div>}
     {open && <div className="tour-point-form">
       <label>Niveau
         <select value={point.levelId} data-field="level" onChange={(event) => api.onUpdate(point.id, { levelId: event.target.value })}>
@@ -93,7 +108,7 @@ export function TourPanel({ onClose, api }: { onClose: () => void; api: TourPane
       <button type="button" className="panel-close" onClick={onClose} aria-label="Fermer">✕</button>
     </div>
 
-    <p className="panel-hint">Cadrez la vue que vous voulez montrer dans le Studio, nommez-la, puis posez le point : la visite démarrera exactement sur ce cadrage. Les points sont enregistrés avec le projet.</p>
+    <p className="panel-hint">Placez le centre du cadrage à l’endroit souhaité, nommez le point, puis posez-le : la visite y placera la caméra à hauteur d’œil. Les points sont enregistrés avec le projet.</p>
 
     <div className="panel-group" data-section="add-point">
       <label className="panel-field">Nom du point

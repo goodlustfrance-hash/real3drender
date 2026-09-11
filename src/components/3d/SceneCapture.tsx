@@ -1,11 +1,12 @@
 "use client";
 import { forwardRef, useImperativeHandle } from "react";
+import { capturePanorama } from "@/lib/3d/capture-panorama";
 import { captureGeometryGuides } from "@/lib/3d/capture-guides";
 import type { GeometryGuides, GUIDE_CLASSES } from "@/lib/render/geometry-lock";
 import { useStore } from "@react-three/fiber";
 
 export interface CapturedFrame { dataUrl: string; width: number; height: number; geometryGuides?: GeometryGuides; }
-export interface SceneCaptureHandle { captureFrame(named?: Record<string, keyof typeof GUIDE_CLASSES>): CapturedFrame | null; }
+export interface SceneCaptureHandle { capturePanorama(position: { x: number; y: number; z: number }, signal: AbortSignal): string; captureFrame(named?: Record<string, keyof typeof GUIDE_CLASSES>): CapturedFrame | null; }
 
 // Capture de référence pour le rendu photoréaliste (étape "ImageRenderProvider", point 6) :
 // gl.domElement.toDataURL() ne lit QUE les pixels déjà composités dans le framebuffer WebGL —
@@ -20,6 +21,7 @@ export interface SceneCaptureHandle { captureFrame(named?: Record<string, keyof 
 export const SceneCapture = forwardRef<SceneCaptureHandle, object>(function SceneCapture(_props, ref) {
   const store = useStore();
   useImperativeHandle(ref, () => ({
+    capturePanorama(position, signal) { const { gl, scene } = store.getState(); return capturePanorama(gl, scene, position, signal); },
     captureFrame(named) {
       const { gl, scene, camera, size } = store.getState();
       if (size.width === 0 || size.height === 0) return null;

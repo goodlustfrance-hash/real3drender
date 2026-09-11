@@ -1,0 +1,23 @@
+{
+  "status": "validated_local",
+  "base": "6568c1b",
+  "scope": "Visite 360 : producteur manquant, stockage privé, lecteur et navigation",
+  "paidCalls": 0,
+  "tests": 16,
+  "typescript": "passed",
+  "eslint": "passed (targeted panorama/reader/panel files)",
+  "browser": [
+    "2048x1024 JPEG produit par le vrai Three.js Studio",
+    "Deux points, RDC et étage",
+    "Rechargement : fichiers et ProjectPlan inchangés (SHA-256)",
+    "Navigation de point en point",
+    "Plein écran réel",
+    "Laptop 1366x768 : navigation accessible, aucun débordement horizontal",
+    "Image 404 : erreur explicite et retour choisi vers la scène 3D",
+    "Modification concurrente : nom récent conservé, ancien panorama conservé, capture obsolète refusée explicitement"
+  ],
+  "remainingInThisDomain": [],
+  "followUp": [
+    "Dupliquer un projet doit copier les panoramas afin de résister à la suppression du projet original. À traiter avec le parcours projets."
+  ]
+}

@@ -1,0 +1,26 @@
+[
+  {
+    "type": "panorama_capture",
+    "source": "studio-3d",
+    "pointId": "tour-31e8c661-07d0-438d-ac30-3b57501b060e",
+    "width": 2048,
+    "height": 1024,
+    "costUsd": 0,
+    "timings": {
+      "capture": 2844.2000002861023,
+      "total": 5643.300000190735
+    }
+  },
+  {
+    "type": "panorama_capture",
+    "source": "studio-3d",
+    "pointId": "tour-c8ba7a78-70fd-4446-a531-e60dcce0f85d",
+    "width": 2048,
+    "height": 1024,
+    "costUsd": 0,
+    "timings": {
+      "capture": 2273.5,
+      "total": 10894.099999904633
+    }
+  }
+]

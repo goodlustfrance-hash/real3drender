@@ -13,7 +13,8 @@ import { useDynamicFurnitureCatalog } from "@/components/3d/use-dynamic-furnitur
 import { demoFurnitureCatalog } from "@/lib/3d/furniture-catalog";
 import { tourHotspotsFrom, tourLevelElevations, tourPointWorldPosition, visitableTourPoints } from "@/lib/3d/tour";
 import { TourCamera } from "@/components/tour/TourCamera";
-import { TourPanorama } from "@/components/tour/TourPanorama";
+import { Html } from "@react-three/drei";
+import { TourPanorama, PanoramaBoundary } from "@/components/tour/TourPanorama";
 import { TourHotspot } from "@/components/tour/TourHotspot";
 import { Icon } from "@/components/ui/Icon";
 
@@ -45,6 +46,8 @@ export function TourViewer({ plan, edits, projectId, projectName }: { plan: Proj
   const [heading, setHeading] = useState({ yaw: active?.yaw ?? 0, pitch: active?.pitch ?? 0 });
   const shellRef = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [panoramaError, setPanoramaError] = useState(false);
+  const [liveScene, setLiveScene] = useState(false);
 
   const world = useMemo(() => (active ? tourPointWorldPosition(active, elevations) : { x: 0, y: 1.6, z: 0 }), [active, elevations]);
   const hotspots = useMemo(() => (active ? tourHotspotsFrom(active, points, elevations) : []), [active, points, elevations]);
@@ -52,7 +55,7 @@ export function TourViewer({ plan, edits, projectId, projectName }: { plan: Proj
   const goTo = useCallback((pointId: string) => {
     const point = points.find((entry) => entry.id === pointId);
     if (!point) return;
-    setActiveId(pointId);
+    setActiveId(pointId); setPanoramaError(false); setLiveScene(false);
     setHeading({ yaw: point.yaw, pitch: point.pitch });
   }, [points]);
 
@@ -97,13 +100,19 @@ export function TourViewer({ plan, edits, projectId, projectName }: { plan: Proj
         {/* Suspense : un GLB d'asset personnel ou commun se charge de façon asynchrone. Sans
             frontière, le premier chargement suspendrait tout le canvas et la visite resterait
             noire — ici la scène s'affiche et les modèles apparaissent au fil de leur chargement. */}
-        <Suspense fallback={null}>
-          <TourPanorama panoramaUrl={active.panoramaUrl} plan={plan} edits={edits} catalog={catalog} />
+        <Suspense fallback={<Html center><p className="tour-hint">Chargement de la visite…</p></Html>}>
+          <PanoramaBoundary key={`${active.id}:${liveScene}`} onError={() => setPanoramaError(true)}>
+            <TourPanorama position={world} panoramaUrl={liveScene ? undefined : active.panoramaUrl} plan={plan} edits={edits} catalog={catalog} />
+          </PanoramaBoundary>
           {hotspots.map((hotspot) => <TourHotspot key={hotspot.point.id} hotspot={hotspot} onSelect={goTo} />)}
         </Suspense>
       </Canvas>
     </div>
 
+    {panoramaError && !liveScene && <div className="tour-bar" role="alert" style={{ top: 80, left: 16, right: 16, padding: 16 }}>
+      Panorama indisponible. Retournez au Studio pour le recréer.
+      <button type="button" onClick={() => setLiveScene(true)}>Afficher la scène 3D</button>
+    </div>}
     <header className="tour-bar tour-bar-top">
       <Link href={`/projets/${projectId}`} className="tour-exit" data-action="exit-tour"><Icon name="arrow-left" size={15} /> Studio</Link>
       <div className="tour-title">
