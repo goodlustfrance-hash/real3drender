@@ -1,0 +1,22 @@
+{
+  "text": "Table basse ronde marbre — modèle personnel de validation\nTable\n✓ Photo\n✓ Studio 3D\nBrouillon\nModifier\nMettre en situation\nPhoto Studio\nAjouter au projet",
+  "links": [
+    {
+      "action": "edit",
+      "href": "http://127.0.0.1:3112/bibliotheque/dae531cb-73ad-409d-86be-3968c0ad583e"
+    },
+    {
+      "action": "stage",
+      "href": "http://127.0.0.1:3112/projets/nouveau?type=photo&produits=dae531cb-73ad-409d-86be-3968c0ad583e"
+    },
+    {
+      "action": "photo",
+      "href": "http://127.0.0.1:3112/projets/nouveau?type=photo"
+    },
+    {
+      "action": "project",
+      "href": "http://127.0.0.1:3112/projets/03c7db37-046a-4eb6-9547-e6a1cd2fc970?outil=add&produit=catalog%3Adae531cb-73ad-409d-86be-3968c0ad583e"
+    }
+  ],
+  "mira": "Canapé MIRA\nCanapé · La Marrekechoise\n✓ Photo\n△ Studio 3D indisponible\nBrouillon\nModifier\nMettre en situation\nPhoto Studio"
+}

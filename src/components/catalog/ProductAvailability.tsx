@@ -9,15 +9,15 @@
 // pas une explication.
 //
 // Le composant dit donc les deux cas en toutes lettres, à l'endroit où l'utilisateur choisit.
-export function ProductAvailability({ hasModel, compact = false }: { hasModel: boolean; compact?: boolean }) {
+export function ProductAvailability({ hasModel, hasPhoto = true, compact = false }: { hasModel: boolean; hasPhoto?: boolean; compact?: boolean }) {
   if (hasModel) {
     return <span className={`product-availability${compact ? " is-compact" : ""}`} data-availability="both">
-      <span className="product-availability-ok">✓ Photo</span>
+      <span className={hasPhoto ? "product-availability-ok" : "product-availability-warn"}>{hasPhoto ? "✓ Photo" : "△ Photo indisponible sans image"}</span>
       <span className="product-availability-ok">✓ Studio 3D</span>
     </span>;
   }
   return <span className={`product-availability${compact ? " is-compact" : ""}`} data-availability="photo-only">
-    <span className="product-availability-ok">✓ Photo</span>
+    <span className={hasPhoto ? "product-availability-ok" : "product-availability-warn"}>{hasPhoto ? "✓ Photo" : "△ Photo indisponible sans image"}</span>
     <span className="product-availability-warn" title="Ce produit n'a que des images : il n'y a pas de modèle 3D à poser dans la scène.">△ Studio 3D indisponible</span>
   </span>;
 }

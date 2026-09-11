@@ -39,6 +39,11 @@ export const DECOR_ALIASES: Partial<Record<SceneActionId, DecorSection>> = {
   imagine: "style",
 };
 
+export function initialStudioTool(action?: SceneActionId | null): { action: SceneActionId | null; decorSection: DecorSection } {
+  const section = action ? DECOR_ALIASES[action] : undefined;
+  return { action: section ? "decor" : action === "select" ? null : action ?? null, decorSection: section ?? "all" };
+}
+
 /** `true` si cet outil est celui que la barre doit montrer comme actif quand `activeAction` vaut
  *  `current`. « Décorer » reste allumé même quand l'utilisateur y est arrivé par un lien profond
  *  visant l'une de ses anciennes sous-sections. */

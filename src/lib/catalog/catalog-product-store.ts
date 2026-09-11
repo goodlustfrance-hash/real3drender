@@ -5,8 +5,10 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import sharp from "sharp";
 import type { CatalogProduct, CatalogProductCategory, CatalogProductDimensions, CatalogProductMaterialDefinition, CatalogProductStatus, CatalogProductVariant } from "./catalog-product-types.ts";
-import { IMAGE_EXTENSION_BY_MIME, IMAGE_MIME_TYPES, detectModelFormat, isValidImageSignature, type ImageMimeType } from "../files/file-signatures.ts";
+import { IMAGE_EXTENSION_BY_MIME, IMAGE_MIME_TYPES, isValidImageSignature, type ImageMimeType } from "../files/file-signatures.ts";
+import { validateCatalogModel } from "./catalog-model-validation.ts";
 import type { CatalogProductDraft, CatalogProductField, CatalogProductFieldError } from "./catalog-product-validation.ts";
 import { validateCatalogProductDraft } from "./catalog-product-validation.ts";
 
@@ -168,35 +170,38 @@ export function createFileCatalogProductStore(dataDir: string): CatalogProductSt
       if (!IMAGE_MIME_TYPES.has(file.mimeType)) throw new CatalogProductValidationError("UNSUPPORTED_TYPE", "Format d'image refusé. Utilisez PNG, JPG ou WEBP.");
       if (file.bytes.byteLength === 0 || file.bytes.byteLength > MAX_IMAGE_BYTES) throw new CatalogProductValidationError("FILE_TOO_LARGE", "L'image doit peser moins de 8 MB.");
       if (!isValidImageSignature(file.mimeType, file.bytes)) throw new CatalogProductValidationError("INVALID_SIGNATURE", "La signature du fichier ne correspond pas à son format déclaré.");
+      try { await sharp(Buffer.from(file.bytes), { limitInputPixels: 40_000_000 }).stats(); }
+      catch { throw new CatalogProductValidationError("INVALID_IMAGE", "L'image est illisible ou dépasse 40 mégapixels. Exportez une nouvelle image PNG, JPG ou WebP."); }
+      if (kind === "gallery" && existing.files.gallery.length >= MAX_GALLERY_ITEMS) throw new CatalogProductValidationError("GALLERY_FULL", `La galerie est limitée à ${MAX_GALLERY_ITEMS} images.`);
       const extension = IMAGE_EXTENSION_BY_MIME[file.mimeType as ImageMimeType];
       const storedName = `${kind}-${randomUUID().slice(0, 8)}.${extension}`;
       await mkdir(productDir(id), { recursive: true });
       await writeAtomic(join(productDir(id), storedName), Buffer.from(file.bytes));
       const files = { ...existing.files };
       if (kind === "thumbnail") {
-        if (files.thumbnail) await rm(join(productDir(id), files.thumbnail), { force: true });
         files.thumbnail = storedName;
       } else {
-        if (files.gallery.length >= MAX_GALLERY_ITEMS) throw new CatalogProductValidationError("GALLERY_FULL", `La galerie est limitée à ${MAX_GALLERY_ITEMS} images.`);
         files.gallery = [...files.gallery, storedName];
       }
       const updated: CatalogProduct = { ...existing, files, updatedAt: new Date().toISOString() };
       await writeProduct(updated);
+      if (kind === "thumbnail" && existing.files.thumbnail) await rm(join(productDir(id), existing.files.thumbnail), { force: true });
       return updated;
     },
     async saveModelFile(id, requester, file) {
       const existing = await requireOwned(id, requester);
       if (file.bytes.byteLength === 0 || file.bytes.byteLength > MAX_MODEL_BYTES) throw new CatalogProductValidationError("FILE_TOO_LARGE", "Le modèle 3D doit peser moins de 30 MB.");
-      const format = detectModelFormat(file.name, file.bytes);
+      const validation = validateCatalogModel(file.name, file.bytes);
       // Jamais un modèle accepté sur la seule extension déclarée : sans signature glTF/GLB
       // reconnue, le fichier est refusé — "ne jamais simuler un modèle 3D si seul un JPG existe".
-      if (!format) throw new CatalogProductValidationError("INVALID_MODEL", "Fichier .glb ou .gltf invalide ou signature non reconnue.");
-      if (existing.files.model) await rm(join(productDir(id), existing.files.model.file), { force: true });
+      if ("error" in validation) throw new CatalogProductValidationError("INVALID_MODEL", validation.error);
+      const { format } = validation;
       const storedName = `model-${randomUUID().slice(0, 8)}.${format}`;
       await mkdir(productDir(id), { recursive: true });
       await writeAtomic(join(productDir(id), storedName), Buffer.from(file.bytes));
       const updated: CatalogProduct = { ...existing, files: { ...existing.files, model: { file: storedName, format } }, updatedAt: new Date().toISOString() };
       await writeProduct(updated);
+      if (existing.files.model) await rm(join(productDir(id), existing.files.model.file), { force: true });
       return updated;
     },
     async readAssetFile(id, filename) {

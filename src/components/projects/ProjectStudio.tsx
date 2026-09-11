@@ -13,7 +13,7 @@ import { demoFurnitureCatalog } from "@/lib/3d/furniture-catalog";
 // par l'inspecteur (EntityPropertiesPanel) quand rien n'est sélectionné (voir Real3DScene.tsx,
 // planSummary). Réutilise exactement le même hook d'autosave et le même Real3DScene que le
 // parcours d'import — jamais un second pipeline d'édition.
-export function ProjectStudio({ plan, projectId, projectName, initialEdits, initialAction }: { plan: ProjectPlan; projectId: string; projectName: string; initialEdits?: SceneEditsDocument | null; initialAction?: SceneActionId | null }) {
+export function ProjectStudio({ plan, projectId, projectName, initialEdits, initialAction, initialAssetId }: { plan: ProjectPlan; projectId: string; projectName: string; initialEdits?: SceneEditsDocument | null; initialAction?: SceneActionId | null; initialAssetId?: string }) {
   const { status: editsSaveStatus, notify: notifyEdits, retry } = useSceneEditsAutosave(projectId);
-  return <Real3DScene plan={plan} catalog={demoFurnitureCatalog} initialEdits={initialEdits?.edits} onEditsChange={notifyEdits} projectId={projectId} projectName={projectName} saveStatus={editsSaveStatus === "idle" && initialEdits ? "saved" : editsSaveStatus} onRetrySave={retry} backHref="/projets" initialAction={initialAction} />;
+  return <Real3DScene plan={plan} catalog={demoFurnitureCatalog} initialEdits={initialEdits?.edits} onEditsChange={notifyEdits} projectId={projectId} projectName={projectName} saveStatus={editsSaveStatus === "idle" && initialEdits ? "saved" : editsSaveStatus} onRetrySave={retry} backHref="/projets" initialAction={initialAction} initialAssetId={initialAssetId} />;
 }

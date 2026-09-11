@@ -15,8 +15,9 @@ import { useDynamicFurnitureCatalog } from "@/components/3d/use-dynamic-furnitur
  *  inventée pour paraître plus riche. Chaque carte est glissable vers la scène (voir
  *  Real3DScene.tsx, handleAssetDrop) ET cliquable via "Ajouter" — le clic reste la seule voie sur
  *  tactile, où le glisser-déposer HTML5 natif n'est pas disponible. */
-export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = "" }: { mode: SceneEditMode; unit: PlanUnit; initialQuery?: string; onPick: (asset: AssetDefinition) => void; onClose: () => void }) {
+export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = "", initialAssetId }: { mode: SceneEditMode; unit: PlanUnit; initialQuery?: string; initialAssetId?: string; onPick: (asset: AssetDefinition) => void; onClose: () => void }) {
   const [category, setCategory] = useState<AssetCategory | null>(null);
+  const [requestedId, setRequestedId] = useState(initialAssetId);
   const [query, setQuery] = useState(initialQuery);
   const { definitions: catalog } = useDynamicFurnitureCatalog();
   const counts = useMemo(() => {
@@ -28,7 +29,7 @@ export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = 
   // avec les placeholders (même principe que la bibliothèque publique, AssetLibraryBrowser.tsx) :
   // sans ce tri, les modèles réellement ajoutés au catalogue restaient noyés parmi les
   // placeholders, peu visibles dans le Studio malgré leur présence réelle.
-  const results = useMemo(() => filterAssets(catalog, { category, query }).sort((a, b) => Number(Boolean(b.thumbnailRef)) - Number(Boolean(a.thumbnailRef))), [catalog, category, query]);
+  const results = useMemo(() => filterAssets(catalog, { category, query }).filter(asset => !requestedId || asset.id === requestedId).sort((a, b) => Number(Boolean(b.thumbnailRef)) - Number(Boolean(a.thumbnailRef))), [catalog, category, query, requestedId]);
 
   return <aside className="entity-panel" aria-label="Catalogue mobilier">
     <div className="entity-panel-head">
@@ -36,11 +37,11 @@ export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = 
       <button type="button" className="entity-panel-clear" onClick={onClose}>Fermer</button>
     </div>
     <div className="catalog-search">
-      <input type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet, une marque…" value={query} onChange={(event) => setQuery(event.target.value)} />
+      <input type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet, une marque…" value={query} onChange={(event) => { setRequestedId(undefined); setQuery(event.target.value); }} />
     </div>
     <div className="catalog-filters" role="group" aria-label="Filtrer par catégorie">
-      <button type="button" className={`catalog-filter${category === null ? " is-active" : ""}`} onClick={() => setCategory(null)}>Toutes ({catalog.length})</button>
-      {ASSET_CATEGORIES.map((item) => <button key={item} type="button" className={`catalog-filter${category === item ? " is-active" : ""}`} disabled={counts[item] === 0} onClick={() => setCategory(item)}>{item} ({counts[item]})</button>)}
+      <button type="button" className={`catalog-filter${category === null ? " is-active" : ""}`} onClick={() => { setRequestedId(undefined); setCategory(null); }}>Toutes ({catalog.length})</button>
+      {ASSET_CATEGORIES.map((item) => <button key={item} type="button" className={`catalog-filter${category === item ? " is-active" : ""}`} disabled={counts[item] === 0} onClick={() => { setRequestedId(undefined); setCategory(item); }}>{item} ({counts[item]})</button>)}
     </div>
     {results.length === 0 && <p className="entity-panel-empty">{query.trim() ? `Aucun résultat pour « ${query.trim()} ».` : "Aucun objet disponible dans cette catégorie pour le moment."}</p>}
     {results.length > 0 && <div className="panel-catalog-grid">

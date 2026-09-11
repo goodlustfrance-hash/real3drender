@@ -19,10 +19,12 @@ import { resolveToolAction } from "@/lib/workspace/tool-catalog";
 // à la nouvelle règle "masquer plutôt que Bientôt", et ils n'étaient ni renommables ni supprimables
 // — voir la note dans /projets/page.tsx). Cette route ne sert donc plus qu'un vrai projet : SSR à
 // la demande (cookies() via getSession()), plus de branche statique à générer au build.
-export default async function ProjectDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ outil?: string }> }) {
+export default async function ProjectDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ outil?: string; produit?: string }> }) {
 	const { id } = await params;
 	// ?outil=… : une page /outils/[slug] ouvre le projet SUR le bon panneau du Studio.
-	const initialAction = resolveToolAction((await searchParams).outil);
+	const query = await searchParams;
+	const initialAction = resolveToolAction(query.outil);
+	const initialAssetId = initialAction === "add" && typeof query.produit === "string" ? query.produit.slice(0, 160) : undefined;
 
 	// Un projet réel n'existe pas / n'appartient pas à l'utilisateur courant : traité exactement
 	// comme un id inconnu (notFound), pour ne jamais révéler l'existence du projet de quelqu'un
@@ -48,7 +50,7 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
 	// (Phase 3), plus une page contenant une scène — AppShell (sidebar 245px, topbar générique) est
 	// volontairement absent ici, remplacé par le chrome dédié de ProjectStudio/Real3DScene. Tant
 	// qu'aucun plan n'existe encore, le parcours d'import/analyse reste inchangé ci-dessous.
-	if (saved.plan) return <ProjectStudio plan={saved.plan} projectId={saved.id} projectName={saved.name} initialEdits={saved.edits} initialAction={initialAction} />;
+	if (saved.plan) return <ProjectStudio plan={saved.plan} projectId={saved.id} projectName={saved.name} initialEdits={saved.edits} initialAction={initialAction} initialAssetId={initialAssetId} />;
 
 	// Projet SANS plan encore reconstruit : c'est l'écran où arrive un architecte qui vient de créer
 	// son dossier. Il affichait un pipeline de dix étapes annonçant « Bientôt disponible » sur la 3D,

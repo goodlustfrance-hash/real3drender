@@ -72,13 +72,13 @@ export default async function BibliothequePage() {
               <div className="my-product-body">
                 <strong>{product.name}</strong>
                 <small>{CATALOG_PRODUCT_CATEGORY_LABELS[product.category]}{product.manufacturer ? ` · ${product.manufacturer}` : ""}{product.sku ? ` · ${product.sku}` : ""}</small>
-                <ProductAvailability hasModel={Boolean(product.files.model)} />
+                <ProductAvailability hasModel={Boolean(product.files.model && product.files.model.format !== "obj")} hasPhoto={Boolean(product.files.thumbnail)} />
                 <small className="my-product-status">{STATUS_LABEL[product.status]}{product.variants && product.variants.length > 0 ? ` · ${product.variants.length} variante${product.variants.length > 1 ? "s" : ""}` : ""}</small>
                 {/* Les actions COMMERCIALES du produit : chacune ouvre un écran réel, et « Ajouter
                    au projet » n'apparaît que si le produit a un modèle 3D — sans modèle, il n'est
                    pas plaçable dans une scène. */}
                 <div className="my-product-actions">
-                  {productActions({ id: product.id, hasThumbnail: Boolean(product.files.thumbnail), hasModel: Boolean(product.files.model) }, planProjectId).map((action) => (
+                  {productActions({ id: product.id, hasThumbnail: Boolean(product.files.thumbnail), hasModel: Boolean(product.files.model && product.files.model.format !== "obj") }, planProjectId).map((action) => (
                     <Link key={action.id} href={action.href} className="my-product-action" data-action={action.id}>{action.label}</Link>
                   ))}
                 </div>

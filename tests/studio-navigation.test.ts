@@ -51,3 +51,12 @@ test("« Décorer » reste allumé quand on y arrive par une de ses anciennes so
   assert.equal(isToolActive("select", "structure"), false);
   assert.equal(isToolActive("structure", "structure"), true);
 });
+
+test("un lien profond initialise réellement Décorer sur la sous-section demandée", async () => {
+  const { initialStudioTool } = await import("../src/lib/workspace/studio-tools.ts");
+  for (const [action, section] of Object.entries(DECOR_ALIASES)) {
+    assert.deepEqual(initialStudioTool(action as keyof typeof DECOR_ALIASES), { action: "decor", decorSection: section });
+  }
+  assert.deepEqual(initialStudioTool("render"), { action: "render", decorSection: "all" });
+  assert.deepEqual(initialStudioTool("select"), { action: null, decorSection: "all" });
+});

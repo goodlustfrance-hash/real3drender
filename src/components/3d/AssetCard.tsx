@@ -4,6 +4,7 @@ import type { AssetDefinition } from "@/lib/3d/types";
 import type { PlanUnit } from "@/types";
 import { ASSET_DRAG_FORMAT } from "@/lib/3d/asset-catalog";
 import type { SceneEditMode } from "@/lib/3d/entity-panel-view";
+import { convertUnit } from "@/lib/3d/coordinates";
 
 // Même miniature honnête partout dans le catalogue (AddFurniturePanel comme ReplaceFurniturePanel,
 // une seule implémentation désormais) : la vraie image si thumbnailRef existe (voir
@@ -17,7 +18,7 @@ function AssetThumb({ asset }: { asset: AssetDefinition }) {
 function formatDimensions(asset: AssetDefinition, unit: PlanUnit): string | null {
   const dimensions = asset.defaultDimensions;
   if (!dimensions) return null;
-  const round = (value: number) => Number(value.toFixed(3));
+  const round = (value: number) => Number(convertUnit(value, "m", unit).toFixed(3));
   return `${round(dimensions.width)} × ${round(dimensions.depth)} × ${round(dimensions.height)} ${unit}`;
 }
 

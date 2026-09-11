@@ -1,0 +1,31 @@
+{
+  "added": [
+    {
+      "entityId": "furniture-886427ec-7db2-46bb-b5ea-b44ecf2d3d91",
+      "entityType": "furniture",
+      "levelId": "level-0",
+      "assetId": "catalog:dae531cb-73ad-409d-86be-3968c0ad583e",
+      "transform": {
+        "position": {
+          "x": 24.655,
+          "y": 27.054499999999997
+        },
+        "elevationZ": 0,
+        "rotationZ": 0,
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "provenance": {
+        "source": "user"
+      }
+    }
+  ],
+  "canonicalUnchanged": true,
+  "savedReloadEqual": true,
+  "card": "AJOUTER UN OBJET\n\nFERMER\nToutes (57)\nCanapés (3)\nFauteuils (4)\nTables (8)\nChaises (2)\nLits (1)\nRangements (4)\nBureaux (0)\nLuminaires (4)\nTapis (0)\nPlantes (17)\nDécoration (3)\nCuisine (1)\nExtérieur (10)\nTable basse ronde marbre — modèle personnel de validation\nTABLES\n1.3 × 1.3 × 0.49 m\nAjouter\n\nGlissez un objet dans la scène pour le déposer au sol à cet endroit précis, ou cliquez sur « Ajouter » pour le placer au centre de la vue, puis le déplacer.",
+  "visible": true,
+  "overflow": false
+}

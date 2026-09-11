@@ -1,0 +1,24 @@
+{
+  "source": "public/models/coffee-table-round-01/model.gltf",
+  "existingCommonProduct": "asset-coffee-table-round-01",
+  "testPersonalProduct": "dae531cb-73ad-409d-86be-3968c0ad583e",
+  "scope": "Isolated preview only; user UI upload, no catalogue override or production asset changes",
+  "operation": "Existing glTF repacked losslessly into GLB; this was not a pre-existing binary GLB catalogue entry",
+  "sha256": "4360a774f7460f665e0aac19e6a80e5d3386d8fd6ac4a677434a3ecd6f211cb5",
+  "bytes": 1562152,
+  "geometryBufferViewsByteEqual": [
+    true,
+    true,
+    true,
+    true
+  ],
+  "texturesByteEqual": [
+    true,
+    true,
+    true
+  ],
+  "meshesEqual": true,
+  "materialsEqual": true,
+  "nodesEqual": true,
+  "accessorsEqual": true
+}

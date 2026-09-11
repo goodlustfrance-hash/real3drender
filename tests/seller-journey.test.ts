@@ -72,13 +72,13 @@ test("mise en situation : les produits sont déjà sélectionnés, et jamais plu
 
 test("les actions d'une fiche produit mènent quelque part — et celles qui n'ont pas de sens sont absentes", () => {
   const photoOnly = productActions({ id: "prod-1", hasThumbnail: true, hasModel: false }, null);
-  assert.deepEqual(photoOnly.map((action) => action.label), ["Modifier", "Mettre en situation", "Photo Studio"]);
+  assert.deepEqual(photoOnly.map((action) => action.label), ["Modifier", "Mettre en situation"]);
   assert.equal(photoOnly.find((action) => action.id === "stage")?.href, "/projets/nouveau?type=photo&produits=prod-1");
   // Sans modèle 3D, « Ajouter au projet » n'est pas proposée : le produit n'est pas plaçable.
   assert.ok(!photoOnly.some((action) => action.id === "project"));
 
   const withModel = productActions({ id: "prod-2", hasThumbnail: true, hasModel: true }, "projet-3d");
-  assert.equal(withModel.find((action) => action.id === "project")?.href, "/projets/projet-3d?outil=add");
+  assert.equal(withModel.find((action) => action.id === "project")?.href, "/projets/projet-3d?outil=add&produit=catalog%3Aprod-2");
   // Sans projet 3D, l'action ouvre la création plutôt qu'une liste vide.
   assert.equal(productActions({ id: "prod-2", hasThumbnail: true, hasModel: true }, null).find((action) => action.id === "project")?.href, "/projets/nouveau?type=plan");
   // Un produit sans photo ne peut pas être mis en situation : seule la fiche reste.

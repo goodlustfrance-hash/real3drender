@@ -43,7 +43,7 @@ export function bridgeToFurnitureAssetRef(product: CatalogProduct): GltfAssetRef
     modelRef: assetFileUrl(product, product.files.model.file), category: ASSET_CATEGORY_BY_PRODUCT_CATEGORY[product.category],
     thumbnailRef: product.files.thumbnail ? assetFileUrl(product, product.files.thumbnail) : undefined,
     nominalDimensions: product.dimensions?.width && product.dimensions?.depth && product.dimensions?.height
-      ? { width: product.dimensions.unit === "cm" ? product.dimensions.width / 100 : product.dimensions.width, depth: product.dimensions.unit === "cm" ? product.dimensions.depth / 100 : product.dimensions.depth, height: product.dimensions.unit === "cm" ? product.dimensions.height / 100 : product.dimensions.height }
+      ? { width: product.dimensions.unit === "m" ? product.dimensions.width : product.dimensions.width / 100, depth: product.dimensions.unit === "m" ? product.dimensions.depth : product.dimensions.depth / 100, height: product.dimensions.unit === "m" ? product.dimensions.height : product.dimensions.height / 100 }
       : undefined,
     brandId: product.brandId, manufacturer: product.manufacturer, sku: product.sku,
   };
@@ -54,8 +54,9 @@ export function bridgeToFurnitureAssetRef(product: CatalogProduct): GltfAssetRef
  *  sélectionnée, ne pourrait pas réellement être rendue en scène. */
 export function bridgeToAssetDefinition(product: CatalogProduct): AssetDefinition | null {
   const category = ASSET_CATEGORY_BY_PRODUCT_CATEGORY[product.category];
-  if (!category || !product.files.model) return null;
-  return { id: `catalog:${product.id}`, name: product.name, category, modelRef: assetFileUrl(product, product.files.model.file), thumbnailRef: product.files.thumbnail ? assetFileUrl(product, product.files.thumbnail) : undefined, brandId: product.brandId, manufacturer: product.manufacturer, sku: product.sku };
+  const ref = bridgeToFurnitureAssetRef(product);
+  if (!category || !ref) return null;
+  return { id: ref.id, name: product.name, category, modelRef: ref.modelRef, defaultDimensions: ref.nominalDimensions, thumbnailRef: ref.thumbnailRef, brandId: product.brandId, manufacturer: product.manufacturer, sku: product.sku };
 }
 
 /** Un produit "matériau" (sol/peinture/pierre/carrelage) exploitable dans le sélecteur matériaux

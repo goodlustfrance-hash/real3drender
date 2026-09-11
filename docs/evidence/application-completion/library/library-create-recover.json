@@ -1,0 +1,11 @@
+{
+  "failure": {
+    "error": "✕\nMiniature · broken-photo.png — L'image est illisible ou dépasse 40 mégapixels. Exportez une nouvelle image PNG, JPG ou WebP.",
+    "success": false,
+    "href": "http://127.0.0.1:3112/bibliotheque/3554cb7d-6af7-4c2a-ba6e-a6439bb90d3d"
+  },
+  "noModelSentAfterPhotoError": true,
+  "sameId": true,
+  "addAnotherBlank": true,
+  "deleted": true
+}

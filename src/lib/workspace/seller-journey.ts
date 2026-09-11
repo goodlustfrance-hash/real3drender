@@ -166,10 +166,9 @@ export function productActions(product: { id: string; hasThumbnail: boolean; has
   const actions = [{ id: "edit", label: "Modifier", href: `/bibliotheque/${product.id}` }];
   if (product.hasThumbnail) {
     actions.push({ id: "stage", label: "Mettre en situation", href: stageProductsHref([product.id]) });
-    actions.push({ id: "photo", label: "Photo Studio", href: NEW_PHOTO });
   }
   if (product.hasModel) {
-    actions.push({ id: "project", label: "Ajouter au projet", href: planProjectId ? `/projets/${planProjectId}?outil=add` : "/projets/nouveau?type=plan" });
+    actions.push({ id: "project", label: "Ajouter au projet", href: planProjectId ? `/projets/${planProjectId}?outil=add&produit=${encodeURIComponent(`catalog:${product.id}`)}` : "/projets/nouveau?type=plan" });
   }
   return actions;
 }

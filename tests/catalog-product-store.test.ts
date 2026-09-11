@@ -1,3 +1,4 @@
+import { triangleGlb } from "./fixtures/catalog-model.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp } from "node:fs/promises";
@@ -93,7 +94,7 @@ test("listByOwner() : isolation stricte, jamais les produits d'un autre utilisat
   assert.equal(ownedByA[0].name, "A1");
 });
 
-function pngBytes(): Uint8Array { return new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0]); }
+function pngBytes(): Uint8Array { return Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEklEQVQImWNY1RG6qiOUAUIBACwmBh2HQiq8AAAAAElFTkSuQmCC", "base64"); }
 
 test("saveImageFile() : signature PNG valide -> accepté, thumbnail enregistré", async () => {
   const store = await freshStore();
@@ -126,12 +127,17 @@ test("saveModelFile() : GLB sans signature glTF valide -> refusé (jamais accept
   );
 });
 
-test("saveModelFile() : GLB avec signature valide -> accepté, kind gltf exploitable", async () => {
+test("saveModelFile() : GLB avec géométrie intégrée -> accepté, octets conservés", async () => {
   const store = await freshStore();
   const product = await store.create("user-a", { name: "Canapé", category: "canape" });
-  const glbHeader = new Uint8Array([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0, 12, 0, 0, 0]);
+  const glbHeader = triangleGlb();
   const updated = await store.saveModelFile(product.id, OWNER_A, { name: "modele.glb", bytes: glbHeader });
   assert.equal(updated.files.model?.format, "glb");
+  const asset = await store.readAssetFile(product.id, updated.files.model!.file);
+  assert.deepEqual(asset?.bytes, glbHeader);
+  await assert.rejects(() => store.saveModelFile(product.id, OWNER_A, { name: "broken.glb", bytes: glbHeader.subarray(0, 12) }), CatalogProductValidationError);
+  assert.deepEqual(await store.getById(product.id), updated);
+  assert.deepEqual((await store.readAssetFile(product.id, updated.files.model!.file))?.bytes, glbHeader);
 });
 
 test("readAssetFile() : refuse un nom de fichier non référencé par le produit (jamais un chemin arbitraire)", async () => {
@@ -149,4 +155,11 @@ test("readAssetFile() : renvoie bien les octets d'un fichier réellement référ
   const result = await store.readAssetFile(product.id, updated.files.thumbnail!);
   assert.ok(result);
   assert.equal(result?.mimeType, "image/png");
+});
+
+test("une image tronquée n'est pas enregistrée malgré une signature PNG correcte", async () => {
+  const store = await freshStore();
+  const product = await store.create("user-a", { name: "Table", category: "table" });
+  await assert.rejects(() => store.saveImageFile(product.id, OWNER_A, "thumbnail", { name: "broken.png", mimeType: "image/png", bytes: pngBytes().subarray(0, 10) }), /illisible/);
+  assert.deepEqual(await store.getById(product.id), JSON.parse(JSON.stringify(product)));
 });

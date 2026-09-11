@@ -1,0 +1,13 @@
+{
+  "failure": {
+    "error": "✕\nModèle 3D · model.gltf — Ce modèle dépend de fichiers .bin ou de textures séparés. Exportez-le en GLB avec les textures intégrées, ou en glTF autonome, puis ajoutez ce fichier.",
+    "success": false,
+    "created": "http://127.0.0.1:3112/bibliotheque/dae531cb-73ad-409d-86be-3968c0ad583e",
+    "submitDisabled": false
+  },
+  "success": {
+    "text": "✓\nProduit enregistré\n\nVotre produit est créé et visible dans Mes produits.\n\nVoir dans Mes produits\nMettre en situation\nModifier\nAjouter un autre produit ↗",
+    "edit": "http://127.0.0.1:3112/bibliotheque/dae531cb-73ad-409d-86be-3968c0ad583e",
+    "upload": "✓\nModèle 3D · table-basse-ronde.glb — envoyé et enregistré."
+  }
+}

@@ -1,8 +1,8 @@
 "use client";
 import Image from "next/image";
-import { Suspense, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { Canvas } from "@react-three/fiber";
-import { Bounds, Center, Environment, OrbitControls } from "@react-three/drei";
+import { Bounds, Center, Environment, Html, OrbitControls } from "@react-three/drei";
 import { GltfModel, ModelErrorBoundary } from "@/components/3d/FurnitureModel";
 import type { ProductSheetView } from "@/lib/catalog/product-sheet";
 
@@ -21,16 +21,22 @@ import type { ProductSheetView } from "@/lib/catalog/product-sheet";
 //
 // Une erreur de chargement du modèle ne casse pas la fiche : elle retombe sur la galerie, en le
 // disant.
-function ModelStage({ url }: { url: string }) {
+function ModelReady({ onReady }: { onReady: () => void }) {
+  useEffect(onReady, [onReady]);
+  return null;
+}
+
+function ModelStage({ url, onReady }: { url: string; onReady: () => void }) {
   return (
     <Canvas camera={{ position: [1.6, 1.2, 1.8], fov: 42 }} dpr={[1, 2]} style={{ width: "100%", height: "100%" }}>
       <ambientLight intensity={0.7} />
       <directionalLight position={[3, 5, 2]} intensity={1.1} />
-      <Suspense fallback={null}>
+      <Suspense fallback={<Html center>Chargement du modèle 3D…</Html>}>
         <Bounds fit clip observe margin={1.25}>
           <Center><GltfModel url={url} /></Center>
         </Bounds>
         <Environment preset="city" />
+        <ModelReady onReady={onReady} />
       </Suspense>
       {/* Rotation libre autour du produit, zoom autorisé, pas de translation : on regarde un objet,
          on ne se déplace pas dans une scène. */}
@@ -43,8 +49,15 @@ export function ProductViewer({ sheet }: { sheet: ProductSheetView }) {
   const [active, setActive] = useState(0);
   const [mode, setMode] = useState<"360" | "images">(sheet.modelUrl ? "360" : "images");
   const [modelFailed, setModelFailed] = useState(false);
+  const [modelReady, setModelReady] = useState(false);
+  const onReady = useCallback(() => setModelReady(true), []);
   const current = sheet.views[Math.min(active, Math.max(0, sheet.views.length - 1))];
   const showing360 = mode === "360" && sheet.modelUrl !== null && !modelFailed;
+  useEffect(() => {
+    if (!showing360 || modelReady) return;
+    const timeout = window.setTimeout(() => setModelFailed(true), 30_000);
+    return () => window.clearTimeout(timeout);
+  }, [showing360, modelReady]);
 
   // `data-mode` décrit ce qui est RÉELLEMENT à l'écran maintenant (360° ou photos) ; `data-capability`
   // dit ce dont le produit est capable. Confondre les deux ferait dire à la page qu'elle montre une
@@ -54,13 +67,15 @@ export function ProductViewer({ sheet }: { sheet: ProductSheetView }) {
       <div className="product-stage">
         {showing360
           ? <ModelErrorBoundary fallback={<p className="product-stage-note">La vue 360° n&apos;a pas pu être chargée. Les photos du produit restent disponibles ci-dessous.</p>} onError={() => setModelFailed(true)}>
-              <ModelStage url={sheet.modelUrl as string} />
+              <ModelStage url={sheet.modelUrl as string} onReady={onReady} />
             </ModelErrorBoundary>
           : current
             ? <Image src={current.url} alt={`${sheet.name} — ${current.label}`} fill sizes="(max-width: 900px) 100vw, 640px" style={{ objectFit: "contain" }} unoptimized priority />
             : <p className="product-stage-note">Aucune image pour ce produit.</p>}
         {showing360 && <span className="product-stage-badge">Vue 360° · faites tourner le produit</span>}
       </div>
+
+      {modelFailed && <p className="product-stage-note" role="alert">Le modèle 3D ne peut pas être chargé. Vérifiez le fichier et ses textures, puis remplacez-le. Les photos restent disponibles.</p>}
 
       {/* Basculer entre la 360° et les photos : les deux existent, l'utilisateur choisit. */}
       {sheet.modelUrl && !modelFailed && sheet.views.length > 0 && (

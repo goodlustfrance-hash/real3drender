@@ -42,7 +42,7 @@ import { DUPLICATE_OFFSET } from "@/lib/3d/simple-edit-actions";
 import { LevelSwitcher } from "@/components/3d/LevelSwitcher";
 import { SceneModeToggle } from "@/components/3d/SceneModeToggle";
 import { SceneActionBar } from "@/components/3d/SceneActionBar";
-import { DECOR_ALIASES, type SceneActionId } from "@/lib/workspace/studio-tools";
+import { DECOR_ALIASES, initialStudioTool, type SceneActionId } from "@/lib/workspace/studio-tools";
 import { AddFurniturePanel } from "@/components/3d/AddFurniturePanel";
 import { ASSET_DRAG_FORMAT } from "@/lib/3d/asset-catalog";
 import { useDynamicFurnitureCatalog } from "@/components/3d/use-dynamic-furniture-catalog";
@@ -101,7 +101,7 @@ const subscribeToUrl = () => () => {};
 const readSiteDebug = () => new URLSearchParams(window.location.search).has("site-debug");
 const readSiteDebugOnServer = () => false;
 
-export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catalog: catalogProp = NO_CATALOG, initialEdits, onEditsChange, projectId, projectName, backHref, saveStatus, onRetrySave, initialAction }: { plan?: ProjectPlan; furniture?: FurniturePlacement[]; catalog?: FurnitureAssetRef[]; initialEdits?: SceneEdits; onEditsChange?: (edits: SceneEdits) => void; projectId?: string; projectName?: string; backHref?: string; saveStatus?: "idle" | "saving" | "saved" | "failed"; onRetrySave?: () => void; initialAction?: SceneActionId | null }) {
+export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catalog: catalogProp = NO_CATALOG, initialEdits, onEditsChange, projectId, projectName, backHref, saveStatus, onRetrySave, initialAction, initialAssetId }: { plan?: ProjectPlan; furniture?: FurniturePlacement[]; catalog?: FurnitureAssetRef[]; initialEdits?: SceneEdits; onEditsChange?: (edits: SceneEdits) => void; projectId?: string; projectName?: string; backHref?: string; saveStatus?: "idle" | "saving" | "saved" | "failed"; onRetrySave?: () => void; initialAction?: SceneActionId | null; initialAssetId?: string }) {
   const [resolvedPlan,setResolvedPlan]=useState<ProjectPlan>();
   const plan=resolvedPlan??initialPlan;
   useEffect(()=>setResolvedPlan(undefined),[projectId,initialPlan]);
@@ -127,7 +127,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // `initialAction` : panneau demandé par l'URL (/projets/<id>?outil=materials), utilisé par les
   // pages de détail d'outil pour arriver DIRECTEMENT sur le bon panneau plutôt que sur la liste
   // des projets. C'est un état initial, pas un état contrôlé : refermer le panneau doit marcher.
-  const [activeAction, setActiveAction] = useState<SceneActionId | null>(initialAction ?? null);
+  const [activeAction, setActiveAction] = useState<SceneActionId | null>(() => initialStudioTool(initialAction).action);
   // MODE SIMPLE / PRO (ticket « SIMPLIFIER REAL3DRENDER », points 15-16). Lu APRÈS le montage :
   // localStorage n'existe pas au rendu serveur, et l'initialiser depuis un état initial différent
   // du serveur provoquerait une divergence d'hydratation.
@@ -135,7 +135,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   const changeStudioMode = useCallback((next: StudioMode) => writeStudioMode(next), []);
   // DÉCORER : l'onglet ouvert, et la demande en langage naturel. Les deux vivent ici parce que
   // l'aiguillage (readDecorIntent) doit pouvoir ouvrir un onglet ET préparer une génération.
-  const [decorSection, setDecorSection] = useState<DecorSection>("all");
+  const [decorSection, setDecorSection] = useState<DecorSection>(() => initialStudioTool(initialAction).decorSection);
   const [decorRequest, setDecorRequest] = useState("");
   const [decorIntent, setDecorIntent] = useState<DecorIntent | null>(null);
   // Cadrage TEMPORAIRE utilisé par « Voir dans le Studio » (panneau Visite) : il prime sur la vue
@@ -1068,7 +1068,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
                     ? <ReplaceFurniturePanel key={decorIntent.productQuery} initialQuery={decorIntent.productQuery} currentAssetId={selectedFurniturePlacement.assetId} mode={mode} unit={plan?.unit ?? "m"} onPick={(asset) => { replaceFurniture(asset); setDecorIntent(null); setActiveAction(null); }} onClose={() => setDecorIntent(null)} />
                     : <aside className="entity-panel"><p>Supprimer le meuble sélectionné ?</p><button type="button" onClick={() => { if (commit({ kind: "furniture-delete", entityId: selectedFurniturePlacement.entityId })) { clear(); setDecorIntent(null); setActiveAction(null); } }}>Confirmer la suppression</button></aside>
                   : <aside className="entity-panel"><p>Sélectionnez le meuble à {decorIntent.furnitureAction === "replace" ? "remplacer" : "supprimer"} dans la scène.</p><button type="button" onClick={() => setDecorIntent(null)}>Annuler</button></aside>
-                : <AddFurniturePanel key={decorIntent?.productQuery} initialQuery={decorIntent?.productQuery} mode={mode} unit={plan?.unit ?? "m"} onPick={addFurniture} onClose={() => setActiveAction(null)} />,
+                : <AddFurniturePanel initialAssetId={decorIntent ? undefined : initialAssetId} key={decorIntent?.productQuery} initialQuery={decorIntent?.productQuery} mode={mode} unit={plan?.unit ?? "m"} onPick={addFurniture} onClose={() => setActiveAction(null)} />,
               materials: <MaterialPickerPanel key={decorIntent?.materialId} suggestedMaterialId={decorIntent?.materialId} target={materialTarget} onPick={pickMaterial} onClose={() => setActiveAction(null)} currentMaterialId={currentSurfaceMaterialId} override={selection ? displayEdits.materialOverrides?.[selection.entityId] : undefined} onOverride={setMaterialOverride} />,
               exterior: <ExteriorPanel onClose={() => setActiveAction(null)} api={{ objects: history.present.exterior, selection, onAdd: addExterior, onAddAsset: addExteriorAsset, onSelect: (entityId) => setSelection({ entityId, entityType: "exterior" }), onDelete: deleteExterior, onPickGround: selectedExteriorObject ? (material) => { commit({ kind: "exterior-transform", entityId: selectedExteriorObject.entityId, patch: { materialId: material.id } }); } : null, selectedMaterialId: selectedExteriorObject?.materialId ?? null }} />,
               light: <LightingPanel activeAmbianceId={activeAmbianceId} onPick={pickAmbiance} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} onClose={() => setActiveAction(null)} />,

@@ -72,3 +72,13 @@ test("un produit SANS modèle 3D réel n'est jamais proposé comme plaçable", (
   // OBJ : accepté à l'import bâtiment, jamais plaçable en scène (FurnitureMesh ne charge que glTF).
   assert.equal(bridgeToFurnitureAssetRef(product({ category: "plante", files: { gallery: [], model: { file: "m.obj", format: "obj" } } })), null);
 });
+
+test("le catalogue et le rendu reçoivent les mêmes dimensions en mètres ; OBJ reste indisponible", () => {
+  const table = product({ category: "table", dimensions: { width: 130, depth: 130, height: 49, unit: "cm" } });
+  assert.deepEqual(bridgeToAssetDefinition(table)?.defaultDimensions, { width: 1.3, depth: 1.3, height: 0.49 });
+  assert.deepEqual(bridgeToAssetDefinition(table)?.defaultDimensions, bridgeToFurnitureAssetRef(table)?.nominalDimensions);
+  assert.deepEqual(bridgeToAssetDefinition({ ...table, dimensions: { width: 130, depth: 130, height: 49 } })?.defaultDimensions, { width: 1.3, depth: 1.3, height: 0.49 });
+  const obj = product({ category: "table", files: { gallery: [], model: { format: "obj", file: "table.obj" } } });
+  assert.equal(bridgeToAssetDefinition(obj), null);
+  assert.equal(bridgeToFurnitureAssetRef(obj), null);
+});

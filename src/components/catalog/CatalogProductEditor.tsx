@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
@@ -8,6 +8,9 @@ import { Icon } from "@/components/ui/Icon";
 import { CATALOG_MATERIAL_CATEGORIES, CATALOG_PRODUCT_CATEGORIES, CATALOG_PRODUCT_CATEGORY_LABELS, type CatalogProductCategory, type PublicCatalogProduct } from "@/lib/catalog/catalog-product-types";
 import type { CatalogProductField, CatalogProductFieldError } from "@/lib/catalog/catalog-product-validation";
 import { dimensionsFromInputs, errorsByField, validateCatalogProductDraft } from "@/lib/catalog/catalog-product-validation";
+import { ProductViewer } from "@/components/catalog/ProductViewer";
+
+function dimensionInput(value: number | undefined, unit?: "m" | "cm"): string { return value === undefined ? "" : String(Number((value * (unit === "m" ? 100 : 1)).toFixed(6))); }
 
 const STATUS_LABEL: Record<string, string> = { draft: "Brouillon — visible par vous seul", published: "Publié — visible dans le catalogue public", hidden: "Masqué par un administrateur" };
 
@@ -51,9 +54,9 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
   const [sku, setSku] = useState(product?.sku ?? "");
   const [price, setPrice] = useState(product?.price?.toString() ?? "");
   const [productUrl, setProductUrl] = useState(product?.productUrl ?? "");
-  const [width, setWidth] = useState(product?.dimensions?.width?.toString() ?? "");
-  const [depth, setDepth] = useState(product?.dimensions?.depth?.toString() ?? "");
-  const [height, setHeight] = useState(product?.dimensions?.height?.toString() ?? "");
+  const [width, setWidth] = useState(dimensionInput(product?.dimensions?.width, product?.dimensions?.unit));
+  const [depth, setDepth] = useState(dimensionInput(product?.dimensions?.depth, product?.dimensions?.unit));
+  const [height, setHeight] = useState(dimensionInput(product?.dimensions?.height, product?.dimensions?.unit));
   const [baseColorHex, setBaseColorHex] = useState(product?.materialDefinition?.baseColorHex ?? "#c9a06a");
   const [saving, setSaving] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<CatalogProductField, string>>>({});
@@ -67,6 +70,11 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
   const [pending, setPending] = useState<PendingFile[]>([]);
   const [pendingModel, setPendingModel] = useState<PendingFile | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const busy = useRef(false);
+  const [uploaded, setUploaded] = useState(() => new Set<File>());
 
   const isMaterial = category !== "" && CATALOG_MATERIAL_CATEGORIES.includes(category);
   const errorFor = (field: CatalogProductField) => fieldErrors[field];
@@ -81,6 +89,7 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (busy.current) return;
     setFormError("");
     setSaved(null);
     const draft = { name, category, description, manufacturer, sku, price, productUrl, dimensions: dimensionsFromInputs(width, depth, height) };
@@ -93,6 +102,7 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
       return;
     }
     setFieldErrors({});
+    busy.current = true;
     setSaving(true);
     const body = {
       name: name.trim(), category, description: description.trim() || undefined, manufacturer: manufacturer.trim() || undefined,
@@ -101,7 +111,8 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
       materialDefinition: isMaterial ? { baseColorHex, roughness: 0.85 } : undefined,
     };
     try {
-      const response = await fetch(product ? `/api/catalog/products/${product.id}` : "/api/catalog/products", { method: product ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const existingId = product?.id ?? createdId;
+      const response = await fetch(existingId ? `/api/catalog/products/${existingId}` : "/api/catalog/products", { method: existingId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) });
       const payload = await response.json().catch(() => ({})) as { product?: { id: string }; error?: string; fieldErrors?: CatalogProductFieldError[] };
       if (!response.ok) {
         // Le serveur peut refuser ce que le client a laissé passer (règle plus récente, appel
@@ -111,24 +122,33 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
         setSaving(false);
         return;
       }
-      const id = payload.product?.id ?? product?.id ?? "";
+      const id = payload.product?.id ?? existingId;
+      if (!id) throw new Error("Identifiant produit absent");
+      if (!product) setCreatedId(id);
       // Les visuels choisis à l'étape 1 partent maintenant que le produit a un identifiant : la
       // PREMIÈRE photo devient la miniature, les suivantes la galerie. Un échec d'envoi est dit
       // explicitement — jamais un produit créé en silence sans ses photos.
       if (!product && (pending.length > 0 || pendingModel)) {
         for (let index = 0; index < pending.length; index += 1) {
           const item = pending[index];
+          if (uploaded.has(item.file)) continue;
           const ok = await uploadTo(id, index === 0 ? "thumbnail" : "gallery", item.file);
-          if (!ok) break;
+          if (!ok) { setFormError("La fiche est créée, mais l'envoi d'un fichier a échoué. Corrigez le fichier puis reprenez l'enregistrement ; aucun doublon de produit ne sera créé."); return; }
+          setUploaded(current => new Set(current).add(item.file));
         }
-        if (pendingModel) await uploadTo(id, "model", pendingModel.file);
+        if (pendingModel && !uploaded.has(pendingModel.file)) {
+          if (!await uploadTo(id, "model", pendingModel.file)) { setFormError("La fiche est créée, mais le modèle 3D n'a pas été enregistré. Remplacez-le puis reprenez l'enregistrement."); return; }
+          setUploaded(current => new Set(current).add(pendingModel.file));
+        }
       }
       setSaved({ id, created: !product });
       setSaving(false);
       if (product) router.refresh();
     } catch {
-      setFormError("L'enregistrement a échoué : le serveur est injoignable.");
+      setFormError("L'enregistrement a échoué ou le délai de 30 secondes est dépassé. Vérifiez la bibliothèque avant de réessayer.");
+    } finally {
       setSaving(false);
+      busy.current = false;
     }
   }
 
@@ -139,26 +159,32 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
     form.set("kind", kind);
     form.set("file", file);
     try {
-      const response = await fetch(`/api/catalog/products/${productId}/assets`, { method: "POST", body: form });
+      const response = await fetch(`/api/catalog/products/${productId}/assets`, { method: "POST", body: form, signal: AbortSignal.timeout(60_000) });
       const payload = await response.json().catch(() => ({})) as { error?: string };
       if (!response.ok) { setUpload({ kind, file: file.name, phase: "error", message: payload.error ?? "L'envoi a échoué." }); return false; }
       setUpload({ kind, file: file.name, phase: "done" });
       return true;
     } catch {
-      setUpload({ kind, file: file.name, phase: "error", message: "L'envoi a échoué : le serveur est injoignable." });
+      setUpload({ kind, file: file.name, phase: "error", message: "L'envoi a échoué ou le délai de 60 secondes est dépassé. Vérifiez votre connexion puis réessayez." });
       return false;
     }
   }
 
   /** Ajoute des fichiers à la liste d'attente (création) OU les envoie tout de suite (édition). */
-  function acceptFiles(files: FileList | File[]) {
+  async function acceptFiles(files: FileList | File[]) {
+    if (busy.current) return;
     const list = Array.from(files);
     const images = list.filter((file) => IMAGE_TYPES.includes(file.type));
     const model = list.find((file) => /\.(glb|gltf)$/i.test(file.name));
     if (product) {
       // Produit existant : on envoie immédiatement, comme avant.
-      images.forEach((file, index) => { void handleUpload(index === 0 && !product.files.thumbnail ? "thumbnail" : "gallery", file); });
-      if (model) void handleUpload("model", model);
+      busy.current = true;
+      try {
+        for (const [index, file] of images.entries()) {
+          if (!await uploadTo(product.id, index === 0 && !product.files.thumbnail ? "thumbnail" : "gallery", file)) return;
+        }
+        if (model && !await uploadTo(product.id, "model", model)) return;
+      } finally { busy.current = false; router.refresh(); }
       return;
     }
     if (images.length > 0) {
@@ -188,27 +214,23 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
   }
 
   async function handleUpload(kind: UploadKind, file: File) {
-    if (!product) return;
-    setUpload({ kind, file: file.name, phase: "uploading" });
-    const form = new FormData();
-    form.set("kind", kind);
-    form.set("file", file);
-    try {
-      const response = await fetch(`/api/catalog/products/${product.id}/assets`, { method: "POST", body: form });
-      const payload = await response.json().catch(() => ({})) as { error?: string };
-      if (!response.ok) setUpload({ kind, file: file.name, phase: "error", message: payload.error ?? "L'envoi a échoué." });
-      else { setUpload({ kind, file: file.name, phase: "done" }); router.refresh(); }
-    } catch {
-      setUpload({ kind, file: file.name, phase: "error", message: "L'envoi a échoué : le serveur est injoignable." });
-    }
+    if (!product || busy.current) return;
+    busy.current = true;
+    try { if (await uploadTo(product.id, kind, file)) router.refresh(); }
+    finally { busy.current = false; }
   }
 
   async function handleDelete() {
-    if (!product) return;
+    if (!product || deleting) return;
     if (!window.confirm(`Supprimer définitivement « ${product.name} » ? Cette action est irréversible.`)) return;
-    const response = await fetch(`/api/catalog/products/${product.id}`, { method: "DELETE" });
-    if (response.ok) router.push("/bibliotheque");
-    else setFormError("La suppression a échoué.");
+    setDeleteError("");
+    setDeleting(true);
+    try {
+      const response = await fetch(`/api/catalog/products/${product.id}`, { method: "DELETE", signal: AbortSignal.timeout(30_000) });
+      if (response.ok) router.push("/bibliotheque");
+      else setDeleteError("La suppression a échoué. Actualisez la fiche puis réessayez.");
+    } catch { setDeleteError("La suppression a échoué ou le serveur ne répond pas. Vérifiez la bibliothèque avant de réessayer."); }
+    finally { setDeleting(false); }
   }
 
   return <div className="product-editor">
@@ -225,7 +247,7 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
             n'a pas à le retrouver dans le sélecteur (ticket « PARCOURS VENDEUR »). */}
         <Link className="button button-secondary" href={saved.id ? `/projets/nouveau?type=photo&action=product&produits=${encodeURIComponent(saved.id)}` : "/projets/nouveau?type=photo&action=product"}>Mettre en situation</Link>
         {saved.created && saved.id && <Link className="button button-secondary" href={`/bibliotheque/${saved.id}`}>Modifier</Link>}
-        {saved.created && <Link className="button button-primary" href="/bibliotheque/nouveau">Ajouter un autre produit ↗</Link>}
+        {saved.created && <button type="button" className="button button-primary" onClick={() => window.location.assign(new URL("/bibliotheque/nouveau", window.location.href).href)}>Ajouter un autre produit ↗</button>}
       </div>
     </div>}
 
@@ -235,6 +257,7 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
        main — ses photos. Tout le reste est replié sous « Options avancées ». */}
     <form className="product-steps" onSubmit={handleSubmit} noValidate>
       {formError && <p className="upload-error" role="alert">{formError}</p>}
+      {formError && createdId && <Link href={`/bibliotheque/${createdId}`}>Ouvrir la fiche déjà créée</Link>}
 
       {/* ÉTAPE 1 — VISUELS */}
       <section className="product-step card">
@@ -262,9 +285,9 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
                 <img src={item.url} alt={`Aperçu de ${item.file.name}`} />
                 {index === 0 && <span className="product-gallery-badge">Miniature</span>}
                 <div className="product-gallery-actions">
-                  <button type="button" aria-label="Reculer" disabled={index === 0} onClick={() => movePending(item.id, -1)}>←</button>
-                  <button type="button" aria-label="Avancer" disabled={index === pending.length - 1} onClick={() => movePending(item.id, 1)}>→</button>
-                  <button type="button" aria-label={`Retirer ${item.file.name}`} onClick={() => removePending(item.id)}>✕</button>
+                  <button type="button" aria-label="Reculer" disabled={saving || createdId !== null || index === 0} onClick={() => movePending(item.id, -1)}>←</button>
+                  <button type="button" aria-label="Avancer" disabled={saving || createdId !== null || index === pending.length - 1} onClick={() => movePending(item.id, 1)}>→</button>
+                  <button type="button" aria-label={`Retirer ${item.file.name}`} disabled={saving || uploaded.has(item.file)} title={uploaded.has(item.file) ? "Photo déjà enregistrée dans la fiche" : undefined} onClick={() => removePending(item.id)}>✕</button>
                 </div>
               </li>
             ))}
@@ -273,7 +296,7 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
           {/* Le modèle 3D est SÉPARÉ et clairement facultatif : un produit photo-seul est
              immédiatement utilisable dans Photo Studio. */}
           <div className="product-model-slot">
-            <div><strong>Modèle 3D — facultatif</strong><small>{pendingModel ? pendingModel.file.name : "GLB ou GLTF, pour placer le produit dans une scène 3D."}</small></div>
+            <div><strong>Modèle 3D — facultatif</strong><small>{pendingModel ? pendingModel.file.name : "GLB ou glTF autonome, géométrie et textures intégrées."}</small></div>
             <label className="button button-secondary product-upload-label">{pendingModel ? "Remplacer" : "Ajouter un modèle"}
               <input type="file" accept=".glb,.gltf" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) setPendingModel({ id: file.name, file, url: "" }); }} />
             </label>
@@ -346,11 +369,11 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
           <div className="product-preview-body">
             <strong>{name.trim() || "Nom du produit"}</strong>
             <small>{category ? CATALOG_PRODUCT_CATEGORY_LABELS[category] : "Catégorie"}{manufacturer.trim() ? ` · ${manufacturer.trim()}` : ""}</small>
-            <span className="product-preview-tag">{pendingModel || product?.files.model ? "Modèle 3D + photo" : "Photo — utilisable dans Photo Studio"}</span>
+            <span className="product-preview-tag">{pendingModel || (product?.files.model && product.files.model.format !== "obj") ? "Modèle 3D" : "Sans modèle 3D"}{pending.length > 0 || product?.files.thumbnail ? " · Photo disponible" : " · Ajoutez une photo pour Photo Studio"}</span>
           </div>
         </div>
         <p className="form-required-note">Les champs marqués <span className="required-mark">*</span> sont obligatoires. Un modèle 3D n&apos;est <strong>pas</strong> requis : un produit avec une photo est déjà utilisable comme référence dans Photo Studio.</p>
-        <Button type="submit" disabled={saving} className="product-submit">{saving ? "Enregistrement en cours…" : product ? "Enregistrer ↗" : "Ajouter à ma bibliothèque ↗"}</Button>
+        <Button type="submit" disabled={saving || upload?.phase === "uploading"} className="product-submit">{saving ? "Enregistrement en cours…" : product || createdId ? "Enregistrer ↗" : "Ajouter à ma bibliothèque ↗"}</Button>
       </section>
     </form>
 
@@ -374,19 +397,28 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
 
       {/* État d'envoi réel (point 1) : le fichier choisi, l'envoi en cours, le succès, l'échec —
          jamais un bouton qui semble n'avoir rien fait. */}
-      {upload && <p className={`product-upload-state is-${upload.phase}`} role="status">
+    </div>}
+
+      {upload && <p className={`product-upload-state is-${upload.phase}`} role={upload.phase === "error" ? "alert" : "status"}>
         <span aria-hidden="true">{upload.phase === "uploading" ? "◌" : upload.phase === "done" ? "✓" : "✕"}</span>
         <span><strong>{UPLOAD_LABEL[upload.kind]}</strong> · {upload.file} — {upload.phase === "uploading" ? "envoi en cours…" : upload.phase === "done" ? "envoyé et enregistré." : upload.message}</span>
       </p>}
-    </div>}
+
+    {product?.files.model && product.files.model.format !== "obj" && <ProductViewer key={product.files.model.file} sheet={{
+      id: product.id, name: product.name, categoryLabel: CATALOG_PRODUCT_CATEGORY_LABELS[product.category], status: product.status === "published" ? "published" : "hidden", statusLabel: STATUS_LABEL[product.status],
+      published: product.status === "published", premium: false, viewerMode: "360", facts: [], measurements: [],
+      modelUrl: `/api/catalog/products/${product.id}/files/${encodeURIComponent(product.files.model.file)}`,
+      views: [product.files.thumbnail, ...product.files.gallery].filter((file): file is string => Boolean(file)).map((file, index) => ({ url: `/api/catalog/products/${product.id}/files/${encodeURIComponent(file)}`, label: index === 0 ? "Photo produit" : `Vue ${index + 1}` })),
+    }} />}
 
     {/* Actions destructives séparées visuellement (point 12). */}
     {product && <div className="danger-zone">
       <div>
         <strong>Supprimer ce produit</strong>
         <p>Le produit, ses photos et son modèle 3D sont définitivement effacés. Cette action est irréversible.</p>
+        {deleteError && <p role="alert">{deleteError}</p>}
       </div>
-      <button type="button" className="button button-danger" onClick={handleDelete}>Supprimer définitivement</button>
+      <button type="button" className="button button-danger" disabled={deleting || saving || upload?.phase === "uploading"} onClick={handleDelete}>{deleting ? "Suppression…" : "Supprimer définitivement"}</button>
     </div>}
   </div>;
 }

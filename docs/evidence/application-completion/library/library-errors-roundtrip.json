@@ -1,0 +1,19 @@
+{
+  "catalogueFailure": "La collection commune n'a pas pu être chargée. Vérifiez votre connexion puis réessayez.\n\nRéessayer",
+  "realRetryCount": 55,
+  "brokenModel": "Le modèle 3D ne peut pas être chargé. Vérifiez le fichier et ses textures, puis remplacez-le. Les photos restent disponibles.",
+  "displayCmFromMetres": [
+    "130",
+    "130",
+    "49"
+  ],
+  "dimensionsAfterSave": {
+    "width": 130,
+    "depth": 130,
+    "height": 49,
+    "unit": "cm"
+  },
+  "productReloadByteEqual": true,
+  "modelSha256": "4360a774f7460f665e0aac19e6a80e5d3386d8fd6ac4a677434a3ecd6f211cb5",
+  "modelByteEqual": true
+}

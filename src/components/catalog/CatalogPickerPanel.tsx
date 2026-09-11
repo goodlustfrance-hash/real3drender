@@ -30,17 +30,19 @@ export function CatalogPickerPanel({ selected, onToggle, onClose }: { selected: 
   const [mine, setMine] = useState<PublicCatalogProduct[] | null>(null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<Partial<Record<PhotoProductSource, string>>>({});
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/catalog/common").then((response) => (response.ok ? response.json() : null))
+    fetch("/api/catalog/common", { signal: AbortSignal.timeout(30_000) }).then((response) => { if (!response.ok) throw new Error(); return response.json(); })
       .then((data: { assets?: ResolvedCommonAsset[] } | null) => { if (!cancelled) setCommon(data?.assets ?? []); })
-      .catch(() => { if (!cancelled) setCommon([]); });
-    fetch("/api/catalog/products/mine").then((response) => (response.ok ? response.json() : null))
+      .catch(() => { if (!cancelled) { setCommon([]); setLoadError(current => ({ ...current, common: "La collection commune n'a pas pu être chargée. Vérifiez votre connexion puis réessayez." })); } });
+    fetch("/api/catalog/products/mine", { signal: AbortSignal.timeout(30_000) }).then((response) => { if (!response.ok) throw new Error(); return response.json(); })
       .then((data: { products?: PublicCatalogProduct[] } | null) => { if (!cancelled) setMine(data?.products ?? []); })
-      .catch(() => { if (!cancelled) setMine([]); });
+      .catch(() => { if (!cancelled) { setMine([]); setLoadError(current => ({ ...current, user: "Vos produits n'ont pas pu être chargés. Vérifiez votre connexion puis réessayez." })); } });
     return () => { cancelled = true; };
-  }, []);
+  }, [attempt]);
 
   const entries = useMemo<PickerEntry[]>(() => {
     if (tab === "common") {
@@ -54,9 +56,9 @@ export function CatalogPickerPanel({ selected, onToggle, onClose }: { selected: 
     return (mine ?? []).filter((product) => product.files.thumbnail).map((product) => ({
       source: "user" as const, id: product.id, name: product.name, category: CATALOG_PRODUCT_CATEGORY_LABELS[product.category],
       thumbnail: `/api/catalog/products/${product.id}/files/${encodeURIComponent(product.files.thumbnail as string)}`,
-      premium: false, hasModel: Boolean(product.files.model),
+      premium: false, hasModel: Boolean(product.files.model && product.files.model.format !== "obj"),
       referenceImages: product.files.model && product.files.model.format !== "obj" ? 2 : 1 + (product.files.gallery.length > 0 ? 1 : 0),
-      dimensions: formatDimensions(product.dimensions?.width, product.dimensions?.depth, product.dimensions?.height, product.dimensions?.unit),
+      dimensions: formatDimensions(product.dimensions?.width, product.dimensions?.depth, product.dimensions?.height, product.dimensions?.unit ?? "cm"),
     }));
   }, [tab, common, mine]);
 
@@ -88,7 +90,8 @@ export function CatalogPickerPanel({ selected, onToggle, onClose }: { selected: 
       </div>
     </div>
 
-    {loading ? <p className="page-description">Chargement du catalogue…</p>
+    {loadError[tab] ? <div role="alert"><p>{loadError[tab]}</p><button type="button" className="button button-secondary" onClick={() => { setLoadError({}); setCommon(null); setMine(null); setAttempt(current => current + 1); }}>Réessayer</button></div>
+      : loading ? <p className="page-description">Chargement du catalogue…</p>
       : shown.length === 0 ? (
         <div className="empty-state">
           <h3>{tab === "user" ? "Aucun produit avec une photo" : "Aucun élément ne correspond"}</h3>

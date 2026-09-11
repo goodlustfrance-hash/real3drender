@@ -1,0 +1,37 @@
+{
+  "base": "b46a4dc",
+  "scope": "Bibliothèque personnelle/commune → ajout de modèle → Studio et Photo Studio, sans appel IA",
+  "fixes": [
+    "Modèles GLB/glTF autonomes : conteneur, buffers, géométrie référencée et ressources intégrées ; rejet OBJ et fichiers incomplets avant enregistrement",
+    "Images réellement décodées ; remplacement conserve le fichier précédent jusqu’à écriture réussie",
+    "Envoi interrompu visible à la création ; reprise sur le même produit, pas de génération ni de modèle envoyé après erreur photo",
+    "Aperçu produit avec le chargeur Three.js existant, état de chargement et erreur explicite",
+    "Liens directs historiques ouverts sur les sous-sections de Décorer ; produit demandé transmis au panneau d’ajout",
+    "Dimensions transmises à la carte et au rendu, unités cohérentes ; pas de badge Photo sans miniature ni de badge Studio pour OBJ",
+    "Bibliothèque commune : erreur réseau explicite et réessai manuel",
+    "Action Photo redondante regroupée dans Mettre en situation ; ajouter un autre produit réinitialise réellement le formulaire"
+  ],
+  "browser": {
+    "engine": "Chromium réel, preview 127.0.0.1:3112",
+    "screens": "1786×1200 puis 1366×768",
+    "privateGlbViewer": true,
+    "commonEntriesAfterRetry": 55,
+    "catalogueFaultInjection": "GET /api/catalog/common répondant 503 dans le navigateur ; réessai vers le vrai serveur",
+    "brokenModel": "Ancien upload glTF réellement dépourvu de ses .bin/textures : erreur réelle du chargeur",
+    "sameProductAfterUploadRecovery": true,
+    "sourceGlbPhotoPreview": true,
+    "paidProductIntegration": "Non relancée ; autorisation budgétaire distincte toujours en attente",
+    "studioPlacementAndReload": "library-studio-placement.json : placement réel, canonique inchangé et sauvegarde identique",
+    "delete": "library-create-recover.json : clic souris natif, confirmation, suppression et retour liste réels",
+    "automationLimits": "Des sessions Chromium en rendu logiciel ont perdu leur réponse et ont été relancées. Les captures et contrôles retenus ont ensuite été obtenus dans des sessions réactives ; aucune validation déduite d’un délai expiré."
+  },
+  "model": "model-provenance.json : modèle commun existant converti sans perte en GLB puis uploadé via la fiche personnelle, uniquement en preview",
+  "tests": {
+    "targetedPassed": 100,
+    "typescript": "passed",
+    "eslint": "Aucun nouveau diagnostic. Deux diagnostics préexistants confirmés sur HEAD dans Real3DScene : set-state-in-effect ligne 107 et exhaustive-deps sur la visite."
+  },
+  "paidCalls": 0,
+  "costUsd": 0,
+  "applicationStatus": "Mission active ; ne certifie pas les parcours IA ni les imports encore à valider"
+}
