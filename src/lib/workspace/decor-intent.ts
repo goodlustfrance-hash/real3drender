@@ -12,6 +12,8 @@
 // `explanation` et `matched` (les mots réellement reconnus), affichés à l'utilisateur AVANT toute
 // action, et la sous-section reste changeable d'un clic. Une phrase mal comprise coûte alors un
 // clic, jamais une génération payante partie dans la mauvaise direction.
+import { AMBIANCE_PRESETS } from "../3d/ambiance-presets.ts";
+import { materialCatalog } from "../3d/material-catalog.ts";
 import { STAGING_PRESETS } from "../render/staging-catalog.ts";
 
 /** Les sous-sections de DÉCORER (point 3). Ce sont des onglets d'un même outil, plus jamais cinq
@@ -31,6 +33,10 @@ export type DecorIntentKind = "furniture" | "material" | "light" | "exterior" | 
 
 export interface DecorIntent {
   kind: DecorIntentKind;
+  furnitureAction?: "add" | "replace" | "delete";
+  productQuery?: string;
+  materialId?: string;
+  ambianceId?: string;
   /** Onglet à ouvrir pour exécuter cette intention. */
   section: DecorSection;
   /** Mise en situation reconnue dans la phrase (staging-catalog.ts), le cas échéant. */
@@ -125,13 +131,19 @@ export function readDecorIntent(text: string): DecorIntent {
   const replace = hits(value, REPLACE_WORDS);
   const furniture = hits(value, FURNITURE_WORDS);
   if (material.length > 0 && (replace.length === 0 || furniture.length === 0)) {
-    return { kind: "material", section: "materials", explanation: "Matériaux : sélectionnez la surface dans la scène, puis le matériau à appliquer.", matched: material };
+    const words = value.replace(/\bbeige\b/g, "sable").split(/[^a-z0-9]+/).filter(w => w.length > 2);
+    const ranked = materialCatalog.map(m => ({ material: m, score: normalise(m.name).split(/[^a-z0-9]+/).filter(w => w.length > 2 && words.includes(w)).length })).sort((a, b) => b.score - a.score);
+    const suggested = ranked[0]?.score > 0 && ranked[0].score > (ranked[1]?.score ?? 0) ? ranked[0].material : undefined;
+    return { kind: "material", section: "materials", ...(suggested ? { materialId: suggested.id } : {}), explanation: "Matériaux : sélectionnez la surface dans la scène, puis le matériau à appliquer.", matched: material };
   }
 
   // 3. LUMIÈRE / AMBIANCE.
   const light = hits(value, LIGHT_WORDS);
   if (light.length > 0 && furniture.length === 0) {
-    return { kind: "light", section: "light", explanation: "Lumière et ambiance : la scène change d'éclairage et de teinte, l'architecture ne bouge pas.", matched: light };
+    const wording = value.replace(/\bsoiree\b/g, "soir").replace(/\bchaleureu(?:x|se)\b/g, "chaud");
+    const candidates = AMBIANCE_PRESETS.filter(p => containsWord(wording, p.label));
+    const chosen = candidates.find(p => p.id === "evening") ?? (candidates.length === 1 ? candidates[0] : undefined);
+    return { kind: "light", section: "light", ...(chosen ? { ambianceId: chosen.id } : {}), explanation: chosen ? `Appliquer l'ambiance « ${chosen.label} » à la scène. Les matériaux et l'architecture sont conservés.` : "Lumière et ambiance : choisissez l'éclairage à appliquer à la scène.", matched: light };
   }
 
   // 4. EXTÉRIEUR contre MOBILIER. « Plante des arbres sur le terrain » contient « plante », qui est
@@ -145,7 +157,10 @@ export function readDecorIntent(text: string): DecorIntent {
 
   // 5. MOBILIER (ajouter, remplacer, supprimer un meuble).
   if (furniture.length > 0) {
-    return { kind: "furniture", section: "furniture", explanation: replace.length > 0 ? "Mobilier : choisissez le remplaçant dans votre bibliothèque ou le catalogue commun." : "Mobilier : choisissez l'objet à poser dans la scène.", matched: [...new Set([...furniture, ...replace])] };
+    const action = hits(value, ["supprime", "supprimer", "retire", "retirer", "enleve", "enlever"]).length > 0 ? "delete" : replace.length > 0 ? "replace" : "add";
+    const requested = action === "replace" && /\bpar\b/i.test(text) ? text.split(/\bpar\b/i).slice(1).join("par") : text;
+    const productQuery = requested.trim().replace(/[.!?]+$/g, "").replace(/^(?:ajoute(?:r)?|mets|pose|place|remplace(?:r)?)\s+/i, "").replace(/^(?:un|une|des|le|la|les|ce|cette)\s+/i, "").replace(/\s+(?:dans|sur|a cote|à côté|contre)\s+.*$/i, "").trim();
+    return { kind: "furniture", section: "furniture", furnitureAction: action, ...(action !== "delete" && (action !== "replace" || /\bpar\b/i.test(text)) ? { productQuery } : {}), explanation: action === "delete" ? "Supprimer le meuble sélectionné après confirmation. Cette modification reste annulable." : action === "replace" ? "Remplacer le meuble sélectionné par un produit de votre bibliothèque ou du catalogue commun, en conservant sa position." : "Mobilier : choisissez l'objet à poser dans la scène.", matched: [...new Set([...furniture, ...replace])] };
   }
 
   if (exterior.length > 0) {

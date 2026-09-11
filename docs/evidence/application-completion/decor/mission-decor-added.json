@@ -1,0 +1,28 @@
+{
+  "added": [
+    {
+      "entityId": "furniture-c6679699-903e-4b9b-8ff5-3352db1997ed",
+      "entityType": "furniture",
+      "levelId": "level-0",
+      "assetId": "asset-modern-coffee-table-02",
+      "transform": {
+        "position": {
+          "x": 24.655,
+          "y": 27.054499999999997
+        },
+        "elevationZ": 0,
+        "rotationZ": 0,
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "provenance": {
+        "source": "user"
+      }
+    }
+  ],
+  "lightingId": "light-evening",
+  "canonicalEqual": true
+}

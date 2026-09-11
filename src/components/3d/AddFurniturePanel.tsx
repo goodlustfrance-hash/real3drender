@@ -15,9 +15,9 @@ import { useDynamicFurnitureCatalog } from "@/components/3d/use-dynamic-furnitur
  *  inventée pour paraître plus riche. Chaque carte est glissable vers la scène (voir
  *  Real3DScene.tsx, handleAssetDrop) ET cliquable via "Ajouter" — le clic reste la seule voie sur
  *  tactile, où le glisser-déposer HTML5 natif n'est pas disponible. */
-export function AddFurniturePanel({ mode, unit, onPick, onClose }: { mode: SceneEditMode; unit: PlanUnit; onPick: (asset: AssetDefinition) => void; onClose: () => void }) {
+export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = "" }: { mode: SceneEditMode; unit: PlanUnit; initialQuery?: string; onPick: (asset: AssetDefinition) => void; onClose: () => void }) {
   const [category, setCategory] = useState<AssetCategory | null>(null);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const { definitions: catalog } = useDynamicFurnitureCatalog();
   const counts = useMemo(() => {
     const base = Object.fromEntries(ASSET_CATEGORIES.map((item) => [item, 0])) as Record<AssetCategory, number>;
@@ -46,6 +46,6 @@ export function AddFurniturePanel({ mode, unit, onPick, onClose }: { mode: Scene
     {results.length > 0 && <div className="panel-catalog-grid">
       {results.map((asset) => <AssetCard key={asset.id} asset={asset} mode={mode} unit={unit} draggable actionLabel="Ajouter" onPick={() => onPick(asset)} />)}
     </div>}
-    <p className="entity-panel-note">Glissez un objet dans la scène pour le déposer au sol à cet endroit précis, ou cliquez sur « Ajouter » pour le placer près de la pièce affichée puis le déplacer.</p>
+    <p className="entity-panel-note">Glissez un objet dans la scène pour le déposer au sol à cet endroit précis, ou cliquez sur « Ajouter » pour le placer au centre de la vue, puis le déplacer.</p>
   </aside>;
 }

@@ -86,8 +86,8 @@ export function DecorPanel({ section, onSectionChange, mode, onClose, request, o
           <strong>Compris :</strong> {intent.explanation}
           {intent.matched.length > 0 && <span className="decor-intent-words"> (reconnu : {intent.matched.join(", ")})</span>}
         </p>}
-        <button type="button" className="button button-secondary" data-testid="decor-run" disabled={request.trim().length === 0} onClick={() => onRun(intent)}>
-          {intent.kind === "staging" || intent.kind === "render" ? "Appliquer et générer" : `Ouvrir ${DECOR_SECTION_LABELS[intent.section]}`}
+        <button type="button" className="button button-secondary" data-testid="decor-run" disabled={request.trim().length === 0 || status === "loading" || ((intent.kind === "render" || intent.kind === "staging") && Boolean(disabledReason))} onClick={() => onRun(intent)}>
+          {intent.kind === "staging" || intent.kind === "render" ? "Appliquer et générer" : intent.ambianceId ? "Appliquer cette ambiance" : `Ouvrir ${DECOR_SECTION_LABELS[intent.section]}`}
         </button>
       </div>
 

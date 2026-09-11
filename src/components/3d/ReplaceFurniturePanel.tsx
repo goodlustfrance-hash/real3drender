@@ -27,9 +27,9 @@ import { AssetCard } from "@/components/3d/AssetCard";
  *  « objet non rattaché à une catégorie ». Autrement dit : « remplacer mon canapé par le mien »,
  *  exactement le geste du critère final, était impossible. Les deux panneaux lisent maintenant la
  *  même source. */
-export function ReplaceFurniturePanel({ currentAssetId, mode, unit, onPick, onClose }: { currentAssetId: string; mode: SceneEditMode; unit: PlanUnit; onPick: (asset: AssetDefinition) => void; onClose: () => void }) {
+export function ReplaceFurniturePanel({ currentAssetId, mode, unit, onPick, onClose, initialQuery = "" }: { currentAssetId: string; mode: SceneEditMode; unit: PlanUnit; initialQuery?: string; onPick: (asset: AssetDefinition) => void; onClose: () => void }) {
   const { definitions } = useDynamicFurnitureCatalog();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const current = useMemo(() => definitions.find((asset) => asset.id === currentAssetId), [definitions, currentAssetId]);
   // Même catégorie, comme avant — une substitution doit rester raisonnable. Le tri place les
   // modèles porteurs d'une vraie miniature devant, exactement comme « Ajouter ».

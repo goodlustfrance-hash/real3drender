@@ -64,7 +64,7 @@ import { planOpenings } from "@/lib/3d/scene-model";
 import { normalizeInitialEdits } from "@/lib/3d/edit-persistence";
 import { canRedo, canUndo, commitSceneEdit, createEditHistory, redo, undo } from "@/lib/3d/edit-history";
 import { buildSceneRegistry, invalidateEntity } from "@/lib/3d/scene-registry";
-import { AMBIANCE_PRESETS, type AmbianceChoice } from "@/lib/3d/ambiance-presets";
+import { AMBIANCE_PRESETS, findAmbianceChoice, type AmbianceChoice } from "@/lib/3d/ambiance-presets";
 import { environmentCatalog, findEnvironmentPreset } from "@/lib/3d/environment-catalog";
 import { findLightingPreset, lightingCatalog, temperatureToLightColor } from "@/lib/3d/lighting-catalog";
 import { availableCameraTemplates, resolveActiveCameraPreset } from "@/lib/3d/camera-catalog";
@@ -137,6 +137,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // l'aiguillage (readDecorIntent) doit pouvoir ouvrir un onglet ET préparer une génération.
   const [decorSection, setDecorSection] = useState<DecorSection>("all");
   const [decorRequest, setDecorRequest] = useState("");
+  const [decorIntent, setDecorIntent] = useState<DecorIntent | null>(null);
   // Cadrage TEMPORAIRE utilisé par « Voir dans le Studio » (panneau Visite) : il prime sur la vue
   // enregistrée le temps de vérifier un point, sans jamais devenir la vue active du projet.
   const [tourPreview, setTourPreview] = useState<CameraPreset | null>(null);
@@ -176,9 +177,10 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // pushEdits/undo/redo dans edit-history.ts, qui renvoient la même référence si rien n'a changé).
   // Le premier rendu (chargement de initialEdits) est explicitement ignoré : on ne re-sauvegarde
   // jamais ce qui vient d'être chargé.
-  const skipNextEditsNotification = useRef(true);
+  const lastNotifiedEdits = useRef(history.present);
   useEffect(() => {
-    if (skipNextEditsNotification.current) { skipNextEditsNotification.current = false; return; }
+    if (lastNotifiedEdits.current === history.present) return;
+    lastNotifiedEdits.current = history.present;
     onEditsChange?.(history.present);
   }, [history.present, onEditsChange]);
 
@@ -441,16 +443,16 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // `dropPosition` (catalogue visuel premium — glisser-déposer) : quand fourni, remplace le point de
   // départ par défaut avec le point RÉEL du sol résolu par lancer de rayon sous le curseur (voir
   // SceneDropTarget.tsx, handleAssetDrop ci-dessous) — jamais une position devinée en plus de la
-  // position par défaut déjà validée (coin de la première pièce du niveau ciblé, sinon l'origine).
+  // position proposée au centre de la vue, dans les unités du plan.
   const addFurniture = useCallback((asset: AssetDefinition, dropPosition?: Coordinate) => {
     // Niveau cible : le niveau actuellement filtré, sinon le premier niveau du plan — jamais
     // `levelId` indéfini, qui ferait apparaître le meuble sur TOUS les niveaux à la fois (voir
     // furnitureForLevel dans furniture.ts : un levelId absent correspond à "tout niveau").
     const levelId = (activeLevelId !== ALL_LEVELS ? activeLevelId : levels[0]?.id) ?? undefined;
-    // Position de départ raisonnable : le coin de la première pièce du niveau ciblé, sinon
-    // l'origine du plan. L'utilisateur repositionne ensuite avec "Déplacer" (déjà disponible en
-    // Mode Simple).
-    const position = dropPosition ?? plan?.rooms.find((room) => !room.levelId || room.levelId === levelId)?.position ?? { x: 0, y: 0 };
+    // Le bouton Ajouter pose l'objet au centre de la vue actuelle. Le glisser-déposer garde
+    // son point de sol précis ; les deux chemins utilisent les mêmes unités et la même édition.
+    const viewTarget = controlsRef.current?.captureView()?.target ?? framing?.target;
+    const position = dropPosition ?? (viewTarget ? { x: convertUnit(viewTarget.x, "m", plan?.unit ?? "m"), y: convertUnit(viewTarget.z, "m", plan?.unit ?? "m") } : plan?.rooms.find((room) => !room.levelId || room.levelId === levelId)?.position ?? { x: 0, y: 0 });
     const placement: FurniturePlacement = { entityId: `furniture-${crypto.randomUUID()}`, entityType: "furniture", levelId, assetId: asset.id, transform: { position, elevationZ: 0, rotationZ: 0, scale: { x: 1, y: 1, z: 1 } }, provenance: { source: "user" } };
     const result = commitSceneEdit(history, { kind: "furniture-add", placement }, editContext);
     setRejected(result.rejected);
@@ -458,7 +460,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     setHistory(result.history);
     setActiveAction(null);
     setSelection({ entityId: placement.entityId, entityType: "furniture", levelId: placement.levelId });
-  }, [history, editContext, activeLevelId, levels, plan?.rooms]);
+  }, [history, editContext, activeLevelId, levels, plan?.rooms, plan?.unit, framing]);
 
   // Glisser-déposer catalogue -> scène : réutilise EXACTEMENT addFurniture/furniture-add ci-dessus
   // (même validation, même historique, même autosave) — la seule différence avec un clic "Ajouter"
@@ -898,15 +900,21 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   }, [renderDisabledReason, plan, projectId, history.present, furniture, framing, activeLevelId, renderQuality, renderAi, stagingId]);
 
   /** Exécute une intention lue dans le champ « Demande » de DÉCORER (decor-intent.ts). Une intention
-   *  de SCÈNE ouvre l'onglet correspondant — l'utilisateur y choisit ensuite l'objet, la surface ou
-   *  l'ambiance : rien n'est jamais modifié dans son dos. Une intention de DÉCOR ou de RENDU
+   *  de SCÈNE conserve la recherche et l'opération demandée. Une ambiance reconnue, annoncée
+   *  avant le clic, s'applique immédiatement ; les objets et surfaces restent à sélectionner. Une intention de DÉCOR ou de RENDU
    *  sélectionne la mise en situation reconnue, puis lance la génération : c'est le SEUL cas qui
    *  déclenche un appel payant, et il part de la phrase que l'utilisateur vient d'écrire. */
   const runDecorIntent = useCallback((intent: DecorIntent) => {
+    setDecorIntent(intent);
+    if (intent.kind === "style") setImaginePrompt(decorRequest);
+    if (intent.ambianceId) {
+      const choice = findAmbianceChoice(intent.ambianceId);
+      if (choice) pickAmbiance(choice);
+    }
     if (intent.stagingId) setStagingId(intent.stagingId);
     if (intent.kind !== "staging" && intent.kind !== "render") { setDecorSection(intent.section); return; }
     void generateRender(undefined, decorRequest.trim().length > 0 ? decorRequest.trim() : undefined, undefined, intent.stagingId);
-  }, [generateRender, decorRequest]);
+  }, [generateRender, decorRequest, pickAmbiance]);
 
   // Imagine (V1) : pièce ciblée par défaut = la pièce déjà sélectionnée dans la scène (voir
   // l'étape : "Sélectionner une pièce -> décrire une ambiance"), sinon la première pièce du plan —
@@ -1038,7 +1046,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
              d'édition (SceneEdits), donc toujours annulables et sauvegardés. */}
           {activeAction === "decor" && <DecorPanel
             section={decorSection}
-            onSectionChange={setDecorSection}
+            onSectionChange={(section) => { setDecorIntent(null); setDecorSection(section); }}
             mode={studioMode}
             onClose={() => setActiveAction(null)}
             request={decorRequest}
@@ -1054,8 +1062,14 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
             disabledReason={renderDisabledReason}
             resultSource={renderResultSource}
             sections={{
-              furniture: <AddFurniturePanel mode={mode} unit={plan?.unit ?? "m"} onPick={addFurniture} onClose={() => setActiveAction(null)} />,
-              materials: <MaterialPickerPanel target={materialTarget} onPick={pickMaterial} onClose={() => setActiveAction(null)} currentMaterialId={currentSurfaceMaterialId} override={selection ? displayEdits.materialOverrides?.[selection.entityId] : undefined} onOverride={setMaterialOverride} />,
+              furniture: decorIntent?.furnitureAction === "replace" || decorIntent?.furnitureAction === "delete"
+                ? selectedFurniturePlacement
+                  ? decorIntent.furnitureAction === "replace"
+                    ? <ReplaceFurniturePanel key={decorIntent.productQuery} initialQuery={decorIntent.productQuery} currentAssetId={selectedFurniturePlacement.assetId} mode={mode} unit={plan?.unit ?? "m"} onPick={(asset) => { replaceFurniture(asset); setDecorIntent(null); setActiveAction(null); }} onClose={() => setDecorIntent(null)} />
+                    : <aside className="entity-panel"><p>Supprimer le meuble sélectionné ?</p><button type="button" onClick={() => { if (commit({ kind: "furniture-delete", entityId: selectedFurniturePlacement.entityId })) { clear(); setDecorIntent(null); setActiveAction(null); } }}>Confirmer la suppression</button></aside>
+                  : <aside className="entity-panel"><p>Sélectionnez le meuble à {decorIntent.furnitureAction === "replace" ? "remplacer" : "supprimer"} dans la scène.</p><button type="button" onClick={() => setDecorIntent(null)}>Annuler</button></aside>
+                : <AddFurniturePanel key={decorIntent?.productQuery} initialQuery={decorIntent?.productQuery} mode={mode} unit={plan?.unit ?? "m"} onPick={addFurniture} onClose={() => setActiveAction(null)} />,
+              materials: <MaterialPickerPanel key={decorIntent?.materialId} suggestedMaterialId={decorIntent?.materialId} target={materialTarget} onPick={pickMaterial} onClose={() => setActiveAction(null)} currentMaterialId={currentSurfaceMaterialId} override={selection ? displayEdits.materialOverrides?.[selection.entityId] : undefined} onOverride={setMaterialOverride} />,
               exterior: <ExteriorPanel onClose={() => setActiveAction(null)} api={{ objects: history.present.exterior, selection, onAdd: addExterior, onAddAsset: addExteriorAsset, onSelect: (entityId) => setSelection({ entityId, entityType: "exterior" }), onDelete: deleteExterior, onPickGround: selectedExteriorObject ? (material) => { commit({ kind: "exterior-transform", entityId: selectedExteriorObject.entityId, patch: { materialId: material.id } }); } : null, selectedMaterialId: selectedExteriorObject?.materialId ?? null }} />,
               light: <LightingPanel activeAmbianceId={activeAmbianceId} onPick={pickAmbiance} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} onClose={() => setActiveAction(null)} />,
               style: <ImaginePanel rooms={imagineRooms} selectedRoomId={effectiveImagineRoomId} onSelectRoom={setImagineRoomId} prompt={imaginePrompt} onPromptChange={setImaginePrompt} status={designStatus} error={designError} disabledReason={imagineDisabledReason} variants={designVariants} previewingVariantId={previewVariantId} onGenerate={generateDesignVariants} onPreview={previewDesignVariant} onApply={applyDesignVariant} onCancelPreview={cancelPreviewVariant} onClose={closeImagine} />,

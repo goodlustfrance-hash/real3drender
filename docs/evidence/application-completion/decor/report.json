@@ -1,0 +1,22 @@
+{
+  "status": "validated_local_for_scene_edits",
+  "browser": [
+    "Demande soirée chaleureuse : ambiance Soir appliquée et sauvegardée",
+    "Demande table basse : catalogue filtré, vrai modèle ajouté",
+    "Remplacement : un seul objet, même identifiant et transform, asset réel changé",
+    "Suppression : confirmation affichée, meuble exclu de la scène et suppression sauvegardée",
+    "Mur sélectionné : demande beige, matière Sable appliquée et sauvegardée",
+    "Refresh : fichier projet entièrement identique, aucune écriture au montage",
+    "Laptop 1366x768 : six sous-sections visibles sans débordement"
+  ],
+  "checks": {
+    "tests": 87,
+    "typescript": "pass",
+    "eslint": "pass",
+    "paidCalls": 0
+  },
+  "remaining": [
+    "Matériau de sol et propositions Style à vérifier sur un projet comportant des pièces (benchmark import à venir)",
+    "Mise en situation IA : validation architecture dans son domaine dédié"
+  ]
+}

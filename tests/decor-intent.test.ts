@@ -58,3 +58,20 @@ test("« remplace ce canapé » va au mobilier même si la phrase nomme un mur",
   assert.equal(intent.kind, "furniture");
   assert.match(intent.explanation, /bibliothèque/);
 });
+
+test("replace and delete preserve their operation; product names are passed without a project whitelist", () => {
+  const replacement = readDecorIntent("Remplace ce canapé par le canapé Atlas");
+  assert.equal(replacement.furnitureAction, "replace");
+  assert.equal(replacement.productQuery, "canapé Atlas");
+  assert.equal(readDecorIntent("Supprime cette table").furnitureAction, "delete");
+  assert.equal(readDecorIntent("Ajoute une table basse.").productQuery, "table basse");
+  assert.equal(readDecorIntent("Remplace ce canapé contre le mur").productQuery, undefined);
+});
+
+test("material and lighting suggestions resolve real catalog choices without inventing an asset", () => {
+  assert.equal(readDecorIntent("Passe les murs en beige").materialId, "paint-sand");
+  assert.equal(readDecorIntent("Change le sol en parquet clair").materialId, "wood-oak-parquet");
+  assert.equal(readDecorIntent("Fais une ambiance soirée chaleureuse").ambianceId, "evening");
+  assert.equal(readDecorIntent("Change le sol").materialId, undefined);
+  assert.equal(readDecorIntent("Lumière fantaisie").ambianceId, undefined);
+});

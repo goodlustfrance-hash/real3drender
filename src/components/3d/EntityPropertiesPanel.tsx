@@ -381,7 +381,7 @@ function SimpleWallEditor({ entity, editing, heightEstimateLabel, thicknessEstim
     {thicknessEstimateLabel && <p className="edit-hint">{thicknessEstimateLabel}</p>}
     <label className="edit-field" style={{ marginTop: 11 }}><span>Matériau</span>
       <div className="edit-actions"><button type="button" disabled>{materialName(entity.materialId)}</button></div>
-      <p className="edit-hint">Utilisez le bouton « Matériaux » de la barre d&apos;actions pour le changer.</p>
+      <p className="edit-hint">Ouvrez « Décorer → Matériaux » pour le changer.</p>
     </label>
     <HistoryActions editing={editing} onReset={editing.onReset} />
     <RejectedNotice reason={editing.rejected} />
@@ -394,7 +394,7 @@ function SimpleWallEditor({ entity, editing, heightEstimateLabel, thicknessEstim
 function SimpleRoomSummary({ entity }: { entity: ResolvedEntity }) {
   const area = entity.estimatedArea;
   const floorMaterial = entity.materialId ? materialName(entity.materialId) : null;
-  return <p className="entity-panel-empty">{area ? `Surface estimée : ${Number(area.toFixed(1))} m²` : "Surface non déterminée."} Les pièces ne sont pas modifiables directement : elles suivent les murs qui les délimitent. {floorMaterial ? `Matériau du sol : ${floorMaterial}.` : "Aucun matériau de sol assigné."} Utilisez le bouton « Matériaux » pour le changer.</p>;
+  return <p className="entity-panel-empty">{area ? `Surface estimée : ${Number(area.toFixed(1))} m²` : "Surface non déterminée."} Les pièces ne sont pas modifiables directement : elles suivent les murs qui les délimitent. {floorMaterial ? `Matériau du sol : ${floorMaterial}.` : "Aucun matériau de sol assigné."} Ouvrez « Décorer → Matériaux » pour le changer.</p>;
 }
 
 // --- Mode Pro : liste technique complète (identifiants, coordonnées, statuts, provenance...). ---
@@ -529,6 +529,6 @@ export function EntityPropertiesPanel({ entity, onClear, furnitureEditing, openi
       {entity?.entityType === "stair" && <StairSummary entity={entity} />}
       {exteriorEditable && <ExteriorEditor entity={entity} editing={exteriorEditing} />}
     </>}
-    <p className="entity-panel-note">{editable ? "Le ProjectPlan reste immuable : les modifications sont des overrides sérialisables appliqués au rendu." : "Lecture seule · le ProjectPlan reste la source de vérité et n'est pas modifié par la scène."}</p>
+    <p className="entity-panel-note">{editable ? "Vos modifications sont enregistrées avec le projet et restent annulables." : "Sélectionnez un élément modifiable pour afficher ses commandes."}</p>
   </aside>;
 }

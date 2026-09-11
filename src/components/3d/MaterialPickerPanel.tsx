@@ -49,7 +49,8 @@ const SCALE_STEPS = [
  *  Les réglages n'apparaissent qu'une fois une matière posée : régler la rugosité d'une surface
  *  sans matériau n'aurait rien à modifier. `override` est l'état RÉEL de la surface sélectionnée
  *  (lu depuis SceneEdits), jamais un état local qui divergerait de la scène. */
-export function MaterialPickerPanel({ target, onPick, onClose, currentMaterialId, override, onOverride }: {
+export function MaterialPickerPanel({ target, onPick, onClose, currentMaterialId, override, onOverride, suggestedMaterialId }: {
+  suggestedMaterialId?: string;
   target: "wall" | "room" | null;
   onPick: (material: MaterialDefinition) => void;
   onClose: () => void;
@@ -58,7 +59,7 @@ export function MaterialPickerPanel({ target, onPick, onClose, currentMaterialId
   onOverride?: (patch: SurfaceMaterialOverride | null) => void;
 }) {
   const current = currentMaterialId ? findMaterialDefinition(currentMaterialId) : undefined;
-  const [category, setCategory] = useState<MaterialCategory>(current?.category ?? AVAILABLE_CATEGORIES[0] ?? "Peinture");
+  const [category, setCategory] = useState<MaterialCategory>((suggestedMaterialId ? findMaterialDefinition(suggestedMaterialId)?.category : undefined) ?? current?.category ?? AVAILABLE_CATEGORIES[0] ?? "Peinture");
   const materials = materialsByCategory(category);
   const label = target ? TARGET_LABEL[target] : null;
   const canTune = Boolean(target && current && onOverride);
@@ -75,6 +76,7 @@ export function MaterialPickerPanel({ target, onPick, onClose, currentMaterialId
     </div>
     {!target && <p className="entity-panel-empty">Sélectionnez un mur ou une pièce (son sol) dans la scène pour lui appliquer un matériau.</p>}
 
+    {suggestedMaterialId && <p className="edit-hint">Matière reconnue : {findMaterialDefinition(suggestedMaterialId)?.name}. Sélectionnez la surface, puis cliquez sur la matière pour l’appliquer.</p>}
     <div className="material-categories">
       {AVAILABLE_CATEGORIES.map((item) => (
         <button key={item} type="button" data-category={item} className={`catalog-filter${item === category ? " is-active" : ""}`} onClick={() => setCategory(item)}>{item}</button>

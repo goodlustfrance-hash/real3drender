@@ -39,7 +39,7 @@ export function useSceneEditsAutosave(projectId: string | undefined): SceneEdits
         if (!edits) break;
         setStatus("saving");
         try {
-          const response = await fetch(`/api/projects/${id}/edits`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ edits }) });
+          const response = await fetch(`/api/projects/${id}/edits`, { method: "PUT", signal: AbortSignal.timeout(30_000), headers: { "Content-Type": "application/json" }, body: JSON.stringify({ edits }) });
           if (response.ok && pendingEditsRef.current === edits) pendingEditsRef.current = null;
           setStatus(response.ok ? (pendingEditsRef.current ? "saving" : "saved") : "failed");
         } catch {
