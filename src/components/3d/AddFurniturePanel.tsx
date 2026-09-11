@@ -5,6 +5,7 @@ import type { AssetCategory, AssetDefinition } from "@/lib/3d/types";
 import type { PlanUnit } from "@/types";
 import type { SceneEditMode } from "@/lib/3d/entity-panel-view";
 import { AssetCard } from "@/components/3d/AssetCard";
+import { ImportFromDevice, type ImportedAsset } from "@/components/catalog/ImportFromDevice";
 import { useDynamicFurnitureCatalog } from "@/components/3d/use-dynamic-furniture-catalog";
 
 /** Catalogue visuel du Studio (Smart Placement + Duplication + Replace, catalogue visuel premium) :
@@ -15,7 +16,19 @@ import { useDynamicFurnitureCatalog } from "@/components/3d/use-dynamic-furnitur
  *  inventée pour paraître plus riche. Chaque carte est glissable vers la scène (voir
  *  Real3DScene.tsx, handleAssetDrop) ET cliquable via "Ajouter" — le clic reste la seule voie sur
  *  tactile, où le glisser-déposer HTML5 natif n'est pas disponible. */
-export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = "", initialAssetId }: { mode: SceneEditMode; unit: PlanUnit; initialQuery?: string; initialAssetId?: string; onPick: (asset: AssetDefinition) => void; onClose: () => void }) {
+export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = "", initialAssetId, projectId, onImported }: {
+  mode: SceneEditMode; unit: PlanUnit; initialQuery?: string; initialAssetId?: string;
+  onPick: (asset: AssetDefinition) => void; onClose: () => void;
+  /** Projet auquel rattacher un fichier importé. Absent : la source « appareil » n'est pas
+   *  proposée — un import a besoin d'un projet où être stocké. */
+  projectId?: string;
+  onImported?: (asset: ImportedAsset) => void;
+}) {
+  // TROISIÈME SOURCE (ticket « IMPORT LOCAL », point 5E) : la bibliothèque personnelle et la
+  // collection commune ne sont plus les seules entrées. Un GLB valide entre réellement dans la
+  // scène ; une image seule ne le peut pas, et le panneau d'import le dit au lieu de fabriquer un
+  // faux volume.
+  const [source, setSource] = useState<"catalog" | "device">("catalog");
   const [category, setCategory] = useState<AssetCategory | null>(null);
   const [requestedId, setRequestedId] = useState(initialAssetId);
   const [query, setQuery] = useState(initialQuery);
@@ -36,6 +49,13 @@ export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = 
       <p className="eyebrow">Ajouter un objet</p>
       <button type="button" className="entity-panel-clear" onClick={onClose}>Fermer</button>
     </div>
+    {projectId && onImported && <div className="catalog-filters" data-section="asset-source">
+      <button type="button" data-source="catalog" className={`catalog-filter${source === "catalog" ? " is-active" : ""}`} aria-pressed={source === "catalog"} onClick={() => setSource("catalog")}>Mes bibliothèques</button>
+      <button type="button" data-source="device" className={`catalog-filter${source === "device" ? " is-active" : ""}`} aria-pressed={source === "device"} onClick={() => setSource("device")}>Importer depuis mon appareil</button>
+    </div>}
+    {source === "device" && projectId && onImported
+      ? <ImportFromDevice projectId={projectId} target="scene" onUse={onImported} />
+      : <>
     <div className="catalog-search">
       <input type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet, une marque…" value={query} onChange={(event) => { setRequestedId(undefined); setQuery(event.target.value); }} />
     </div>
@@ -48,5 +68,6 @@ export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = 
       {results.map((asset) => <AssetCard key={asset.id} asset={asset} mode={mode} unit={unit} draggable actionLabel="Ajouter" onPick={() => onPick(asset)} />)}
     </div>}
     <p className="entity-panel-note">Glissez un objet dans la scène pour le déposer au sol à cet endroit précis, ou cliquez sur « Ajouter » pour le placer au centre de la vue, puis le déplacer.</p>
+  </>}
   </aside>;
 }

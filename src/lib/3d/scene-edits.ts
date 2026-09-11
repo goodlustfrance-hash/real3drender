@@ -352,6 +352,18 @@ export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditO
     // aucune raison de revenir silencieusement à l'ambiance de caméra précédente.
     return { ok: true, edits: { ...edits, cameraViews: [...edits.cameraViews, operation.preset], activeCameraViewId: operation.preset.id } };
   }
+  // IMPORT DEPUIS L'APPAREIL (ticket « IMPORT LOCAL »). L'objet rejoint les éditions du projet, donc
+  // l'historique annulable et la sauvegarde — au même titre qu'un mur ajouté. Un import sans
+  // encombrement plausible est REFUSÉ : il entrerait dans la scène à une échelle arbitraire, et
+  // personne ne comprendrait pourquoi le fauteuil fait trois mètres.
+  if (operation.kind === "asset-import") {
+    const { id, modelRef, defaultDimensions } = operation.asset;
+    if (!id || !modelRef) return { ok: false, reason: "import incomplet" };
+    if ((edits.importedAssets ?? []).some((candidate) => candidate.id === id)) return { ok: true, edits };
+    const sides = [defaultDimensions?.width, defaultDimensions?.depth, defaultDimensions?.height];
+    if (sides.some((side) => typeof side !== "number" || !Number.isFinite(side) || side <= 0)) return { ok: false, reason: "encombrement invalide" };
+    return { ok: true, edits: { ...edits, importedAssets: [...(edits.importedAssets ?? []), operation.asset] } };
+  }
   if (operation.kind === "furniture-add") {
     if (context.placements.some((candidate) => candidate.entityId === operation.placement.entityId)) return { ok: false, reason: "identifiant déjà utilisé" };
     const asset = resolveFurnitureAsset(context.catalog, operation.placement);

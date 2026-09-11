@@ -6,6 +6,7 @@ import type { AssetDefinition } from "@/lib/3d/types";
 import type { PlanUnit } from "@/types";
 import type { SceneEditMode } from "@/lib/3d/entity-panel-view";
 import { AssetCard } from "@/components/3d/AssetCard";
+import { ImportFromDevice, type ImportedAsset } from "@/components/catalog/ImportFromDevice";
 
 /** "Remplacer" (Smart Placement + Duplication + Replace, puis catalogue visuel premium) : ne
  *  propose que des alternatives de la MÊME catégorie que l'asset actuel (assetsByCategory, déjà
@@ -27,7 +28,11 @@ import { AssetCard } from "@/components/3d/AssetCard";
  *  « objet non rattaché à une catégorie ». Autrement dit : « remplacer mon canapé par le mien »,
  *  exactement le geste du critère final, était impossible. Les deux panneaux lisent maintenant la
  *  même source. */
-export function ReplaceFurniturePanel({ currentAssetId, mode, unit, onPick, onClose, initialQuery = "" }: { currentAssetId: string; mode: SceneEditMode; unit: PlanUnit; initialQuery?: string; onPick: (asset: AssetDefinition) => void; onClose: () => void }) {
+export function ReplaceFurniturePanel({ currentAssetId, mode, unit, onPick, onClose, initialQuery = "", projectId, onImported }: { projectId?: string; onImported?: (asset: ImportedAsset) => void; currentAssetId: string; mode: SceneEditMode; unit: PlanUnit; initialQuery?: string; onPick: (asset: AssetDefinition) => void; onClose: () => void }) {
+  // Point 5F : « Remplacer par : Ma bibliothèque · Bibliothèque commune · Importer un fichier »,
+  // « sans obliger l'utilisateur à quitter son projet ». Les deux bibliothèques sont déjà réunies
+  // dans la liste ci-dessous ; l'import les rejoint ici, sans changer d'écran.
+  const [source, setSource] = useState<"catalog" | "device">("catalog");
   const { definitions } = useDynamicFurnitureCatalog();
   const [query, setQuery] = useState(initialQuery);
   const current = useMemo(() => definitions.find((asset) => asset.id === currentAssetId), [definitions, currentAssetId]);
@@ -42,12 +47,17 @@ export function ReplaceFurniturePanel({ currentAssetId, mode, unit, onPick, onCl
       <p className="eyebrow">Remplacer</p>
       <button type="button" className="entity-panel-clear" onClick={onClose}>Fermer</button>
     </div>
-    {current && <div className="catalog-search">
+    {projectId && onImported && <div className="catalog-filters" data-section="replace-source">
+      <button type="button" data-source="catalog" className={`catalog-filter${source === "catalog" ? " is-active" : ""}`} aria-pressed={source === "catalog"} onClick={() => setSource("catalog")}>Mes bibliothèques</button>
+      <button type="button" data-source="device" className={`catalog-filter${source === "device" ? " is-active" : ""}`} aria-pressed={source === "device"} onClick={() => setSource("device")}>Importer un fichier</button>
+    </div>}
+    {source === "device" && projectId && onImported && <ImportFromDevice projectId={projectId} target="scene" onUse={onImported} />}
+    {source === "catalog" && current && <div className="catalog-search">
       <input type="search" aria-label="Rechercher un remplacement" placeholder={`Rechercher dans « ${current.category} »…`} value={query} onChange={(event) => setQuery(event.target.value)} />
     </div>}
-    {!current && <p className="entity-panel-empty">Cet objet n&apos;est pas rattaché à une catégorie du catalogue : aucun remplacement compatible ne peut être proposé pour le moment.</p>}
-    {current && alternatives.length === 0 && <p className="entity-panel-empty">{query.trim().length > 0 ? `Aucun résultat pour « ${query.trim()} » dans « ${current.category} ».` : `Aucune autre option dans « ${current.category} » pour le moment. Un produit de votre bibliothèque apparaît ici dès qu'il porte un modèle 3D et cette catégorie.`}</p>}
-    {current && alternatives.length > 0 && <div className="panel-catalog-grid" style={{ marginTop: 16 }}>
+    {source === "catalog" && !current && <p className="entity-panel-empty">Cet objet n&apos;est pas rattaché à une catégorie du catalogue : aucun remplacement compatible ne peut être proposé pour le moment.</p>}
+    {source === "catalog" && current && alternatives.length === 0 && <p className="entity-panel-empty">{query.trim().length > 0 ? `Aucun résultat pour « ${query.trim()} » dans « ${current.category} ».` : `Aucune autre option dans « ${current.category} » pour le moment. Un produit de votre bibliothèque apparaît ici dès qu'il porte un modèle 3D et cette catégorie.`}</p>}
+    {source === "catalog" && current && alternatives.length > 0 && <div className="panel-catalog-grid" style={{ marginTop: 16 }}>
       {alternatives.map((asset) => <AssetCard key={asset.id} asset={asset} mode={mode} unit={unit} actionLabel="Remplacer" onPick={() => onPick(asset)} />)}
     </div>}
     <p className="entity-panel-note">Position et rotation sont conservées. L&apos;échelle n&apos;est conservée que si le nouvel objet est structurellement comparable ; sinon elle repart de sa taille d&apos;origine.</p>

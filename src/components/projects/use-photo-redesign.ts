@@ -120,6 +120,10 @@ export interface PhotoRedesignApi {
   // on compose souvent plusieurs variantes autour de la même sélection.
   references: PhotoReferenceItem[];
   addUploadReference: (candidate: File | undefined) => void;
+  /** Ajoute une référence IMPORTÉE DEPUIS L'APPAREIL, déjà validée et stockée côté serveur (voir
+   *  project-asset-handler.ts). Elle rejoint la même liste unique que les produits catalogue et les
+   *  imports directs : il n'existe toujours qu'un seul mécanisme de référence. */
+  addImportedReference: (asset: { assetId: string; url: string; name: string; kind: "image" | "model" }) => Promise<void>;
   removeReference: (key: string) => void;
   setReferenceZone: (key: string, zone: PhotoZone | null) => void;
   clearReferences: () => void;
@@ -258,6 +262,36 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
       });
     };
     reader.readAsDataURL(candidate);
+  }, []);
+
+  /** L'import est déjà sur le serveur : on le relit par son URL pour l'envoyer au fournisseur comme
+   *  n'importe quelle autre référence. Le fichier, lui, reste côté serveur — le projet ne dépend
+   *  donc jamais d'un fichier local du téléphone (point 5G). */
+  const addImportedReference = useCallback(async (asset: { assetId: string; url: string; name: string; kind: "image" | "model" }) => {
+    if (asset.kind !== "image") return;
+    try {
+      const response = await fetch(asset.url, { signal: AbortSignal.timeout(60_000) });
+      if (!response.ok) throw new Error("relecture impossible");
+      const blob = await response.blob();
+      const image = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("lecture impossible"));
+        reader.readAsDataURL(blob);
+      });
+      setReferences((current) => {
+        if (current.length >= MAX_PHOTO_REFERENCES) {
+          setError(`Maximum ${MAX_PHOTO_REFERENCES} références. Retirez-en une avant d'en ajouter une autre.`);
+          return current;
+        }
+        if (current.some((item) => item.key === `import:${asset.assetId}`)) return current;
+        return [...current, { key: `import:${asset.assetId}`, origin: "upload", id: asset.assetId, image, name: asset.name, zone: null }];
+      });
+      setError("");
+    } catch {
+      setError("Le fichier importé n'a pas pu être relu. Réessayez l'import.");
+      setStatus("failed");
+    }
   }, []);
 
   const selectFile = useCallback((candidate: File | undefined) => {
@@ -432,7 +466,7 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
     selectFile, generate, cancelGeneration, selectProposal, undo, canUndo: activeProposalId !== null,
     zone, zoneAction, setZone, setZoneAction,
     ai, setAi, task, resultSource, generateComparison, comparison, glbReferences, glbPlacementPreview, glbCamera, setGlbCamera, previewProducts, preparingProducts,
-    references, addUploadReference, removeReference, setReferenceZone, clearReferences,
+    references, addUploadReference, addImportedReference, removeReference, setReferenceZone, clearReferences,
     selectedProducts, toggleProduct, removeProduct,
   };
 }

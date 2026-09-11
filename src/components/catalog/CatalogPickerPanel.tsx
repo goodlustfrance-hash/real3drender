@@ -2,6 +2,7 @@
 import { NO_GLB_FIDELITY_WARNING } from "@/lib/photo-redesign/product-glb-reference";
 import Image from "next/image";
 import { ProductAvailability } from "@/components/catalog/ProductAvailability";
+import { ImportFromDevice, type ImportedAsset } from "@/components/catalog/ImportFromDevice";
 import { useEffect, useMemo, useState } from "react";
 import type { ResolvedCommonAsset } from "@/lib/catalog/common-catalog-types";
 import type { PublicCatalogProduct } from "@/lib/catalog/catalog-product-types";
@@ -24,13 +25,23 @@ function formatDimensions(width?: number, depth?: number, height?: number, unit?
  *  n'est jamais proposé : sans image réelle, il ne pourrait pas servir de référence visuelle au
  *  fournisseur (voir photo-product-resolver.ts) — mieux vaut ne pas le montrer que promettre une
  *  fidélité produit impossible à tenir. */
-export function CatalogPickerPanel({ selected, onToggle, onClose }: { selected: PhotoProductChoice[]; onToggle: (choice: PhotoProductChoice) => void; onClose: () => void }) {
-  const [tab, setTab] = useState<PhotoProductSource>("common");
+export function CatalogPickerPanel({ selected, onToggle, onClose, projectId, onImported }: {
+  selected: PhotoProductChoice[];
+  onToggle: (choice: PhotoProductChoice) => void;
+  onClose: () => void;
+  /** Projet auquel rattacher un import. Absent (création de projet non encore enregistrée) :
+   *  l'onglet « Importer depuis mon appareil » n'est pas proposé, plutôt que proposé et cassé. */
+  projectId?: string;
+  onImported?: (asset: ImportedAsset) => void;
+}) {
+  const [tab, setTab] = useState<PhotoProductSource | "device">("common");
   const [common, setCommon] = useState<ResolvedCommonAsset[] | null>(null);
   const [mine, setMine] = useState<PublicCatalogProduct[] | null>(null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState<Partial<Record<PhotoProductSource, string>>>({});
+  // L'onglet « appareil » n'a pas de catalogue à charger : il ne peut donc pas porter d'erreur de
+  // chargement, mais le type doit l'accepter pour que l'indexation reste totale.
+  const [loadError, setLoadError] = useState<Partial<Record<PhotoProductSource | "device", string>>>({});
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -71,13 +82,17 @@ export function CatalogPickerPanel({ selected, onToggle, onClose }: { selected: 
   });
   const isSelected = (entry: PickerEntry) => selected.some((item) => item.source === entry.source && item.id === entry.id);
   const full = selected.length >= MAX_PHOTO_PRODUCTS;
-  const loading = tab === "common" ? common === null : mine === null;
+  const loading = tab === "device" ? false : tab === "common" ? common === null : mine === null;
 
   return <div className="picker-panel">
     <div className="picker-head">
       <div className="picker-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "common"} className={`picker-tab${tab === "common" ? " is-active" : ""}`} onClick={() => { setTab("common"); setCategory(null); }}>Collection Real3DRender</button>
         <button type="button" role="tab" aria-selected={tab === "user"} className={`picker-tab${tab === "user" ? " is-active" : ""}`} onClick={() => { setTab("user"); setCategory(null); }}>Mes produits</button>
+        {/* TROISIÈME SOURCE (ticket « IMPORT LOCAL ») : l'utilisateur n'est plus limité à ce qui est
+           déjà catalogué. Elle n'apparaît que dans un projet enregistré — un import est stocké
+           côté serveur, il lui faut donc un projet auquel se rattacher. */}
+        {projectId && onImported && <button type="button" role="tab" data-tab="device" aria-selected={tab === "device"} className={`picker-tab${tab === "device" ? " is-active" : ""}`} onClick={() => { setTab("device"); setCategory(null); }}>Importer depuis mon appareil</button>}
       </div>
       <button type="button" className="button button-secondary button-quiet" onClick={onClose}>✕ Fermer</button>
     </div>
@@ -90,7 +105,9 @@ export function CatalogPickerPanel({ selected, onToggle, onClose }: { selected: 
       </div>
     </div>
 
-    {loadError[tab] ? <div role="alert"><p>{loadError[tab]}</p><button type="button" className="button button-secondary" onClick={() => { setLoadError({}); setCommon(null); setMine(null); setAttempt(current => current + 1); }}>Réessayer</button></div>
+    {tab === "device" && projectId && onImported
+      ? <ImportFromDevice projectId={projectId} target="photo" onUse={onImported} />
+      : loadError[tab] ? <div role="alert"><p>{loadError[tab]}</p><button type="button" className="button button-secondary" onClick={() => { setLoadError({}); setCommon(null); setMine(null); setAttempt(current => current + 1); }}>Réessayer</button></div>
       : loading ? <p className="page-description">Chargement du catalogue…</p>
       : shown.length === 0 ? (
         <div className="empty-state">

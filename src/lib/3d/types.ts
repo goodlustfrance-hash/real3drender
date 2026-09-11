@@ -245,7 +245,32 @@ export interface ResolvedLevel extends Level { hidden: boolean; origin: "plan" |
 /** Réglages de la CLÔTURE décidés par l'utilisateur. Ils ne remplacent jamais une mesure du
  *  dossier : `heightM` renseigne une hauteur que le plan ne donne pas, `hidden` la masque. */
 export interface BoundaryOverride { heightM?: number; hidden?: boolean }
+/** UN OBJET IMPORTÉ DEPUIS L'APPAREIL ET POSÉ DANS CETTE SCÈNE (ticket « IMPORT LOCAL », point 5G).
+ *
+ *  Il vit dans les éditions du projet, et non dans un catalogue : c'est précisément ce que veut dire
+ *  « Utiliser une fois » — l'utilisateur n'a pas eu à créer de fiche produit, mais son meuble doit
+ *  quand même être là au rechargement suivant. `modelRef` est l'URL d'API du fichier réellement
+ *  stocké côté serveur (voir project-asset-store.ts), jamais un blob: local qui mourrait avec
+ *  l'onglet.
+ *
+ *  Champ FACULTATIF et rétro-compatible, comme `boundary` : un document enregistré avant ce ticket
+ *  n'en a pas, et sa scène rend exactement comme avant. */
+export interface ImportedSceneAsset {
+  /** Identifiant utilisé par les placements. Préfixé pour ne jamais entrer en collision avec un
+   *  identifiant de catalogue. */
+  id: string;
+  name: string;
+  category: AssetCategory;
+  modelRef: string;
+  /** Encombrement RÉEL en mètres : mesuré sur la géométrie, corrigé par l'utilisateur si besoin.
+   *  Sans lui, l'objet entrerait dans la scène à une échelle arbitraire. */
+  defaultDimensions: FurnitureNominalDimensions;
+}
+
 export interface SceneEdits { version: SceneEditsVersion;
+  /** Objets importés depuis l'appareil (ticket « IMPORT LOCAL ») : facultatif et rétro-compatible,
+   *  même principe que `boundary`. */
+  importedAssets?: ImportedSceneAsset[];
   /** Clôture (v10) : facultatif et rétro-compatible — un document enregistré avant ce ticket n'a
    *  pas ce champ, la clôture rend alors exactement ce que le dossier dit. */
   boundary?: BoundaryOverride; furniture: Record<string, FurnitureTransformOverride>; walls: Record<string, WallTransformOverride>; openings: Record<string, OpeningTransformOverride>; addedFurniture: FurniturePlacement[]; deletedFurniture: string[]; addedWalls: Wall[]; deletedWalls: string[]; addedOpenings: Opening[]; deletedOpenings: string[]; roof: RoofDefinition | null; exterior: ExteriorObject[]; wallMaterials: Record<string, string>; roomMaterials: Record<string, string>;
@@ -289,7 +314,7 @@ export interface SeasonPreset { id: string; name: string; foliage: string; shrub
 export interface DesignFurnitureSuggestion { assetId: string; variantId?: string; }
 export interface DesignVariant { id: string; name: string; summary: string; roomId: string; sourcePrompt: string; wallMaterials: Record<string, string>; roomMaterial: string | null; furnitureSuggestions: DesignFurnitureSuggestion[]; furnitureVariants: Record<string, string>; lightingPresetId: string | null; environmentId: string | null; createdAt: string; }
 
-export type SceneEditOperation = { kind: "tour-point-add"; point: TourPoint } | { kind: "tour-point-update"; pointId: string; patch: Partial<Omit<TourPoint, "id">> } | { kind: "tour-point-delete"; pointId: string } | { kind: "tour-point-move"; pointId: string; direction: -1 | 1 } | { kind: "furniture-transform"; entityId: string; patch: FurnitureTransformOverride } | { kind: "furniture-reset"; entityId: string } | { kind: "furniture-add"; placement: FurniturePlacement } | { kind: "furniture-delete"; entityId: string } | { kind: "furniture-replace"; entityId: string; assetId: string } | { kind: "opening-transform"; entityId: string; patch: OpeningTransformOverride } | { kind: "opening-reset"; entityId: string } | { kind: "opening-add"; opening: Opening } | { kind: "opening-delete"; entityId: string } | { kind: "wall-transform"; entityId: string; patch: WallTransformOverride } | { kind: "wall-reset"; entityId: string } | { kind: "wall-add"; wall: Wall } | { kind: "wall-delete"; entityId: string } | { kind: "wall-material"; entityId: string; materialId: string | null } | { kind: "room-material"; entityId: string; materialId: string | null } | { kind: "furniture-variant"; entityId: string; variantId: string | null } | { kind: "ambiance-set"; environmentId: string | null; lightingId: string | null } | { kind: "camera-select"; presetId: string | null } | { kind: "camera-save"; preset: CameraPreset } | { kind: "design-variant-apply"; variant: DesignVariant } | { kind: "roof-set"; roof: RoofDefinition | null } | { kind: "exterior-add"; object: ExteriorObject } | { kind: "exterior-transform"; entityId: string; patch: ExteriorTransformOverride } | { kind: "exterior-delete"; entityId: string } | { kind: "season-set"; seasonId: string | null } | { kind: "material-override"; entityId: string; patch: SurfaceMaterialOverride | null } | { kind: "level-add"; level: Level } | { kind: "level-update"; levelId: string; patch: LevelOverride } | { kind: "level-delete"; levelId: string } | { kind: "level-duplicate"; sourceLevelId: string; level: Level; walls: Wall[]; openings: Opening[] } | { kind: "roof-terrace-create"; level: Level; roof: RoofDefinition } | { kind: "boundary-set"; patch: BoundaryOverride };
+export type SceneEditOperation = { kind: "tour-point-add"; point: TourPoint } | { kind: "tour-point-update"; pointId: string; patch: Partial<Omit<TourPoint, "id">> } | { kind: "tour-point-delete"; pointId: string } | { kind: "tour-point-move"; pointId: string; direction: -1 | 1 } | { kind: "furniture-transform"; entityId: string; patch: FurnitureTransformOverride } | { kind: "furniture-reset"; entityId: string } | { kind: "furniture-add"; placement: FurniturePlacement } | { kind: "furniture-delete"; entityId: string } | { kind: "furniture-replace"; entityId: string; assetId: string } | { kind: "opening-transform"; entityId: string; patch: OpeningTransformOverride } | { kind: "opening-reset"; entityId: string } | { kind: "opening-add"; opening: Opening } | { kind: "opening-delete"; entityId: string } | { kind: "wall-transform"; entityId: string; patch: WallTransformOverride } | { kind: "wall-reset"; entityId: string } | { kind: "wall-add"; wall: Wall } | { kind: "wall-delete"; entityId: string } | { kind: "wall-material"; entityId: string; materialId: string | null } | { kind: "room-material"; entityId: string; materialId: string | null } | { kind: "furniture-variant"; entityId: string; variantId: string | null } | { kind: "ambiance-set"; environmentId: string | null; lightingId: string | null } | { kind: "camera-select"; presetId: string | null } | { kind: "camera-save"; preset: CameraPreset } | { kind: "design-variant-apply"; variant: DesignVariant } | { kind: "roof-set"; roof: RoofDefinition | null } | { kind: "exterior-add"; object: ExteriorObject } | { kind: "exterior-transform"; entityId: string; patch: ExteriorTransformOverride } | { kind: "exterior-delete"; entityId: string } | { kind: "season-set"; seasonId: string | null } | { kind: "material-override"; entityId: string; patch: SurfaceMaterialOverride | null } | { kind: "level-add"; level: Level } | { kind: "level-update"; levelId: string; patch: LevelOverride } | { kind: "level-delete"; levelId: string } | { kind: "level-duplicate"; sourceLevelId: string; level: Level; walls: Wall[]; openings: Opening[] } | { kind: "roof-terrace-create"; level: Level; roof: RoofDefinition } | { kind: "boundary-set"; patch: BoundaryOverride } | { kind: "asset-import"; asset: ImportedSceneAsset };
 export interface SceneEditContext { placements: FurniturePlacement[]; levelIds: string[]; levels?: Level[]; catalog: FurnitureAssetRef[]; walls: Wall[]; openings: Opening[]; rooms: Room[]; unit: PlanUnit; }
 export type WallCreationValidation = { ok: true; wall: Wall } | { ok: false; reason: string };
 export type OpeningCreationValidation = { ok: true; opening: Opening } | { ok: false; reason: string };

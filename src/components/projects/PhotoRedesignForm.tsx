@@ -21,6 +21,7 @@ import type { PhotoReferenceItem } from "@/components/projects/use-photo-redesig
 import { MAX_PHOTO_REFERENCES, REFERENCE_ORIGIN_LABELS } from "@/lib/photo-redesign/photo-references";
 import { ZONE_HANDLES, ZONE_HANDLE_CURSOR, describeZoneSize, moveZone, resizeZone, scaleZone, zoneHandlePoint, zoneTargetAt } from "@/lib/photo-redesign/photo-zone-edit";
 import { CatalogPickerPanel } from "@/components/catalog/CatalogPickerPanel";
+import type { ImportedAsset } from "@/components/catalog/ImportFromDevice";
 
 const STATUS_LABEL: Record<PhotoRedesignStatus, string> = { idle: "Générer", generating: "Génération en cours…", done: "Générer une nouvelle version", failed: "Réessayer" };
 
@@ -143,7 +144,7 @@ function PhotoZoneOverlay({ src, alt, zone, drawing, onZoneDrawn, onZoneChange, 
  *  parcours de création (NewProjectForm) et le studio d'un projet photo déjà sauvegardé
  *  (PhotoStudio), entièrement piloté par usePhotoRedesign, jamais un second état. Chaque génération
  *  part de la version ACTIVE : "Annuler" déplace ce curseur sans jamais rien supprimer. */
-export function PhotoRedesignForm({ onCancelGeneration, savingPhoto = false, preparingProducts = false, onPreviewProducts, glbReferences, glbPlacementPreview, glbCamera, onGlbCameraChange, ai, onAiChange, task, resultSource, mode, onModeChange, onCompare, comparison, photo, proposals, activeProposalId, status, error, prompt, onPromptChange, actionIds, onToggleAction, inspiration, onInspirationChange, composedPrompt, onSelectFile, onGenerate, onSelectProposal, onUndo, canUndo, zone, zoneAction, onZoneChange, onZoneActionChange, references, onAddUploadReference, onRemoveReference, onSetReferenceZone, selectedProducts, onToggleProduct }: {
+export function PhotoRedesignForm({ projectId, onImported, onCancelGeneration, savingPhoto = false, preparingProducts = false, onPreviewProducts, glbReferences, glbPlacementPreview, glbCamera, onGlbCameraChange, ai, onAiChange, task, resultSource, mode, onModeChange, onCompare, comparison, photo, proposals, activeProposalId, status, error, prompt, onPromptChange, actionIds, onToggleAction, inspiration, onInspirationChange, composedPrompt, onSelectFile, onGenerate, onSelectProposal, onUndo, canUndo, zone, zoneAction, onZoneChange, onZoneActionChange, references, onAddUploadReference, onRemoveReference, onSetReferenceZone, selectedProducts, onToggleProduct }: {
   photo: string | null;
   proposals: PhotoRedesignProposal[];
   activeProposalId: string | null;
@@ -192,6 +193,10 @@ export function PhotoRedesignForm({ onCancelGeneration, savingPhoto = false, pre
   mode: StudioMode;
   onModeChange: (mode: StudioMode) => void;
   /** Lance une comparaison 2 IA. Absent = la comparaison n'est pas proposée sur cet écran. */
+  /** Projet courant : un import depuis l'appareil lui est rattaché côté serveur. */
+  projectId?: string;
+  /** Reçoit un fichier importé, déjà validé et stocké (voir ImportFromDevice). */
+  onImported?: (asset: ImportedAsset) => void;
   onCompare?: (modelB: string) => void;
   comparison?: PhotoComparison | null;
 }) {
@@ -346,7 +351,7 @@ export function PhotoRedesignForm({ onCancelGeneration, savingPhoto = false, pre
         </div>
       </div>
 
-      {pickerOpen && <CatalogPickerPanel selected={selectedProducts} onToggle={onToggleProduct} onClose={() => setPickerOpen(false)} />}
+      {pickerOpen && <CatalogPickerPanel selected={selectedProducts} onToggle={onToggleProduct} onClose={() => setPickerOpen(false)} projectId={projectId} onImported={onImported} />}
 
       {/* Mes références (ticket « PHOTO STUDIO MULTI-RÉFÉRENCES ») : UNE liste ordonnée, imports et
          produits catalogue mêlés. Chaque ligne montre sa miniature, son nom, son ORIGINE réelle,
