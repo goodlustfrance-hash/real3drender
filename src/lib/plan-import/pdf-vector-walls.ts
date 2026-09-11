@@ -708,27 +708,38 @@ export function buildVectorGeometry(
   // l'emprise d'une plume sans extraire ses murs — et elles sont peu nombreuses (deux à cinq sur
   // les planches mesurées).
   // UN MUR N'EST PAS TOUJOURS TRACÉ AVEC UNE SEULE PLUME. Ses deux faces peuvent l'être avec deux
-  // épaisseurs différentes, et l'appariement, qui ne regarde qu'une classe à la fois, ne les voit
-  // alors jamais ensemble. Mesuré sur la même planche : la meilleure classe seule donnait 23 murs
-  // structurels sur 20,3 × 12,1 m ; les mêmes traits noirs FONDUS en une seule famille en donnent
-  // 68 sur 18,9 × 9,6 m — exactement la cote hors-tout imprimée sur la planche, et 165 m de
-  // maçonnerie au lieu de 90.
+  // épaisseurs voisines, et l'appariement, qui ne regarde qu'une classe à la fois, ne les voit
+  // alors jamais ensemble. Mesuré sur une planche réelle : la meilleure classe seule relevait 23
+  // murs structurels et 90 m de maçonnerie ; les classes voisines fondues en relèvent 94 et 230 m,
+  // pour une emprise de 18,9 m — exactement la cote hors-tout imprimée.
   //
-  // Cette mise en commun est donc une candidate de plus, pas une règle de plus : ce qui la
-  // désigne, ou ne la désigne pas, reste l'étendue mesurée de ses murs structurels.
+  // MAIS ON NE FOND QUE DES PLUMES COMPARABLES, et c'est essentiel : la menuiserie est reconnue
+  // précisément parce qu'elle est tracée PLUS FIN que la maçonnerie (voir `thin` dans
+  // buildWithStroke). Fondre toutes les plumes noires efface cette distinction — mesuré sur Villa
+  // Mimoun, dont la maçonnerie est au 0,96 et la menuiserie aux 0,24 / 0,12 : 12 ouvertures lues
+  // deviennent 5, et la porte P-2 disparaît. Une bande ne réunit donc que les classes dont la plus
+  // fine vaut au moins la moitié de la plus épaisse — deux traits de maçonnerie, jamais un trait de
+  // maçonnerie et un trait de menuiserie.
   const classes = blackStrokeClasses(segments);
   if (classes.length === 0) return null;
   /** Sentinelle : aucune plume réelle ne porte cette largeur, elle ne peut donc collisionner avec
    *  aucune classe existante. */
   const POOLED = -1;
+  /** Rapport minimal entre la plume la plus fine et la plus épaisse d'une même bande. */
+  const SAME_WEIGHT_RATIO = 0.5;
+  // L'encre de la maçonnerie n'est pas toujours le noir pur (voir isInk) : les nuances très sombres
+  // d'une même planche sont ramenées à une seule couleur avant tout appariement.
+  const inked = segments.map((segment) => (isInk(segment.colour) && !BLACK.test(segment.colour) ? { ...segment, colour: "#000000" } : segment));
+  const inkedClasses = blackStrokeClasses(inked);
+  const bands = inkedClasses
+    .map((top) => inkedClasses.filter((width) => width <= top && width >= top * SAME_WEIGHT_RATIO))
+    .filter((band) => band.length > 1);
   const candidates: Array<{ segments: VectorSegment[]; width: number }> = [
     ...classes.map((width) => ({ segments, width })),
-    { segments: segments.map((segment) => (BLACK.test(segment.colour) ? { ...segment, width: POOLED } : segment)), width: POOLED },
-    // La même mise en commun, étendue à l'ENCRE et non au seul noir pur (voir isInk) : sur la
-    // planche mesurée, « #2d2d2d » et « #3b3b3b » portaient 1 300 traits de maçonnerie que le
-    // noir pur laissait de côté — 68 murs structurels et 165 m relevés deviennent 94 et 230 m,
-    // pour une emprise de 18,9 × 9,9 m contre 18,9 × 10,2 m de cotes imprimées.
-    { segments: segments.map((segment) => (isInk(segment.colour) ? { ...segment, colour: "#000000", width: POOLED } : segment)), width: POOLED },
+    ...bands.map((band) => ({
+      segments: inked.map((segment) => (BLACK.test(segment.colour) && band.includes(Math.round(segment.width * 100) / 100) ? { ...segment, width: POOLED } : segment)),
+      width: POOLED,
+    })),
   ];
   let result: VectorPlanGeometry | null = null;
   let best = 0;
