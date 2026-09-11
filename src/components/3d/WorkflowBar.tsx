@@ -5,17 +5,18 @@
 // l'ordre n'est qu'une suggestion de lecture. Chaque entrée ouvre simplement le bon outil — le même
 // que la barre d'outils latérale — pour donner un repère à quelqu'un qui découvre le Studio sans
 // jamais lui retirer la liberté de cliquer directement dans la scène.
-export type WorkflowStepId = "structure" | "mesures" | "mobilier" | "materiaux" | "exterieur" | "ambiance" | "imagine" | "rendu" | "video";
+// Ticket « SIMPLIFIER REAL3DRENDER », point 1 : ce bandeau listait NEUF étapes, dont cinq
+// (Mobilier, Matériaux, Extérieur, Ambiance, Imagine) qui sont désormais des sous-sections de
+// DÉCORER. Les garder ici aurait rouvert, juste sous la barre d'outils, exactement les cinq entrées
+// que le ticket demande de regrouper — et donné deux chemins concurrents pour la même intention.
+export type WorkflowStepId = "structure" | "mesures" | "decorer" | "rendu" | "visite" | "video";
 
 const STEPS: Array<{ id: WorkflowStepId; label: string }> = [
   { id: "structure", label: "Structure" },
   { id: "mesures", label: "Mesures" },
-  { id: "mobilier", label: "Mobilier" },
-  { id: "materiaux", label: "Matériaux" },
-  { id: "exterieur", label: "Extérieur" },
-  { id: "ambiance", label: "Ambiance" },
-  { id: "imagine", label: "Imagine" },
+  { id: "decorer", label: "Décorer" },
   { id: "rendu", label: "Rendu" },
+  { id: "visite", label: "Visite 360°" },
   { id: "video", label: "Vidéo" },
 ];
 

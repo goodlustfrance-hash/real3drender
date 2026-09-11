@@ -1,0 +1,128 @@
+"use client";
+import type { ReactNode } from "react";
+import { useMemo } from "react";
+import { AiChoice, type AiChoiceValue } from "@/components/ai/AiChoice";
+import { StagingPicker } from "./StagingPicker";
+import { OperationProgress } from "@/components/ui/OperationProgress";
+import { PIPELINE_STEPS } from "@/lib/ui/operation-progress";
+import { DECOR_SECTION_LABELS, readDecorIntent, type DecorIntent, type DecorSection } from "@/lib/workspace/decor-intent";
+import type { StudioMode } from "@/lib/workspace/studio-mode";
+
+// DÉCORER — l'outil unique du ticket « SIMPLIFIER REAL3DRENDER » (points 2, 3 et 4).
+//
+// Ce qu'il regroupe, et qui vivait avant dans CINQ entrées distinctes de la barre principale :
+// mobilier, matériaux, extérieur/végétation, lumière/ambiance, style. Rien n'a été réécrit : les
+// panneaux existants (AddFurniturePanel, MaterialPickerPanel, ExteriorPanel, LightingPanel,
+// ImaginePanel) sont passés tels quels en `ReactNode` par Real3DScene et rendus ici sous l'onglet
+// correspondant. C'est délibéré — dupliquer leur logique aurait créé un second parcours pour la
+// même intention, ce que le point 4 interdit explicitement.
+//
+// L'onglet « Tout » ajoute ce qui n'existait nulle part : une demande en langage naturel, lue par
+// readDecorIntent (decor-intent.ts) qui dit QUELLE fonction interne elle va ouvrir, avant d'agir. Un
+// utilisateur voit donc toujours ce que le système a compris ; il n'y a pas d'aiguillage silencieux.
+export interface DecorPanelSections {
+  furniture: ReactNode;
+  materials: ReactNode;
+  exterior: ReactNode;
+  light: ReactNode;
+  style: ReactNode;
+}
+
+const SECTIONS: DecorSection[] = ["all", "furniture", "materials", "exterior", "light", "style"];
+
+export function DecorPanel({ section, onSectionChange, mode, onClose, request, onRequestChange, onRun, stagingId, onStagingChange, ai, onAiChange, status, error, image, disabledReason, resultSource, sections }: {
+  section: DecorSection;
+  onSectionChange: (section: DecorSection) => void;
+  mode: StudioMode;
+  onClose: () => void;
+  request: string;
+  onRequestChange: (value: string) => void;
+  /** Exécute l'intention lue : ouvrir la bonne sous-section, ou lancer une génération. */
+  onRun: (intent: DecorIntent) => void;
+  stagingId: string | null;
+  onStagingChange: (stagingId: string | null) => void;
+  ai: AiChoiceValue;
+  onAiChange: (value: AiChoiceValue) => void;
+  status: "idle" | "loading" | "done" | "failed";
+  error: string | null;
+  image: string | null;
+  disabledReason: string | null;
+  resultSource: "personal" | "platform" | null;
+  sections: DecorPanelSections;
+}) {
+  // L'intention est relue à CHAQUE frappe : l'utilisateur voit le système comprendre pendant qu'il
+  // écrit, plutôt que de découvrir l'aiguillage après avoir payé une génération.
+  const intent = useMemo(() => readDecorIntent(request), [request]);
+  // La tâche envoyée au sélecteur d'IA dépend de ce que l'utilisateur demande : avec un décor, le
+  // modèle doit savoir composer un environnement EN PLUS de préserver l'architecture.
+  const task = stagingId || intent.kind === "staging" ? "render-staging" : "render-architecture";
+
+  return <div className="decor-stack">
+    <nav className="decor-tabs" aria-label="Sections de Décorer">
+      {SECTIONS.map((entry) => (
+        <button key={entry} type="button" data-decor-section={entry} className={`decor-tab${section === entry ? " is-active" : ""}`} aria-pressed={section === entry} onClick={() => onSectionChange(entry)}>{DECOR_SECTION_LABELS[entry]}</button>
+      ))}
+    </nav>
+
+    {section === "all" && <aside className="entity-panel" aria-label="Décorer">
+      <div className="entity-panel-head">
+        <p className="eyebrow">Décorer</p>
+        <button type="button" className="entity-panel-clear" onClick={onClose}>Fermer</button>
+      </div>
+
+      <div className="structure-group" data-section="request">
+        <p className="structure-group-title">Demande</p>
+        <textarea
+          className="decor-request"
+          rows={2}
+          aria-label="Décrivez ce que vous voulez faire"
+          placeholder="ex. Crée un jardin méditerranéen · Change le sol en parquet clair · Ajoute une table basse"
+          value={request}
+          onChange={(event) => onRequestChange(event.target.value)}
+        />
+        {/* Ce que le système a compris, AVANT d'agir. `matched` montre les mots réellement reconnus :
+           une phrase mal lue se corrige d'un mot, elle ne coûte pas une génération. */}
+        {request.trim().length > 0 && <p className="decor-intent" data-testid="decor-intent" data-intent={intent.kind}>
+          <strong>Compris :</strong> {intent.explanation}
+          {intent.matched.length > 0 && <span className="decor-intent-words"> (reconnu : {intent.matched.join(", ")})</span>}
+        </p>}
+        <button type="button" className="button button-secondary" data-testid="decor-run" disabled={request.trim().length === 0} onClick={() => onRun(intent)}>
+          {intent.kind === "staging" || intent.kind === "render" ? "Appliquer et générer" : `Ouvrir ${DECOR_SECTION_LABELS[intent.section]}`}
+        </button>
+      </div>
+
+      {/* Produit (point 3). Dans le Studio 3D, un produit se pose depuis l'onglet Mobilier : les deux
+         bibliothèques y sont déjà réunies (useDynamicFurnitureCatalog fusionne la collection commune
+         et vos produits publiés). Un second sélecteur ici serait le doublon que le point 4 interdit. */}
+      <div className="structure-group" data-section="product">
+        <p className="structure-group-title">Produit</p>
+        <div className="catalog-filters">
+          <button type="button" className="catalog-filter" onClick={() => onSectionChange("furniture")}>Choisir dans mes bibliothèques →</button>
+        </div>
+        <p className="edit-hint">Bibliothèque personnelle et collection commune sont réunies dans l&apos;onglet Mobilier. Un produit sans modèle 3D (GLB) n&apos;est pas plaçable dans la scène : il est signalé comme tel, et reste utilisable dans « Modifier ma photo ».</p>
+      </div>
+
+      <StagingPicker stagingId={stagingId} onStagingChange={onStagingChange} />
+
+      <AiChoice capability="image-render" task={task} mode={mode} value={ai} onChange={onAiChange} resultSource={resultSource} />
+
+      {disabledReason
+        ? <p className="entity-panel-empty">{disabledReason}</p>
+        : <button type="button" className="button button-primary render-generate" data-testid="decor-generate" disabled={status === "loading"} onClick={() => onRun({ ...intent, kind: "render", section: "all", ...(stagingId ? { stagingId } : {}) })}>
+          {status === "loading" ? "Génération en cours…" : "Générer"}
+        </button>}
+      {status === "loading" && <OperationProgress label="Création de votre visuel" steps={PIPELINE_STEPS.imageRender} note="Laissez cette page ouverte : le résultat s'affiche ici dès qu'il est prêt." compact />}
+      {status === "failed" && error && <p className="edit-rejected" role="status">{error}</p>}
+      {status === "done" && image && <div className="render-result">
+        {/* eslint-disable-next-line @next/next/no-img-element -- data URL générée côté client, jamais une ressource statique du site */}
+        <img src={image} alt="Visuel généré depuis Décorer" className="render-result-image" />
+      </div>}
+    </aside>}
+
+    {section === "furniture" && sections.furniture}
+    {section === "materials" && sections.materials}
+    {section === "exterior" && sections.exterior}
+    {section === "light" && sections.light}
+    {section === "style" && sections.style}
+  </div>;
+}

@@ -462,3 +462,52 @@
   .studio-stage .level-switcher button { flex-shrink: 0; }
   .studio-stage .view-controls { top: 68px; left: 14px; right: 14px; overflow-x: auto; }
 }
+
+/* ============================================================================================
+   TICKET « SIMPLIFIER REAL3DRENDER + CHOIX DE L'IA »
+   ============================================================================================ */
+
+/* Barre d'outils + interrupteur Simple/Pro. L'enveloppe reprend la bordure et le fond que portait
+   la barre elle-même, pour que le passage de l'une à l'autre soit invisible à l'écran. */
+.scene-toolbar-shell { display: flex; flex: 0 0 auto; flex-direction: column; width: 72px; border-right: 1px solid var(--border-subtle); background: linear-gradient(180deg, var(--background-elevated), #15181e); }
+.scene-toolbar-shell .scene-toolbar { width: 100%; border-right: 0; background: transparent; flex: 1 1 auto; }
+.studio-mode-switch { display: flex; flex: 0 0 auto; gap: 2px; padding: 8px 6px; border-top: 1px solid var(--border-subtle); }
+.studio-mode-choice { flex: 1 1 0; padding: 5px 0; border-radius: 6px; color: var(--text-muted); font-size: 9.5px; font-weight: 700; letter-spacing: .04em; transition: background .18s, color .18s; }
+.studio-mode-choice:hover { color: var(--text-primary); background: rgba(244, 241, 236, .06); }
+.studio-mode-choice.is-active { background: var(--accent); color: var(--r3d-black); }
+
+/* DÉCORER : les onglets vivent AU-DESSUS du panneau délégué, jamais à l'intérieur — les panneaux
+   réutilisés (Mobilier, Matériaux, Extérieur, Lumière, Style) gardent ainsi leur propre chrome,
+   inchangé, et aucun <aside> ne s'imbrique dans un autre. */
+.decor-stack { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.decor-stack > .entity-panel, .decor-stack > aside { flex: 1 1 auto; min-height: 0; }
+.decor-tabs { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 4px; padding: 12px 20px 10px; border-bottom: 1px solid var(--border-subtle); }
+.decor-tab { padding: 5px 11px; border: 1px solid var(--border-subtle); border-radius: 99px; color: var(--text-secondary); font-size: 11px; font-weight: 600; transition: border-color .18s, color .18s, background .18s; }
+.decor-tab:hover { border-color: var(--border); color: var(--text-primary); }
+.decor-tab.is-active { background: var(--accent); border-color: var(--accent); color: var(--r3d-black); }
+.decor-request { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-primary); font-family: inherit; font-size: 13px; line-height: 1.45; resize: vertical; }
+.decor-request:focus { outline: none; border-color: var(--accent); }
+/* Ce que le système a compris. Volontairement visible et sobre : c'est une information de contrôle,
+   pas une décoration — l'utilisateur doit pouvoir la démentir avant de payer une génération. */
+.decor-intent { margin: 10px 0 8px; padding: 9px 11px; border-left: 2px solid var(--accent-bright); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: rgba(169, 138, 128, .1); color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+.decor-intent strong { color: var(--text-primary); }
+.decor-intent-words { color: var(--text-muted); font-size: 11px; }
+
+/* Choix de l'IA — mêmes cartes que le Render Studio historique, plus la liste des capacités. */
+.ai-choice-auto { display: grid; gap: 4px; padding: 11px 13px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface); }
+.ai-choice-auto strong { font-size: 13px; color: var(--text-primary); }
+.ai-choice-auto small { color: var(--text-muted); font-size: 11px; line-height: 1.5; }
+.ai-capability-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+.ai-capability { padding: 3px 8px; border: 1px solid var(--border-subtle); border-radius: 99px; color: var(--text-secondary); font-size: 10px; font-weight: 600; }
+.ai-capability-list .edit-hint { flex: 1 1 100%; margin-top: 4px; }
+
+/* Au doigt, la barre passe en bas de l'écran (`order: 3`, règle existante). C'est désormais
+   l'ENVELOPPE qui porte cet ordre et la bordure : la barre elle-même est à l'intérieur, et
+   l'interrupteur Simple/Pro se range à sa droite plutôt qu'en dessous. */
+@media (max-width: 900px) {
+  .scene-toolbar-shell { width: 100%; height: 60px; flex-direction: row; border-right: 0; border-top: 1px solid var(--border-subtle); order: 3; }
+  .scene-toolbar-shell .scene-toolbar { height: 100%; border-top: 0; order: 0; }
+  .studio-mode-switch { flex: 0 0 auto; flex-direction: column; justify-content: center; gap: 3px; padding: 6px 8px; border-top: 0; border-left: 1px solid var(--border-subtle); }
+  .decor-tabs { padding: 10px 14px 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .decor-tab { flex: 0 0 auto; }
+}

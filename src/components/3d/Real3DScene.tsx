@@ -24,6 +24,10 @@ import { TourPanel } from "@/components/3d/TourPanel";
 import { SourcesPanel } from "@/components/3d/SourcesPanel";
 import { ExteriorPanel } from "@/components/3d/ExteriorPanel";
 import { WorkflowBar, type WorkflowStepId } from "@/components/3d/WorkflowBar";
+import { DecorPanel } from "@/components/3d/DecorPanel";
+import { type DecorIntent, type DecorSection } from "@/lib/workspace/decor-intent";
+import { readStudioMode, serverStudioMode, subscribeStudioMode, writeStudioMode, type StudioMode } from "@/lib/workspace/studio-mode";
+import type { AiChoiceValue } from "@/components/ai/AiChoice";
 import { sortedTourPoints, type TourPoint } from "@/lib/3d/tour";
 import { defaultRoofForLevel } from "@/lib/3d/roof";
 import { duplicateLevelPayload, nextLevelTemplate, resolveLevels } from "@/lib/3d/levels";
@@ -67,7 +71,7 @@ import { materialCatalog } from "@/lib/3d/material-catalog";
 import { planCertainty } from "@/lib/3d/plan-certainty";
 import { buildRenderSnapshot } from "@/lib/3d/render-snapshot";
 import { buildImageRenderInput } from "@/lib/render/render-input";
-import { DEFAULT_RENDER_PROVIDER, type RenderSource } from "@/lib/render/render-key-selection";
+import { DEFAULT_RENDER_PROVIDER, } from "@/lib/render/render-key-selection";
 import type { RenderQuality } from "@/lib/render/types";
 import { messageForRenderResponse } from "@/lib/render/render-messages";
 import type { DesignSuggestionCatalog } from "@/lib/design/types";
@@ -123,6 +127,15 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // pages de détail d'outil pour arriver DIRECTEMENT sur le bon panneau plutôt que sur la liste
   // des projets. C'est un état initial, pas un état contrôlé : refermer le panneau doit marcher.
   const [activeAction, setActiveAction] = useState<SceneActionId | null>(initialAction ?? null);
+  // MODE SIMPLE / PRO (ticket « SIMPLIFIER REAL3DRENDER », points 15-16). Lu APRÈS le montage :
+  // localStorage n'existe pas au rendu serveur, et l'initialiser depuis un état initial différent
+  // du serveur provoquerait une divergence d'hydratation.
+  const studioMode = useSyncExternalStore(subscribeStudioMode, readStudioMode, serverStudioMode);
+  const changeStudioMode = useCallback((next: StudioMode) => writeStudioMode(next), []);
+  // DÉCORER : l'onglet ouvert, et la demande en langage naturel. Les deux vivent ici parce que
+  // l'aiguillage (readDecorIntent) doit pouvoir ouvrir un onglet ET préparer une génération.
+  const [decorSection, setDecorSection] = useState<DecorSection>("all");
+  const [decorRequest, setDecorRequest] = useState("");
   // Cadrage TEMPORAIRE utilisé par « Voir dans le Studio » (panneau Visite) : il prime sur la vue
   // enregistrée le temps de vérifier un point, sans jamais devenir la vue active du projet.
   const [tourPreview, setTourPreview] = useState<CameraPreset | null>(null);
@@ -175,7 +188,22 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // continuerait à modifier ce qui est affiché sans aucun bouton visible pour l'annuler.
   // `designVariants`/`imaginePrompt` survivent en revanche à ce changement d'onglet : seule
   // closeImagine() (le bouton "Fermer" du panneau) les réinitialise.
-  const onSceneAction = useCallback((action: SceneActionId) => { setPreviewVariantId(null); setActiveAction((current) => action === "select" ? null : current === action ? null : action); }, []);
+  // Les anciens outils de la barre restent des destinations VALIDES (liens profonds
+  // /projets/<id>?outil=materials, bandeau de workflow, catalogue d'outils) : ils ouvrent désormais
+  // DÉCORER sur le bon onglet, au lieu d'ouvrir un panneau concurrent. Aucun point d'entrée existant
+  // n'est perdu, et il n'y a toujours qu'un seul parcours par intention (point 4 du ticket).
+  const DECOR_ALIAS: Partial<Record<SceneActionId, DecorSection>> = useMemo(() => ({ add: "furniture", materials: "materials", exterior: "exterior", light: "light", imagine: "style", decor: "all" }), []);
+  const onSceneAction = useCallback((action: SceneActionId) => {
+    setPreviewVariantId(null);
+    const section = DECOR_ALIAS[action];
+    if (section) {
+      setDecorSection(section);
+      setActiveAction((current) => (current === "decor" && decorSection === section ? null : "decor"));
+      return;
+    }
+    setActiveAction((current) => action === "select" ? null : current === action ? null : action);
+  }, [DECOR_ALIAS, decorSection]);
+
 
 
 
@@ -332,9 +360,10 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // Mise en situation et choix « Source IA / Provider / Modèle » (étape "FINITION RENDU + CLÉS API
   // UTILISATEURS", points 2 et 4). Ces réglages pilotent UNE génération : contrairement à la saison
   // ou à l'ambiance, ils ne modifient pas la scène et ne sont donc pas persistés dans SceneEdits.
-  const [renderSource, setRenderSource] = useState<RenderSource>("credits");
-  const [renderProvider, setRenderProvider] = useState<string>(DEFAULT_RENDER_PROVIDER);
-  const [renderModel, setRenderModel] = useState<string>("");
+  // Source IA / fournisseur / modèle en UN seul objet : c'est ce que AiChoice manipule, et c'est
+  // exactement ce qui part dans le corps de la requête. Deux représentations différentes du même
+  // choix (trois états ici, un objet là-bas) finiraient par diverger.
+  const [renderAi, setRenderAi] = useState<AiChoiceValue>({ source: "credits", provider: DEFAULT_RENDER_PROVIDER, model: "" });
   const [renderResultSource, setRenderResultSource] = useState<"personal" | "platform" | null>(null);
   const [renderArchitectureValidation, setRenderArchitectureValidation] = useState<import("@/lib/render/shadow-validation").ArchitectureValidation | null>(null);
   const [renderEvidenceJobId, setRenderEvidenceJobId] = useState<string | null>(null);
@@ -752,7 +781,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // Bandeau de workflow (étape "AUTHORING 3D", point 7) : chaque étape ouvre simplement l'outil
   // correspondant — la même action que la barre latérale, jamais un second chemin d'édition.
   // "Mesures" est le seul cas particulier : il n'a pas de panneau, il bascule l'affichage des cotes.
-  const WORKFLOW_ACTION: Record<Exclude<WorkflowStepId, "mesures" | "video">, SceneActionId> = useMemo(() => ({ structure: "structure", mobilier: "add", materiaux: "materials", exterieur: "exterior", ambiance: "light", imagine: "imagine", rendu: "render" }), []);
+  const WORKFLOW_ACTION: Record<Exclude<WorkflowStepId, "mesures" | "video">, SceneActionId> = useMemo(() => ({ structure: "structure", decorer: "decor", rendu: "render", visite: "tour" }), []);
   const onWorkflowStep = useCallback((step: WorkflowStepId) => {
     if (step === "mesures") { setActiveAction(null); setDimensionsVisible(true); return; }
     if (step === "video") { if (projectId && renderId) setVideoSourceRenderId(renderId); return; }
@@ -805,7 +834,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       // `source`/`provider`/`model` accompagnent l'entrée de rendu : c'est le serveur qui résout la
       // clé correspondante (voir resolveImageRenderCredentials) — le navigateur ne voit jamais
       // aucune clé API, ni celle de l'utilisateur ni celle de la plateforme.
-      const response = await fetch(`/api/projects/${projectId}/renders`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, requestId: newRequestId(), source: renderSource, provider: renderProvider, ...(renderModel ? { model: renderModel } : {}), ...(baseRenderId ? { baseRenderId } : {}) }) });
+      const response = await fetch(`/api/projects/${projectId}/renders`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, requestId: newRequestId(), source: renderAi.source, provider: renderAi.provider, ...(renderAi.model ? { model: renderAi.model } : {}), ...(baseRenderId ? { baseRenderId } : {}) }) });
       const payload = await response.json().catch(() => ({})) as { render?: { id?: string | null; image?: string; source?: "personal" | "platform"; basedOn?: string | null; renderJobId?: string; architectureValidation?: import("@/lib/render/shadow-validation").ArchitectureValidation }; code?: string; renderJobId?: string; comparison?: import("@/lib/render/geometry-validation").GeometryComparison };
       if (!response.ok || !payload.render?.image) { setRenderStatus("failed"); setRenderError(messageForRenderResponse(response.status, payload.code)); setRenderComparison(payload.comparison ?? null); setRenderEvidenceJobId(payload.renderJobId ?? null); return; }
       setRenderImage(payload.render.image);
@@ -829,7 +858,18 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     } finally {
       renderInFlight.current = false;
     }
-  }, [renderDisabledReason, plan, projectId, history.present, furniture, framing, activeLevelId, renderQuality, renderSource, renderProvider, renderModel]);
+  }, [renderDisabledReason, plan, projectId, history.present, furniture, framing, activeLevelId, renderQuality, renderAi, stagingId]);
+
+  /** Exécute une intention lue dans le champ « Demande » de DÉCORER (decor-intent.ts). Une intention
+   *  de SCÈNE ouvre l'onglet correspondant — l'utilisateur y choisit ensuite l'objet, la surface ou
+   *  l'ambiance : rien n'est jamais modifié dans son dos. Une intention de DÉCOR ou de RENDU
+   *  sélectionne la mise en situation reconnue, puis lance la génération : c'est le SEUL cas qui
+   *  déclenche un appel payant, et il part de la phrase que l'utilisateur vient d'écrire. */
+  const runDecorIntent = useCallback((intent: DecorIntent) => {
+    if (intent.stagingId) setStagingId(intent.stagingId);
+    if (intent.kind !== "staging" && intent.kind !== "render") { setDecorSection(intent.section); return; }
+    void generateRender(undefined, decorRequest.trim().length > 0 ? decorRequest.trim() : undefined);
+  }, [generateRender, decorRequest]);
 
   // Imagine (V1) : pièce ciblée par défaut = la pièce déjà sélectionnée dans la scène (voir
   // l'étape : "Sélectionner une pièce -> décrire une ambiance"), sinon la première pièce du plan —
@@ -909,7 +949,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       </div>
     </header>
     <div className="studio-body">
-      <SceneActionBar activeAction={activeAction} onAction={onSceneAction} />
+      <SceneActionBar activeAction={activeAction} onAction={onSceneAction} mode={studioMode} onModeChange={changeStudioMode} />
       <div className="studio-stage">
         {plan && <LevelSwitcher levels={levels} active={activeLevelId} onChange={changeLevel} />}
         <div className="real3d-scene" aria-label="Scène 3D interactive du plan" onDragOver={handleDragOverScene} onDrop={handleAssetDrop}>
@@ -954,13 +994,38 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
           <VideoCreatePanel projectId={projectId} sources={[{ id: "render", label: "Rendu", source: { kind: "render", projectId, renderId: videoSourceRenderId }, mode: "produit", previewUrl: renderImage ?? undefined }]} viewName={activeViewName} onClose={() => setVideoSourceRenderId(null)} />
         ) : replacingFurniture && selectedFurniturePlacement ? <ReplaceFurniturePanel currentAssetId={selectedFurniturePlacement.assetId} mode={mode} unit={plan?.unit ?? "m"} onPick={replaceFurniture} onClose={() => setReplacingFurniture(false)} /> : <>
           {activeAction === "structure" && <StructurePanel onClose={() => setActiveAction(null)} api={{ onAddWall: addWall, onAddDoor: () => addOpening("door"), onAddWindow: () => addOpening("window"), onDeleteSelection: deleteStructureSelection, onSetRoof: setRoof, roofTemplate, roof: history.present.roof, selection, selectionLabel: resolved ? (resolved.name ?? TYPE_LABEL[resolved.entityType]).toLowerCase() : null, hasWalls: levelWalls.length > 0, levels, activeLevelId, onSelectLevel: changeLevel, onAddLevel: addLevel, onUpdateLevel: updateLevel, onDuplicateLevel: duplicateLevel, onDeleteLevel: deleteLevel, onCreateRoofTerrace: roofTerraceBase ? createRoofTerrace : null, unit: plan?.unit ?? "m" }} />}
-          {activeAction === "exterior" && <ExteriorPanel onClose={() => setActiveAction(null)} api={{ objects: history.present.exterior, selection, onAdd: addExterior, onAddAsset: addExteriorAsset, onSelect: (entityId) => setSelection({ entityId, entityType: "exterior" }), onDelete: deleteExterior, onPickGround: selectedExteriorObject ? (material) => { commit({ kind: "exterior-transform", entityId: selectedExteriorObject.entityId, patch: { materialId: material.id } }); } : null, selectedMaterialId: selectedExteriorObject?.materialId ?? null }} />}
-          {activeAction === "add" && <AddFurniturePanel mode={mode} unit={plan?.unit ?? "m"} onPick={addFurniture} onClose={() => setActiveAction(null)} />}
-          {activeAction === "materials" && <MaterialPickerPanel target={materialTarget} onPick={pickMaterial} onClose={() => setActiveAction(null)} currentMaterialId={currentSurfaceMaterialId} override={selection ? displayEdits.materialOverrides?.[selection.entityId] : undefined} onOverride={setMaterialOverride} />}
-          {activeAction === "light" && <LightingPanel activeAmbianceId={activeAmbianceId} onPick={pickAmbiance} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} onClose={() => setActiveAction(null)} />}
+          {/* DÉCORER (ticket « SIMPLIFIER REAL3DRENDER », points 2-4). Les cinq panneaux que la barre
+             principale ouvrait séparément — Mobilier, Matériaux, Extérieur, Lumière, Imagine — sont
+             passés ICI tels quels, en sous-sections d'un seul outil. Aucun n'a été réécrit : ce sont
+             littéralement les mêmes composants, avec les mêmes callbacks vers le même moteur
+             d'édition (SceneEdits), donc toujours annulables et sauvegardés. */}
+          {activeAction === "decor" && <DecorPanel
+            section={decorSection}
+            onSectionChange={setDecorSection}
+            mode={studioMode}
+            onClose={() => setActiveAction(null)}
+            request={decorRequest}
+            onRequestChange={setDecorRequest}
+            onRun={runDecorIntent}
+            stagingId={stagingId}
+            onStagingChange={setStagingId}
+            ai={renderAi}
+            onAiChange={setRenderAi}
+            status={renderStatus}
+            error={renderError}
+            image={renderImage}
+            disabledReason={renderDisabledReason}
+            resultSource={renderResultSource}
+            sections={{
+              furniture: <AddFurniturePanel mode={mode} unit={plan?.unit ?? "m"} onPick={addFurniture} onClose={() => setActiveAction(null)} />,
+              materials: <MaterialPickerPanel target={materialTarget} onPick={pickMaterial} onClose={() => setActiveAction(null)} currentMaterialId={currentSurfaceMaterialId} override={selection ? displayEdits.materialOverrides?.[selection.entityId] : undefined} onOverride={setMaterialOverride} />,
+              exterior: <ExteriorPanel onClose={() => setActiveAction(null)} api={{ objects: history.present.exterior, selection, onAdd: addExterior, onAddAsset: addExteriorAsset, onSelect: (entityId) => setSelection({ entityId, entityType: "exterior" }), onDelete: deleteExterior, onPickGround: selectedExteriorObject ? (material) => { commit({ kind: "exterior-transform", entityId: selectedExteriorObject.entityId, patch: { materialId: material.id } }); } : null, selectedMaterialId: selectedExteriorObject?.materialId ?? null }} />,
+              light: <LightingPanel activeAmbianceId={activeAmbianceId} onPick={pickAmbiance} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} onClose={() => setActiveAction(null)} />,
+              style: <ImaginePanel rooms={imagineRooms} selectedRoomId={effectiveImagineRoomId} onSelectRoom={setImagineRoomId} prompt={imaginePrompt} onPromptChange={setImaginePrompt} status={designStatus} error={designError} disabledReason={imagineDisabledReason} variants={designVariants} previewingVariantId={previewVariantId} onGenerate={generateDesignVariants} onPreview={previewDesignVariant} onApply={applyDesignVariant} onCancelPreview={cancelPreviewVariant} onClose={closeImagine} />,
+            }}
+          />}
           {activeAction === "camera" && <CameraPanel templates={cameraTemplates} savedViews={history.present.cameraViews} activeId={history.present.activeCameraViewId} onSelectTemplate={selectCamera} onSelectSaved={selectCamera} onDefault={() => selectCamera(null)} onSave={saveCurrentView} onClose={() => setActiveAction(null)} />}
-          {activeAction === "render" && <RenderPanel basePrompt={plan && projectId ? buildRenderInstruction(buildRenderSnapshot({ projectId, plan, edits: history.present, furniture, framing, activeLevelId, defaultFov: FIELD_OF_VIEW }), undefined, stagingId ?? undefined) : ""} architectureValidation={renderArchitectureValidation} evidenceJobId={renderEvidenceJobId} comparison={renderComparison} projectId={projectId} status={renderStatus} quality={renderQuality} onQualityChange={setRenderQuality} onGenerate={(prompt) => void generateRender(undefined, undefined, prompt)} onEditRender={(baseId, instruction, prompt) => void generateRender(baseId, instruction, prompt)} versions={renderVersions} activeRenderId={renderId} onSelectVersion={(version) => { setRenderImage(version.image); setRenderId(version.id); setRenderComparison(null); setRenderArchitectureValidation(null); setRenderEvidenceJobId(null); }} image={renderImage} error={renderError} disabledReason={renderDisabledReason} views={cameraTemplates} activeViewId={history.present.activeCameraViewId} activeViewName={activeViewName} onSelectView={selectCamera} onRecenter={recenterCamera} onSaveView={saveCurrentView} onClose={() => setActiveAction(null)} onCreateVideo={projectId && renderId ? () => setVideoSourceRenderId(renderId) : undefined} onUseForVideo={projectId ? (id) => setVideoSourceRenderId(id) : undefined} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} activeAmbianceId={activeAmbianceId} onPickAmbiance={pickAmbiance} stagingId={stagingId} onStagingChange={setStagingId} source={renderSource} onSourceChange={setRenderSource} provider={renderProvider} onProviderChange={setRenderProvider} model={renderModel} onModelChange={setRenderModel} resultSource={renderResultSource} />}
-          {activeAction === "imagine" && <ImaginePanel rooms={imagineRooms} selectedRoomId={effectiveImagineRoomId} onSelectRoom={setImagineRoomId} prompt={imaginePrompt} onPromptChange={setImaginePrompt} status={designStatus} error={designError} disabledReason={imagineDisabledReason} variants={designVariants} previewingVariantId={previewVariantId} onGenerate={generateDesignVariants} onPreview={previewDesignVariant} onApply={applyDesignVariant} onCancelPreview={cancelPreviewVariant} onClose={closeImagine} />}
+          {activeAction === "render" && <RenderPanel basePrompt={plan && projectId ? buildRenderInstruction(buildRenderSnapshot({ projectId, plan, edits: history.present, furniture, framing, activeLevelId, defaultFov: FIELD_OF_VIEW }), undefined, stagingId ?? undefined) : ""} architectureValidation={renderArchitectureValidation} evidenceJobId={renderEvidenceJobId} comparison={renderComparison} projectId={projectId} status={renderStatus} quality={renderQuality} onQualityChange={setRenderQuality} onGenerate={(prompt) => void generateRender(undefined, undefined, prompt)} onEditRender={(baseId, instruction, prompt) => void generateRender(baseId, instruction, prompt)} versions={renderVersions} activeRenderId={renderId} onSelectVersion={(version) => { setRenderImage(version.image); setRenderId(version.id); setRenderComparison(null); setRenderArchitectureValidation(null); setRenderEvidenceJobId(null); }} image={renderImage} error={renderError} disabledReason={renderDisabledReason} views={cameraTemplates} activeViewId={history.present.activeCameraViewId} activeViewName={activeViewName} onSelectView={selectCamera} onRecenter={recenterCamera} onSaveView={saveCurrentView} onClose={() => setActiveAction(null)} onCreateVideo={projectId && renderId ? () => setVideoSourceRenderId(renderId) : undefined} onUseForVideo={projectId ? (id) => setVideoSourceRenderId(id) : undefined} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} activeAmbianceId={activeAmbianceId} onPickAmbiance={pickAmbiance} stagingId={stagingId} onStagingChange={setStagingId} mode={studioMode} ai={renderAi} onAiChange={setRenderAi} resultSource={renderResultSource} />}
           {activeAction === "tour" && <TourPanel onClose={() => { setActiveAction(null); setTourPreview(null); }} api={{
             points: tourPoints, levels, activeLevelId: tourLevelId,
             onAddHere: addTourPointHere,
@@ -983,7 +1048,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
         dans les captures. Il occupe maintenant sa propre rangée sous le Studio, où il reste la
         seule navigation d'étapes réellement exploitable. */}
     <WorkflowBar
-      activeId={activeAction === "structure" ? "structure" : activeAction === "add" ? "mobilier" : activeAction === "materials" ? "materiaux" : activeAction === "exterior" ? "exterieur" : activeAction === "light" ? "ambiance" : activeAction === "imagine" ? "imagine" : activeAction === "render" ? "rendu" : videoSourceRenderId ? "video" : dimensionsVisible ? "mesures" : null}
+      activeId={activeAction === "structure" ? "structure" : activeAction === "decor" ? "decorer" : activeAction === "render" ? "rendu" : activeAction === "tour" ? "visite" : videoSourceRenderId ? "video" : dimensionsVisible ? "mesures" : null}
       onSelect={onWorkflowStep}
       videoDisabledReason={!projectId ? "Enregistrez d'abord le projet." : !renderId ? "Générez d'abord un rendu : la vidéo part d'une image rendue." : undefined}
     />

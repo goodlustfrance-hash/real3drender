@@ -21,6 +21,12 @@ export interface AiCallLogEntry {
   // seule trace serveur permettant de vérifier après coup qu'un rendu demandé avec « Ma clé API »
   // n'est pas parti sur la clé plateforme. Le type reste une liste blanche stricte.
   keySource?: "personal" | "platform";
+  // `taskType` (ticket « SIMPLIFIER REAL3DRENDER + CHOIX DE L'IA », point 13) : la TÂCHE demandée
+  // ("photo-replace", "render-staging"…), pas ce que l'utilisateur a écrit. C'est elle qui a filtré
+  // les modèles proposés ; sans elle, impossible de vérifier après coup que le modèle appelé était
+  // bien capable de la tâche. Un identifiant court et fermé (voir model-capabilities.ts), jamais un
+  // fragment de prompt.
+  taskType?: string;
 }
 
 export type AiCallSink = (entry: AiCallLogEntry) => void;

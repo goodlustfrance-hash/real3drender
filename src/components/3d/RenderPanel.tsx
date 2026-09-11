@@ -1,17 +1,15 @@
 "use client";
-import Image from "next/image";
 import { ProfessionalRenderControls } from "./ProfessionalRenderControls";
 import { fidelityLabel } from "@/lib/render/professional-presets";
-import { CreditCost } from "@/components/credits/CreditCost";
 import { useCallback, useEffect, useState } from "react";
 import type { RenderQuality } from "@/lib/render/types";
 import type { RenderMetadata } from "@/lib/render/render-store";
 import type { CameraPresetTemplate } from "@/lib/3d/camera-catalog";
 import { SEASON_PRESETS } from "@/lib/3d/season-catalog";
 import { AMBIANCE_PRESETS, type AmbianceChoice } from "@/lib/3d/ambiance-presets";
-import { STAGING_GROUPS, STAGING_PRESETS } from "@/lib/render/staging-catalog";
-import type { RenderSource } from "@/lib/render/render-key-selection";
-import type { CompatibleModel } from "@/lib/ai-guard/provider-catalog";
+import { StagingPicker } from "./StagingPicker";
+import { AiChoice, type AiChoiceValue } from "@/components/ai/AiChoice";
+import type { StudioMode } from "@/lib/workspace/studio-mode";
 import { OperationProgress } from "@/components/ui/OperationProgress";
 import { PIPELINE_STEPS } from "@/lib/ui/operation-progress";
 
@@ -40,7 +38,7 @@ const AMBIANCE_GROUPS: Array<AmbianceChoice["group"]> = ["Intérieur", "Extérie
 // le panneau Lumière (mêmes catalogues, mêmes callbacks remontant au même SceneEdits) — les
 // afficher aussi dans le Render Studio évite d'avoir à quitter l'écran de rendu pour les changer,
 // mais il n'existe toujours qu'un seul état.
-export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId, comparison, projectId, status, quality, onQualityChange, onGenerate, onEditRender, versions, activeRenderId, onSelectVersion, image, error, disabledReason, views, activeViewId, activeViewName, onSelectView, onRecenter, onSaveView, onClose, onCreateVideo, onUseForVideo, activeSeasonId, onPickSeason, activeAmbianceId, onPickAmbiance, stagingId, onStagingChange, source, onSourceChange, provider, onProviderChange, model, onModelChange, resultSource }: {
+export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId, comparison, projectId, status, quality, onQualityChange, onGenerate, onEditRender, versions, activeRenderId, onSelectVersion, image, error, disabledReason, views, activeViewId, activeViewName, onSelectView, onRecenter, onSaveView, onClose, onCreateVideo, onUseForVideo, activeSeasonId, onPickSeason, activeAmbianceId, onPickAmbiance, stagingId, onStagingChange, mode, ai, onAiChange, resultSource }: {
   basePrompt: string;
   architectureValidation?: import("@/lib/render/shadow-validation").ArchitectureValidation | null;
   evidenceJobId?: string | null;
@@ -77,12 +75,13 @@ export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId,
    *  reste une amélioration photographique de ce qui est déjà dans la scène (voir lockSystemFor). */
   stagingId: string | null;
   onStagingChange: (stagingId: string | null) => void;
-  source: RenderSource;
-  onSourceChange: (source: RenderSource) => void;
-  provider: string;
-  onProviderChange: (provider: string) => void;
-  model: string;
-  onModelChange: (model: string) => void;
+  /** Mode Simple / Pro (ticket « SIMPLIFIER REAL3DRENDER », points 15-16) : il ne retire aucun
+   *  outil, il décide seulement du niveau de détail affiché — fournisseur, modèle, capacités. */
+  mode: StudioMode;
+  /** Source IA / fournisseur / modèle, en UN seul objet — le même que Photo Studio et Décorer
+   *  passent à AiChoice. Trois blocs séparés finissaient par diverger (point 4). */
+  ai: AiChoiceValue;
+  onAiChange: (value: AiChoiceValue) => void;
   resultSource: "personal" | "platform" | null;
 }) {
   const [finalPrompt, setFinalPrompt] = useState(basePrompt);
@@ -108,23 +107,6 @@ export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId,
   // l'option « Ma clé API » est visible mais désactivée, avec le chemin pour en ajouter une : la
   // masquer laisserait croire que la fonctionnalité n'existe pas.
   const [editInstruction, setEditInstruction] = useState("");
-  const [keyState, setKeyState] = useState<{ hasPersonal: boolean; providers: Array<{ id: string; name: string }>; models: CompatibleModel[] } | null>(null);
-  // Ticket « PROVIDERS IA » : la liste des modèles dépend du FOURNISSEUR sélectionné — celle
-  // d'OpenRouter ne dit rien de ce que fal.ai ou Google acceptent. On la redemande donc à chaque
-  // changement de fournisseur, et le modèle choisi est remis à « par défaut » : un identifiant
-  // OpenRouter envoyé à fal.run serait refusé, autant ne pas le laisser sélectionné.
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`/api/account/api-keys?provider=${encodeURIComponent(provider)}`)
-      .then((response) => (response.ok ? response.json() : Promise.reject(new Error("keys"))))
-      .then((payload: { keys?: Array<{ capability: string; personal: { configured: boolean }; providers: Array<{ id: string; name: string }> }>; imageModels?: CompatibleModel[] }) => {
-        if (cancelled) return;
-        const entry = payload.keys?.find((item) => item.capability === "image-render");
-        setKeyState({ hasPersonal: entry?.personal.configured ?? false, providers: entry?.providers ?? [], models: payload.imageModels ?? [] });
-      })
-      .catch(() => { /* état des clés indisponible : le panneau reste utilisable en crédits plateforme */ });
-    return () => { cancelled = true; };
-  }, [provider]);
 
   const deleteRender = useCallback(async (renderId: string) => {
     if (!projectId) return;
@@ -177,25 +159,10 @@ export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId,
         </div>
       </div>
 
-      {/* MISE EN SITUATION (staging-catalog.ts). Le catalogue existait, ses 13 vignettes étaient
-         livrées, la route acceptait `stagingId` — mais aucun écran ne l'envoyait jamais : le décor
-         était donc inatteignable depuis le produit. C'est ce sélecteur qui le branche. Choisir un
-         décor ouvre DECOR_LOCK ; l'architecture, elle, reste verrouillée dans tous les cas. */}
-      <div className="structure-group" data-section="staging">
-        <p className="structure-group-title">Mise en situation</p>
-        <div className="staging-grid" data-testid="staging-grid">
-          <button type="button" data-staging="" className={`staging-card${stagingId === null ? " is-active" : ""}`} aria-pressed={stagingId === null} onClick={() => onStagingChange(null)}>
-            <span className="staging-card-body"><strong>Conforme au projet</strong><small>Aucun décor ajouté : la scène est rendue telle qu&apos;elle est composée.</small></span>
-          </button>
-          {STAGING_GROUPS.map((group) => STAGING_PRESETS.filter((preset) => preset.group === group).map((preset) => (
-            <button key={preset.id} type="button" data-staging={preset.id} className={`staging-card${stagingId === preset.id ? " is-active" : ""}`} aria-pressed={stagingId === preset.id} onClick={() => onStagingChange(preset.id)}>
-              <Image src={preset.thumbnail} alt="" width={132} height={88} className="staging-card-thumb" unoptimized />
-              <span className="staging-card-body"><strong>{preset.name}</strong><small>{preset.summary}</small></span>
-            </button>
-          )))}
-        </div>
-        <p className="edit-hint">Le décor est composé AUTOUR du bâtiment. Murs, ouvertures, toiture, volumes, piscine et terrasses restent verrouillés — les vignettes sont des indicateurs d&apos;ambiance produits depuis notre propre rendu, pas des résultats.</p>
-      </div>
+      {/* MISE EN SITUATION : le sélecteur vit maintenant dans son propre composant, partagé avec
+         DÉCORER (voir StagingPicker.tsx) — un seul catalogue, un seul balisage, jamais deux systèmes
+         concurrents. */}
+      <StagingPicker stagingId={stagingId} onStagingChange={onStagingChange} />
 
       <div className="structure-group" data-section="ambiance">
         <p className="structure-group-title">Ambiance</p>
@@ -208,47 +175,16 @@ export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId,
         ))}
       </div>
 
-      <ProfessionalRenderControls key={projectId} projectId={projectId} basePrompt={basePrompt} stagingId={stagingId} onPromptChange={setFinalPrompt} />
-      {/* 5 — Source IA, 6 — Provider, 7 — Modèle (point 2). « Ma clé API » n'utilise QUE la clé de
-         l'utilisateur : si elle manque ou échoue, le rendu échoue en le disant — il ne bascule
-         jamais silencieusement sur la clé de la plateforme (garanti côté serveur, voir
-         resolveImageRenderCredentials). */}
-      <div className="structure-group" data-section="source">
-        <p className="structure-group-title">Source IA</p>
-        <div className="render-source-grid">
-          <button type="button" data-source="credits" className={`render-source${source === "credits" ? " is-active" : ""}`} aria-pressed={source === "credits"} onClick={() => onSourceChange("credits")}>
-            <strong>Crédits Real3DRender</strong><small>Inclus dans votre compte, décompté de votre quota mensuel.</small>
-          </button>
-          <button type="button" data-source="personal" className={`render-source${source === "personal" ? " is-active" : ""}`} aria-pressed={source === "personal"} disabled={keyState !== null && !keyState.hasPersonal} onClick={() => onSourceChange("personal")}>
-            <strong>Ma clé API</strong>
-            <small>{keyState && !keyState.hasPersonal ? "Aucune clé enregistrée pour le rendu." : "Facturé sur votre propre compte fournisseur, sans décompte de quota."}</small>
-          </button>
-        </div>
-        {keyState && !keyState.hasPersonal && <p className="edit-hint">Pour utiliser votre propre clé : <a href="/parametres" target="_blank" rel="noreferrer">Paramètres → IA → Mes clés API ↗</a></p>}
-      </div>
-
-      {keyState && keyState.providers.length > 0 && <div className="structure-group" data-section="provider">
-        <p className="structure-group-title">Provider</p>
-        <div className="catalog-filters">
-          {keyState.providers.map((choice) => (
-            <button key={choice.id} type="button" data-provider={choice.id} className={`catalog-filter${provider === choice.id ? " is-active" : ""}`} aria-pressed={provider === choice.id} onClick={() => { if (choice.id === provider) return; onModelChange(""); onProviderChange(choice.id); }}>{choice.name}</button>
-          ))}
-        </div>
-        <p className="edit-hint">Seuls les fournisseurs dont le rendu photoréaliste est réellement implémenté apparaissent ici.</p>
-      </div>}
-
-      {keyState && <div className="structure-group" data-section="model">
-        <p className="structure-group-title">Modèle</p>
-        {keyState.models.length > 0
-          ? <>
-            <select className="render-model-select" value={model} onChange={(event) => onModelChange(event.target.value)} aria-label="Modèle image">
-              <option value="">Modèle par défaut de Real3DRender</option>
-              {keyState.models.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
-            <p className="edit-hint">Liste réelle du catalogue de {provider}, filtrée sur les modèles sachant partir d&apos;une image de référence ET en produire une — condition nécessaire pour conserver l&apos;architecture.</p>
-          </>
-          : <p className="edit-hint" data-testid="no-models">Ce fournisseur ne publie sa liste de modèles qu&apos;avec une clé. Enregistrez la vôtre dans <a href="/parametres?tab=ia" target="_blank" rel="noreferrer">Paramètres → IA ↗</a> et elle apparaîtra ici. Aucun modèle n&apos;est inventé en attendant.</p>}
-      </div>}
+      {/* Réglages avancés : MODE PRO uniquement (point 16). En mode Simple, le prompt reste celui
+         que le Studio construit depuis la scène — voir basePrompt. */}
+      {mode === "pro" && <ProfessionalRenderControls key={projectId} projectId={projectId} basePrompt={basePrompt} stagingId={stagingId} onPromptChange={setFinalPrompt} />}
+      {/* 5, 6, 7 — Source IA, Fournisseur, Modèle : un seul composant partagé avec Photo Studio et
+         Décorer (AiChoice.tsx). En mode Simple il n'affiche qu'une ligne — « Recommandée pour cette
+         tâche » — et en mode Pro le détail complet, filtré sur les capacités RÉELLEMENT requises par
+         un rendu d'architecture. « Ma clé API » n'utilise QUE la clé de l'utilisateur : si elle
+         manque ou échoue, le rendu échoue en le disant — jamais de bascule silencieuse sur la clé
+         plateforme (garanti côté serveur, voir resolveImageRenderCredentials). */}
+      <AiChoice capability="image-render" task={stagingId ? "render-staging" : "render-architecture"} mode={mode} value={ai} onChange={onAiChange} resultSource={resultSource} />
 
       {/* 8 — Qualité, en vraies cartes de choix (étape "REFONTE VISUELLE", point 13) : chacune dit
          ce qu'elle produit, au lieu de deux boutons interchangeables. */}
@@ -268,7 +204,6 @@ export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId,
          Real3DRender, et le solde qu'il restera. Avec « Ma clé API », le bloc dit à la place
          qu'aucun crédit n'est consommé — la source choisie ici est la même que celle envoyée au
          serveur, qui la revérifie de son côté. */}
-      <CreditCost capability="image-render" refreshKey={status} personalOverride={source === "personal"} />
       {/* CTA dominant (point 13) : c'est l'action du panneau, elle ne ressemble plus aux autres. */}
       <button type="button" className="button button-primary render-generate" onClick={() => onGenerate(finalPrompt)} disabled={status === "loading"}>
         {status === "loading" ? "Génération en cours…" : "Générer le rendu"}

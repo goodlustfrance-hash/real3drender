@@ -45,10 +45,19 @@ test("aucun provider configuré (factory renvoie null) : RENDER_PROVIDER_NOT_CON
   await assert.rejects(() => service.render(validInput()), (error) => error instanceof RenderError && error.code === "RENDER_PROVIDER_NOT_CONFIGURED");
 });
 
-test("un provider qui réussit renvoie le résultat tel quel", async () => {
+test("un provider qui réussit renvoie le résultat tel quel, plus la mesure shadow", async () => {
   const result: ImageRenderResult = { image: "data:image/png;base64,abc", providerName: "fake", model: "fake-model" };
   const service = new ImageRenderService(() => fakeProvider({ result }));
-  assert.deepEqual(await service.render(validInput()), result);
+  const rendered = await service.render(validInput());
+  // L'IMAGE, le fournisseur et le modèle sortent inchangés : c'est ce que ce test protège.
+  const { architectureValidation, ...provided } = rendered;
+  assert.deepEqual(provided, result);
+  // La validation architecturale « shadow » est attachée à chaque rendu depuis l'étape du même nom.
+  // Elle est en OBSERVATION SEULE : elle n'a pas modifié le résultat ci-dessus, et sur une entrée de
+  // test sans frame mesurable elle le dit ("unavailable") plutôt que d'inventer un verdict.
+  assert.equal(architectureValidation?.mode, "shadow");
+  assert.equal(architectureValidation?.potentialVerdict, null);
+  assert.equal(architectureValidation?.status, "unavailable");
 });
 
 test("un provider qui échoue avec une erreur générique -> RENDER_PROVIDER_FAILED", async () => {

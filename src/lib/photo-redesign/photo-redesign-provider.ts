@@ -5,7 +5,9 @@ import { buildPhotoRedesignInstruction } from "./photo-redesign-instruction.ts";
 import { DEFAULT_OPENROUTER_IMAGE_MODEL } from "../render/image-render-provider.ts";
 import { DEFAULT_MODEL_BY_PROVIDER } from "../render/image-render-adapters.ts";
 import { createImageEditClient } from "../render/image-edit-core.ts";
-import { platformCapabilityOverride, resolveConfiguredApiKey } from "../ai-guard/provider-config-store.ts";
+import { platformCapabilityOverride, resolveConfiguredApiKey, resolvePersonalProviderKey, resolvePlatformProviderKey } from "../ai-guard/provider-config-store.ts";
+import type { RenderKeySelection } from "../render/render-key-selection.ts";
+import { currentUserId } from "../auth/request-context.ts";
 
 // Résolution du fournisseur de redesign photo — même rôle et même principe d'activation EXPLICITE
 // que describeConfiguredImageRenderProvider (image-render-provider.ts) : réutiliser une
@@ -65,15 +67,22 @@ export class OpenRouterPhotoRedesignProvider implements PhotoRedesignProvider {
   readonly providerName: string;
   readonly model: string | undefined;
   private readonly fetchImpl: typeof fetch;
+  // Identifiants RÉSOLUS explicitement en amont (ticket « CHOIX DE L'IA », point 11) : quand ils
+  // sont fournis, cette instance n'interroge JAMAIS le store de clés. C'est ce qui garantit qu'un
+  // fournisseur/modèle choisi par l'utilisateur est bien celui qui est appelé — sans eux, la classe
+  // relisait la configuration plateforme au moment de l'envoi et pouvait donc partir sur un tout
+  // autre modèle que celui affiché. Absents : comportement historique strictement inchangé.
+  private readonly credentials: ResolvedPhotoCredentials | null;
 
-  constructor(provider = "openrouter", fetchImpl: typeof fetch = ((url, init) => fetch(url, init)) as typeof fetch) {
-    this.providerName = provider;
+  constructor(provider = "openrouter", fetchImpl: typeof fetch = ((url, init) => fetch(url, init)) as typeof fetch, credentials: ResolvedPhotoCredentials | null = null) {
+    this.providerName = credentials?.provider ?? provider;
     this.fetchImpl = fetchImpl;
-    this.model = describeConfiguredPhotoRedesignProvider()?.model;
+    this.credentials = credentials;
+    this.model = credentials?.model ?? describeConfiguredPhotoRedesignProvider()?.model;
   }
 
   async redesign(input: PhotoRedesignInput): Promise<PhotoRedesignResult> {
-    const configured = describeConfiguredPhotoRedesignProvider();
+    const configured = this.credentials ?? describeConfiguredPhotoRedesignProvider();
     if (!configured) throw new Error("PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED");
     // Le fournisseur RÉELLEMENT configuré fait autorité : une instance construite pour un
     // fournisseur qui n'est plus celui de la clé enregistrée n'appelle jamais avec la mauvaise clé.
@@ -98,7 +107,7 @@ export class OpenRouterPhotoRedesignProvider implements PhotoRedesignProvider {
       prompt: buildPhotoRedesignInstruction(input.prompt, input.zone, input.zoneAction, products, { mask: mask !== null }),
       images: slots.map((slot) => slot.image),
       model: configured.model,
-      apiKey: resolveApiKey(),
+      apiKey: this.credentials ? this.credentials.apiKey : resolveApiKey(),
       timeoutMs: timeout,
     });
     return { image: outcome.image, providerName: configured.provider, model: configured.model, ...(outcome.costUsd !== undefined ? { costUsd: outcome.costUsd } : {}) };
@@ -110,6 +119,52 @@ export class OpenRouterPhotoRedesignProvider implements PhotoRedesignProvider {
 export function createPhotoRedesignAdapter(provider: string, fetchImpl?: typeof fetch): PhotoRedesignProvider | null {
   if (!createImageEditClient(provider, "PHOTO_REDESIGN")) return null;
   return fetchImpl ? new OpenRouterPhotoRedesignProvider(provider, fetchImpl) : new OpenRouterPhotoRedesignProvider(provider);
+}
+
+// --- Résolution EXPLICITE de la clé Photo Studio (ticket « CHOIX DE L'IA », points 11 et 14) ------
+
+export interface ResolvedPhotoCredentials { provider: string; apiKey: string; model: string; source: "personal" | "platform" }
+export type PhotoCredentialsFailure = { error: "PERSONAL_KEY_MISSING" | "NOT_CONFIGURED" };
+
+export function isPhotoCredentialsFailure(value: ResolvedPhotoCredentials | PhotoCredentialsFailure): value is PhotoCredentialsFailure {
+  return "error" in value;
+}
+
+/** Même contrat, mot pour mot, que resolveImageRenderCredentials (image-render-provider.ts) — et
+ *  pour la même raison : « Si l'utilisateur choisit Provider X / Model Y, le backend doit réellement
+ *  utiliser Provider X / Model Y » (point 11). Il n'existe donc AUCUN chemin de repli d'une source
+ *  vers l'autre : une clé personnelle absente échoue en le disant, elle ne retombe jamais sur la clé
+ *  plateforme. Le modèle suit la même priorité explicite : demandé > enregistré avec la clé >
+ *  défaut du fournisseur. */
+export function resolvePhotoRedesignCredentials(selection: RenderKeySelection, userId: string | undefined, env: NodeJS.ProcessEnv = process.env): ResolvedPhotoCredentials | PhotoCredentialsFailure {
+  if (!createImageEditClient(selection.provider, "PHOTO_REDESIGN")) return { error: "NOT_CONFIGURED" };
+  const byDefault = selection.provider === "openrouter"
+    ? (env.PHOTO_REDESIGN_MODEL || DEFAULT_OPENROUTER_IMAGE_MODEL)
+    : (DEFAULT_MODEL_BY_PROVIDER[selection.provider] ?? DEFAULT_OPENROUTER_IMAGE_MODEL);
+  if (selection.source === "personal") {
+    const personal = resolvePersonalProviderKey("photo-redesign", userId);
+    if (!personal || personal.provider !== selection.provider) return { error: "PERSONAL_KEY_MISSING" };
+    return { provider: selection.provider, apiKey: personal.apiKey, model: selection.model ?? personal.model ?? byDefault, source: "personal" };
+  }
+  const platform = resolvePlatformProviderKey("photo-redesign");
+  if (platform && platform.provider === selection.provider) {
+    return { provider: selection.provider, apiKey: platform.apiKey, model: selection.model ?? platform.model ?? byDefault, source: "platform" };
+  }
+  const fromEnv = describeOpenRouterPhotoRedesignProvider(env);
+  if (!fromEnv || fromEnv.provider !== selection.provider) return { error: "NOT_CONFIGURED" };
+  return { provider: selection.provider, apiKey: env.OPENROUTER_API_KEY as string, model: selection.model ?? fromEnv.model, source: "platform" };
+}
+
+/** Fabrique le fournisseur pour UNE génération photo précise, avec des identifiants déjà résolus.
+ *  Utilisée par la route POST .../photo-redesign (voir photo-redesign-handler.ts). */
+export function createPhotoRedesignProviderFor(selection: RenderKeySelection, userId: string | undefined = currentUserId(), fetchImpl?: typeof fetch): { provider: PhotoRedesignProvider; source: "personal" | "platform" } | PhotoCredentialsFailure {
+  // La capacité doit rester ACTIVABLE depuis /admin/providers : un super-admin qui coupe Photo
+  // Studio le coupe pour tout le monde, choix de modèle ou pas.
+  if (!platformCapabilityOverride("photo-redesign").enabled) return { error: "NOT_CONFIGURED" };
+  const credentials = resolvePhotoRedesignCredentials(selection, userId);
+  if (isPhotoCredentialsFailure(credentials)) return credentials;
+  const provider = new OpenRouterPhotoRedesignProvider(credentials.provider, fetchImpl ?? (((url, init) => fetch(url, init)) as typeof fetch), credentials);
+  return { provider, source: credentials.source };
 }
 
 export function getPhotoRedesignProvider(): PhotoRedesignProvider | null {

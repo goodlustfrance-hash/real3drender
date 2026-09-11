@@ -107,7 +107,13 @@ test("journalisation d'un rendu réussi : provider/modèle/durée/résolution/su
   // `keySource` ("platform"/"personal") fait partie de la liste blanche depuis l'étape "FINITION
   // RENDU + CLÉS API UTILISATEURS" : il dit QUELLE clé a servi, jamais la clé ni un fragment.
   assert.equal(entry.keySource, "platform");
-  assert.deepEqual(Object.keys(entry).sort(), ["capability", "costUsd", "durationMs", "keySource", "model", "provider", "resolution", "success"]);
+  // `architectureValidation` : la validation « shadow » est attachée à CHAQUE rendu par
+  // image-render-service.ts (observation seule, sans effet sur le résultat ni sur les crédits). Elle
+  // fait partie de la liste blanche d'AiCallLogEntry et ne contient que des verdicts et des
+  // compteurs — jamais une image, un prompt ni une clé, ce que vérifie l'assertion ci-dessous.
+  // `taskType` n'apparaît que si le client a déclaré une tâche ; VALID_BODY n'en déclare pas.
+  assert.deepEqual(Object.keys(entry).sort(), ["architectureValidation", "capability", "costUsd", "durationMs", "keySource", "model", "provider", "resolution", "success"]);
+  assert.equal("taskType" in entry, false, "aucune clé vide : une tâche non déclarée n'est pas journalisée");
   const serialized = JSON.stringify(entry);
   for (const forbidden of [VALID_BODY.referenceImage, "base64", "OPENROUTER_API_KEY", "sk-or-", result.image]) assert.equal(serialized.includes(forbidden), false, `le log contient une donnée interdite : ${forbidden}`);
 });

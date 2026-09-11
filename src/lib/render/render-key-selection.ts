@@ -11,10 +11,12 @@
 // plateforme — voir resolveImageRenderCredentials (image-render-provider.ts), qui matérialise ce
 // choix en renvoyant une erreur plutôt qu'une autre clé.
 import { isProviderAllowedFor } from "../ai-guard/provider-catalog.ts";
+import type { ProviderCapability } from "../ai-guard/provider-capabilities.ts";
+import { missingCapabilities, MODEL_CAPABILITY_LABELS, TASK_PROFILES, type AiTaskType } from "../ai-guard/model-capabilities.ts";
 
 export type RenderSource = "credits" | "personal";
 
-export interface RenderKeySelection { source: RenderSource; provider: string; model?: string }
+export interface RenderKeySelection { source: RenderSource; provider: string; model?: string; taskType?: AiTaskType }
 
 export const DEFAULT_RENDER_PROVIDER = "openrouter";
 const MAX_MODEL_LENGTH = 120;
@@ -37,20 +39,53 @@ export function isValidModelId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= MAX_MODEL_LENGTH && MODEL_ID_PATTERN.test(value);
 }
 
-export interface RenderSelectionError { code: "RENDER_PROVIDER_NOT_ALLOWED" | "RENDER_MODEL_INVALID"; message: string }
+export interface RenderSelectionError { code: string; message: string }
 
-/** Interprète les champs `source`/`provider`/`model` d'une requête de rendu. Absents (client
- *  antérieur à cette étape, appel API direct) : on retombe exactement sur le comportement
- *  historique — crédits plateforme, provider par défaut, modèle par défaut du code. */
-export function parseRenderKeySelection(body: { source?: unknown; provider?: unknown; model?: unknown } | null | undefined): RenderKeySelection | RenderSelectionError {
+/** Interprète les champs `source`/`provider`/`model` d'une requête. Absents (client antérieur à
+ *  cette étape, appel API direct) : on retombe exactement sur le comportement historique — crédits
+ *  plateforme, provider par défaut, modèle par défaut du code.
+ *
+ *  Ticket « CHOIX DE L'IA » : la capacité est un PARAMÈTRE. Photo Studio pose littéralement la même
+ *  question que le Render Studio (quelle source, quel fournisseur, quel modèle) — un second module
+ *  de lecture, avec ses propres règles, finirait par diverger de celui-ci. Seule la capacité change,
+ *  donc seule la liste des fournisseurs autorisés change. */
+export function parseAiKeySelection(
+  body: { source?: unknown; provider?: unknown; model?: unknown; taskType?: unknown } | null | undefined,
+  capability: ProviderCapability,
+  errorPrefix: string,
+): RenderKeySelection | RenderSelectionError {
   const source: RenderSource = body?.source === "personal" ? "personal" : "credits";
   const provider = typeof body?.provider === "string" && body.provider.length > 0 ? body.provider : DEFAULT_RENDER_PROVIDER;
-  if (!isProviderAllowedFor("image-render", provider)) {
-    return { code: "RENDER_PROVIDER_NOT_ALLOWED", message: "Ce fournisseur ne sait pas produire de rendu photoréaliste." };
+  if (!isProviderAllowedFor(capability, provider)) {
+    return { code: `${errorPrefix}_PROVIDER_NOT_ALLOWED`, message: "Ce fournisseur ne sait pas exécuter cette tâche." };
   }
-  if (body?.model === undefined || body?.model === null || body?.model === "") return { source, provider };
-  if (!isValidModelId(body.model)) return { code: "RENDER_MODEL_INVALID", message: "Le modèle demandé est invalide." };
-  return { source, provider, model: body.model };
+  // `taskType` : la tâche que le client déclare vouloir exécuter (ticket « CHOIX DE L'IA », points 9
+  // et 13). Elle sert à DEUX choses, et à rien d'autre : refuser un modèle incapable, et journaliser
+  // ce qui a été demandé. Une valeur inconnue est simplement ignorée — un client plus ancien qui ne
+  // l'envoie pas conserve exactement le comportement d'avant.
+  const requested = typeof body?.taskType === "string" && body.taskType in TASK_PROFILES ? (body.taskType as AiTaskType) : undefined;
+  const task = requested ? { taskType: requested } : {};
+  if (body?.model === undefined || body?.model === null || body?.model === "") return { source, provider, ...task };
+  if (!isValidModelId(body.model)) return { code: `${errorPrefix}_MODEL_INVALID`, message: "Le modèle demandé est invalide." };
+  // Un modèle explicitement demandé mais incapable de la tâche est REFUSÉ, pas remplacé. Le point 11
+  // interdit le repli silencieux : « Si le modèle échoue, ne pas basculer silencieusement vers un
+  // autre modèle. » La même règle vaut avant l'appel — substituer ici reviendrait à facturer une
+  // génération faite par un modèle que l'utilisateur n'a pas choisi.
+  if (requested) {
+    const gaps = missingCapabilities(provider, body.model, requested);
+    if (gaps.length > 0) {
+      return { code: `${errorPrefix}_MODEL_INCAPABLE`, message: `Ce modèle ne sait pas ${gaps.map((entry) => MODEL_CAPABILITY_LABELS[entry].toLowerCase()).join(", ")} — nécessaire pour « ${TASK_PROFILES[requested].label} ». Choisissez-en un autre : aucun modèle n'est substitué automatiquement.` };
+    }
+  }
+  return { source, provider, model: body.model, ...task };
+}
+
+export function parseRenderKeySelection(body: { source?: unknown; provider?: unknown; model?: unknown; taskType?: unknown } | null | undefined): RenderKeySelection | RenderSelectionError {
+  const parsed = parseAiKeySelection(body, "image-render", "RENDER");
+  if (isRenderSelectionError(parsed) && parsed.code === "RENDER_PROVIDER_NOT_ALLOWED") {
+    return { code: parsed.code, message: "Ce fournisseur ne sait pas produire de rendu photoréaliste." };
+  }
+  return parsed;
 }
 
 export function isRenderSelectionError(value: RenderKeySelection | RenderSelectionError): value is RenderSelectionError {

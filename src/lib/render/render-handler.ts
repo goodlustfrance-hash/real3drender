@@ -219,7 +219,7 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
           // coût EXACT si le fournisseur le renvoie (voir image-render-provider.ts,
           // response.usage.cost) — jamais l'image de référence, le base64 généré, le prompt
           // complet ou une clé API (voir AiCallLogEntry, liste blanche stricte).
-          deps.log({ capability: AI_CAPABILITY, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: true, resolution: `${input.width}x${input.height}`, keySource: resolution.source, architectureValidation: result.architectureValidation ? { mode: "shadow", potentialVerdict: result.architectureValidation.potentialVerdict, status: result.architectureValidation.status, archiveErrors: result.architectureValidation.archiveErrors } : undefined, ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) });
+          deps.log({ capability: AI_CAPABILITY, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: true, resolution: `${input.width}x${input.height}`, keySource: resolution.source, ...(selection.taskType ? { taskType: selection.taskType } : {}), ...(result.architectureValidation ? { architectureValidation: { mode: "shadow" as const, potentialVerdict: result.architectureValidation.potentialVerdict, status: result.architectureValidation.status, archiveErrors: result.architectureValidation.archiveErrors } } : {}), ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) });
           // Un rendu réussi est retourné à l'utilisateur même si sa PERSISTANCE échoue (disque
           // indisponible) : même principe que trySavePlan dans plan-analyze-handler.ts — un échec
           // d'écriture ne doit jamais transformer un rendu réussi en échec affiché au particulier.
@@ -230,7 +230,7 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
           return Response.json({ render: { id: metadata?.id ?? null, image: result.image, quality, createdAt: metadata?.createdAt ?? new Date().toISOString(), saved: metadata !== null, source: resolution.source, model: result.model ?? null, basedOn: basedOn ?? null, ...evidenceIdentity, architectureValidation: result.architectureValidation } }, { headers: rateLimitHeaders(decision) });
         } catch (error) {
           const errorCode = error instanceof RenderError ? error.code : "UNKNOWN_ERROR";
-          deps.log({ capability: AI_CAPABILITY, provider: provider?.providerName, model: provider?.model, durationMs: Date.now() - startedAt, success: false, errorCode, resolution: `${input.width}x${input.height}`, keySource: resolution.source });
+          deps.log({ capability: AI_CAPABILITY, provider: provider?.providerName, model: provider?.model, durationMs: Date.now() - startedAt, success: false, errorCode, resolution: `${input.width}x${input.height}`, keySource: resolution.source, ...(selection.taskType ? { taskType: selection.taskType } : {}) });
           // Échec : les crédits retenus reviennent au solde, et l'historique le dit.
           if (hold?.status === "reserved" && deps.credits) await deps.credits.release({ userId: user.userId, reservationId: hold.reservationId, note: "Rendu échoué — crédits restitués" });
           throw error;

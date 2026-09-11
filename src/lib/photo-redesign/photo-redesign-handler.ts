@@ -11,6 +11,7 @@ import type { AiCallSink } from "../ai-guard/ai-call-log.ts";
 import type { PhotoRedesignProposal } from "../projects/project-types.ts";
 import type { PhotoZone, PhotoZoneAction } from "./photo-zone.ts";
 import type { PhotoProductSelection } from "./photo-product-selection.ts";
+import { isRenderSelectionError, parseAiKeySelection, type RenderKeySelection } from "../render/render-key-selection.ts";
 import { parsePhotoProductSelections } from "./photo-product-selection.ts";
 import type { PhotoReferenceRequest } from "./photo-references.ts";
 import { MAX_PHOTO_REFERENCES, isValidPhotoReferenceList, parsePhotoReferences } from "./photo-references.ts";
@@ -41,6 +42,11 @@ export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 
 const statuses = { PHOTO_REDESIGN_INVALID_INPUT: 400, PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED: 503, PHOTO_REDESIGN_INVALID_RESULT: 502, PHOTO_REDESIGN_PROVIDER_TIMEOUT: 504, PHOTO_REDESIGN_PROVIDER_FAILED: 502 } as const;
 
+/** Résolution du fournisseur pour CETTE génération, quand le client a choisi une IA (ticket
+ *  « CHOIX DE L'IA »). Même forme que RenderProviderResolution (render-handler.ts) — et même règle :
+ *  un échec est un échec, jamais un repli silencieux sur un autre fournisseur ou une autre clé. */
+export type PhotoProviderResolution = { provider: PhotoRedesignProvider; source: "personal" | "platform" } | { error: "PERSONAL_KEY_MISSING" | "NOT_CONFIGURED" };
+
 export interface PhotoRedesignRouteDependencies {
   requireUser: () => Promise<AuthenticatedUser>;
   rateLimit: (params: RateLimitParams) => RateLimitDecision;
@@ -49,6 +55,9 @@ export interface PhotoRedesignRouteDependencies {
   credits?: CreditGate;
   getStorageBytes: (userId: string) => Promise<number>;
   providerFactory: () => PhotoRedesignProvider | null;
+  /** Fabrique tenant compte du choix « Source IA / Provider / Modèle » du client. FACULTATIVE : sans
+   *  elle, `providerFactory` reprend la main et le comportement est strictement celui d'avant. */
+  providerFactoryFor?: (selection: RenderKeySelection, userId: string) => PhotoProviderResolution;
   log: AiCallSink;
   projects: ProjectPhotoRedesignReader & ProjectPhotoRedesignWriter;
   /** Résolution SERVEUR des produits catalogue sélectionnés (étape "CONSOLIDATION PRODUIT", point
@@ -56,7 +65,7 @@ export interface PhotoRedesignRouteDependencies {
   resolveProducts?: (selections: PhotoProductSelection[], userId: string) => Promise<PhotoProductReference[]>;
 }
 
-interface PhotoRedesignRequestBody { photo?: unknown; prompt?: unknown; basedOnVersionId?: unknown; zone?: unknown; zoneAction?: unknown; product?: unknown; productSelections?: unknown; references?: unknown; requestId?: unknown; }
+interface PhotoRedesignRequestBody { photo?: unknown; prompt?: unknown; basedOnVersionId?: unknown; zone?: unknown; zoneAction?: unknown; product?: unknown; productSelections?: unknown; references?: unknown; requestId?: unknown; source?: unknown; provider?: unknown; model?: unknown; }
 
 /** Clé d'idempotence du clic (ticket « CRÉDITS ») — même rôle que dans render-handler.ts et
  *  video-handler.ts : un rejeu technique ne peut pas débiter deux fois la même génération. */
@@ -188,7 +197,19 @@ export function createPhotoRedesignHandler(deps: PhotoRedesignRouteDependencies)
         if ((await deps.getStorageBytes(user.userId)) >= STORAGE_QUOTA_BYTES) return storageQuotaExceededResponse();
         const quotaDecision = await deps.consumeQuota({ userId: user.userId, capability: "photo-redesign", limit: quotaLimit("photo-redesign") });
         if (!quotaDecision.allowed) return quotaExceededResponse(quotaDecision);
-        const provider = deps.providerFactory();
+        // CHOIX DE L'IA (points 7, 11 et 13). `selection` est ce que l'utilisateur a demandé ;
+        // `resolution` est ce que le serveur peut réellement honorer. Quand les deux divergent, on
+        // le DIT — on ne substitue jamais un autre fournisseur en silence.
+        const selection = parseAiKeySelection(body, "photo-redesign", "PHOTO_REDESIGN");
+        if (isRenderSelectionError(selection)) return Response.json({ error: selection.message, code: selection.code }, { status: 400 });
+        const resolution: PhotoProviderResolution | null = deps.providerFactoryFor ? deps.providerFactoryFor(selection, user.userId) : null;
+        if (resolution && "error" in resolution) {
+          if (resolution.error === "PERSONAL_KEY_MISSING") {
+            return Response.json({ error: "Aucune clé API personnelle n'est enregistrée pour Photo Studio chez ce fournisseur. Ajoutez-la dans Paramètres → IA, ou choisissez « Crédits Real3DRender ».", code: "PHOTO_REDESIGN_PERSONAL_KEY_MISSING" }, { status: 400 });
+          }
+          return Response.json({ error: "Cette IA n'est pas disponible pour Photo Studio.", code: "PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED" }, { status: 503 });
+        }
+        const provider = resolution ? resolution.provider : deps.providerFactory();
 
         // CRÉDITS : estimate → reserve → generate → commit, release si la génération échoue.
         const photoReference = typeof body.requestId === "string" && body.requestId.trim().length > 0 && body.requestId.length <= MAX_REQUEST_ID_LENGTH ? body.requestId.trim() : crypto.randomUUID();
@@ -207,7 +228,7 @@ export function createPhotoRedesignHandler(deps: PhotoRedesignRouteDependencies)
           // Journalisation serveur uniquement : provider/modèle/durée/succès/coût — jamais la
           // photo, le prompt de l'utilisateur ou l'image générée (même liste blanche stricte que
           // AiCallLogEntry, voir ai-call-log.ts).
-          deps.log({ capability: AI_CAPABILITY, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: true, ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) });
+          deps.log({ capability: AI_CAPABILITY, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: true, ...(resolution ? { keySource: resolution.source } : {}), ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) });
           // `product` persisté = seulement les identifiants catalogue facultatifs (jamais
           // `product.image` : l'image du produit fourni n'est JAMAIS conservée après l'appel au
           // fournisseur, voir le rapport d'étape) — la simple présence de la clé (même `{}`) sert
@@ -233,10 +254,11 @@ export function createPhotoRedesignHandler(deps: PhotoRedesignRouteDependencies)
           // (plan-analyze-handler.ts) — un échec d'écriture ne doit jamais transformer une
           // génération réussie en échec affiché.
           const saved = await deps.projects.appendPhotoProposal(id, user.userId, { photo: input.photo, proposal }).catch(() => null);
-          return Response.json({ proposal, photo: saved?.photo ?? input.photo, saved: saved !== null }, { headers: rateLimitHeaders(decision) });
+          // Point 13 : « Généré avec : Provider — Model », et l'origine RÉELLE de la clé utilisée.
+          return Response.json({ proposal, photo: saved?.photo ?? input.photo, saved: saved !== null, ...(resolution ? { resultSource: resolution.source } : {}) }, { headers: rateLimitHeaders(decision) });
         } catch (error) {
           const errorCode = error instanceof PhotoRedesignError ? error.code : "UNKNOWN_ERROR";
-          deps.log({ capability: AI_CAPABILITY, provider: provider?.providerName, model: provider?.model, durationMs: Date.now() - startedAt, success: false, errorCode });
+          deps.log({ capability: AI_CAPABILITY, provider: provider?.providerName, model: provider?.model, durationMs: Date.now() - startedAt, success: false, errorCode, ...(resolution ? { keySource: resolution.source } : {}) });
           if (hold?.status === "reserved" && deps.credits) await deps.credits.release({ userId: user.userId, reservationId: hold.reservationId, note: "Génération Photo Studio échouée — crédits restitués" });
           throw error;
         }
