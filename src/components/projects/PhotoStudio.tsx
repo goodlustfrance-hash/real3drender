@@ -6,6 +6,7 @@ import { AppShellClient } from "@/components/layout/AppShellClient";
 import type { NavGroup } from "@/config/navigation";
 import { usePhotoRedesign } from "@/components/projects/use-photo-redesign";
 import { PhotoRedesignForm } from "@/components/projects/PhotoRedesignForm";
+import { useStudioMode } from "@/components/workspace/use-studio-mode";
 import { VideoCreatePanel, type VideoSourceOption } from "@/components/video/VideoCreatePanel";
 
 /** Rendu d'un projet "photo" déjà sauvegardé (étape "Photo → Imagine") — équivalent, pour ce
@@ -18,6 +19,7 @@ import { VideoCreatePanel, type VideoSourceOption } from "@/components/video/Vid
  *  propositions déjà générées. */
 export function PhotoStudio({ projectId, projectName, initialPhoto, initialProposals, navGroups }: { projectId: string; projectName: string; initialPhoto: string | null; initialProposals: PhotoRedesignProposal[]; navGroups: NavGroup[] }) {
   const photoApi = usePhotoRedesign({ initialPhoto, initialProposals });
+  const [mode, setMode] = useStudioMode();
   const [videoPanelOpen, setVideoPanelOpen] = useState(false);
 
   // Sources vidéo RÉELLEMENT disponibles pour CE projet photo (étape "VIDEO STUDIO V1") : "Version
@@ -40,10 +42,10 @@ export function PhotoStudio({ projectId, projectName, initialPhoto, initialPropo
 
   return <AppShellClient navGroups={navGroups}>
     <header className="page-header">
-      <div><p className="eyebrow">Photo</p><h1>{projectName}</h1><p className="page-description">Chaque proposition est générée à partir de la photo originale : la géométrie, la perspective, les ouvertures visibles et le cadrage restent toujours préservés.</p></div>
+      <div><p className="eyebrow">Modifier ma photo</p><h1>{projectName}</h1><p className="page-description">Chargez une photo, sélectionnez une zone, choisissez l&apos;action — Changer, Ajouter, Supprimer, Modifier — puis générez. La géométrie, la perspective, les ouvertures visibles et le cadrage de la photo originale restent toujours préservés.</p></div>
     </header>
     <div className="form-card card">
-      <PhotoRedesignForm photo={photoApi.photo} proposals={photoApi.proposals} activeProposalId={photoApi.activeProposalId} status={photoApi.status} error={photoApi.error} prompt={photoApi.prompt} onPromptChange={photoApi.setPrompt} onSelectFile={photoApi.selectFile} onGenerate={() => photoApi.generate(projectId)} onSelectProposal={photoApi.selectProposal} onUndo={photoApi.undo} canUndo={photoApi.canUndo} zone={photoApi.zone} zoneAction={photoApi.zoneAction} onZoneChange={photoApi.setZone} onZoneActionChange={photoApi.setZoneAction} references={photoApi.references} onAddUploadReference={photoApi.addUploadReference} onRemoveReference={photoApi.removeReference} onSetReferenceZone={photoApi.setReferenceZone} actionIds={photoApi.actionIds} onToggleAction={photoApi.toggleAction} inspiration={photoApi.inspiration} onInspirationChange={photoApi.setInspiration} composedPrompt={photoApi.composedPrompt} selectedProducts={photoApi.selectedProducts} onToggleProduct={photoApi.toggleProduct} />
+      <PhotoRedesignForm photo={photoApi.photo} proposals={photoApi.proposals} activeProposalId={photoApi.activeProposalId} status={photoApi.status} error={photoApi.error} prompt={photoApi.prompt} onPromptChange={photoApi.setPrompt} onSelectFile={photoApi.selectFile} onGenerate={() => photoApi.generate(projectId)} onSelectProposal={photoApi.selectProposal} onUndo={photoApi.undo} canUndo={photoApi.canUndo} zone={photoApi.zone} zoneAction={photoApi.zoneAction} onZoneChange={photoApi.setZone} onZoneActionChange={photoApi.setZoneAction} references={photoApi.references} onAddUploadReference={photoApi.addUploadReference} onRemoveReference={photoApi.removeReference} onSetReferenceZone={photoApi.setReferenceZone} actionIds={photoApi.actionIds} onToggleAction={photoApi.toggleAction} inspiration={photoApi.inspiration} onInspirationChange={photoApi.setInspiration} composedPrompt={photoApi.composedPrompt} selectedProducts={photoApi.selectedProducts} onToggleProduct={photoApi.toggleProduct} ai={photoApi.ai} onAiChange={photoApi.setAi} task={photoApi.task} resultSource={photoApi.resultSource} mode={mode} onModeChange={setMode} />
     </div>
 
     {!videoPanelOpen && photoApi.photo && <button type="button" className="button button-secondary" style={{ marginTop: 24 }} onClick={() => setVideoPanelOpen(true)}>🎬 Créer une vidéo</button>}

@@ -6,6 +6,7 @@ import { getSession } from "@/lib/auth/session";
 import { catalogProductStore } from "@/lib/catalog/catalog-product-store";
 import { CATALOG_PRODUCT_CATEGORY_LABELS } from "@/lib/catalog/catalog-product-types";
 import { MAX_PHOTO_PRODUCTS } from "@/lib/photo-redesign/photo-product-selection";
+import { readPhotoEntryPoint } from "@/lib/photo-redesign/photo-redesign-actions";
 
 // `type` et `style` (étape "CONSOLIDATION PRODUIT", points 35/39) : les grandes cartes de l'Espace
 // de travail et les inspirations pointent ici avec l'intention déjà exprimée — Plan Studio, Photo
@@ -16,10 +17,15 @@ import { MAX_PHOTO_PRODUCTS } from "@/lib/photo-redesign/photo-product-selection
 // sélectionnés à l'ouverture. Ils sont résolus ICI, côté serveur, et UNIQUEMENT parmi les produits
 // du compte connecté : un identifiant qui ne lui appartient pas est simplement ignoré, jamais
 // affiché — le paramètre d'URL ne peut donc pas servir à lire le catalogue de quelqu'un d'autre.
-export default async function NewProjectPage({ searchParams }: { searchParams: Promise<{ type?: string; style?: string; produits?: string }> }) {
-  const { type, style, produits } = await searchParams;
+export default async function NewProjectPage({ searchParams }: { searchParams: Promise<{ type?: string; style?: string; produits?: string; action?: string }> }) {
+  const { type, style, produits, action } = await searchParams;
   const initialMode = type === "photo" ? "photo" : type === "plan" ? "plan" : "choose";
   const initialInspiration = typeof style === "string" && style.length > 0 && style.length <= 40 ? style : null;
+  // `action` (ticket « SIMPLIFIER REAL3DRENDER », point 5) : les raccourcis Photo du catalogue
+  // d'outils ouvrent Photo Studio avec l'action déjà choisie — « Remplacer un meuble » arrive sur
+  // « Changer », « Supprimer un objet » sur « Supprimer », « Changer le sol » sur « Modifier ».
+  // Une valeur inconnue ne présélectionne rien (voir readPhotoEntryPoint).
+  const initialEntryPoint = readPhotoEntryPoint(action);
 
   const requestedIds = typeof produits === "string" ? produits.split(",").map((id) => id.trim()).filter(Boolean).slice(0, MAX_PHOTO_PRODUCTS) : [];
   const user = requestedIds.length > 0 ? await getSession() : null;
@@ -41,6 +47,6 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
   const formats = await resolveArchitectureFormats();
   return <AppShell>
     <BackLink href="/projets" label="Retour aux projets" />
-    <NewProjectForm initialMode={initialMode} initialInspiration={initialInspiration} initialProducts={initialProducts} formats={formats} />
+    <NewProjectForm initialMode={initialMode} initialInspiration={initialInspiration} initialProducts={initialProducts} initialEntryPoint={initialEntryPoint} formats={formats} />
   </AppShell>;
 }

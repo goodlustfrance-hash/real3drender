@@ -3,8 +3,11 @@ import { getPhotoRedesignProvider } from "./photo-redesign-provider.ts";
 import { isValidPhotoZone } from "./photo-zone.ts";
 import { MAX_PHOTO_REFERENCES } from "./photo-references.ts";
 import { photoProductList } from "./types.ts";
+import { PHOTO_ZONE_ACTION_LABELS } from "./photo-zone.ts";
 
-const VALID_ZONE_ACTIONS = new Set(["change", "add", "remove"]);
+// Dérivé des libellés, jamais réécrit à la main : ajouter une action à PHOTO_ZONE_ACTION_LABELS
+// sans l'ajouter ici la ferait refuser par ce garde-fou, sans aucun message utile.
+const VALID_ZONE_ACTIONS = new Set(Object.keys(PHOTO_ZONE_ACTION_LABELS));
 
 export class PhotoRedesignError extends Error { readonly code: PhotoRedesignErrorCode; constructor(code: PhotoRedesignErrorCode, message: string) { super(message); this.name = "PhotoRedesignError"; this.code = code; } }
 

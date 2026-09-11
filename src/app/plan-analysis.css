@@ -511,3 +511,15 @@
   .decor-tabs { padding: 10px 14px 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .decor-tab { flex: 0 0 auto; }
 }
+
+/* Où un produit est réellement utilisable (point 19). Deux mentions côte à côte, jamais un badge
+   présent/absent : l'absence d'un badge n'explique rien à qui vient de cliquer. */
+.product-availability { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; font-size: 10.5px; font-weight: 600; }
+.product-availability.is-compact { margin-top: 2px; font-size: 9.5px; }
+.product-availability-ok { color: var(--text-secondary); }
+.product-availability-warn { color: var(--warning, #d9a441); }
+
+/* L'interrupteur Simple/Pro du Photo Studio vit dans une barre claire, pas dans la colonne sombre
+   du Studio 3D : il reprend les mêmes formes, avec les bordures du reste de la page. */
+.photo-mode-switch { margin-left: auto; gap: 2px; padding: 2px; border: 1px solid var(--border-subtle); border-radius: 99px; }
+.photo-mode-switch .studio-mode-choice { padding: 4px 12px; border-radius: 99px; font-size: 10.5px; }

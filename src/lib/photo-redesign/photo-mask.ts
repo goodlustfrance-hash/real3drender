@@ -19,7 +19,8 @@
 //
 // Magenta pur : aucune photographie d'intérieur ne contient cette teinte par accident, elle ne peut
 // donc pas être confondue avec un objet réel de la pièce.
-import type { PhotoZone } from "./photo-zone.ts";
+import type { PhotoZone, PhotoZoneAction } from "./photo-zone.ts";
+import { PHOTO_ZONE_ERASING_ACTIONS } from "./photo-zone.ts";
 
 /** Couleur d'aplat du masque. Pure, saturée, absente de tout intérieur photographié. */
 export const MASK_COLOUR = "#FF00FF";
@@ -39,7 +40,10 @@ export function zoneMaskRect(zone: PhotoZone, width: number, height: number): { 
 /** Une action de zone qui EFFACE quelque chose. « Ajouter » ne retire rien : lui joindre un masque
  *  demanderait au modèle de supprimer un objet que l'utilisateur veut garder. */
 export function maskAppliesTo(zoneAction: string | undefined): boolean {
-  return zoneAction === "change" || zoneAction === "remove";
+  // Une seule autorité, partagée avec l'instruction : un masque n'est dessiné que pour les actions
+  // qui effacent réellement le contenu de la zone. « Modifier » (matière/couleur) ne doit surtout
+  // pas en recevoir un — il ferait disparaître la surface au lieu de la repeindre.
+  return PHOTO_ZONE_ERASING_ACTIONS.includes(zoneAction as PhotoZoneAction);
 }
 
 /** Construit l'image de masque. Renvoie `null` — jamais une exception — si l'image ne peut pas être

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { zoneFromPointerDrag, isValidPhotoZone, describePhotoZonePosition, PHOTO_ZONE_ACTION_LABELS } from "../src/lib/photo-redesign/photo-zone.ts";
+import { zoneFromPointerDrag, isValidPhotoZone, describePhotoZonePosition, PHOTO_ZONE_ACTION_LABELS, PHOTO_ZONE_ERASING_ACTIONS } from "../src/lib/photo-redesign/photo-zone.ts";
+import { maskAppliesTo } from "../src/lib/photo-redesign/photo-mask.ts";
+import { buildPhotoRedesignInstruction } from "../src/lib/photo-redesign/photo-redesign-instruction.ts";
 
 // --- zoneFromPointerDrag : création d'une zone (étape "édition ciblée par zone") ------------------
 
@@ -81,6 +83,21 @@ test("describePhotoZonePosition décrit un bord (pas un coin)", () => {
 
 // --- PHOTO_ZONE_ACTION_LABELS : toolbar Changer/Ajouter/Supprimer ----------------------------------
 
-test("PHOTO_ZONE_ACTION_LABELS couvre exactement Changer/Ajouter/Supprimer", () => {
-  assert.deepEqual(PHOTO_ZONE_ACTION_LABELS, { change: "Changer", add: "Ajouter", remove: "Supprimer" });
+test("PHOTO_ZONE_ACTION_LABELS couvre exactement Changer/Ajouter/Supprimer/Modifier", () => {
+  assert.deepEqual(PHOTO_ZONE_ACTION_LABELS, { change: "Changer", add: "Ajouter", remove: "Supprimer", material: "Modifier" });
+});
+
+test("seules « Changer » et « Supprimer » effacent le contenu de la zone", () => {
+  // « Modifier » repeint une surface : lui appliquer un masque la ferait DISPARAÎTRE au lieu de la
+  // recouvrir. C'est cette liste que lisent le masque pixel et l'instruction, toutes deux.
+  assert.deepEqual(PHOTO_ZONE_ERASING_ACTIONS, ["change", "remove"]);
+  assert.equal(maskAppliesTo("material"), false);
+  assert.equal(maskAppliesTo("change"), true);
+});
+
+test("« Modifier » change la matière sans retirer ce qui repose sur la surface", () => {
+  const instruction = buildPhotoRedesignInstruction("parquet chêne clair", { x: 0.1, y: 0.6, width: 0.8, height: 0.3 }, "material");
+  assert.match(instruction, /Change UNIQUEMENT la matière, la couleur ou la finition/);
+  assert.match(instruction, /ne retire aucun meuble/);
+  assert.equal(/Retire d'abord/.test(instruction), false);
 });

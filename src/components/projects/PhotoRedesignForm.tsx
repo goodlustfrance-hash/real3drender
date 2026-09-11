@@ -1,5 +1,5 @@
 "use client";
-import { CreditCost } from "@/components/credits/CreditCost";
+import { AiChoice, type AiChoiceValue } from "@/components/ai/AiChoice";
 import Image from "next/image";
 import { DragEvent, PointerEvent, useRef, useState } from "react";
 import type { PhotoRedesignProposal } from "@/lib/projects/project-types";
@@ -9,7 +9,9 @@ import { PIPELINE_STEPS } from "@/lib/ui/operation-progress";
 import { activeImageFor, downloadFileNameFor } from "@/lib/photo-redesign/photo-redesign-history";
 import { PHOTO_INSPIRATIONS, PHOTO_STUDIO_ACTIONS } from "@/lib/photo-redesign/photo-redesign-actions";
 import type { PhotoZone, PhotoZoneAction } from "@/lib/photo-redesign/photo-zone";
-import { PHOTO_ZONE_ACTION_LABELS, describePhotoZonePosition, zoneFromPointerDrag } from "@/lib/photo-redesign/photo-zone";
+import { PHOTO_ZONE_ACTION_HINTS, PHOTO_ZONE_ACTION_LABELS, describePhotoZonePosition, zoneFromPointerDrag } from "@/lib/photo-redesign/photo-zone";
+import type { AiTaskType } from "@/lib/ai-guard/model-capabilities";
+import { STUDIO_MODE_HINTS, STUDIO_MODE_LABELS, type StudioMode } from "@/lib/workspace/studio-mode";
 import type { ZoneHandle, ZoneTarget } from "@/lib/photo-redesign/photo-zone-edit";
 import type { PhotoReferenceItem } from "@/components/projects/use-photo-redesign";
 import { MAX_PHOTO_REFERENCES, REFERENCE_ORIGIN_LABELS } from "@/lib/photo-redesign/photo-references";
@@ -136,7 +138,7 @@ function PhotoZoneOverlay({ src, alt, zone, drawing, onZoneDrawn, onZoneChange, 
  *  parcours de création (NewProjectForm) et le studio d'un projet photo déjà sauvegardé
  *  (PhotoStudio), entièrement piloté par usePhotoRedesign, jamais un second état. Chaque génération
  *  part de la version ACTIVE : "Annuler" déplace ce curseur sans jamais rien supprimer. */
-export function PhotoRedesignForm({ photo, proposals, activeProposalId, status, error, prompt, onPromptChange, actionIds, onToggleAction, inspiration, onInspirationChange, composedPrompt, onSelectFile, onGenerate, onSelectProposal, onUndo, canUndo, zone, zoneAction, onZoneChange, onZoneActionChange, references, onAddUploadReference, onRemoveReference, onSetReferenceZone, selectedProducts, onToggleProduct }: {
+export function PhotoRedesignForm({ ai, onAiChange, task, resultSource, mode, onModeChange, photo, proposals, activeProposalId, status, error, prompt, onPromptChange, actionIds, onToggleAction, inspiration, onInspirationChange, composedPrompt, onSelectFile, onGenerate, onSelectProposal, onUndo, canUndo, zone, zoneAction, onZoneChange, onZoneActionChange, references, onAddUploadReference, onRemoveReference, onSetReferenceZone, selectedProducts, onToggleProduct }: {
   photo: string | null;
   proposals: PhotoRedesignProposal[];
   activeProposalId: string | null;
@@ -168,6 +170,14 @@ export function PhotoRedesignForm({ photo, proposals, activeProposalId, status, 
   /** Vue « produits catalogue » de la liste, pour cocher/décocher dans le sélecteur. */
   selectedProducts: PhotoProductChoice[];
   onToggleProduct: (choice: PhotoProductChoice) => void;
+  /** Choix de l'IA — le même objet que partout ailleurs dans le produit. */
+  ai: AiChoiceValue;
+  onAiChange: (value: AiChoiceValue) => void;
+  /** Tâche déduite de la demande courante (zone + action + produit) : elle filtre les modèles. */
+  task: AiTaskType;
+  resultSource: "personal" | "platform" | null;
+  mode: StudioMode;
+  onModeChange: (mode: StudioMode) => void;
 }) {
   const [zoneDrawing, setZoneDrawing] = useState(false);
   // Référence dont on trace/édite la zone. `null` = la zone GLOBALE (comportement historique).
@@ -232,6 +242,13 @@ export function PhotoRedesignForm({ photo, proposals, activeProposalId, status, 
          propre bandeau (Agrandir / Réduire / Redessiner / Supprimer), au plus près du rectangle. */}
       <button type="button" className={`button button-secondary button-quiet${zoneDrawing && zoneTarget === null ? " is-active" : ""}`} disabled={isGenerating} onClick={() => { if (zone) onZoneChange(null); setZoneTarget(null); setZoneDrawing((current) => !(current && zoneTarget === null)); }}>▢ {zone ? "Redessiner la zone" : "Sélectionner une zone"}</button>
       <label className="button button-secondary button-quiet photo-product-upload" data-testid="add-reference">↑ Ajouter une photo de référence<input type="file" accept=".jpg,.jpeg,.png,.webp" hidden disabled={isGenerating || references.length >= MAX_PHOTO_REFERENCES} onChange={(event) => { onAddUploadReference(event.target.files?.[0]); event.target.value = ""; }} /></label>
+      {/* Mode Simple / Pro (points 15-16), le même réglage que le Studio 3D : il ne retire aucune
+         fonction, il ouvre ou ferme le détail du choix de l'IA. */}
+      <div className="studio-mode-switch photo-mode-switch" role="group" aria-label="Niveau d'interface">
+        {(["simple", "pro"] as StudioMode[]).map((value) => (
+          <button key={value} type="button" data-mode={value} className={`studio-mode-choice${mode === value ? " is-active" : ""}`} aria-pressed={mode === value} title={STUDIO_MODE_HINTS[value]} onClick={() => onModeChange(value)}>{STUDIO_MODE_LABELS[value]}</button>
+        ))}
+      </div>
     </div>
 
     {zoneDrawing && zoneTarget !== null && <p className="photo-product-note" role="status">Tracez sur la photo la zone de destination de « {references.find((item) => item.key === zoneTarget)?.name} ». Les autres références gardent la leur.</p>}
@@ -263,15 +280,31 @@ export function PhotoRedesignForm({ photo, proposals, activeProposalId, status, 
           <button type="button" className="button button-secondary button-quiet photo-zone-delete" disabled={isGenerating} onClick={() => { onZoneChange(null); setZoneDrawing(false); }}>🗑 Supprimer la zone</button>
         </div>
       </div>
-      <div className="catalog-filters">
-        {(Object.keys(PHOTO_ZONE_ACTION_LABELS) as PhotoZoneAction[]).map((action) => <button key={action} type="button" className={`catalog-filter${zoneAction === action ? " is-active" : ""}`} onClick={() => onZoneActionChange(action)}>{PHOTO_ZONE_ACTION_LABELS[action]}</button>)}
-      </div>
     </div>}
     </div>
 
     <div className="photo-controls">
       {/* Étape "CONSOLIDATION PRODUIT", point 9 : de grandes actions visuelles remplacent le
          textarea comme point d'entrée. Cocher une action suffit à générer — aucun texte requis. */}
+      {/* ÉTAPE 1 — L'ACTION (ticket « SIMPLIFIER REAL3DRENDER », point 5 : Changer / Ajouter /
+         Supprimer / Modifier). Elle vivait auparavant dans le bandeau de la zone, sous les boutons
+         de redimensionnement, là où personne ne la voyait : c'est pourtant elle qui décide si le
+         moteur EFFACE ce qui occupe la zone ou se contente de le repeindre.
+         Elle ne s'applique qu'à une zone tracée — sans zone, aucune action de zone n'est envoyée au
+         serveur. Plutôt que de laisser quatre boutons sans effet, on le dit et on propose de tracer. */}
+      <div className="photo-actions-block" data-section="zone-action">
+        <p className="photo-block-title">Action sur la zone</p>
+        <div className="catalog-filters">
+          {(Object.keys(PHOTO_ZONE_ACTION_LABELS) as PhotoZoneAction[]).map((action) => (
+            <button key={action} type="button" data-zone-action={action} disabled={!zone || isGenerating} title={PHOTO_ZONE_ACTION_HINTS[action]} className={`catalog-filter${zone && zoneAction === action ? " is-active" : ""}`} onClick={() => onZoneActionChange(action)}>{PHOTO_ZONE_ACTION_LABELS[action]}</button>
+          ))}
+        </div>
+        <p className="edit-hint">{zone
+          ? PHOTO_ZONE_ACTION_HINTS[zoneAction]
+          : "Aucune zone tracée : ces quatre actions n'ont rien à cibler et ne sont pas envoyées. Tracez une zone sur la photo pour les activer."}</p>
+        {!zone && <button type="button" className="button button-secondary button-quiet" disabled={isGenerating} onClick={() => { setZoneTarget(null); setZoneDrawing(true); }}>▢ Sélectionner une zone</button>}
+      </div>
+
       <div className="photo-actions-block">
         <p className="photo-block-title">Que voulez-vous modifier ?</p>
         <div className="photo-action-grid">
@@ -338,10 +371,12 @@ export function PhotoRedesignForm({ photo, proposals, activeProposalId, status, 
       </div>
 
       {error && <p className="upload-error">{error}</p>}
-      {/* Coût AVANT le clic (ticket « CRÉDITS ») — même bloc que le Render Studio et le panneau
-         vidéo : un seul endroit décide de ce qui est écrit, et c'est le serveur qui décide du
-         montant. */}
-      <CreditCost capability="photo-redesign" refreshKey={status} />
+      {/* CHOIX DE L'IA (points 7 à 10, 13). Le même composant que le Render Studio et Décorer :
+         en mode Simple, une ligne « Recommandée pour cette tâche » ; en mode Pro, le fournisseur,
+         le modèle et ses capacités — filtrés sur ce que la tâche courante exige RÉELLEMENT. Photo
+         Studio n'offrait jusqu'ici aucun choix : le fournisseur était imposé par la configuration
+         plateforme. Le bloc de coût est porté par ce composant, il n'est plus dupliqué ici. */}
+      <AiChoice capability="photo-redesign" task={task} mode={mode} value={ai} onChange={onAiChange} resultSource={resultSource} />
       <button type="button" className="button button-primary button-lg" disabled={!canGenerate} onClick={onGenerate}>{selectedProducts.length > 0 && status === "idle" ? "Générer avec cette sélection" : STATUS_LABEL[status]}</button>
       {/* Le fournisseur d'image ne renvoie AUCUN avancement pendant la génération : on montre donc
          ce qui est vrai — le temps écoulé et les étapes réelles du traitement — jamais un

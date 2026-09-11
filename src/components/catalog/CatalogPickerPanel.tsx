@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { ProductAvailability } from "@/components/catalog/ProductAvailability";
 import { useEffect, useMemo, useState } from "react";
 import type { ResolvedCommonAsset } from "@/lib/catalog/common-catalog-types";
 import type { PublicCatalogProduct } from "@/lib/catalog/catalog-product-types";
@@ -99,11 +100,15 @@ export function CatalogPickerPanel({ selected, onToggle, onClose }: { selected: 
               <span className="picker-card-visual">
                 {entry.thumbnail && <Image src={entry.thumbnail} alt="" fill sizes="160px" style={{ objectFit: "contain" }} unoptimized />}
                 {entry.premium && <span className="picker-badge picker-badge-premium">Premium</span>}
-                {entry.hasModel && <span className="picker-badge">Modèle 3D</span>}
+
                 {active && <span className="picker-check" aria-hidden="true">✓</span>}
               </span>
               <strong>{entry.name}</strong>
               <small>{entry.category}{entry.dimensions ? ` · ${entry.dimensions}` : ""}</small>
+              {/* Point 19 : où ce produit est RÉELLEMENT utilisable. Un produit sans modèle 3D est
+                 parfaitement valable ici (son image part au fournisseur) mais n'existe pas dans la
+                 scène 3D — l'absence d'un badge « Modèle 3D » ne le disait pas. */}
+              <ProductAvailability hasModel={entry.hasModel} compact />
             </button>;
           })}
         </div>

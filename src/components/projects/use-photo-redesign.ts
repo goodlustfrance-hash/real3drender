@@ -3,7 +3,10 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type { PhotoRedesignProposal } from "@/lib/projects/project-types";
 import { messageForPhotoRedesignResponse } from "@/lib/photo-redesign/photo-redesign-messages";
 import { activeImageFor, previousVersionId } from "@/lib/photo-redesign/photo-redesign-history";
-import { composePhotoPrompt } from "@/lib/photo-redesign/photo-redesign-actions";
+import { composePhotoPrompt, photoTaskFor, type PhotoEntryPoint } from "@/lib/photo-redesign/photo-redesign-actions";
+import type { AiChoiceValue } from "@/components/ai/AiChoice";
+import type { AiTaskType } from "@/lib/ai-guard/model-capabilities";
+import { DEFAULT_RENDER_PROVIDER } from "@/lib/render/render-key-selection";
 import { type PhotoProductSource } from "@/lib/photo-redesign/photo-product-selection";
 import { MAX_PHOTO_REFERENCES, type PhotoReferenceOrigin } from "@/lib/photo-redesign/photo-references";
 import type { PhotoZone, PhotoZoneAction } from "@/lib/photo-redesign/photo-zone";
@@ -41,6 +44,9 @@ export interface UsePhotoRedesignOptions {
    *  devoir le retrouver dans le sélecteur. Ce sont les mêmes entrées que celles produites par
    *  toggleProduct — jamais un second mécanisme de sélection. */
   initialProducts?: PhotoProductChoice[];
+  /** Raccourci d'entrée (point 5 du ticket) : /projets/nouveau?type=photo&action=change ouvre Photo
+   *  Studio avec « Changer » déjà choisi et l'action rapide cochée. Tout reste modifiable. */
+  initialEntryPoint?: PhotoEntryPoint | null;
 }
 
 export interface PhotoRedesignApi {
@@ -78,6 +84,12 @@ export interface PhotoRedesignApi {
   // de zone est une action ponctuelle, jamais persistante d'une génération à l'autre.
   zone: PhotoZone | null;
   zoneAction: PhotoZoneAction;
+  /** Source IA / fournisseur / modèle — le même objet que le Render Studio et Décorer. */
+  ai: AiChoiceValue;
+  setAi: (value: AiChoiceValue) => void;
+  /** La tâche déduite de la demande courante : c'est elle qui filtre les modèles proposés. */
+  task: AiTaskType;
+  resultSource: "personal" | "platform" | null;
   setZone: (zone: PhotoZone | null) => void;
   setZoneAction: (action: PhotoZoneAction) => void;
   // Références (ticket « PHOTO STUDIO MULTI-RÉFÉRENCES ») : UNE seule liste ordonnée pour les
@@ -127,10 +139,17 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
   const [status, setStatus] = useState<PhotoRedesignStatus>("idle");
   const [error, setError] = useState("");
   const [prompt, setPrompt] = useState("");
-  const [actionIds, setActionIds] = useState<string[]>([]);
+  // Le raccourci d'entrée coche l'action rapide correspondante (point 5) : « Remplacer un meuble »
+  // depuis le catalogue arrive avec la case déjà cochée, pas sur un écran vierge.
+  const [actionIds, setActionIds] = useState<string[]>(options.initialEntryPoint?.actionId ? [options.initialEntryPoint.actionId] : []);
   const [inspiration, setInspiration] = useState<string | null>(options.initialInspiration ?? null);
   const [zone, setZone] = useState<PhotoZone | null>(null);
-  const [zoneAction, setZoneAction] = useState<PhotoZoneAction>("change");
+  const [zoneAction, setZoneAction] = useState<PhotoZoneAction>(options.initialEntryPoint?.action ?? "change");
+  // Choix de l'IA. « Recommandée » en mode Simple = provider par défaut, modèle vide : c'est le
+  // serveur qui applique le modèle par défaut du fournisseur, jamais un identifiant deviné ici.
+  const [ai, setAi] = useState<AiChoiceValue>({ source: "credits", provider: DEFAULT_RENDER_PROVIDER, model: "" });
+  // Origine RÉELLE de la clé utilisée par la dernière génération, telle que rapportée par le serveur.
+  const [resultSource, setResultSource] = useState<"personal" | "platform" | null>(null);
   const [references, setReferences] = useState<PhotoReferenceItem[]>(() =>
     (options.initialProducts ?? []).slice(0, MAX_PHOTO_REFERENCES).map((choice) => ({ key: `${choice.source}:${choice.id}`, origin: choice.source, id: choice.id, name: choice.name, category: choice.category, thumbnail: choice.thumbnail, zone: null })));
   const guard = useRef<InFlightGuard>(createInFlightGuard());
@@ -210,6 +229,10 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
 
   const activeImage = activeImageFor(photo, proposals, activeProposalId);
 
+  // La TÂCHE réelle, déduite de ce que l'utilisateur a demandé. Elle filtre les modèles proposés et
+  // part au serveur, qui refuse un modèle incapable plutôt que d'en substituer un autre.
+  const task: AiTaskType = photoTaskFor({ zone: zone !== null, zoneAction, hasProduct: references.length > 0 });
+
   const generate = useCallback(async (projectId: string) => {
     const trimmedPrompt = composedPrompt.trim();
     // La base envoyée pour CETTE génération est l'image ACTIVE (une version déjà générée si
@@ -233,6 +256,10 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
           requestId: newRequestId(),
           photo: baseImage, prompt: trimmedPrompt, basedOnVersionId: activeProposalId,
           ...(zone ? { zone, zoneAction } : {}),
+          // CHOIX DE L'IA (points 7 et 11) : ce que l'utilisateur a choisi part tel quel. Le serveur
+          // appelle ce fournisseur et ce modèle, ou échoue en le disant — jamais un autre.
+          source: ai.source, provider: ai.provider, ...(ai.model ? { model: ai.model } : {}),
+          taskType: photoTaskFor({ zone: zone !== null, zoneAction, hasProduct: references.length > 0 }),
           // UNE liste, dans l'ordre affiché : imports et produits catalogue mêlés, chacun avec sa
           // zone propre s'il en a une. Un import transporte son image ; un produit catalogue n'a
           // qu'un identifiant, son image réelle étant relue côté serveur.
@@ -241,12 +268,13 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
             : { origin: item.origin, id: item.id, ...(item.zone ? { zone: item.zone } : {}) }) } : {}),
         }),
       });
-      const payload = await response.json().catch(() => ({})) as { proposal?: PhotoRedesignProposal; photo?: string; code?: string };
+      const payload = await response.json().catch(() => ({})) as { proposal?: PhotoRedesignProposal; photo?: string; code?: string; resultSource?: "personal" | "platform" };
       if (!response.ok || !payload.proposal) throw new Error(messageForPhotoRedesignResponse(response.status, payload.code));
       const proposal = payload.proposal;
       setProposals((current) => [...current, proposal]);
       setActiveProposalId(proposal.id);
       if (payload.photo) setPhoto(payload.photo);
+      setResultSource(payload.resultSource ?? null);
       setZone(null);
       setStatus("done");
     } catch (redesignError) {
@@ -255,7 +283,7 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
     } finally {
       guard.current.exit();
     }
-  }, [photo, proposals, activeProposalId, composedPrompt, zone, zoneAction, references]);
+  }, [photo, proposals, activeProposalId, composedPrompt, zone, zoneAction, references, ai]);
 
   const selectProposal = useCallback((id: string | null) => setActiveProposalId(id), []);
 
@@ -270,6 +298,7 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
     actionIds, toggleAction, inspiration, setInspiration, composedPrompt,
     selectFile, generate, selectProposal, undo, canUndo: activeProposalId !== null,
     zone, zoneAction, setZone, setZoneAction,
+    ai, setAi, task, resultSource,
     references, addUploadReference, removeReference, setReferenceZone, clearReferences,
     selectedProducts, toggleProduct, removeProduct,
   };

@@ -1,3 +1,4 @@
+import { ProductAvailability } from "@/components/catalog/ProductAvailability";
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -71,7 +72,8 @@ export default async function BibliothequePage() {
               <div className="my-product-body">
                 <strong>{product.name}</strong>
                 <small>{CATALOG_PRODUCT_CATEGORY_LABELS[product.category]}{product.manufacturer ? ` · ${product.manufacturer}` : ""}{product.sku ? ` · ${product.sku}` : ""}</small>
-                <small className="my-product-status">{STATUS_LABEL[product.status]}{product.files.model ? " · modèle 3D" : ""}{product.variants && product.variants.length > 0 ? ` · ${product.variants.length} variante${product.variants.length > 1 ? "s" : ""}` : ""}</small>
+                <ProductAvailability hasModel={Boolean(product.files.model)} />
+                <small className="my-product-status">{STATUS_LABEL[product.status]}{product.variants && product.variants.length > 0 ? ` · ${product.variants.length} variante${product.variants.length > 1 ? "s" : ""}` : ""}</small>
                 {/* Les actions COMMERCIALES du produit : chacune ouvre un écran réel, et « Ajouter
                    au projet » n'apparaît que si le produit a un modèle 3D — sans modèle, il n'est
                    pas plaçable dans une scène. */}

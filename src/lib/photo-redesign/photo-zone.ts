@@ -13,9 +13,27 @@ export interface PhotoZone { x: number; y: number; width: number; height: number
 // Changer/Ajouter/Supprimer (toolbar Photo Studio, étape "édition ciblée par zone") : combiné à la
 // zone pour construire le verbe d'instruction envoyé au fournisseur (voir zoneActionInstruction,
 // photo-redesign-instruction.ts).
-export type PhotoZoneAction = "change" | "add" | "remove";
+// Ticket « SIMPLIFIER REAL3DRENDER », point 5 : Photo Studio se pilote par QUATRE actions, et
+// « Modifier » manquait. Changer un parquet ou repeindre un mur n'est pas « Changer » (qui remplace
+// l'objet et reconstruit ce qu'il y avait derrière) : la forme, la position et la fonction de la
+// surface doivent rester intactes, seule sa matière change. Sans cette distinction, « Changer le
+// sol » demandait au modèle d'effacer le sol — et il effaçait ce qui se trouvait dessus.
+export type PhotoZoneAction = "change" | "add" | "remove" | "material";
 
-export const PHOTO_ZONE_ACTION_LABELS: Record<PhotoZoneAction, string> = { change: "Changer", add: "Ajouter", remove: "Supprimer" };
+export const PHOTO_ZONE_ACTION_LABELS: Record<PhotoZoneAction, string> = { change: "Changer", add: "Ajouter", remove: "Supprimer", material: "Modifier" };
+
+export const PHOTO_ZONE_ACTION_HINTS: Record<PhotoZoneAction, string> = {
+  change: "Retire ce qui occupe la zone, reconstruit le fond, puis pose le nouvel élément.",
+  add: "Ajoute un élément dans la zone sans rien retirer de ce qui existe.",
+  remove: "Retire l'élément et comble l'espace dans la continuité du sol et des murs.",
+  material: "Change la matière ou la couleur, sans toucher à la forme ni à la position.",
+};
+
+/** Les actions qui EFFACENT réellement ce qui occupe la zone. Autorité unique : le masque pixel
+ *  (photo-mask.ts) et l'instruction (photo-redesign-instruction.ts) lisent tous deux cette liste,
+ *  ils ne peuvent donc pas diverger. « Modifier » n'en fait PAS partie — repeindre un mur ne
+ *  supprime pas le mur. */
+export const PHOTO_ZONE_ERASING_ACTIONS: PhotoZoneAction[] = ["change", "remove"];
 
 // Sélection quasi nulle (clic accidentel plutôt qu'un vrai tracé) : ignorée, jamais transmise comme
 // une zone valide.

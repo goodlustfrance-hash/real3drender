@@ -8,7 +8,7 @@
 // visibles", jamais "les murs" au sens d'un ProjectPlan qui n'existe pas pour un projet photo (voir
 // project-types.ts, ProjectSourceType "photo").
 import type { PhotoZone, PhotoZoneAction } from "./photo-zone.ts";
-import { describePhotoZonePosition } from "./photo-zone.ts";
+import { describePhotoZonePosition, PHOTO_ZONE_ERASING_ACTIONS } from "./photo-zone.ts";
 import type { PhotoProductReference } from "./types.ts";
 import { MAX_PRODUCT_VIEWS, photoImageSlots } from "./types.ts";
 import { naturalPlacementFor } from "./photo-product-selection.ts";
@@ -26,6 +26,7 @@ const ZONE_ACTION_VERB: Record<PhotoZoneAction, string> = {
   change: "Remplace ou modifie ce qui se trouve dans cette zone selon la demande ci-dessous.",
   add: "Ajoute dans cette zone l'élément décrit ci-dessous, sans rien retirer de ce qui existe en dehors de la zone.",
   remove: "Supprime ce qui se trouve dans cette zone selon la demande ci-dessous, en comblant l'espace de façon cohérente avec son environnement immédiat.",
+  material: "Change UNIQUEMENT la matière, la couleur ou la finition de la surface qui occupe cette zone. Sa forme, sa position, ses limites et tout ce qui repose dessus restent exactement identiques : ne retire aucun meuble, aucun objet, aucune ombre portée.",
 };
 
 function formatPercent(value: number): string { return `${Math.round(value * 100)}%`; }
@@ -184,7 +185,9 @@ export function buildPhotoRedesignInstruction(prompt: string, zone?: PhotoZone, 
   const trimmedPrompt = prompt.trim();
   const hasMask = options?.mask === true;
   // Un remplacement : une zone tracée ET une action qui efface. « Ajouter » ne retire jamais rien.
-  const erase = Boolean(zone) && (zoneAction ?? "change") !== "add";
+  // « Ajouter » n'efface rien, « Modifier » non plus : repeindre une surface ne la supprime pas.
+  // La liste fait autorité pour le masque comme pour l'instruction (voir PHOTO_ZONE_ERASING_ACTIONS).
+  const erase = Boolean(zone) && PHOTO_ZONE_ERASING_ACTIONS.includes(zoneAction ?? "change");
   const numbering = imageNumbering(list, hasMask);
   const firstProductNumber = hasMask ? 3 : 2;
   const scopeParagraph = multiple

@@ -5,6 +5,9 @@
 // Il n'existe toujours AUCUN pipeline de segmentation/masquage par objet : un seul appel
 // image+prompt→image sur la photo ACTIVE (voir photo-redesign-provider.ts), éventuellement borné
 // par une zone tracée à la main. Données pures, importables depuis un composant client.
+import type { AiTaskType } from "../ai-guard/model-capabilities.ts";
+import type { PhotoZoneAction } from "./photo-zone.ts";
+
 export interface PhotoQuickAction { id: string; label: string; icon: string; promptFragment: string; hint: string; }
 
 /** Les 9 actions visuelles de l'étape (la 10e, "Utiliser mes produits", n'est pas une consigne
@@ -54,4 +57,53 @@ export function appendPromptFragment(current: string, fragment: string): string 
   if (trimmed.length === 0) return fragment;
   if (trimmed.toLowerCase().includes(fragment.toLowerCase())) return trimmed;
   return `${trimmed}, ${fragment}`;
+}
+
+
+// --- TÂCHE IA CORRESPONDANTE (ticket « SIMPLIFIER REAL3DRENDER + CHOIX DE L'IA », points 9 et 10) --
+//
+// C'est cette tâche qui décide QUELS modèles sont proposés, et laquelle est journalisée. Elle est
+// déduite de ce que l'utilisateur a réellement demandé — l'action de zone, et la présence ou non
+// d'un produit joint — jamais d'un nom de modèle ni d'un réglage caché.
+//
+// Le cas qui compte : « Changer » AVEC un produit exige de lire une image de plus (le produit) en
+// plus de la photo et du masque. Un modèle mono-référence ne verrait jamais le produit — il
+// inventerait un canapé. Sans produit, la même action ne demande rien de tel : imposer le
+// multi-références écarterait des modèles capables, pour rien.
+export function photoTaskFor(input: { zone: boolean; zoneAction: PhotoZoneAction; hasProduct: boolean }): AiTaskType {
+  if (!input.zone) return "photo-edit";
+  switch (input.zoneAction) {
+    case "material": return "photo-material";
+    case "remove": return "photo-remove";
+    case "add": return "photo-add";
+    default: return input.hasProduct ? "photo-replace" : "photo-edit";
+  }
+}
+
+// --- RACCOURCIS D'ENTRÉE (point 5 du ticket) ----------------------------------------------------
+//
+// « Ne pas avoir 8 outils différents qui redirigent tous vers la même page. Les anciens raccourcis
+// peuvent continuer d'exister dans le catalogue, mais ils doivent ouvrir Photo Studio avec l'action
+// déjà présélectionnée. »
+//
+// Un raccourci n'ouvre donc plus une page vide : il pré-sélectionne l'ACTION DE ZONE réelle, et
+// coche l'action rapide correspondante. Tout reste modifiable ensuite — c'est un point de départ,
+// jamais un mode verrouillé.
+export interface PhotoEntryPoint { action: PhotoZoneAction; actionId?: string; label: string }
+
+export const PHOTO_ENTRY_POINTS: Record<string, PhotoEntryPoint> = {
+  change: { action: "change", actionId: "replace-furniture", label: "Remplacer un meuble" },
+  add: { action: "add", actionId: "add-furniture", label: "Ajouter du mobilier" },
+  remove: { action: "remove", actionId: "remove-element", label: "Supprimer un objet" },
+  material: { action: "material", actionId: "floor", label: "Changer le sol" },
+  walls: { action: "material", actionId: "walls", label: "Changer les murs" },
+  decor: { action: "add", actionId: "add-decor", label: "Ajouter de la décoration" },
+  lighting: { action: "add", actionId: "add-lighting", label: "Ajouter des luminaires" },
+  product: { action: "change", label: "Mettre un produit en situation" },
+};
+
+/** Lit le paramètre `?action=` d'une URL. Une valeur inconnue ne pré-sélectionne RIEN plutôt que de
+ *  choisir à la place de l'utilisateur. Pure. */
+export function readPhotoEntryPoint(raw: string | null | undefined): PhotoEntryPoint | null {
+  return typeof raw === "string" && raw in PHOTO_ENTRY_POINTS ? PHOTO_ENTRY_POINTS[raw] : null;
 }

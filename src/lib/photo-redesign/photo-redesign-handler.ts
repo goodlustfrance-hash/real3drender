@@ -12,6 +12,7 @@ import type { PhotoRedesignProposal } from "../projects/project-types.ts";
 import type { PhotoZone, PhotoZoneAction } from "./photo-zone.ts";
 import type { PhotoProductSelection } from "./photo-product-selection.ts";
 import { isRenderSelectionError, parseAiKeySelection, type RenderKeySelection } from "../render/render-key-selection.ts";
+import { PHOTO_ZONE_ACTION_LABELS } from "./photo-zone.ts";
 import { parsePhotoProductSelections } from "./photo-product-selection.ts";
 import type { PhotoReferenceRequest } from "./photo-references.ts";
 import { MAX_PHOTO_REFERENCES, isValidPhotoReferenceList, parsePhotoReferences } from "./photo-references.ts";
@@ -105,7 +106,7 @@ function parseZone(raw: unknown): PhotoZone | undefined {
 }
 
 function parseZoneAction(raw: unknown): PhotoZoneAction | undefined {
-  return raw === "change" || raw === "add" || raw === "remove" ? raw : undefined;
+  return typeof raw === "string" && raw in PHOTO_ZONE_ACTION_LABELS ? raw as PhotoZoneAction : undefined;
 }
 
 /** Recompose la liste finale dans l'ORDRE demandé par l'utilisateur. Les produits catalogue sont

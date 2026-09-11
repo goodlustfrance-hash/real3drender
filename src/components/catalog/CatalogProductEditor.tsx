@@ -223,7 +223,7 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
         <Link className="button button-secondary" href="/bibliotheque">Voir dans Mes produits</Link>
         {/* « Mettre en situation » emporte le produit qui vient d'être enregistré : le vendeur
             n'a pas à le retrouver dans le sélecteur (ticket « PARCOURS VENDEUR »). */}
-        <Link className="button button-secondary" href={saved.id ? `/projets/nouveau?type=photo&produits=${encodeURIComponent(saved.id)}` : "/projets/nouveau?type=photo"}>Mettre en situation</Link>
+        <Link className="button button-secondary" href={saved.id ? `/projets/nouveau?type=photo&action=product&produits=${encodeURIComponent(saved.id)}` : "/projets/nouveau?type=photo&action=product"}>Mettre en situation</Link>
         {saved.created && saved.id && <Link className="button button-secondary" href={`/bibliotheque/${saved.id}`}>Modifier</Link>}
         {saved.created && <Link className="button button-primary" href="/bibliotheque/nouveau">Ajouter un autre produit ↗</Link>}
       </div>

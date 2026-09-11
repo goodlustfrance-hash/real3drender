@@ -49,6 +49,7 @@ export const MODEL_CAPABILITY_LABELS: Record<ModelCapability, string> = {
 
 /** Les TÂCHES réelles du produit. Une tâche = une intention utilisateur, pas un écran. */
 export type AiTaskType =
+  | "photo-edit"
   | "photo-replace"
   | "photo-remove"
   | "photo-add"
@@ -69,6 +70,15 @@ export interface TaskProfile {
 }
 
 export const TASK_PROFILES: Record<AiTaskType, TaskProfile> = {
+  // Retouche générique : toute l'image, ou une zone « Changer » sans produit joint. Rien de plus
+  // qu'une édition d'image n'est exigé — exiger davantage écarterait des modèles parfaitement
+  // capables, ce qui serait un faux filtre.
+  "photo-edit": {
+    id: "photo-edit", label: "Modifier une photo",
+    required: ["image_edit"],
+    preferred: ["architecture_preservation", "multi_image_reference"],
+    priority: "Préservation de la pièce",
+  },
   "photo-replace": {
     id: "photo-replace", label: "Remplacer un produit dans une photo",
     // Le produit arrive comme IMAGE SUPPLÉMENTAIRE (photo + masque + produit, voir

@@ -6,6 +6,8 @@ import { ProjectDocumentsPanel } from "@/components/projects/ProjectDocumentsPan
 import { usePhotoRedesign } from "@/components/projects/use-photo-redesign";
 import type { PhotoProductChoice } from "@/components/projects/use-photo-redesign";
 import { PhotoRedesignForm } from "@/components/projects/PhotoRedesignForm";
+import { useStudioMode } from "@/components/workspace/use-studio-mode";
+import type { PhotoEntryPoint } from "@/lib/photo-redesign/photo-redesign-actions";
 import { acceptAttributeFor, acceptedFormatsLabel, unavailableFormats, type FormatSupport } from "@/lib/plan-import/architecture-formats";
 
 const choices = [{ id: "real-estate", title: "Projet immobilier", text: "Présentez vos programmes et lots avec des visualisations réalistes." }, { id: "interior", title: "Design intérieur", text: "Transformez un espace et explorez différentes ambiances." }, { id: "furniture", title: "Mise en scène mobilier", text: "Visualisez vos produits dans des intérieurs réalistes." }];
@@ -66,7 +68,7 @@ function StartChoiceCards({ onChoose }: { onChoose: (mode: "plan" | "photo") => 
  *  Plan Studio, Photo Studio ou un style d'inspiration en DEUX clics depuis l'Espace de travail —
  *  le premier écran de choix est alors simplement déjà franchi, jamais supprimé (le bouton retour
  *  "Changer de mode" reste disponible comme avant). */
-export function NewProjectForm({ initialMode = "choose", initialInspiration = null, initialProducts = [], formats = [] }: { initialMode?: StartMode; initialInspiration?: string | null; initialProducts?: PhotoProductChoice[]; formats?: FormatSupport[] } = {}) {
+export function NewProjectForm({ initialMode = "choose", initialInspiration = null, initialProducts = [], initialEntryPoint = null, formats = [] }: { initialMode?: StartMode; initialInspiration?: string | null; initialProducts?: PhotoProductChoice[]; initialEntryPoint?: PhotoEntryPoint | null; formats?: FormatSupport[] } = {}) {
 	const router = useRouter();
 	const [mode, setMode] = useState<StartMode>(initialMode);
 	// Libellé de la zone de dépôt construit à partir des formats RÉELLEMENT acceptés par ce serveur.
@@ -112,7 +114,8 @@ export function NewProjectForm({ initialMode = "choose", initialInspiration = nu
 	const [photoProjectId, setPhotoProjectId] = useState<string | null>(null);
 	const [photoProjectName, setPhotoProjectName] = useState("");
 	const [photoCreateError, setPhotoCreateError] = useState("");
-	const photoApi = usePhotoRedesign({ initialInspiration, initialProducts });
+	const photoApi = usePhotoRedesign({ initialInspiration, initialProducts, initialEntryPoint });
+	const [studioMode, setStudioMode] = useStudioMode();
 
 	const handlePhotoGenerate = async () => {
 		setPhotoCreateError("");
@@ -152,7 +155,7 @@ export function NewProjectForm({ initialMode = "choose", initialInspiration = nu
 		   occupe toute la largeur disponible pour que la scène soit réellement grande (point 11). */}
 		<div className="form-card card photo-studio-card">
 			{!photoProjectId && <div className="field"><label htmlFor="photo-project-name">Nom du projet (facultatif)</label><input id="photo-project-name" placeholder="Ex. Salon lumineux — nommé automatiquement si vous le laissez vide" value={photoProjectName} onChange={(event) => setPhotoProjectName(event.target.value)} /></div>}
-			<PhotoRedesignForm photo={photoApi.photo} proposals={photoApi.proposals} activeProposalId={photoApi.activeProposalId} status={photoApi.status} error={photoApi.error || photoCreateError} prompt={photoApi.prompt} onPromptChange={photoApi.setPrompt} onSelectFile={photoApi.selectFile} onGenerate={handlePhotoGenerate} onSelectProposal={photoApi.selectProposal} onUndo={photoApi.undo} canUndo={photoApi.canUndo} zone={photoApi.zone} zoneAction={photoApi.zoneAction} onZoneChange={photoApi.setZone} onZoneActionChange={photoApi.setZoneAction} references={photoApi.references} onAddUploadReference={photoApi.addUploadReference} onRemoveReference={photoApi.removeReference} onSetReferenceZone={photoApi.setReferenceZone} actionIds={photoApi.actionIds} onToggleAction={photoApi.toggleAction} inspiration={photoApi.inspiration} onInspirationChange={photoApi.setInspiration} composedPrompt={photoApi.composedPrompt} selectedProducts={photoApi.selectedProducts} onToggleProduct={photoApi.toggleProduct} />
+			<PhotoRedesignForm photo={photoApi.photo} proposals={photoApi.proposals} activeProposalId={photoApi.activeProposalId} status={photoApi.status} error={photoApi.error || photoCreateError} prompt={photoApi.prompt} onPromptChange={photoApi.setPrompt} onSelectFile={photoApi.selectFile} onGenerate={handlePhotoGenerate} onSelectProposal={photoApi.selectProposal} onUndo={photoApi.undo} canUndo={photoApi.canUndo} zone={photoApi.zone} zoneAction={photoApi.zoneAction} onZoneChange={photoApi.setZone} onZoneActionChange={photoApi.setZoneAction} references={photoApi.references} onAddUploadReference={photoApi.addUploadReference} onRemoveReference={photoApi.removeReference} onSetReferenceZone={photoApi.setReferenceZone} actionIds={photoApi.actionIds} onToggleAction={photoApi.toggleAction} inspiration={photoApi.inspiration} onInspirationChange={photoApi.setInspiration} composedPrompt={photoApi.composedPrompt} selectedProducts={photoApi.selectedProducts} onToggleProduct={photoApi.toggleProduct} ai={photoApi.ai} onAiChange={photoApi.setAi} task={photoApi.task} resultSource={photoApi.resultSource} mode={studioMode} onModeChange={setStudioMode} />
 		</div>
 	</>;
 

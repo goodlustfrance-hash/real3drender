@@ -1,0 +1,23 @@
+"use client";
+
+// OÙ un produit est RÉELLEMENT utilisable (ticket « SIMPLIFIER REAL3DRENDER », point 19).
+//
+// Le défaut qu'il corrige : un produit sans modèle 3D est parfaitement utilisable dans « Modifier ma
+// photo » (son image réelle part au fournisseur), mais il est INVISIBLE dans le Studio 3D — il n'y a
+// rien à poser dans la scène. Jusqu'ici rien ne le disait : la bibliothèque affichait « modèle 3D »
+// quand il y en avait un, et strictement rien quand il n'y en avait pas. L'absence d'un badge n'est
+// pas une explication.
+//
+// Le composant dit donc les deux cas en toutes lettres, à l'endroit où l'utilisateur choisit.
+export function ProductAvailability({ hasModel, compact = false }: { hasModel: boolean; compact?: boolean }) {
+  if (hasModel) {
+    return <span className={`product-availability${compact ? " is-compact" : ""}`} data-availability="both">
+      <span className="product-availability-ok">✓ Photo</span>
+      <span className="product-availability-ok">✓ Studio 3D</span>
+    </span>;
+  }
+  return <span className={`product-availability${compact ? " is-compact" : ""}`} data-availability="photo-only">
+    <span className="product-availability-ok">✓ Photo</span>
+    <span className="product-availability-warn" title="Ce produit n'a que des images : il n'y a pas de modèle 3D à poser dans la scène.">△ Studio 3D indisponible</span>
+  </span>;
+}
