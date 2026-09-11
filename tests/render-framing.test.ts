@@ -104,3 +104,37 @@ test("le service livre l'image recadrée mais archive la proposition BRUTE du fo
   assert.equal(result.architectureValidation?.mode, "enforced");
   assert.equal(result.architectureValidation?.potentialVerdict, null, "plus de refus sur le seul format");
 });
+
+// UN REFUS DOIT ÊTRE EXPLICABLE À L'UTILISATEUR.
+// Il a payé l'appel : le panneau lui montre les mesures et la superposition (voir RenderPanel,
+// bloc « Voir les mesures et la frame source »), qui ne s'affichent que si la réponse 422 les
+// transporte réellement. Sans cette vérification, « Architecture modifiée — résultat rejeté »
+// resterait une affirmation sans preuve.
+test("un refus d'architecture transporte ses mesures et sa superposition jusqu'au client", async () => {
+  const { createRenderHandler } = await import("../src/lib/render/render-handler.ts");
+  const { createRateLimiter } = await import("../src/lib/ai-guard/rate-limiter.ts");
+  const { createFileRenderStore } = await import("../src/lib/render/render-store.ts");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "r3d-framing-"));
+  try {
+    const input = await source(512, 326);
+    const moved = await frame(1280, 800, { shift: 9 });   // format fournisseur ET architecture déplacée
+    const handler = createRenderHandler({
+      renders: createFileRenderStore(dir), requireUser: async () => ({ userId: "u", email: "t@e.test" }), rateLimit: createRateLimiter().rateLimit,
+      consumeQuota: async () => ({ allowed: true, used: 1, limit: 10, remaining: 9, period: "2026-09" }), getStorageBytes: async () => 0,
+      projects: { getForUser: async () => ({ plan: {} as never }) }, log: () => {},
+      providerFactory: () => ({ source: "platform", provider: { render: async () => ({ image: moved, providerName: "fixture", model: "m", costUsd: 0.04 }) } }),
+    });
+    const response = await handler(new Request("http://local/render", { method: "POST", body: JSON.stringify({ ...input, source: "credits", provider: "openrouter", requestId: "framing-click" }) }), { params: Promise.resolve({ id: "p" }) });
+    const body = await response.json();
+    assert.equal(response.status, 422);
+    assert.equal(body.code, "RENDER_GEOMETRY_REJECTED");
+    assert.equal(body.costUsd, 0.04, "le coût réellement payé est dit à l'utilisateur");
+    assert.ok(body.comparison, "les mesures accompagnent le refus");
+    assert.match(body.comparison.reason, /contours architecturaux/, "le motif est la mesure, pas le format du fournisseur");
+    assert.ok(body.comparison.groups.some((group: { samples: number }) => group.samples >= 12));
+    assert.match(body.comparison.overlay ?? "", /^data:image\/png;base64,/, "la superposition est affichable telle quelle");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
