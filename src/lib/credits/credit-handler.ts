@@ -4,21 +4,31 @@
 import { AuthError, ForbiddenError } from "../auth/errors.ts";
 import type { AuthenticatedUser } from "../auth/users.ts";
 import type { CreditStore } from "./credit-store.ts";
-import type { CreditSnapshot } from "./credit-service.ts";
+import type { CreditSnapshot, CreditSelection } from "./credit-service.ts";
+import { parseAiKeySelection, isRenderSelectionError } from "../render/render-key-selection.ts";
 
 export interface AccountCreditsDependencies {
   requireUser: () => Promise<AuthenticatedUser>;
-  snapshot: (userId: string) => Promise<CreditSnapshot>;
+  snapshot: (userId: string, selection?: CreditSelection) => Promise<CreditSnapshot>;
 }
 
 /** GET /api/account/credits : solde, historique, et pour chaque capacité le coût estimé, le modèle
  *  réellement utilisé, la présence d'une clé personnelle et le quota anti-abus. C'est la seule
  *  source des montants affichés avant un clic — l'interface n'en calcule aucun. */
 export function createAccountCreditsHandler(deps: AccountCreditsDependencies) {
-  return async function GET(): Promise<Response> {
+  return async function GET(request?: Request): Promise<Response> {
     try {
       const user = await deps.requireUser();
-      return Response.json(await deps.snapshot(user.userId));
+      const params = request ? new URL(request.url).searchParams : null;
+      let selection: CreditSelection | undefined;
+      if (params?.has("capability")) {
+        const capability = params.get("capability");
+        if (capability !== "image-render" && capability !== "photo-redesign") return Response.json({ error: "Cette estimation ne prend pas en charge ce choix IA.", code: "CREDIT_SELECTION_INVALID" }, { status: 400 });
+        const parsed = parseAiKeySelection({ provider: params.get("provider"), model: params.get("model"), source: params.get("source") }, capability, "CREDIT_SELECTION");
+        if (isRenderSelectionError(parsed)) return Response.json({ error: parsed.message, code: parsed.code }, { status: 400 });
+        selection = { ...parsed, capability };
+      }
+      return Response.json(await deps.snapshot(user.userId, selection));
     } catch (error) {
       if (error instanceof AuthError) return Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 });
       return Response.json({ error: "Impossible de lire vos crédits.", code: "CREDITS_READ_FAILED" }, { status: 500 });

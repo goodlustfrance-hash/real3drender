@@ -332,3 +332,16 @@ test("chaque preset du catalogue est réellement injectable et porte sa garde d'
     assert.match(preset.instruction, /n'ajoute, ne déplace et ne redimensionne aucun mur/i);
   }
 });
+
+for (const source of ["platform", "personal"] as const) test(`Rendu réserve le modèle résolu et la source ${source}`, async () => {
+  const reservations: Array<{ model?: string; personalKey?: boolean }> = [];
+  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow,
+    consumeQuota: async () => ({ allowed: true, used: 1, limit: 40, remaining: 39, period: "2026-09" }),
+    getStorageBytes: async () => 0, providerFactory: () => okResolution(source), log: () => {}, projects, renders: fakeRenders as never,
+    credits: { reserve: async params => { reservations.push(params); return { status: "skipped", reason: "no-price", credits: 0 }; }, commit: async () => {}, release: async () => {} },
+  });
+  const response = await handler(request({ ...VALID_BODY, source: source === "personal" ? "personal" : "credits", model: "google/gemini-3.1-flash-image" }), context);
+  assert.equal(response.status, 200);
+  assert.equal(reservations[0].model, "google/gemini-3.1-flash-image");
+  assert.equal(reservations[0].personalKey, source === "personal");
+});

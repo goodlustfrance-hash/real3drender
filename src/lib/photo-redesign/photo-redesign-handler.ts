@@ -238,9 +238,9 @@ export function createPhotoRedesignHandler(deps: PhotoRedesignRouteDependencies)
         // CRÉDITS : estimate → reserve → generate → commit, release si la génération échoue.
         const photoReference = typeof body.requestId === "string" && body.requestId.trim().length > 0 && body.requestId.length <= MAX_REQUEST_ID_LENGTH ? body.requestId.trim() : crypto.randomUUID();
         const loggedRequestId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(photoReference) ? photoReference : createHash("sha256").update(photoReference).digest("hex");
-        // `personalKey` omis : Photo Studio n'offre aucun choix de source — le fournisseur prend
-        // automatiquement la clé personnelle si elle existe, et le portail applique la même règle.
-        const hold = deps.credits ? await deps.credits.reserve({ userId: user.userId, capability: "photo-redesign", reference: photoReference }) : null;
+        // La clé réellement résolue et le modèle choisi déterminent la réservation.
+        // Posséder une autre clé personnelle ne rend pas gratuit un appel plateforme.
+        const hold = deps.credits ? await deps.credits.reserve({ userId: user.userId, capability: "photo-redesign", reference: photoReference, ...(resolution ? { personalKey: resolution.source === "personal" } : {}), model: provider?.model }) : null;
         if (hold?.status === "insufficient") return insufficientCreditsResponse(hold.required, hold.balance);
         if (hold?.status === "busy") return creditsBusyResponse();
 

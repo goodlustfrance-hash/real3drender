@@ -1,0 +1,19 @@
+{
+  "scope": "Estimation et réservation du choix IA réel",
+  "fixes": [
+    "La requête de prix transporte capacité, fournisseur, source et modèle",
+    "Réservation Photo/Rendu sur le modèle réellement résolu et la source de clé effective",
+    "Une clé personnelle non utilisée ne supprime pas le débit plateforme",
+    "Un modèle choisi sans tarif ne prend pas le tarif des autres modèles",
+    "Réponse de prix obsolète ignorée ; panne et solde insuffisant bloquent Générer avec une raison visible"
+  ],
+  "proof": {
+    "unitIntegration": "87 tests ciblés : estimation 3 puis 8, ledger réel isolé 100 → 89, retenues soldées, sources personnelles/plateforme et choix handlers",
+    "browser": "Chromium laptop ; grille de test temporaire isolée, changement réel du sélecteur 3 → 8, solde insuffisant bloque, erreur de transport/récupération",
+    "persistence": "Fichier de configuration locale restauré octet pour octet dans finally, hash conservé dans ai-cost-browser.json",
+    "typescript": "pass",
+    "eslint": "0 erreur ; avertissement _calibrated préexistant dans render-handler"
+  },
+  "paidCalls": 0,
+  "commercialPrices": "Aucun tarif production créé ou modifié ; les montants 3 et 8 sont des valeurs de test."
+}

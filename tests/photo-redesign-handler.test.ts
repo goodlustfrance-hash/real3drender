@@ -418,3 +418,19 @@ test("résultat payé mais intégration rejetée : coût journalisé, aucun hist
   assert.equal((logs[0].timings as Record<string, number>).provider, 1100);
   assert.equal((logs[0].timings as Record<string, number>).integration, 20);
 });
+
+for (const source of ["platform", "personal"] as const) test(`Photo réserve le modèle réellement résolu et la source ${source}`, async () => {
+  const reservations: Array<{ personalKey?: boolean; model?: string }> = [];
+  const model = "google/gemini-3.1-flash-image";
+  const provider = providerReturning({ image: "data:image/png;base64,x", providerName: "openrouter", model }, model)();
+  const handler = createPhotoRedesignHandler({
+    requireUser: authenticated, rateLimit: createRateLimiter().rateLimit, consumeQuota: alwaysAllowQuota,
+    getStorageBytes: zeroStorage, providerFactory: () => provider, providerFactoryFor: () => ({ provider, source }), log: NOOP_LOG, projects: fakeProjects("owned-photo"),
+    credits: { reserve: async params => { reservations.push(params); return { status: "skipped", reason: "no-price", credits: 0 }; }, commit: async () => {}, release: async () => {} },
+  });
+  const response = await handler(request("project-1", { ...VALID_BODY, provider: "openrouter", model, source: source === "personal" ? "personal" : "credits" }), context("project-1"));
+  assert.equal(response.status, 200);
+  assert.equal(reservations.length, 1);
+  assert.equal(reservations[0].model, model);
+  assert.equal(reservations[0].personalKey, source === "personal");
+});

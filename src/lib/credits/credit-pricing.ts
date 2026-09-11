@@ -89,6 +89,8 @@ export function estimateCredits(prices: CreditPrices, capability: CreditCapabili
   const perModel = model && entry.models ? entry.models[model] : undefined;
   if (perModel !== undefined) return { kind: "exact", credits: perModel, reserve: perModel };
   if (entry.credits !== undefined) return { kind: "exact", credits: entry.credits, reserve: entry.credits };
+  // Un modèle explicitement choisi mais non tarifé ne prend pas le prix des autres.
+  if (model) return { kind: "unavailable" };
   const values = Object.values(entry.models ?? {});
   if (values.length === 0) return { kind: "unavailable" };
   const min = Math.min(...values);

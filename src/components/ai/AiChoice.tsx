@@ -44,6 +44,7 @@ export function AiChoice({ referenceImageCount = 1, capability, task, mode, valu
   personalOverride?: boolean;
   onAvailabilityChange?: (reason: string | null) => void;
 }) {
+  const [costProblem, setCostProblem] = useState<string | null>("Vérification du coût…");
   const [loadedState, setKeyState] = useState<KeyState | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [loadError, setLoadError] = useState<{ requestKey: string; message: string } | null>(null);
@@ -92,7 +93,7 @@ export function AiChoice({ referenceImageCount = 1, capability, task, mode, valu
   const chosenReferenceLimit = !!value.model && !!profile && profile.maxReferenceImages < referenceImageCount;
   const chosenGaps = value.model ? missingCapabilities(value.provider, value.model, task) : [];
   const problem = aiChoiceProblem({ loaded: keyState !== null, error, availability, source: value.source, provider: value.provider, model: value.model, models, task, referenceImageCount });
-  useEffect(() => { onAvailabilityChange?.(problem); }, [onAvailabilityChange, problem]);
+  useEffect(() => { onAvailabilityChange?.(problem ?? costProblem); }, [onAvailabilityChange, problem, costProblem]);
 
   return <div className="structure-group ai-choice" data-section="ai" data-task={task}>
     <p className="structure-group-title">IA</p>
@@ -155,7 +156,7 @@ export function AiChoice({ referenceImageCount = 1, capability, task, mode, valu
     </>}
 
     {/* Coût AVANT le clic (point 13), dans les deux modes : c'est le serveur qui décide du montant. */}
-    <CreditCost capability={capability} personalOverride={personalOverride ?? value.source === "personal"} />
+    <CreditCost capability={capability} selection={value} onAvailabilityChange={setCostProblem} personalOverride={personalOverride ?? value.source === "personal"} />
     {resultSource && <p className="edit-hint" data-testid="ai-result-source">Dernière génération : clé {resultSource === "personal" ? "personnelle" : "Real3DRender"}.</p>}
   </div>;
 }

@@ -1,0 +1,23 @@
+{
+  "snapshots": [
+    {
+      "model": "google/gemini-2.5-flash-image",
+      "cost": "Coût estimé\n≈ 3 crédits\n\nVotre solde\n0 crédit — insuffisant",
+      "disabled": true
+    },
+    {
+      "model": "google/gemini-3.1-flash-image",
+      "cost": "Coût estimé\n≈ 8 crédits\n\nVotre solde\n0 crédit — insuffisant",
+      "disabled": true
+    }
+  ],
+  "error": {
+    "message": "Impossible de vérifier le coût et le solde. Réessayez avant de générer.\n\nRéessayer l’estimation",
+    "disabled": true,
+    "oldPricePresent": false
+  },
+  "fixture": "Grille temporaire dans la copie locale uniquement : 3 et 8 crédits, valeurs de test non prix commerciaux",
+  "paidCalls": 0,
+  "configurationRestored": true,
+  "originalConfigurationSha256": "74a711120d038c3897b30dd6f5e366d164c87e0dd1eaf2aaa5f245677de79213"
+}

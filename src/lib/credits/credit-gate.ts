@@ -35,7 +35,7 @@ export interface CreditGate {
    *  OMIS quand la clé est résolue automatiquement par le fournisseur (Photo Studio, vidéo) : le
    *  portail détermine alors lui-même si une clé personnelle existe. Dans les deux cas la décision
    *  est prise côté serveur — jamais sur la foi d'un champ envoyé par le navigateur. */
-  reserve(params: { userId: string; capability: CreditCapability; reference: string; personalKey?: boolean }): Promise<CreditHold>;
+  reserve(params: { userId: string; capability: CreditCapability; reference: string; personalKey?: boolean; model?: string }): Promise<CreditHold>;
   commit(params: { userId: string; reservationId: string; capability: CreditCapability; provider?: string; model?: string }): Promise<void>;
   release(params: { userId: string; reservationId: string; note?: string }): Promise<void>;
 }

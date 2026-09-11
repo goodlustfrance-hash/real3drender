@@ -21,6 +21,11 @@ import { describeConfiguredImageRenderProvider } from "../render/image-render-pr
 import { describeConfiguredPhotoRedesignProvider } from "../photo-redesign/photo-redesign-provider.ts";
 import { describeConfiguredDesignSuggestionProvider } from "../design/design-suggestion-provider.ts";
 import { describeConfiguredVideoGenerationProvider } from "../video/video-generation-provider.ts";
+import { resolvePhotoRedesignCredentials } from "../photo-redesign/photo-redesign-provider.ts";
+import { resolveImageRenderCredentials } from "../render/image-render-provider.ts";
+import type { RenderKeySelection } from "../render/render-key-selection.ts";
+
+export type CreditSelection = RenderKeySelection & { capability: "image-render" | "photo-redesign" };
 
 /** La capacité « quota » et la capacité « fournisseur » ne portent pas le même nom depuis
  *  longtemps (imagine/design-suggestion, video/video-generation) : la correspondance est écrite ICI,
@@ -79,17 +84,27 @@ export interface CreditSnapshot {
 
 /** Tout ce qu'un écran a besoin de savoir : le solde, l'historique, et pour chaque capacité le coût
  *  estimé, le modèle réellement utilisé, la présence d'une clé personnelle et le quota anti-abus. */
-export async function creditSnapshot(userId: string, entryLimit = 50): Promise<CreditSnapshot> {
+export async function creditSnapshot(userId: string, entryLimit = 50, selection?: CreditSelection): Promise<CreditSnapshot> {
   const settings = getPlatformSettings();
   const prices = resolveCreditPrices(settings);
   const limits = Object.fromEntries(QUOTA_CAPABILITIES.map((capability) => [capability, resolveQuotaLimit(settings, capability)])) as Record<QuotaCapability, number>;
   const [account, usage] = await Promise.all([creditStore.get(userId), quotaStore.getUsage(userId, limits)]);
+  const selected = selection ? (selection.capability === "photo-redesign" ? resolvePhotoRedesignCredentials : resolveImageRenderCredentials)(selection, userId) : null;
   return {
     balance: account.balance,
     held: account.held,
     entries: account.entries.slice(0, entryLimit),
     period: usage.period,
     capabilities: QUOTA_CAPABILITIES.map((capability) => {
+      if (selection?.capability === capability && selected) {
+        const available = !("error" in selected);
+        const model = available ? selected.model : selection.model ?? null;
+        return {
+          capability, label: QUOTA_CAPABILITY_LABELS[capability], model,
+          estimate: available ? estimateCredits(prices, capability, { model }) : { kind: "unavailable" as const },
+          personalKey: available && selection.source === "personal", quota: usage.capabilities[capability],
+        };
+      }
       const model = effectiveModelForCredit(capability);
       return {
         capability,
@@ -132,14 +147,14 @@ export function scheduleReconciliation(delays: number[] = RECONCILIATION_DELAYS_
 /** Portail RÉEL branché dans les routes de génération. Le cycle complet du ticket :
  *  estimate (ici) → reserve → generate (le handler) → commit, avec release en cas d'échec. */
 export const creditGate: CreditGate = {
-  async reserve({ userId, capability, reference, personalKey }): Promise<CreditHold> {
+  async reserve({ userId, capability, reference, personalKey, model }): Promise<CreditHold> {
     // Clé personnelle : aucun crédit Real3DRender, jamais. Quand l'appelant a tranché (Render
     // Studio, où l'utilisateur choisit sa source), c'est SA décision qui fait foi — sinon, on
     // regarde si une clé personnelle existe, puisque c'est elle que le fournisseur utilisera
     // (voir resolveProviderKey : le personnel prime sur la plateforme).
     const usesPersonalKey = personalKey === undefined ? hasPersonalKey(userId, capability) : personalKey;
     if (usesPersonalKey) return { status: "skipped", reason: "personal-key", credits: 0 };
-    const estimate = estimateFor(capability);
+    const estimate = estimateFor(capability, { model });
     if (estimate.kind === "unavailable") return { status: "skipped", reason: "no-price", credits: 0 };
     const outcome = await creditStore.reserve({ userId, capability, credits: estimate.reserve, reference }).catch((error) => {
       // Compte verrouillé trop longtemps : on refuse la génération. Laisser passer sans retenue

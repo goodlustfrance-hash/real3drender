@@ -207,7 +207,7 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
         // ne peut donc pas débiter deux fois la même génération. Une clé personnelle ne consomme
         // aucun crédit Real3DRender (vérifié côté serveur, jamais sur la foi du client).
         const hold = deps.credits
-          ? await deps.credits.reserve({ userId: user.userId, capability: "image-render", reference: renderReference, personalKey: resolution.source === "personal" })
+          ? await deps.credits.reserve({ userId: user.userId, capability: "image-render", reference: renderReference, personalKey: resolution.source === "personal", model: provider.model })
           : null;
         if (hold?.status === "insufficient") return insufficientCreditsResponse(hold.required, hold.balance);
         if (hold?.status === "busy") return creditsBusyResponse();

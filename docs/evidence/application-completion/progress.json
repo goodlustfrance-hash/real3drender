@@ -2,7 +2,7 @@
   "base": "6568c1b",
   "status": "active",
   "policy": "Aucun push/deploy, commits locaux, corrections puis preuves Chromium, pas de fin après chaque ticket.",
-  "currentDomain": "IA : estimation exacte du choix puis rendu, délai et validation architecture",
+  "currentDomain": "Rendu : annulation, délai et validation architecture",
   "remainingDomains": [
     "Création projet via import réel, droits et reprise après refresh",
     "Décorer : sol/plafond et Style sur pièces réelles, jardin dans le rendu",
@@ -23,7 +23,8 @@
     "decor": "Mobilier ajouté/remplacé/supprimé, matériau mural, lumière, save/reload exact et laptop vérifiés ; sol et Style à valider avec les pièces du benchmark.",
     "photoSource": "Import without AI, storage/reload exact, invalid image error/recovery, cancellation in Chromium; see photo/report.json. Product integration paid result rejected, corrected code awaiting paid revalidation.",
     "library": "Ajout GLB réel, récupération erreur photo/modèle sans doublon, cartes honnêtes, liens Décorer, placement Studio, aperçu Photo sans IA, dimensions et octets conservés après reload ; voir library/report.json",
-    "aiSelection": "Catalogue réel, disponibilités par fournisseur/source, capacités prouvées séparées des annonces, limites GLB, choix manuel et échec sans fallback vérifiés dans Chromium ; voir ai/report.json"
+    "aiSelection": "Catalogue réel, disponibilités par fournisseur/source, capacités prouvées séparées des annonces, limites GLB, choix manuel et échec sans fallback vérifiés dans Chromium ; voir ai/report.json",
+    "aiCost": "Prix lié au choix, réservation/débit exacts, clé réellement utilisée, erreur et solde insuffisant testés ; voir ai-cost/report.json"
   },
   "paidCostUsdThisMission": 0.0696425,
   "pendingOwnerInput": "Permission for one further paid product integration test <= 0.10 USD, after observed duplicate and corrected placement conditioning. Not yet authorized."
