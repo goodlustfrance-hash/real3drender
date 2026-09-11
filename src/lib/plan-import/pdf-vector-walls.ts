@@ -176,6 +176,20 @@ export const MIN_JAMB_M = 0.05;
  *  porte. Bien plus serré que la tolérance de jonction ordinaire : un jambage n'a droit à aucune
  *  approximation, sinon il rattacherait n'importe quel bout de mur au premier mur venu. */
 export const CONTINUITY_THICKNESS_M = FACE_TOLERANCE_M;
+/** LE CALEPINAGE. Un motif de remplissage — carrelage, dallage, bardage, échelle de nez de marches —
+ *  se reconnaît à ce qu'un bâtiment ne fait jamais : répéter la même ligne. Cinq traits parallèles
+ *  ou plus, couvrant tous la même bande, à moins d'un mètre d'entraxe moyen, sont un remplissage —
+ *  jamais des refends. */
+export const PATTERN_PITCH_MAX_M = 1;
+export const PATTERN_MIN_LINES = 5;
+/** Écart admis entre les deux bouts de deux lignes d'un même motif : elles couvrent la même bande.
+ *  Relatif d'abord (une maille longue se trace au trait près), plafonné en valeur absolue pour que
+ *  deux murs de 20 m ne soient jamais dits « coextensifs » à 3 m près. */
+export const PATTERN_EXTENT_TOLERANCE = 0.15;
+export const PATTERN_EXTENT_TOLERANCE_M = 0.5;
+/** Écart d'épaisseur admis entre deux lignes d'un même motif. Mesuré : 3 mm sur une maille réelle. */
+export const PATTERN_THICKNESS_TOLERANCE_M = 0.02;
+
 /** Nombre de traits en dessous duquel une classe d'épaisseur n'est pas statistiquement une famille
  *  de dessin — un trait isolé ne définit pas la plume de la maçonnerie. */
 export const MIN_STROKES_PER_CLASS = 20;
@@ -192,6 +206,46 @@ function isInk(colour: string): boolean {
   const value = parseInt(match[1], 16);
   return ((value >> 16) & 0xff) <= INK_CHANNEL_MAX && ((value >> 8) & 0xff) <= INK_CHANNEL_MAX && (value & 0xff) <= INK_CHANNEL_MAX;
 }
+/** Distance d'un point au SEGMENT d'un mur : un about de cloison se pose au MILIEU de la face du
+ *  mur qu'il rejoint (jonction en T), pas à son extrémité. */
+function distanceToWall(point: Coordinate, wall: { start: Coordinate; end: Coordinate }): number {
+  const dx = wall.end.x - wall.start.x, dy = wall.end.y - wall.start.y;
+  const span = dx * dx + dy * dy;
+  const t = span === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - wall.start.x) * dx + (point.y - wall.start.y) * dy) / span));
+  return Math.hypot(point.x - (wall.start.x + t * dx), point.y - (wall.start.y + t * dy));
+}
+
+/** LES LIGNES D'UN MOTIF DE REMPLISSAGE, parmi des murs déjà mesurés — voir PATTERN_MIN_LINES. */
+function fillPatternIds(walls: ExtractedWall[]): Set<string> {
+  const spread = (wall: ExtractedWall) => wall.axis === "h"
+    ? { lo: Math.min(wall.start.x, wall.end.x), hi: Math.max(wall.start.x, wall.end.x), fixed: (wall.start.y + wall.end.y) / 2 }
+    : { lo: Math.min(wall.start.y, wall.end.y), hi: Math.max(wall.start.y, wall.end.y), fixed: (wall.start.x + wall.end.x) / 2 };
+  const combed = new Set<string>();
+  for (const axis of ["h", "v"] as const) {
+    const onAxis = walls.filter((wall) => wall.axis === axis).map((wall) => ({ wall, ...spread(wall) })).sort((first, second) => first.fixed - second.fixed);
+    const families: Array<Array<(typeof onAxis)[number]>> = [];
+    for (const entry of onAxis) {
+      const tolerance = Math.min(PATTERN_EXTENT_TOLERANCE_M, (entry.hi - entry.lo) * PATTERN_EXTENT_TOLERANCE);
+      // MÊME ÉTENDUE ET MÊME ÉPAISSEUR : une trame est régulière en tout. L'épaisseur protège la
+      // maçonnerie qui BORDE un calepinage — deux façades se font face sur la même étendue que les
+      // lignes qu'elles encadrent, et se feraient emporter avec elles ; elles sont plus épaisses.
+      const family = families.find(([first]) => Math.abs(first.lo - entry.lo) <= tolerance
+        && Math.abs(first.hi - entry.hi) <= tolerance
+        && Math.abs(first.wall.thickness - entry.wall.thickness) <= PATTERN_THICKNESS_TOLERANCE_M);
+      if (family) family.push(entry); else families.push([entry]);
+    }
+    for (const family of families) {
+      if (family.length < PATTERN_MIN_LINES) continue;
+      // L'entraxe MOYEN, et non chaque pas : ce qui compte est la densité de la trame, pas sa
+      // régularité — l'appariement des faces n'en rend qu'une sur deux et le pas alterne.
+      const pitch = (family[family.length - 1].fixed - family[0].fixed) / (family.length - 1);
+      if (pitch <= 0 || pitch > PATTERN_PITCH_MAX_M) continue;
+      for (const entry of family) combed.add(entry.wall.id);
+    }
+  }
+  return combed;
+}
+
 const lengthOf = (segment: VectorSegment) => Math.hypot(segment.bx - segment.ax, segment.by - segment.ay);
 const angleOf = (segment: VectorSegment) => ((Math.atan2(segment.by - segment.ay, segment.bx - segment.ax) * 180) / Math.PI + 180) % 180;
 
@@ -894,18 +948,120 @@ function pairedFaceLength(points: VectorSegment[], metresPerPoint: number): numb
     ax: segment.ax * metresPerPoint, ay: segment.ay * metresPerPoint,
     bx: segment.bx * metresPerPoint, by: segment.by * metresPerPoint,
   }));
-  let total = 0;
+  const paired: ExtractedWall[] = [];
   for (const axis of ["h", "v"] as const) {
     const oriented = segments.filter((segment) => {
       const angle = angleOf(segment);
       return axis === "h" ? angle < ANGLE_TOLERANCE_DEG || angle > 180 - ANGLE_TOLERANCE_DEG : Math.abs(angle - 90) < ANGLE_TOLERANCE_DEG;
     });
     const fragments = mergeRuns(oriented.filter((segment) => lengthOf(segment) > 0), axis, COLLINEAR_TOLERANCE_M, 0);
-    for (const band of pairRuns(fragments, MIN_WALL_THICKNESS_M, MAX_WALL_THICKNESS_M, MIN_WALL_LENGTH_M).bands) {
-      if (!band.jamb) total += band.hi - band.lo;
-    }
+    pairRuns(fragments, MIN_WALL_THICKNESS_M, MAX_WALL_THICKNESS_M, MIN_WALL_LENGTH_M).bands.forEach((band, index) => {
+      if (band.jamb) return;
+      paired.push({
+        id: `${axis}${index}`, axis, thickness: band.thickness,
+        start: axis === "h" ? { x: band.lo, y: band.centre } : { x: band.centre, y: band.lo },
+        end: axis === "h" ? { x: band.hi, y: band.centre } : { x: band.centre, y: band.hi },
+      });
+    });
   }
-  return total;
+  // LE MÉTRÉ STRUCTUREL, exactement celui qui départage les lectures dans buildVectorGeometry : une
+  // couche s'ordonne sur ce qu'elle relève de MAÇONNERIE, pas sur ce qu'elle apparie. Sans cela,
+  // une couche de mobilier gagne — mesuré sur NIGHTY NINE, les lits, la table et le canapé
+  // apparient 39 m contre 33 m pour la couche qui porte les façades ; en métré structurel, où un
+  // meuble n'est plus relié à rien et où un calepinage n'est plus une trame, 18 m contre 37 m.
+  return structuralWalls(paired).kept.reduce((total, wall) => total + Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y), 0);
+}
+
+/** L'épaisseur au-delà de laquelle une bande n'est plus une CLOISON de distribution mais un refend :
+ *  un refend porte, il se trace avec le gros œuvre et appartient donc à la couche de la maçonnerie.
+ *  Mesuré : les cloisons d'une maison individuelle sont cotées 7 à 10 cm sur la planche. */
+export const MAX_PARTITION_THICKNESS_M = 0.15;
+/** Distance à laquelle l'about d'une cloison est dit rejoindre le mur qu'il bute. Même valeur que
+ *  la tolérance de jonction du squelette porteur : c'est la même jonction. */
+export const PARTITION_JOIN_M = 0.25;
+/** Longueur à partir de laquelle une cloison n'a plus besoin de ses deux appuis : en dessous, un
+ *  fragment qui ne bute que d'un côté est un retour de placard ou un montant de meuble. */
+export const PARTITION_SINGLE_SUPPORT_M = 1.5;
+
+/** LA DISTRIBUTION SE LIT APRÈS LE GROS ŒUVRE, ET SEULEMENT DEDANS.
+ *
+ *  Une planche ne trace pas ses cloisons comme ses murs porteurs : les porteurs sont pochés d'une
+ *  encre grise épaisse, les cloisons d'un double trait fin — mesuré sur NIGHTY NINE, où la couche
+ *  qui porte l'enveloppe (18,7 m de façade, exactement la cote imprimée) ne contient pas une seule
+ *  cloison, et où celle qui les contient porte aussi les chaînes de cotes et les axes. Aucune
+ *  couche unique ne donne donc la maison, et les réunir revient à réunir les cotes avec les murs.
+ *
+ *  Ce qui distingue une cloison d'une chaîne de cotes n'est ni sa couleur ni sa plume : c'est ce
+ *  qu'elle FAIT. Une cloison est fine, elle tient TOUT ENTIÈRE dans l'enveloppe déjà mesurée, et
+ *  ses DEUX abouts butent contre de la maçonnerie déjà reconnue — directement, ou par une autre
+ *  cloison qui, elle, bute. Une chaîne de cotes sort du bâtiment ; un axe ne s'apparie pas en
+ *  bande ; un meuble touche au plus d'un côté ; un calepinage se répète à l'identique.
+ *
+ *  Cette passe n'invente aucune géométrie : elle ne retient que des bandes réellement dessinées,
+ *  et seulement celles que le gros œuvre déjà lu vient confirmer. */
+function partitionWalls(input: {
+  /** Les traits que la couche de maçonnerie n'a PAS retenus, déjà convertis en mètres. */
+  rest: VectorSegment[];
+  envelope: { minX: number; maxX: number; minY: number; maxY: number };
+  walls: ExtractedWall[];
+  levelId: string;
+  gap: number;
+}): ExtractedWall[] {
+  if (input.walls.length === 0) return [];
+  const visible = input.rest.filter((segment) => isNeutralInk(segment.colour) && !paintsNothing(segment.colour) && lengthOf(segment) > 0);
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+  const candidates: ExtractedWall[] = [];
+  for (const axis of ["h", "v"] as const) {
+    const oriented = visible.filter((segment) => {
+      const angle = angleOf(segment);
+      return axis === "h" ? angle < ANGLE_TOLERANCE_DEG || angle > 180 - ANGLE_TOLERANCE_DEG : Math.abs(angle - 90) < ANGLE_TOLERANCE_DEG;
+    });
+    const fragments = mergeRuns(oriented, axis, COLLINEAR_TOLERANCE_M, 0, input.gap);
+    // Les tronçons d'une même cloison, de part et d'autre de sa porte, sont un seul ouvrage.
+    const bands = joinBands(pairRuns(fragments, MIN_WALL_THICKNESS_M, MAX_PARTITION_THICKNESS_M, MIN_WALL_LENGTH_M).bands, COLLINEAR_TOLERANCE_M * 3);
+    bands.forEach((band, index) => {
+      if (band.jamb) return;
+      candidates.push({
+        id: `${input.levelId}-p${axis}${index}`, axis, thickness: round(band.thickness),
+        start: axis === "h" ? { x: round(band.lo), y: round(band.centre) } : { x: round(band.centre), y: round(band.lo) },
+        end: axis === "h" ? { x: round(band.hi), y: round(band.centre) } : { x: round(band.centre), y: round(band.hi) },
+      });
+    });
+  }
+  // DEDANS, et pas à cheval : une cloison qui sort de l'enveloppe est une chaîne de cotes ou une
+  // bordure. La marge est celle d'une jonction — un about se pose SUR le nu du mur, donc à son
+  // épaisseur près.
+  const inside = (wall: ExtractedWall) =>
+    Math.min(wall.start.x, wall.end.x) >= input.envelope.minX - PARTITION_JOIN_M
+    && Math.max(wall.start.x, wall.end.x) <= input.envelope.maxX + PARTITION_JOIN_M
+    && Math.min(wall.start.y, wall.end.y) >= input.envelope.minY - PARTITION_JOIN_M
+    && Math.max(wall.start.y, wall.end.y) <= input.envelope.maxY + PARTITION_JOIN_M;
+  const combed = fillPatternIds(candidates);
+  let pool = candidates.filter((wall) => inside(wall) && !combed.has(wall.id));
+
+  // LES ABOUTS BUTENT, et l'appui se propage : une cloison qui bute sur une cloison déjà confirmée
+  // est confirmée à son tour. On recommence tant que la liste grandit — la distribution d'un
+  // logement est un arbre qui part des murs porteurs.
+  //
+  // Deux appuis par principe. Un seul suffit quand la cloison est LONGUE, et c'est nécessaire : la
+  // maçonnerie relevée est lacunaire là où une baie n'a pas été refermée, et une cloison de chambre
+  // se retrouve alors à buter dans le vide. Sous 1,50 m, en revanche, un fragment à un seul appui
+  // n'est pas une cloison — c'est un retour de placard, un montant de meuble ou une amorce de cote.
+  const confirmed: ExtractedWall[] = [];
+  const buttsAgainst = (point: Coordinate, against: ExtractedWall[]) =>
+    against.some((other) => distanceToWall(point, other) <= PARTITION_JOIN_M);
+  for (;;) {
+    const support = [...input.walls, ...confirmed];
+    const found = pool.filter((wall) => {
+      const appuis = Number(buttsAgainst(wall.start, support)) + Number(buttsAgainst(wall.end, support));
+      return appuis === 2 || (appuis === 1 && Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) >= PARTITION_SINGLE_SUPPORT_M);
+    });
+    if (found.length === 0) break;
+    confirmed.push(...found);
+    const taken = new Set(found.map((wall) => wall.id));
+    pool = pool.filter((wall) => !taken.has(wall.id));
+  }
+  return confirmed;
 }
 
 function buildWithStroke(
@@ -1058,6 +1214,11 @@ function buildWithStroke(
   // Les travées de façade se lisent APRÈS les murs : elles n'existent que là où il n'y en a pas, et
   // elles doivent tomber dans l'emprise de ceux du niveau.
   const envelope = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+
+  // La DISTRIBUTION, une fois le gros œuvre en place : les cloisons que la couche de maçonnerie ne
+  // porte pas, mais que l'enveloppe déjà mesurée confirme (voir partitionWalls).
+  walls.push(...partitionWalls({ rest: thin, envelope, walls, levelId, gap }));
+
   const facadeSpans = [
     ...facadeSpansOf({ joinery: hJoinery, fragments: hFragments, bands: hBands, marks, dimensions: options.dimensions ?? [], envelope, axis: "h", levelId }),
     ...facadeSpansOf({ joinery: vJoinery, fragments: vFragments, bands: vBands, marks, dimensions: options.dimensions ?? [], envelope, axis: "v", levelId }),
@@ -1099,14 +1260,6 @@ function buildWithStroke(
  *
  *  Aucune longueur minimale, aucun compteur : la structure est ce qui tient par ses liaisons. */
 export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kept: ExtractedWall[]; droppedFurniture: ExtractedWall[]; droppedParallel: ExtractedWall[] } {
-  // Distance d'un point au SEGMENT d'un mur : un about de cloison se pose au MILIEU de la face du
-  // mur qu'il rejoint (jonction en T), pas à son extrémité.
-  const distanceToWall = (point: Coordinate, wall: ExtractedWall): number => {
-    const dx = wall.end.x - wall.start.x, dy = wall.end.y - wall.start.y;
-    const span = dx * dx + dy * dy;
-    const t = span === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - wall.start.x) * dx + (point.y - wall.start.y) * dy) / span));
-    return Math.hypot(point.x - (wall.start.x + t * dx), point.y - (wall.start.y + t * dy));
-  };
   // SYMÉTRIQUE : une jonction en T pose l'about d'une cloison au MILIEU d'un mur — l'about touche
   // le corps, mais aucune extrémité du mur ne touche la cloison. Tester un seul sens élagueait le
   // mur porteur puis, privé de son appui, la cloison elle-même : toute une aile disparaissait.
@@ -1123,6 +1276,7 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kep
     : { lo: Math.min(wall.start.y, wall.end.y), hi: Math.max(wall.start.y, wall.end.y), fixed: (wall.start.x + wall.end.x) / 2 };
   const lengthOf = (wall: ExtractedWall) => Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
   let alive = [...walls];
+  const droppedParallel: ExtractedWall[] = [];
   for (const axis of ["h", "v"] as const) {
     const sameAxis = alive.filter((wall) => wall.axis === axis).map((wall) => ({ wall, ...spreadOf(wall) })).sort((a, b) => a.fixed - b.fixed);
     const echoes = new Set<string>();
@@ -1162,6 +1316,21 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kep
     }
   }
 
+  // 0ter. UN MOTIF DE REMPLISSAGE N'EST PAS DE LA MAÇONNERIE. Le dessinateur remplit une terrasse,
+  //  un porche, un dallage d'un CALEPINAGE : des dizaines de traits parallèles. Pris deux à deux,
+  //  ils s'apparient exactement comme les deux nus d'un mur — mesuré sur NIGHTY NINE, le carrelage
+  //  de la terrasse fabrique à lui seul plus de « maçonnerie » que la maison entière, et emporte
+  //  donc le classement des plumes : la couche du MOBILIER gagne contre celle des murs. La règle 2
+  //  (composante tout-parallèle) ne les attrape pas : un calepinage est un QUADRILLAGE, ses traits
+  //  horizontaux et verticaux se croisent et forment une composante parfaitement mixte.
+  {
+    const combed = fillPatternIds(alive);
+    if (combed.size > 0) {
+      droppedParallel.push(...alive.filter((wall) => combed.has(wall.id)));
+      alive = alive.filter((wall) => !combed.has(wall.id));
+    }
+  }
+
   // 1. ÉLAGAGE ITERATIF des abouts libres. Chaque tour retire les murs dont une extrémité ne
   //    rejoint aucun mur restant ; on recommence tant que quelque chose bouge.
   for (;;) {
@@ -1195,7 +1364,7 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kep
     const root = find(wall.id);
     components.set(root, [...(components.get(root) ?? []), wall]);
   }
-  const kept: ExtractedWall[] = [], droppedParallel: ExtractedWall[] = [];
+  const kept: ExtractedWall[] = [];
   for (const component of components.values()) {
     const allSameAxis = component.every((wall) => wall.axis === component[0].axis);
     if (allSameAxis && component.length > 0) droppedParallel.push(...component);
