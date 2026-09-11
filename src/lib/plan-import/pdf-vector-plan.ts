@@ -15,6 +15,8 @@
 // le ticket, et c'est ce qui produirait un bâtiment faux mais crédible.
 import type { PlausibilityFinding, ProjectPlan, SitePool, Wall } from "../../types";
 import { geometryFindings, reliabilityOf } from "../projects/plan-plausibility.ts";
+// La hauteur sous plafond se lit là où le dossier la lit déjà : un seul lecteur, une seule règle.
+import { plateCeilingHeight, readSillMarks, type PlateCeilingHeight, type SillMark } from "../architecture/document-marks.ts";
 import { extractPdfVectorPage, type PdfVectorPage } from "./pdf-vector-extract.ts";
 import { extractPdfRasterPage, type RasterPage } from "./pdf-raster-extract.ts";
 import { stripJoineryRuns } from "./raster-vectorize.ts";
@@ -23,7 +25,7 @@ import type { RasterUnderstanding } from "./raster-understanding.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
   buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale, largestEnclosedRoom, enclosedRoomsFromWalls,
-  scaleContradiction, scaleFromPrintedCotes, printedCeilingHeight, type PrintedCeilingHeight,
+  scaleContradiction, scaleFromPrintedCotes,
   type ScaleCheck, type ScaleContradiction, type VectorPlanGeometry,
 } from "./pdf-vector-walls.ts";
 
@@ -78,6 +80,28 @@ export class VectorPlanError extends Error {
 /** Les pièces d'un réseau de murs : parcours de faces exact d'abord, inondation de grille ensuite.
  *  L'ordre porte la garantie de non-régression — le repli ne s'exécute que si le premier n'a RIEN
  *  trouvé, jamais pour « améliorer » une lecture qui fonctionnait. */
+/** DISTANCE ADMISE ENTRE UNE NOTE ET L'OUVERTURE QU'ELLE DÉCRIT. Une note d'allège est écrite à
+ *  côté de sa menuiserie, jamais à l'autre bout de la planche : au-delà d'un mètre, rien ne dit
+ *  qu'elles parlent du même ouvrage. Mesuré sur un dossier réel : 11 notes sur 14 tombent à moins
+ *  de 70 cm de leur baie, et les trois autres décrivent des ouvertures que la lecture n'a pas
+ *  relevées — elles restent donc sans emploi, ce qui est le comportement voulu. */
+export const SILL_NOTE_RADIUS_M = 1;
+
+/** La note d'allège la plus proche d'une ouverture, chacune ne servant qu'UNE FOIS : deux baies
+ *  voisines ne partagent pas une note, et une note ne se duplique pas sur toute une façade. */
+function nearestSill(position: { x: number; y: number }, sills: SillMark[], claimed: Set<SillMark>): SillMark | null {
+  let best: SillMark | null = null;
+  let distance = SILL_NOTE_RADIUS_M;
+  for (const sill of sills) {
+    if (claimed.has(sill)) continue;
+    const measured = Math.hypot(sill.x - position.x, sill.y - position.y);
+    if (measured > distance) continue;
+    best = sill; distance = measured;
+  }
+  if (best) claimed.add(best);
+  return best;
+}
+
 function exactOrFloodedRooms(walls: VectorPlanGeometry["walls"], levelId: string): ProjectPlan["rooms"] {
   const exact = roomsFromWalls(walls.map((wall) => ({ id: wall.id, start: wall.start, end: wall.end, thickness: wall.thickness })) as Wall[]);
   return exact.length > 0 ? exact : enclosedRoomsFromWalls(walls, levelId) as unknown as ProjectPlan["rooms"];
@@ -412,9 +436,12 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     texts: page.texts.map((entry) => entry.text),
   });
 
-  // LA HAUTEUR SOUS PLAFOND, si la planche l'écrit : une mesure de plus, prise sur le document.
-  const ceiling = printedCeilingHeight(page.texts);
-  const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, sourceKind === "raster" ? "pdf-raster" : "pdf-vector", ceiling);
+  // LA HAUTEUR SOUS PLAFOND et LES ALLÈGES, si la planche les écrit : deux mesures de plus, prises
+  // sur le document. Les positions passent en mètres, comme les murs, pour pouvoir être rapprochées
+  // des ouvertures mesurées.
+  const ceiling = plateCeilingHeight(page.texts);
+  const sills = readSillMarks(page.texts).map((mark) => ({ ...mark, x: mark.x * perPoint, y: mark.y * perPoint }));
+  const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, sourceKind === "raster" ? "pdf-raster" : "pdf-vector", ceiling, sills);
   if (contradiction) {
     plan.detectedElements.push({
       id: `${input.levelId}-scale-unresolved-p${input.pageNumber}`,
@@ -484,8 +511,9 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
  *  qualifiera. */
 export const PREVIEW_WALL_HEIGHT_M = 2.5;
 
-function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: number, page: { width: number; height: number }, stairs: ExtractedStair[] = [], provider = "pdf-vector", ceiling: PrintedCeilingHeight | null = null): ProjectPlan {
+function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: number, page: { width: number; height: number }, stairs: ExtractedStair[] = [], provider = "pdf-vector", ceiling: PlateCeilingHeight | null = null, sills: SillMark[] = []): ProjectPlan {
   const provenance = { source: "imported" as const, provider };
+  const claimed = new Set<SillMark>();
   return {
     schemaVersion: "1.0",
     unit: "m",
@@ -537,18 +565,25 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
     })),
     doors: [],
     windows: [],
-    openings: geometry.openings.map((opening) => ({
-      id: opening.id,
-      type: "opening" as const,
-      hostWallId: opening.hostWallId,
-      levelId,
-      position: opening.position,
-      positionStatus: "known" as const,
-      positionOnWall: opening.positionOnWall,
-      width: opening.width,
-      confidence: provider === "pdf-raster" ? 0.85 : 1,
-      provenance,
-    })),
+    openings: geometry.openings.map((opening) => {
+      const sill = nearestSill(opening.position, sills, claimed);
+      return {
+        id: opening.id,
+        type: "opening" as const,
+        hostWallId: opening.hostWallId,
+        levelId,
+        position: opening.position,
+        positionStatus: "known" as const,
+        positionOnWall: opening.positionOnWall,
+        width: opening.width,
+        // L'ALLÈGE EST LUE, PAS SUPPOSÉE : « All 0.90 » écrit à côté de cette baie dit où elle
+        // commence. La HAUTEUR, elle, n'est pas sur un plan — c'est une coupe horizontale ; elle
+        // viendra de l'altitude de linteau relevée sur les façades (voir accommodateLintel).
+        ...(sill ? { elevationZ: sill.sill } : {}),
+        confidence: provider === "pdf-raster" ? 0.85 : 1,
+        provenance,
+      };
+    }),
     // L'ESCALIER SORT D'ICI SANS AUCUNE ALTITUDE : le plan donne l'emprise, l'emmarchement, le
     // giron et les 25 marches numérotées, jamais la hauteur d'une marche. Elle est ajoutée par
     // resolveStairs (architecture/stairs.ts) une fois les niveaux empilés, et marquée « déduite ».

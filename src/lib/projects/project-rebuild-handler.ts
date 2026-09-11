@@ -25,13 +25,13 @@ import { crossCheckVerticalConstraints, type ElevationReading, type SectionReadi
 import { buildContributions, type ArchitectureAnalysis } from "../architecture/architecture-analysis.ts";
 import type { DocumentReadingInput } from "../architecture/section-reading-provider.ts";
 import { DEFAULT_SLAB_M } from "../architecture/vertical-constraints.ts";
-import { associateAltitudes, elevationLevelsOf, DETERMINISTIC_CONFIDENCE, type AltitudeMark } from "../architecture/document-marks.ts";
+import { associateAltitudes, dossierLintel, elevationLevelsOf, DETERMINISTIC_CONFIDENCE, type AltitudeMark } from "../architecture/document-marks.ts";
 import { mergeSchedules, type JoineryItem, type MenuiserieScheduleReading } from "../architecture/menuiserie-schedule.ts";
 import { matchJoinery, type JoineryMatch, type PlanMark } from "../architecture/joinery-matching.ts";
 import type { RasterUnderstanding } from "../plan-import/raster-understanding.ts";
 import { facadeRowsOf, withBuildingExtents, matchFacadeConstraints, clipToBays, type LineOpenings } from "../plan-import/semantic-constraints.ts";
 import { extractPdfRasterPage } from "../plan-import/pdf-raster-extract.ts";
-import { applyJoinery, applyDocumentedBayGaps, accommodateDocumentedOpenings, buildCeilingZones, checkBeforeExtrusion, type LevelEnrichment } from "../architecture/plan-enrichment.ts";
+import { applyJoinery, applyDocumentedBayGaps, accommodateDocumentedOpenings, buildCeilingZones, checkBeforeExtrusion, openingHeightsFromLintel, type LevelEnrichment } from "../architecture/plan-enrichment.ts";
 import type { PageEnrichmentRead } from "../architecture/dossier-marks-reader.ts";
 import { randomUUID } from "node:crypto";
 import { reconcilePdfPages, type ReconcilablePage } from "./pdf-page-reconciliation.ts";
@@ -662,7 +662,11 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       // LA HAUTEUR ÉCRITE D'UNE MENUISERIE EST UN PLANCHER : avant tout contrôle d'extrusion, les
       // niveaux montent à la hauteur que leurs baies documentées exigent — sinon le renderer
       // refuse leurs découpes et une fiche lue partout devient invisible nulle part.
-      const accommodated = accommodateDocumentedOpenings(enriched);
+      // LA HAUTEUR D'UNE BAIE, QUAND LE DOSSIER NE LA DONNE QUE PAR MORCEAUX : le plan écrit
+      // l'allège, la façade cote le linteau, et leur différence est la hauteur de l'ouverture.
+      // C'est ce qui manquait à des ouvertures pourtant mesurées pour être réellement percées.
+      const withLintel = openingHeightsFromLintel(enriched, dossierLintel(altitudeMarks));
+      const accommodated = accommodateDocumentedOpenings(withLintel);
       // L'ACROTÈRE N'EST PAS UN ÉTAGE (bug production « gros volume supérieur ») : un niveau
       // TOITURE dont la hauteur n'est pas cotée recevait la hauteur d'aperçu (2,70 m) et ses
       // murs d'acrotère devenaient un volume plein qui écrasait la façade. Sa hauteur est celle

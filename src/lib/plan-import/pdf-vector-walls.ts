@@ -1644,35 +1644,6 @@ export interface ScaleCheck {
  *
  *  Si les vérifications se contredisent, la fonction REFUSE plutôt que d'ajuster l'échelle pour
  *  faire entrer le dessin : forcer une échelle est exactement ce que le ticket interdit. */
-/** LA HAUTEUR SOUS PLAFOND, QUAND LA PLANCHE L'ÉCRIT. Un plan d'architecte porte couramment la
- *  mention « HSP 2.50 » dans les pièces : c'est la hauteur sous plafond, en mètres, et c'est une
- *  MESURE — pas une hypothèse. Sans elle, le produit dresse des murs à une hauteur d'aperçu et le
- *  dit ; avec elle, il dresse la hauteur du projet et peut le prouver.
- *
- *  Deux prudences. La valeur doit être architecturalement possible : une note « HSP 12.50 » n'est
- *  pas une hauteur sous plafond. Et la planche ne doit en annoncer qu'UNE SEULE : un plan qui écrit
- *  2,50 ici et 3,20 là décrit deux volumes différents, et rien dans ce texte ne dit lequel va à
- *  quel mur — on préfère alors ne rien affirmer plutôt que d'en choisir une au hasard. */
-export interface PrintedCeilingHeight { metres: number; occurrences: number; notes: string[] }
-/** Une hauteur sous plafond habitable. En deçà, ce n'est pas une pièce ; au-delà, c'est un volume
- *  particulier que cette note ne suffit pas à décrire. */
-export const MIN_CEILING_M = 2;
-export const MAX_CEILING_M = 4.5;
-const CEILING_NOTE = /\bh\.?\s*s\.?\s*p\.?\s*[:=]?\s*(\d{1,2})[.,](\d{1,2})\b/i;
-export function printedCeilingHeight(texts: Array<{ text: string }>): PrintedCeilingHeight | null {
-  const found = new Map<number, string[]>();
-  for (const entry of texts) {
-    const match = CEILING_NOTE.exec(entry.text);
-    if (!match) continue;
-    const metres = Number(`${match[1]}.${match[2]}`);
-    if (!(metres >= MIN_CEILING_M && metres <= MAX_CEILING_M)) continue;
-    found.set(metres, [...(found.get(metres) ?? []), entry.text.trim()]);
-  }
-  if (found.size !== 1) return null;
-  const [metres, notes] = [...found][0];
-  return { metres, occurrences: notes.length, notes };
-}
-
 export function verifyScale(input: {
   metresPerPoint: number;
   extent: { width: number; height: number };

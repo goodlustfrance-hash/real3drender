@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildVectorGeometry, printedCeilingHeight, type VectorSegment } from "../src/lib/plan-import/pdf-vector-walls.ts";
+import { buildVectorGeometry, type VectorSegment } from "../src/lib/plan-import/pdf-vector-walls.ts";
+import { plateCeilingHeight } from "../src/lib/architecture/document-marks.ts";
 
 // LA MAÇONNERIE N'EST PAS TOUJOURS NOIRE.
 //
@@ -78,11 +79,11 @@ test("la cote hors-tout imprimée départage deux lectures, sans rien fabriquer"
 });
 
 test("la hauteur sous plafond est LUE quand la planche l'imprime, et refusée quand elle hésite", () => {
-  assert.deepEqual(printedCeilingHeight([{ text: "HSP 2.50" }, { text: "Cuisine" }, { text: "HSP 2.50" }]), { metres: 2.5, occurrences: 2, notes: ["HSP 2.50", "HSP 2.50"] });
-  assert.equal(printedCeilingHeight([{ text: "H.S.P: 2,70" }])!.metres, 2.7);
+  assert.deepEqual(plateCeilingHeight([{ text: "HSP 2.50" }, { text: "Cuisine" }, { text: "HSP 2.50" }]), { metres: 2.5, occurrences: 2, notes: ["HSP 2.50", "HSP 2.50"] });
+  assert.equal(plateCeilingHeight([{ text: "H.S.P: 2,70" }])!.metres, 2.7);
   // Deux hauteurs différentes : rien ne dit laquelle va à quel mur.
-  assert.equal(printedCeilingHeight([{ text: "HSP 2.50" }, { text: "HSP 3.20" }]), null);
+  assert.equal(plateCeilingHeight([{ text: "HSP 2.50" }, { text: "HSP 3.20" }]), null);
   // Une valeur impossible n'est pas une hauteur sous plafond.
-  assert.equal(printedCeilingHeight([{ text: "HSP 12.50" }]), null);
-  assert.equal(printedCeilingHeight([{ text: "Chambre 1" }]), null);
+  assert.equal(plateCeilingHeight([{ text: "HSP 12.50" }]), null);
+  assert.equal(plateCeilingHeight([{ text: "Chambre 1" }]), null);
 });

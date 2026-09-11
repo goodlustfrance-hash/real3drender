@@ -171,6 +171,43 @@ export function applyDocumentedBayGaps(input: {
  *     posé sur un niveau mesuré à 4,20 m n'est pas un niveau trop bas, c'est un ouvrage qui
  *     déborde du niveau (refus de découpe assumé du dossier réel) — le gonfler détruirait la
  *     lecture verticale établie par les coupes. */
+/** LA HAUTEUR D'UNE BAIE EST UNE SOUSTRACTION, pas une convention. Un plan d'étage est une coupe
+ *  horizontale : il donne la largeur d'une ouverture et, quand il les écrit, son ALLÈGE — la
+ *  hauteur de son dessous. Il ne donne jamais son dessus. Les façades du même dossier, elles,
+ *  cotent le LINTEAU en toutes lettres (« Linteau+2.15 »). Les deux ensemble donnent la hauteur
+ *  sans qu'aucune valeur soit supposée : hauteur = linteau − allège.
+ *
+ *  Sans cette hauteur, le renderer refuse la découpe (« hauteur manquante ») et des ouvertures
+ *  parfaitement mesurées n'apparaissent nulle part dans la scène : une maison aveugle.
+ *
+ *  CE QUI N'EST PAS FAIT ICI, ET DÉLIBÉRÉMENT :
+ *   - aucune ouverture SANS allège lue n'est complétée — on ne devine pas où elle commence ;
+ *   - une hauteur déjà MESURÉE (fiche de menuiserie) n'est jamais remplacée ;
+ *   - un résultat invraisemblable est écarté plutôt que corrigé : si la soustraction ne donne pas
+ *     une baie possible, c'est que le linteau lu ne concerne pas cette ouverture-là. */
+export const PLAUSIBLE_OPENING_HEIGHT_M: [number, number] = [0.5, 3];
+export function openingHeightsFromLintel(plan: ProjectPlan, lintel: number | null): ProjectPlan {
+  if (lintel === null) return plan;
+  const levelElevation = new Map(plan.levels.map((level) => [level.id, level.elevationZ] as const));
+  const wallLevel = new Map(plan.walls.map((wall) => [wall.id, wall.levelId] as const));
+  let applied = 0;
+  const resolve = <T extends Opening>(opening: T): T => {
+    if (opening.heightStatus === "known" || opening.height !== undefined) return opening;
+    const sill = opening.elevationZ;
+    if (sill === undefined || !Number.isFinite(sill)) return opening;
+    const levelId = opening.levelId ?? (opening.hostWallId !== undefined ? wallLevel.get(opening.hostWallId) : undefined);
+    const base = levelId !== undefined ? levelElevation.get(levelId) ?? 0 : 0;
+    const height = Math.round((lintel - base - sill) * 1000) / 1000;
+    if (!(height >= PLAUSIBLE_OPENING_HEIGHT_M[0] && height <= PLAUSIBLE_OPENING_HEIGHT_M[1])) return opening;
+    applied += 1;
+    return { ...opening, height, heightStatus: "known" as const };
+  };
+  const openings = plan.openings.map(resolve);
+  const doors = plan.doors.map(resolve);
+  const windows = plan.windows.map(resolve);
+  return applied === 0 ? plan : { ...plan, openings, doors, windows };
+}
+
 export const OPENING_ACCOMMODATION_MAX_RATIO = 1.35;
 export function accommodateDocumentedOpenings(plan: ProjectPlan): ProjectPlan {
   const wallsByHost = new Map(plan.walls.map((wall) => [wall.id, wall] as const));

@@ -26,7 +26,7 @@ import type { LevelKey } from "./vertical-constraints.ts";
 export interface MarkTextItem { text: string; x: number; y: number }
 
 /** Ce qu'une altitude désigne, quand le dessin le dit. `unknown` n'est jamais promu en plancher. */
-export type MarkElement = "ground" | "slab" | "guardrail" | "acroterium" | "cladding" | "pergola" | "unknown";
+export type MarkElement = "ground" | "slab" | "guardrail" | "acroterium" | "cladding" | "pergola" | "lintel" | "eaves" | "ridge" | "unknown";
 
 export interface AltitudeMark {
   altitude: number;
@@ -43,6 +43,12 @@ export interface AltitudeMark {
 /** « +4.65m », « -0.50 m », « ±0.00 ». L'unité est le mètre : c'est la convention d'un repère
  *  d'altitude, et le dossier l'écrit explicitement. */
 const ALTITUDE = /^([+\-±])\s*(\d{1,2})[.,](\d{2})\s*m?$/;
+/** UNE COTE COLLÉE À SON LIBELLÉ. Beaucoup de façades écrivent le repère d'un seul tenant —
+ *  « Linteau+2.15 », « Faîtage +4.37 », « Sablière+2.73 » — et la cote n'est alors pas un texte
+ *  isolé. La chercher seule laissait passer, sur un dossier réel, la hauteur de linteau (donc la
+ *  hauteur des ouvertures) et toute la toiture. Ici le libellé est DANS le même texte : il qualifie
+ *  la cote directement, sans avoir à chercher la ligne de rappel. */
+const LABELLED_ALTITUDE = /^(.*[A-Za-zÀ-ÿ])\s*([+\-±])\s*(\d{1,2})[.,](\d{2})\s*m?$/;
 /** Une cote de repère et son libellé sont portés par la MÊME ligne de rappel, qui traverse tout le
  *  dessin : « Niveau dalle » est écrit à gauche, « +4.65m » à droite, 1 000 points plus loin. C'est
  *  donc l'alignement vertical qui les relie, jamais la distance. */
@@ -54,6 +60,12 @@ const ELEMENT_WORDS: Array<{ test: RegExp; element: MarkElement; }> = [
   { test: /acrotere/, element: "acroterium" },
   { test: /pergola/, element: "pergola" },
   { test: /lamelles|habillage|bardage/, element: "cladding" },
+  // LE LINTEAU est le dessus des baies : c'est lui qui donne leur HAUTEUR, que le plan ne porte pas.
+  { test: /linteau/, element: "lintel" },
+  // LA SABLIÈRE est le haut du mur, où la charpente s'appuie ; LE FAÎTAGE, le point le plus haut de
+  // la toiture. Les deux ensemble donnent la pente d'un toit, et donc un toit.
+  { test: /sabliere|panne\s*sabliere/, element: "eaves" },
+  { test: /faitage|faîtage/, element: "ridge" },
 ];
 
 /** Relève les repères d'altitude d'une façade ou d'une coupe, avec l'élément que le dessin leur
@@ -61,13 +73,23 @@ const ELEMENT_WORDS: Array<{ test: RegExp; element: MarkElement; }> = [
 export function readAltitudeMarks(input: { texts: MarkTextItem[]; documentId: string; documentName: string; page: number }): AltitudeMark[] {
   const marks: AltitudeMark[] = [];
   for (const item of input.texts) {
-    const match = ALTITUDE.exec(item.text.trim());
-    if (!match) continue;
-    const magnitude = Number(`${match[2]}.${match[3]}`);
-    const altitude = match[1] === "-" ? -magnitude : magnitude;
-    const sameLine = input.texts.filter((other) => other !== item && Math.abs(other.y - item.y) <= SAME_LINE_PT);
+    const text = item.text.trim();
+    const match = ALTITUDE.exec(text);
+    const labelled = match ? null : LABELLED_ALTITUDE.exec(text);
+    if (!match && !labelled) continue;
+    const parts = match ?? labelled!;
+    const offset = match ? 0 : 1;
+    const magnitude = Number(`${parts[2 + offset]}.${parts[3 + offset]}`);
+    const altitude = parts[1 + offset] === "-" ? -magnitude : magnitude;
     let element: MarkElement = altitude === 0 ? "ground" : "unknown";
     let label: string | null = null;
+    // Le libellé collé à la cote la qualifie lui-même ; sinon, c'est la ligne de rappel qui les
+    // relie — « Niveau dalle » à gauche, « +4.65m » mille points plus loin à droite.
+    const carried = labelled ? labelled[1].trim() : null;
+    const own = carried ? ELEMENT_WORDS.find((entry) => entry.test.test(normalise(carried))) : undefined;
+    if (carried) label = carried;
+    if (own) element = own.element;
+    const sameLine = own ? [] : input.texts.filter((other) => other !== item && Math.abs(other.y - item.y) <= SAME_LINE_PT);
     for (const other of sameLine) {
       const found = ELEMENT_WORDS.find((entry) => entry.test.test(normalise(other.text)));
       if (!found) continue;
@@ -163,6 +185,48 @@ export function associateAltitudes(marks: AltitudeMark[], levels: LevelKey[], op
   return { ground, floors, roofSlab, acroterium, highest, elements, unassigned };
 }
 
+// --- ALLÈGES (plans d'étage) --------------------------------------------------------------------
+
+/** UNE ALLÈGE est la hauteur du DESSOUS d'une baie au-dessus du sol fini. Un plan d'étage l'écrit à
+ *  côté de chaque menuiserie — « All 0.90 vr », « All 1.20 vi vf », « All 0.00 » — et c'est une
+ *  mesure : elle dit où l'ouverture commence. Avec l'altitude de LINTEAU relevée sur une façade,
+ *  elle donne la hauteur de l'ouverture sans qu'aucune valeur soit supposée.
+ *
+ *  Le suffixe (« vr » pour volet roulant, « vi vf » pour vitrage isolant / verre feuilleté) décrit
+ *  la menuiserie, pas sa géométrie : il est conservé tel quel dans le libellé, jamais interprété. */
+export interface SillMark {
+  /** Hauteur d'allège, en MÈTRES. */
+  sill: number;
+  /** Position sur la page, dans l'unité des textes fournis — l'appelant connaît l'échelle. */
+  x: number;
+  y: number;
+  label: string;
+}
+
+/** Une allège va du ras du sol à un appui haut de fenêtre ; au-delà, ce n'est plus une allège. */
+const PLAUSIBLE_SILL: [number, number] = [0, 2.5];
+const SILL = /^all(?:[èe]ge)?\.?\s*[:=]?\s*(\d{1,2})[.,](\d{1,2})\b/i;
+
+export function readSillMarks(texts: MarkTextItem[]): SillMark[] {
+  const marks: SillMark[] = [];
+  for (const item of texts) {
+    const match = SILL.exec(item.text.trim());
+    if (!match) continue;
+    const sill = Number(`${match[1]}.${match[2]}`);
+    if (!Number.isFinite(sill) || sill < PLAUSIBLE_SILL[0] || sill > PLAUSIBLE_SILL[1]) continue;
+    marks.push({ sill, x: item.x, y: item.y, label: item.text.trim() });
+  }
+  return marks;
+}
+
+/** L'ALTITUDE DE LINTEAU du dossier, quand ses façades s'accordent. Plusieurs façades cotent le même
+ *  linteau ; elles doivent dire la même chose. Deux valeurs différentes décrivent deux ouvrages, et
+ *  rien ici ne dit lequel va à quelle baie — on préfère alors ne rien affirmer. */
+export function dossierLintel(marks: AltitudeMark[]): number | null {
+  const values = [...new Set(marks.filter((mark) => mark.element === "lintel").map((mark) => mark.altitude))];
+  return values.length === 1 ? values[0] : null;
+}
+
 // --- HAUTEURS SOUS PLAFOND (plans de faux plafond) ----------------------------------------------
 
 export interface CeilingHeightMark {
@@ -178,22 +242,51 @@ export interface CeilingHeightMark {
 }
 
 /** « hsp 260 » (centimètres), « hsp 2.70 » (mètres) : le dossier réel écrit les deux. Le point
- *  décimal tranche — un nombre entier de cette colonne est toujours en centimètres. */
-const CEILING = /\bhsp\s*(\d{1,3})(?:[.,](\d{1,2}))?\b/i;
+ *  décimal tranche — un nombre entier de cette colonne est toujours en centimètres. Le sigle
+ *  s'écrit aussi ponctué (« H.S.P : 2,70 »), et c'est la même mention. */
+const CEILING = /\bh\.?\s*s\.?\s*p\.?\s*[:=]?\s*(\d{1,3})(?:[.,](\d{1,2}))?\b/i;
 /** Bornes de vraisemblance d'une hauteur sous plafond, en mètres. 7,20 m existe réellement dans le
  *  dossier — c'est le vide sur le rez-de-chaussée — d'où une borne haute généreuse. */
 const PLAUSIBLE_CEILING: [number, number] = [1.8, 12];
 
+/** La hauteur sous plafond écrite dans UN texte, en mètres — ou `null` s'il n'en porte pas. */
+export function ceilingHeightOf(text: string): number | null {
+  const match = CEILING.exec(text.trim());
+  if (!match) return null;
+  const height = match[2] === undefined ? Number(match[1]) / 100 : Number(`${match[1]}.${match[2]}`);
+  return Number.isFinite(height) && height >= PLAUSIBLE_CEILING[0] && height <= PLAUSIBLE_CEILING[1] ? height : null;
+}
+
 export function readCeilingHeights(input: { texts: MarkTextItem[]; documentId: string; documentName: string; page: number }): CeilingHeightMark[] {
   const marks: CeilingHeightMark[] = [];
   for (const item of input.texts) {
-    const match = CEILING.exec(item.text.trim());
-    if (!match) continue;
-    const height = match[2] === undefined ? Number(match[1]) / 100 : Number(`${match[1]}.${match[2]}`);
-    if (!Number.isFinite(height) || height < PLAUSIBLE_CEILING[0] || height > PLAUSIBLE_CEILING[1]) continue;
+    const height = ceilingHeightOf(item.text);
+    if (height === null) continue;
     marks.push({ height, x: item.x, y: item.y, documentId: input.documentId, documentName: input.documentName, page: input.page });
   }
   return marks;
+}
+
+/** LA HAUTEUR SOUS PLAFOND D'UNE PLANCHE ENTIÈRE. Beaucoup de plans d'architecte notent « HSP 2.50 »
+ *  dans leurs pièces : c'est une MESURE, et sans elle le produit dresse ses murs à une hauteur
+ *  d'aperçu. Deux prudences, et elles sont ce qui distingue une lecture d'une supposition : la
+ *  valeur doit être architecturalement possible (`readCeilingHeights` s'en charge), et la planche ne
+ *  doit en annoncer qu'UNE SEULE. Un plan qui écrit 2,50 ici et 3,20 là décrit deux volumes, et rien
+ *  dans ces textes ne dit lequel va à quel mur — on préfère alors ne rien affirmer.
+ *
+ *  Attribuer chaque hauteur à sa pièce est un autre travail, déjà outillé pour les plans de faux
+ *  plafond : voir `readCeilingHeights`, qui rend les positions. */
+export interface PlateCeilingHeight { metres: number; occurrences: number; notes: string[] }
+export function plateCeilingHeight(texts: Array<{ text: string }>): PlateCeilingHeight | null {
+  const found = new Map<number, string[]>();
+  for (const item of texts) {
+    const height = ceilingHeightOf(item.text);
+    if (height === null) continue;
+    found.set(height, [...(found.get(height) ?? []), item.text.trim()]);
+  }
+  if (found.size !== 1) return null;
+  const [metres, notes] = [...found][0];
+  return { metres, occurrences: notes.length, notes };
 }
 
 /** Les VIDES annoncés en toutes lettres sur un plan (« Vide sur RDC »). Ils ne créent aucune
