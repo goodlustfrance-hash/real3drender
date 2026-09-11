@@ -97,8 +97,11 @@ export interface VectorPlanGeometry {
   extent: { width: number; height: number };
   /** Longueur cumulée des murs, en mètres — sert au contrôle de vraisemblance. */
   totalWallLength: number;
-  /** Épaisseur de trait retenue pour la maçonnerie, et ce qui a été écarté. */
-  strokeWidth: number;
+  /** Épaisseur de trait retenue pour la maçonnerie, et ce qui a été écarté. `null` quand la couche
+   *  retenue réunit plusieurs plumes — la planche ne dessine alors pas ses murs d'un seul trait. */
+  strokeWidth: number | null;
+  /** Comment la couche de maçonnerie a été désignée, en clair, pour le panneau de contrôle. */
+  layerLabel: string;
   dropped: { nonOrthogonal: number; unpaired: number; thinStrokes: number };
 }
 
@@ -686,7 +689,7 @@ export function buildVectorGeometry(
   segments: VectorSegment[],
   metresPerPoint: number,
   levelId: string,
-  options: { marks?: PlanMarkPoint[]; dimensions?: PrintedDimension[]; gap?: number } = {},
+  options: { marks?: PlanMarkPoint[]; dimensions?: PrintedDimension[]; gap?: number; overall?: number[] } = {},
 ): VectorPlanGeometry | null {
   // QUELLE PLUME DESSINE LA MAÇONNERIE ?
   //
@@ -721,59 +724,200 @@ export function buildVectorGeometry(
   // fine vaut au moins la moitié de la plus épaisse — deux traits de maçonnerie, jamais un trait de
   // maçonnerie et un trait de menuiserie.
   const classes = blackStrokeClasses(segments);
-  if (classes.length === 0) return null;
-  /** Sentinelle : aucune plume réelle ne porte cette largeur, elle ne peut donc collisionner avec
-   *  aucune classe existante. */
-  const POOLED = -1;
   /** Rapport minimal entre la plume la plus fine et la plus épaisse d'une même bande. */
   const SAME_WEIGHT_RATIO = 0.5;
+  const penOf = (segment: VectorSegment) => Math.round(segment.width * 100) / 100;
   // L'encre de la maçonnerie n'est pas toujours le noir pur (voir isInk) : les nuances très sombres
-  // d'une même planche sont ramenées à une seule couleur avant tout appariement.
-  const inked = segments.map((segment) => (isInk(segment.colour) && !BLACK.test(segment.colour) ? { ...segment, colour: "#000000" } : segment));
-  const inkedClasses = blackStrokeClasses(inked);
+  // d'une même planche sont traitées comme une seule encre avant tout appariement.
+  const inkedClasses = blackStrokeClasses(segments.map((segment) => (isInk(segment.colour) ? { ...segment, colour: "#000000" } : segment)));
   const bands = inkedClasses
     .map((top) => inkedClasses.filter((width) => width <= top && width >= top * SAME_WEIGHT_RATIO))
     .filter((band) => band.length > 1);
-  const candidates: Array<{ segments: VectorSegment[]; width: number }> = [
-    ...classes.map((width) => ({ segments, width })),
-    ...bands.map((band) => ({
-      segments: inked.map((segment) => (BLACK.test(segment.colour) && band.includes(Math.round(segment.width * 100) / 100) ? { ...segment, width: POOLED } : segment)),
-      width: POOLED,
-    })),
+
+  // La cote de référence est la PLUS GRANDE de la planche, et elle seule : c'est la dimension
+  // hors-tout du bâtiment. Accepter n'importe quelle cote ferait s'« accorder » une lecture de trois
+  // murs avec la largeur d'une chambre — mesuré sur NIGHTY NINE, où une lecture de 7,80 m tombait
+  // sur la cote 7,9 d'une pièce et gagnait contre le bâtiment entier.
+  const longest = Math.max(0, ...(options.overall ?? []));
+  const spanOf = (geometry: VectorPlanGeometry) => Math.max(geometry.extent.width, geometry.extent.height);
+  const agreesWithPlate = (geometry: VectorPlanGeometry): boolean =>
+    longest > 0 && spanOf(geometry) > 0 && Math.abs(longest - spanOf(geometry)) / longest * 100 <= ENVELOPE_TOLERANCE_PERCENT;
+
+  const candidates: MasonryLayer[] = [
+    ...classes.map((width) => ({ label: `plume noire ${width}`, strokeWidth: width, holds: (segment: VectorSegment) => BLACK.test(segment.colour) && penOf(segment) === width })),
+    ...bands.map((band) => ({ label: `plumes d'encre ${band.join(" + ")}`, strokeWidth: null, holds: (segment: VectorSegment) => isInk(segment.colour) && band.includes(penOf(segment)) })),
+    ...colourLayers(segments, metresPerPoint, longest),
   ];
+  // LA PLANCHE DIT SA PROPRE TAILLE. Les cotes hors-tout imprimées ne servent pas à fabriquer de la
+  // géométrie — c'est interdit, et ce serait faux — mais à DÉPARTAGER deux lectures qui existent
+  // déjà : celle qui reproduit la dimension écrite est la bonne, celle qui ne la reproduit pas lit
+  // autre chose que le bâtiment. Sur NIGHTY NINE, la lecture polluée par les chaînes de cotes donne
+  // 22,22 m quand la planche imprime 18,9 ; la lecture de la maçonnerie donne 18,7.
+  //
+  // C'est un FILTRE, jamais un classement : à l'intérieur des lectures qui s'accordent avec la
+  // planche, c'est le métré qui décide, comme avant. Et quand aucune ne s'accorde — ou qu'aucune
+  // cote n'est lisible — tout le monde reste en lice : la règle d'origine décide seule.
   let result: VectorPlanGeometry | null = null;
   let best = 0;
+  let bestAgrees = false;
   for (const attempt of candidates) {
-    const candidate = buildWithStroke(attempt.segments, metresPerPoint, levelId, options, attempt.width);
+    const candidate = buildWithStroke(segments, metresPerPoint, levelId, options, attempt);
     if (!candidate) continue;
-    // LE MÉTRÉ, et non le nombre de murs ni l'étendue de leur boîte. Compter les murs fait gagner
-    // une plume de mobilier dès qu'elle dessine trois meubles fermés plutôt qu'une pièce — c'est
-    // ce qui cassait Villa Mimoun. Mesurer la boîte fait gagner une plume qui déborde du bâti :
-    // sur la planche mesurée ici, la margelle de piscine donnait 20,3 × 12,1 m à une lecture de
-    // 90 m de maçonnerie, contre 18,9 × 9,6 m — la cote hors-tout imprimée — à celle qui en
-    // relevait 165 m. La longueur cumulée, elle, dit ce qui a réellement été relevé de maçonnerie.
-    const kept = structuralWalls(candidate.walls).kept;
-    const covered = kept.reduce((total, wall) => total + Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y), 0);
-    // `>` et non `>=` : les candidates arrivent de la plus épaisse à la plus fine, la mise en
-    // commun en dernier — la première à atteindre un métré le garde, ce qui laisse la règle
-    // historique décider partout où elle décidait déjà.
-    if (result === null || covered > best) { best = covered; result = candidate; }
+    // LE MÉTRÉ DE MAÇONNERIE, et non le nombre de murs, ni l'étendue de leur boîte, ni la surface
+    // qu'ils enferment. Chacun de ces trois-là a été essayé et chacun se trompe sur une planche
+    // réelle : compter les murs fait gagner une plume de mobilier dès qu'elle dessine trois meubles
+    // fermés ; mesurer la boîte fait gagner une plume qui déborde du bâti ; et mesurer la SURFACE
+    // ENCLOSE fait perdre Villa Mimoun, dont la plume de maçonnerie (0,96) n'enferme rien du tout
+    // faute de portes rebouchées, quand sa plume de cotes (0,12) enferme 47 m². La longueur cumulée
+    // de murs STRUCTURELS, elle, dit ce qui a réellement été relevé de maçonnerie.
+    const covered = structuralWalls(candidate.walls).kept.reduce((total, wall) => total + Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y), 0);
+    // `>` et non `>=` : les candidates arrivent dans l'ordre historique — plume noire la plus
+    // épaisse d'abord, bandes d'encre ensuite, couches de couleur en dernier. La première à
+    // atteindre un métré le garde, ce qui laisse la règle d'origine décider partout où elle
+    // décidait déjà.
+    const agrees = agreesWithPlate(candidate);
+    const better = result === null || (agrees && !bestAgrees) || (agrees === bestAgrees && covered > best);
+    if (better) { best = covered; bestAgrees = agrees; result = candidate; }
   }
   // Aucune candidate ne relève de maçonnerie : on rend quand même ce qu'a donné la plus épaisse,
   // pour que l'appelant dispose de la mesure au lieu d'un simple `null` — c'est lui qui refuse.
   return result;
 }
 
+/** UNE COUCHE DE DESSIN : la règle qui dit, trait par trait, « ceci est de la maçonnerie ». */
+interface MasonryLayer {
+  label: string;
+  /** La plume de la couche, quand elle n'en a qu'une — sinon `null`. */
+  strokeWidth: number | null;
+  holds: (segment: VectorSegment) => boolean;
+}
+
+/** UN TRAIT QU'ON NE VOIT PAS N'EST PAS UN MUR. Un plan se sert d'encre BLANCHE pour masquer : on
+ *  pose un aplat blanc sur le fond pour y écrire une cote ou dégager un symbole. Ces aplats suivent
+ *  souvent la maçonnerie et forment donc, géométriquement, des « murs » parfaits à l'emprise juste
+ *  — mesuré sur NIGHTY NINE : 38 bandes sur exactement 18,93 m, et pas un seul mur réel. Rien sur
+ *  la planche imprimée ne les montre : ils ne peuvent pas être de la maçonnerie. */
+const INVISIBLE_CHANNEL_MIN = 0xf0;
+/** Écart admis entre les trois canaux pour qu'une encre soit dite NEUTRE. Un gris de dessin est
+ *  rigoureusement neutre (« #8f8f8f », « #3b3b3b ») ; un vert de végétation, un bleu de repère ou
+ *  un rouge de réseau ne le sont jamais. */
+const NEUTRAL_CHANNEL_SPREAD = 0x10;
+function channels(colour: string): [number, number, number] | null {
+  const match = /^#([0-9a-f]{6})$/i.exec(colour);
+  if (!match) return null;
+  const value = parseInt(match[1], 16);
+  return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff];
+}
+function paintsNothing(colour: string): boolean {
+  const rgb = channels(colour);
+  return rgb !== null && rgb.every((channel) => channel >= INVISIBLE_CHANNEL_MIN);
+}
+/** UNE MAÇONNERIE SE TRACE EN ENCRE NEUTRE. C'est ce qui reste vrai quand « la maçonnerie est
+ *  noire » ne l'est plus : un plan trace ses murs en noir ou en gris, jamais en vert ni en bleu —
+ *  ces couleurs-là portent la végétation, les repères, les réseaux. Écarter les teintes protège la
+ *  règle d'origine (une planche entièrement verte reste un refus) sans interdire les gris, où
+ *  certaines planches mettent pourtant toute leur maçonnerie. */
+function isNeutralInk(colour: string): boolean {
+  const rgb = channels(colour);
+  return rgb !== null && Math.max(...rgb) - Math.min(...rgb) <= NEUTRAL_CHANNEL_SPREAD;
+}
+
+/** LA MAÇONNERIE N'EST PAS TOUJOURS L'ENCRE LA PLUS SOMBRE, et c'est la découverte de la planche
+ *  NIGHTY NINE. Elle y est tracée en gris moyen — les murs porteurs en « #3b3b3b », les cloisons en
+ *  « #8f8f8f » —, tandis que le NOIR PUR porte les axes, les chaînes de cotes et les appareils
+ *  sanitaires. Un critère de noirceur retenait donc précisément ce qu'il fallait écarter.
+ *
+ *  Ce qu'une couleur est — mur, meuble, cote — ne se lit pas dans sa valeur : il faut essayer. On
+ *  propose donc chaque couleur suffisamment représentée, puis les RÉUNIONS cumulatives des
+ *  couleurs, de la plus « maçonne » à la moins — une planche sépare couramment ses porteurs et ses
+ *  cloisons en deux couches, et aucune des deux seule ne donne le bâtiment. Le classement se fait
+ *  sur la longueur de bords APPARIÉS en bandes d'épaisseur architecturale : un mur se dessine à
+ *  deux faces parallèles, une chaîne de cotes non. C'est un ordre de présentation, pas une
+ *  décision — c'est la surface enclose qui tranche, dans buildVectorGeometry. */
+function colourLayers(segments: VectorSegment[], metresPerPoint: number, limit: number): MasonryLayer[] {
+  const byColour = new Map<string, VectorSegment[]>();
+  for (const segment of segments) {
+    // L'encre NOIRE PURE est déjà traitée, plume par plume, par les candidates historiques. En
+    // proposer une couche fondrait toutes ses plumes en une seule et effacerait ce qui distingue la
+    // menuiserie de la maçonnerie : elle est tracée PLUS FIN. Mesuré sur Villa Mimoun, dont la
+    // maçonnerie est au 0,96 et la menuiserie aux 0,24 / 0,12 — la couche fondue relève plus de
+    // métré, gagne au classement, et la porte P-2 disparaît. Les couches de couleur servent à lire
+    // ce que la plume ne trie PAS ; là où elle trie, on ne la court-circuite pas.
+    if (BLACK.test(segment.colour)) continue;
+    if (paintsNothing(segment.colour) || !isNeutralInk(segment.colour)) continue;
+    byColour.set(segment.colour, [...(byColour.get(segment.colour) ?? []), segment]);
+  }
+  // Emprise du DESSIN de chaque couche, en mètres : ce qu'elle couvre de la planche.
+  const extents = new Map<string, Array<{ width: number; height: number }>>();
+  for (const [colour, set] of byColour) {
+    const xs = set.flatMap((segment) => [segment.ax, segment.bx]), ys = set.flatMap((segment) => [segment.ay, segment.by]);
+    extents.set(colour, [{ width: (Math.max(...xs) - Math.min(...xs)) * metresPerPoint, height: (Math.max(...ys) - Math.min(...ys)) * metresPerPoint }]);
+  }
+  const ranked = [...byColour]
+    .filter(([, set]) => set.length >= MIN_STROKES_PER_CLASS)
+    .map(([colour, set]) => ({ colour, pairedLength: pairedFaceLength(set, metresPerPoint) }))
+    .filter((entry) => entry.pairedLength > 0)
+    .sort((first, second) => second.pairedLength - first.pairedLength)
+    .map((entry) => entry.colour);
+  const layers: MasonryLayer[] = ranked.map((colour) => ({ label: `couche ${colour}`, strokeWidth: null, holds: (segment: VectorSegment) => segment.colour === colour }));
+  // LES RÉUNIONS, SOUS LA CONTRAINTE DE LA PLANCHE. Une planche sépare couramment ses murs porteurs
+  // et ses cloisons en deux couches, et aucune des deux seule ne donne le bâtiment : il faut les
+  // réunir. Mais réunir au hasard du classement fait entrer la couche des chaînes de cotes, qui
+  // déborde du bâti de plusieurs mètres et emporte tout.
+  //
+  // La planche dit elle-même où s'arrête le bâtiment : sa plus grande cote imprimée. Une couche qui
+  // pousse l'emprise au-delà n'est pas de la maçonnerie — on ne la réunit pas. La contrainte ne
+  // fabrique aucune géométrie : elle ne fait qu'interdire une réunion.
+  if (limit > 0) {
+    const accepted: string[] = [];
+    for (const colour of ranked) {
+      const trial = [...accepted, colour];
+      const xs = trial.flatMap((c) => extents.get(c) ?? []);
+      if (xs.length === 0) continue;
+      const span = Math.max(...xs.map((e) => Math.max(e.width, e.height)));
+      if (span > limit * (1 + ENVELOPE_TOLERANCE_PERCENT / 100)) continue;
+      accepted.push(colour);
+      if (accepted.length > 1) {
+        const chosen = new Set(accepted);
+        layers.push({ label: `couches ${accepted.join(" + ")}`, strokeWidth: null, holds: (segment: VectorSegment) => chosen.has(segment.colour) });
+      }
+    }
+  }
+  return layers;
+}
+
+/** Longueur de bords qui s'apparient en bandes d'épaisseur de mur, dans une couche — mesure brute,
+ *  sans aucun jugement architectural : elle ne sert qu'à ordonner les essais. */
+function pairedFaceLength(points: VectorSegment[], metresPerPoint: number): number {
+  const segments = points.map((segment) => ({
+    ...segment,
+    ax: segment.ax * metresPerPoint, ay: segment.ay * metresPerPoint,
+    bx: segment.bx * metresPerPoint, by: segment.by * metresPerPoint,
+  }));
+  let total = 0;
+  for (const axis of ["h", "v"] as const) {
+    const oriented = segments.filter((segment) => {
+      const angle = angleOf(segment);
+      return axis === "h" ? angle < ANGLE_TOLERANCE_DEG || angle > 180 - ANGLE_TOLERANCE_DEG : Math.abs(angle - 90) < ANGLE_TOLERANCE_DEG;
+    });
+    const fragments = mergeRuns(oriented.filter((segment) => lengthOf(segment) > 0), axis, COLLINEAR_TOLERANCE_M, 0);
+    for (const band of pairRuns(fragments, MIN_WALL_THICKNESS_M, MAX_WALL_THICKNESS_M, MIN_WALL_LENGTH_M).bands) {
+      if (!band.jamb) total += band.hi - band.lo;
+    }
+  }
+  return total;
+}
+
 function buildWithStroke(
   segments: VectorSegment[],
   metresPerPoint: number,
   levelId: string,
-  options: { marks?: PlanMarkPoint[]; dimensions?: PrintedDimension[]; gap?: number },
-  strokeWidth: number,
+  options: { marks?: PlanMarkPoint[]; dimensions?: PrintedDimension[]; gap?: number; overall?: number[] },
+  layer: MasonryLayer,
 ): VectorPlanGeometry | null {
   const gap = options.gap ?? COLLINEAR_TOLERANCE_M;
 
-  const candidates = segments.filter((segment) => BLACK.test(segment.colour) && Math.round(segment.width * 100) / 100 === strokeWidth);
+  const candidates = segments.filter((segment) => layer.holds(segment));
   const thinStrokes = segments.length - candidates.length;
   const metric = candidates.map((segment) => ({
     ...segment,
@@ -794,7 +938,7 @@ function buildWithStroke(
   const vPairs = pairRuns(vFragments, MIN_WALL_THICKNESS_M, MAX_WALL_THICKNESS_M, MIN_WALL_LENGTH_M);
   // La menuiserie est tracée d'un trait FIN : elle n'appartient donc pas à la plume de la maçonnerie.
   const thin = segments
-    .filter((segment) => Math.round(segment.width * 100) / 100 !== strokeWidth)
+    .filter((segment) => !layer.holds(segment))
     .map((segment) => ({
       ...segment,
       ax: segment.ax * metresPerPoint, ay: segment.ay * metresPerPoint,
@@ -926,7 +1070,8 @@ function buildWithStroke(
     refusedOpenings,
     extent: { width: round(Math.max(...xs) - Math.min(...xs)), height: round(Math.max(...ys) - Math.min(...ys)) },
     totalWallLength: round(walls.reduce((total, wall) => total + Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y), 0)),
-    strokeWidth,
+    strokeWidth: layer.strokeWidth,
+    layerLabel: layer.label,
     dropped: { nonOrthogonal, unpaired: hPairs.unpaired + vPairs.unpaired, thinStrokes },
   };
 }
@@ -1473,6 +1618,12 @@ export function scaleFromPrintedCotes(texts: Array<{ text: string; x: number; y:
   return best && best.cotes.length >= MIN_COTES_FOR_SCALE ? best : null;
 }
 
+/** Écart admis entre l'emprise mesurée des murs et une cote hors-tout imprimée. Même valeur que la
+ *  tolérance de vérification d'échelle, et pour la même raison : une cote hors-tout est prise
+ *  tantôt entre axes, tantôt entre nus de murs, et l'écart de convention vaut déjà une épaisseur de
+ *  mur. Elle n'est PAS relâchée pour faire entrer un dessin — elle sert à écarter les lectures qui
+ *  se trompent de plusieurs mètres, pas à certifier le centimètre. */
+export const ENVELOPE_TOLERANCE_PERCENT = 5;
 const ENVELOPE_CHECK = "emprise des murs / cotes hors-tout imprimées";
 
 export interface ScaleCheck {
@@ -1493,6 +1644,35 @@ export interface ScaleCheck {
  *
  *  Si les vérifications se contredisent, la fonction REFUSE plutôt que d'ajuster l'échelle pour
  *  faire entrer le dessin : forcer une échelle est exactement ce que le ticket interdit. */
+/** LA HAUTEUR SOUS PLAFOND, QUAND LA PLANCHE L'ÉCRIT. Un plan d'architecte porte couramment la
+ *  mention « HSP 2.50 » dans les pièces : c'est la hauteur sous plafond, en mètres, et c'est une
+ *  MESURE — pas une hypothèse. Sans elle, le produit dresse des murs à une hauteur d'aperçu et le
+ *  dit ; avec elle, il dresse la hauteur du projet et peut le prouver.
+ *
+ *  Deux prudences. La valeur doit être architecturalement possible : une note « HSP 12.50 » n'est
+ *  pas une hauteur sous plafond. Et la planche ne doit en annoncer qu'UNE SEULE : un plan qui écrit
+ *  2,50 ici et 3,20 là décrit deux volumes différents, et rien dans ce texte ne dit lequel va à
+ *  quel mur — on préfère alors ne rien affirmer plutôt que d'en choisir une au hasard. */
+export interface PrintedCeilingHeight { metres: number; occurrences: number; notes: string[] }
+/** Une hauteur sous plafond habitable. En deçà, ce n'est pas une pièce ; au-delà, c'est un volume
+ *  particulier que cette note ne suffit pas à décrire. */
+export const MIN_CEILING_M = 2;
+export const MAX_CEILING_M = 4.5;
+const CEILING_NOTE = /\bh\.?\s*s\.?\s*p\.?\s*[:=]?\s*(\d{1,2})[.,](\d{1,2})\b/i;
+export function printedCeilingHeight(texts: Array<{ text: string }>): PrintedCeilingHeight | null {
+  const found = new Map<number, string[]>();
+  for (const entry of texts) {
+    const match = CEILING_NOTE.exec(entry.text);
+    if (!match) continue;
+    const metres = Number(`${match[1]}.${match[2]}`);
+    if (!(metres >= MIN_CEILING_M && metres <= MAX_CEILING_M)) continue;
+    found.set(metres, [...(found.get(metres) ?? []), entry.text.trim()]);
+  }
+  if (found.size !== 1) return null;
+  const [metres, notes] = [...found][0];
+  return { metres, occurrences: notes.length, notes };
+}
+
 export function verifyScale(input: {
   metresPerPoint: number;
   extent: { width: number; height: number };
@@ -1831,6 +2011,28 @@ export function roomRegionCount(walls: Array<{ start: { x: number; y: number }; 
   return rooms;
 }
 
+/** DE QUOI L'INONDATION DOIT SE MÉFIER, selon l'origine du dessin. Les trois rayons ne servent
+ *  qu'à REBOUCHER ce qui manque dans le tracé ; ils ne déplacent aucune maçonnerie mesurée. Les
+ *  monter referme les fuites, mais épaissit les murs sur la grille et efface les pièces étroites :
+ *  c'est un compromis qui dépend de la qualité du trait, pas une préférence.
+ *   · `stitch`   — raccord direct entre deux abouts voisins (coin manquant, pan non extrait) ;
+ *   · `inkGap`   — fermeture morphologique des jours de plume laissés par la compression d'un scan ;
+ *   · `skeleton` — bande posée autour de la plus grande composante de maçonnerie, que l'extérieur
+ *                  ne franchit pas là où un pan entier manque. */
+export interface EnclosureClosure { stitch: number; inkGap: number; skeleton: number }
+
+/** UN SCAN : le trait est de l'encre compressée, interrompue, parfois absente. Valeurs mesurées sur
+ *  le dossier Oasis raster — sans elles, l'extérieur s'infiltre et vide toutes les pièces. */
+export const SCAN_CLOSURE: EnclosureClosure = { stitch: 2.0, inkGap: 0.6, skeleton: 1.1 };
+
+/** UN DESSIN VECTORIEL : les traits sont EXACTS, il n'y a aucun jour de plume à reboucher. Dilater
+ *  la maçonnerie de 60 cm y coûte 1,20 m sur la largeur de chaque pièce — un dégagement, une salle
+ *  d'eau ou un placard disparaissent purement et simplement. Seul le raccord d'abouts reste utile
+ *  (un angle où deux murs se croisent sans partager leur point), et il est ramené à la porte la
+ *  plus étroite pour ne pas souder deux murs qui se font légitimement face de part et d'autre d'un
+ *  couloir. */
+export const VECTOR_CLOSURE: EnclosureClosure = { stitch: 0.7, inkGap: 0, skeleton: 0 };
+
 /** LES PIÈCES D'UN PLAN SCANNÉ, par inondation de grille. Le parcours de faces exact
  *  (rooms-from-walls.ts, fait pour le CAO) exige un graphe fermé : un plan raster porte ses
  *  PORTES et ses BAIES comme des interruptions, et ne ferme aucune face. Ici, la maçonnerie est
@@ -1838,7 +2040,7 @@ export function roomRegionCount(walls: Array<{ start: { x: number; y: number }; 
  *  le mur continue au-dessus), l'extérieur inondé depuis les bords : chaque enclave atteignable
  *  est une pièce, son contour tracé cellule par cellule. Déterministe, générique, sans nommage
  *  inventé — « Pièce 1, 2, 3… », l'usage réel n'est écrit nulle part. */
-export function enclosedRoomsFromWalls(walls: Array<{ id?: string; start: { x: number; y: number }; end: { x: number; y: number }; thickness?: number }>, levelId: string, unit: "m" | "cm" | "mm" = "m"): Array<{ id: string; name: string; type: string; estimatedArea: number; position: { x: number; y: number }; polygon: Array<{ x: number; y: number }>; levelId: string; confidence: number }> {
+export function enclosedRoomsFromWalls(walls: Array<{ id?: string; start: { x: number; y: number }; end: { x: number; y: number }; thickness?: number }>, levelId: string, unit: "m" | "cm" | "mm" = "m", closure: EnclosureClosure = SCAN_CLOSURE): Array<{ id: string; name: string; type: string; estimatedArea: number; position: { x: number; y: number }; polygon: Array<{ x: number; y: number }>; levelId: string; confidence: number }> {
   if (walls.length === 0) return [];
   const scale = unit === "m" ? 1 : unit === "cm" ? 0.01 : 0.001;
   const scaled = walls.map((wall) => ({ start: { x: wall.start.x * scale, y: wall.start.y * scale }, end: { x: wall.end.x * scale, y: wall.end.y * scale }, thickness: (wall.thickness ?? 0.2) * scale }));
@@ -1900,7 +2102,7 @@ export function enclosedRoomsFromWalls(walls: Array<{ id?: string; start: { x: n
   for (let i = 0; i < scaled.length; i += 1) for (const point of [scaled[i].start, scaled[i].end]) {
     for (let j = i + 1; j < scaled.length; j += 1) {
       for (const other of [scaled[j].start, scaled[j].end]) {
-        if (Math.hypot(point.x - other.x, point.y - other.y) <= 2.0) markSegment(point.x, point.y, other.x, other.y, CELL);
+        if (closure.stitch > 0 && Math.hypot(point.x - other.x, point.y - other.y) <= closure.stitch) markSegment(point.x, point.y, other.x, other.y, CELL);
       }
     }
   }
@@ -1908,9 +2110,9 @@ export function enclosedRoomsFromWalls(walls: Array<{ id?: string; start: { x: n
   // (diagonales, raccords obliques) par lesquels l'extérieur s'infiltre et vide toutes les pièces.
   // Dilater la maçonnerie de 60 cm referme ces jours sans déplacer une seule pièce : les portes
   // et baies ouvertes restent couvertes par leurs ponts, seuls les VRAIS manques de mur fuient.
-  {
+  if (closure.inkGap > 0) {
     const dilated = new Uint8Array(marked.length);
-    const reach = Math.ceil(0.6 / CELL);
+    const reach = Math.ceil(closure.inkGap / CELL);
     for (let at = 0; at < marked.length; at += 1) {
       if (!marked[at]) continue;
       const x = at % cols, y = (at - x) / cols;
@@ -1927,7 +2129,7 @@ export function enclosedRoomsFromWalls(walls: Array<{ id?: string; start: { x: n
   // mur non extrait (jour de scan, angle ouvert) laisse un vide ≤ 2,20 m que la bande recouvre.
   // Un patio INTÉRIEUR reste de l'autre côté : c'est un espace du bâtiment, pas du terrain.
   const barrier = new Uint8Array(cols * rows);
-  {
+  if (closure.skeleton > 0) {
     const wallCells: number[] = [];
     for (let at = 0; at < marked.length; at += 1) if (marked[at]) wallCells.push(at);
     const component = new Uint8Array(cols * rows);
@@ -1952,7 +2154,7 @@ export function enclosedRoomsFromWalls(walls: Array<{ id?: string; start: { x: n
       if (size > bestSize) { bestSize = size; bestLabel = nextLabel; }
       nextLabel += 1;
     }
-    const reach = Math.ceil(1.1 / CELL);
+    const reach = Math.ceil(closure.skeleton / CELL);
     for (let at = 0; at < marked.length; at += 1) {
       if (label[at] !== bestLabel) continue;
       const x = at % cols, y = (at - x) / cols;

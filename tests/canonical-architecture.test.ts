@@ -20,7 +20,7 @@ const opening = (id: string, w: Wall): Opening => ({ id, hostWallId: w.id, level
 function source(walls: Wall[], openings = walls.map(w => opening(`o-${w.id}`, w))) {
   const segments: VectorSegment[] = walls.flatMap(w => [-1, 1].map(side => ({ ax: w.start.x, ay: w.start.y + side * w.thickness! / 2, bx: w.end.x, by: w.start.y + side * w.thickness! / 2, width: 1, colour: "#000000", paint: 20 })));
   const plan: ProjectPlan = { ...template, walls, openings, doors: [], windows: [], stairs: [], rooms: [], detectedElements: [], facadeSpans: [], levels: [{ ...template.levels[0], id: "level-0" }] };
-  plan.pdfEvidence = { page: 3, metresPerPoint: 1, segments, geometry: { walls: [], openings: [], facadeSpans: [], refusedOpenings: [], extent: { width: 4, height: 1 }, totalWallLength: 0, strokeWidth: 1, dropped: { nonOrthogonal: 0, unpaired: 0, thinStrokes: 0 } } };
+  plan.pdfEvidence = { page: 3, metresPerPoint: 1, segments, geometry: { walls: [], openings: [], facadeSpans: [], refusedOpenings: [], extent: { width: 4, height: 1 }, totalWallLength: 0, strokeWidth: 1, layerLabel: "plume noire 1", dropped: { nonOrthogonal: 0, unpaired: 0, thinStrokes: 0 } } };
   return plan;
 }
 const canonical = (plan: ProjectPlan) => canonicalizeArchitecture(plan, [{ plan, levelId: "level-0", offset: { x: 0, y: 0 } }]);

@@ -62,12 +62,23 @@ export async function extractPdfVectorPage(bytes: ArrayBuffer, pageNumber: numbe
 
   let matrix = Array.from(viewport.transform as number[]);
   let lineWidth = 1;
-  let colour = "#000000";
-  const stack: Array<{ matrix: number[]; lineWidth: number; colour: string }> = [];
+  // DEUX COULEURS, ET ELLES NE DISENT PAS LA MÊME CHOSE. Un PDF tient l'encre de TRAIT et l'encre de
+  // REMPLISSAGE séparément, et un plan s'en sert : la planche mesurée pose 194 couleurs de
+  // remplissage pour 95 couleurs de trait. Ne suivre que le trait attribuait à chaque surface
+  // pleine — une hachure de mur, un aplat de menuiserie — la dernière couleur de trait rencontrée,
+  // c'est-à-dire la couleur d'un AUTRE dessin. Le tri par couche s'en trouvait faussé.
+  let strokeColour = "#000000";
+  let fillColour = "#000000";
+  const stack: Array<{ matrix: number[]; lineWidth: number; strokeColour: string; fillColour: string }> = [];
   const segments: VectorSegment[] = [];
   let images = 0;
 
+  // La couleur d'un segment est celle de l'opérateur qui l'a peint : le contour d'une surface
+  // pleine est de l'encre de remplissage, un trait est de l'encre de trait. Un chemin à la fois
+  // rempli ET tracé montre son trait — c'est lui qu'on voit sur le bord.
+  const FILL_ONLY = new Set<number>([OPS.fill, OPS.eoFill]);
   const pushPolyline = (points: Array<[number, number]>, paint: number, width: number) => {
+    const colour = FILL_ONLY.has(paint) ? fillColour : strokeColour;
     for (let index = 1; index < points.length; index += 1) {
       const [ax, ay] = points[index - 1];
       const [bx, by] = points[index];
@@ -79,11 +90,12 @@ export async function extractPdfVectorPage(bytes: ArrayBuffer, pageNumber: numbe
   for (let index = 0; index < operators.fnArray.length; index += 1) {
     const fn = operators.fnArray[index];
     const args = operators.argsArray[index] as unknown[];
-    if (fn === OPS.save) { stack.push({ matrix: matrix.slice(), lineWidth, colour }); continue; }
-    if (fn === OPS.restore) { const previous = stack.pop(); if (previous) { matrix = previous.matrix; lineWidth = previous.lineWidth; colour = previous.colour; } continue; }
+    if (fn === OPS.save) { stack.push({ matrix: matrix.slice(), lineWidth, strokeColour, fillColour }); continue; }
+    if (fn === OPS.restore) { const previous = stack.pop(); if (previous) { matrix = previous.matrix; lineWidth = previous.lineWidth; strokeColour = previous.strokeColour; fillColour = previous.fillColour; } continue; }
     if (fn === OPS.transform) { matrix = multiply(matrix, args as number[]); continue; }
     if (fn === OPS.setLineWidth) { lineWidth = Number(args[0]) || 0; continue; }
-    if (fn === OPS.setStrokeRGBColor) { colour = String(args[0]); continue; }
+    if (fn === OPS.setStrokeRGBColor) { strokeColour = String(args[0]); continue; }
+    if (fn === OPS.setFillRGBColor) { fillColour = String(args[0]); continue; }
     if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject || fn === OPS.paintXObject) { images += 1; continue; }
     if (fn !== OPS.constructPath) continue;
 

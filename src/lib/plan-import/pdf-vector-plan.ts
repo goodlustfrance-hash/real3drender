@@ -23,7 +23,7 @@ import type { RasterUnderstanding } from "./raster-understanding.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
   buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale, largestEnclosedRoom, enclosedRoomsFromWalls,
-  scaleContradiction, scaleFromPrintedCotes,
+  scaleContradiction, scaleFromPrintedCotes, printedCeilingHeight, type PrintedCeilingHeight,
   type ScaleCheck, type ScaleContradiction, type VectorPlanGeometry,
 } from "./pdf-vector-walls.ts";
 
@@ -188,7 +188,16 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     page.texts.map((entry) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint })),
     input.levelId,
   );
-  const geometry = buildVectorGeometry(segments, perPoint, input.levelId, { marks, dimensions, ...(sourceKind === "raster" ? { gap: SCAN_GAP_M } : {}) });
+  // Les cotes HORS-TOUT imprimées de la planche : les plus grandes valeurs décimales qu'elle porte.
+  // Même famille que celle dont `verifyScale` se sert pour contrôler l'emprise — c'est le même
+  // relevé, lu au même endroit, et il sert ici à départager les lectures de maçonnerie possibles.
+  const overall = [...new Set(page.texts
+    .filter((entry) => /^\d{1,3}[.,]\d{1,2}$/.test(entry.text.trim()))
+    .map((entry) => Number(entry.text.trim().replace(",", ".")))
+    .filter((value) => Number.isFinite(value) && value >= 5 && value <= 200))]
+    .sort((first, second) => second - first)
+    .slice(0, 6);
+  const geometry = buildVectorGeometry(segments, perPoint, input.levelId, { marks, dimensions, overall, ...(sourceKind === "raster" ? { gap: SCAN_GAP_M } : {}) });
   /** Bassins lus sur la page raster (hachuris d'eau) — deviennent `plan.site` plus bas. */
   let waterSite: SitePool[] | null = null;
   /** Bassins DÉSIGNÉS par la compréhension mais non mesurables dans l'image (ni hachuris, ni
@@ -198,10 +207,17 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   if (!geometry || geometry.walls.length === 0) {
     throw new VectorPlanError("NO_GEOMETRY", "Aucun mur n'a pu être mesuré : aucun trait de maçonnerie apparié sur cette page.", sourceKind);
   }
-  // Sur une page RASTER, la plume ne sépare pas le mobilier de la maçonnerie : ne restent que les
-  // murs qui PORTENT — ceux qui relient quelque chose (voir structuralWalls). Les nombres n'ont
-  // aucun compteur cible : c'est la structure du plan qui décide.
-  if (sourceKind === "raster") {
+  // QUAND LA PLUME NE TRIE PLUS, IL FAUT TRIER AUTREMENT. Sur une page RASTER il n'y a pas de plume
+  // du tout : le mobilier s'apparie en « murs » comme la maçonnerie, et seuls restent les murs qui
+  // PORTENT — ceux qui relient quelque chose (voir structuralWalls).
+  //
+  // Une page VECTORIELLE est dans le même cas dès que sa maçonnerie a dû être reconnue autrement
+  // que par une plume unique : la couche retenue réunit alors plusieurs couleurs, et rien ne
+  // garantit qu'elle ne charrie pas le mobilier ni le calepinage d'une terrasse (mesuré sur NIGHTY
+  // NINE : la couche qui porte les cloisons porte aussi les meubles). Là où une plume unique
+  // suffit — Villa Mimoun, plume 0,96 —, rien ne change : le tri reste celui du dessinateur.
+  const sortedByPen = sourceKind !== "raster" && geometry.strokeWidth !== null;
+  if (!sortedByPen) {
     const structural = structuralWalls(geometry.walls);
     const keptIds = new Set(structural.kept.map((wall) => wall.id));
     let walls = structural.kept;
@@ -396,7 +412,9 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     texts: page.texts.map((entry) => entry.text),
   });
 
-  const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, sourceKind === "raster" ? "pdf-raster" : "pdf-vector");
+  // LA HAUTEUR SOUS PLAFOND, si la planche l'écrit : une mesure de plus, prise sur le document.
+  const ceiling = printedCeilingHeight(page.texts);
+  const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, sourceKind === "raster" ? "pdf-raster" : "pdf-vector", ceiling);
   if (contradiction) {
     plan.detectedElements.push({
       id: `${input.levelId}-scale-unresolved-p${input.pageNumber}`,
@@ -458,13 +476,15 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   return { sourceKind, plan, geometry, scale, scaleLabel: `1/${denominator}`, ...(contradiction ? { scaleContradiction: contradiction } : {}), findings, page: { width: page.width, height: page.height, number: input.pageNumber } };
 }
 
-/** Traduction en ProjectPlan. Les murs portent leur épaisseur MESURÉE (`thicknessStatus: "known"`) ;
- *  leur HAUTEUR reste la valeur de prévisualisation marquée comme telle, parce qu'un plan est une
- *  coupe horizontale et ne la porte pas. Les ouvertures restent des ouvertures GÉNÉRIQUES : ni
- *  porte, ni fenêtre, ni hauteur, ni allège — le repérage menuiserie les qualifiera. */
+/** Traduction en ProjectPlan. Les murs portent leur épaisseur MESURÉE (`thicknessStatus: "known"`).
+ *  Leur HAUTEUR est celle que la planche IMPRIME quand elle l'imprime — beaucoup de plans notent
+ *  « HSP 2.50 » dans les pièces — et, à défaut, la valeur de prévisualisation, marquée comme telle :
+ *  un plan est une coupe horizontale et ne porte pas toujours sa hauteur. Les ouvertures restent des
+ *  ouvertures GÉNÉRIQUES : ni porte, ni fenêtre, ni hauteur, ni allège — le repérage menuiserie les
+ *  qualifiera. */
 export const PREVIEW_WALL_HEIGHT_M = 2.5;
 
-function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: number, page: { width: number; height: number }, stairs: ExtractedStair[] = [], provider = "pdf-vector"): ProjectPlan {
+function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: number, page: { width: number; height: number }, stairs: ExtractedStair[] = [], provider = "pdf-vector", ceiling: PrintedCeilingHeight | null = null): ProjectPlan {
   const provenance = { source: "imported" as const, provider };
   return {
     schemaVersion: "1.0",
@@ -483,7 +503,7 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
       // dessin d'origine sans la recalculer (voir le viewer de contrôle 2D).
       imageToPlan: { scaleX: perPoint, scaleY: perPoint, offsetX: 0, offsetY: 0, rotationDegrees: 0 },
     },
-    levels: [{ id: levelId, name: levelId, index: 0, elevationZ: 0, height: PREVIEW_WALL_HEIGHT_M, heightStatus: "preview-default", unit: "m", provenance }],
+    levels: [{ id: levelId, name: levelId, index: 0, elevationZ: 0, height: ceiling?.metres ?? PREVIEW_WALL_HEIGHT_M, heightStatus: ceiling ? "known" : "preview-default", unit: "m", provenance }],
     // LES PIÈCES D'UN PLAN SCANNÉ : le parcours de faces exact exige un graphe fermé, un scan
     // porte ses portes et ses baies comme des interruptions — l'inondation de grille les
     // rebouche et livre les espaces réellement fermés (voir enclosedRoomsFromWalls).
@@ -503,8 +523,10 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
       end: wall.end,
       thickness: wall.thickness,
       thicknessStatus: "known" as const,
-      height: PREVIEW_WALL_HEIGHT_M,
-      heightStatus: "preview-default" as const,
+      // La hauteur du mur est celle que la planche IMPRIME quand elle l'imprime (« HSP 2.50 ») ;
+      // sinon, la hauteur d'aperçu, et le statut le dit.
+      height: ceiling?.metres ?? PREVIEW_WALL_HEIGHT_M,
+      heightStatus: (ceiling ? "known" : "preview-default") as "known" | "preview-default",
       baseElevationZ: 0,
       levelId,
       // Un mur lu sur l'ENCRE d'un scan est mesuré, mais l'encre ne porte ni plume ni couche : la
