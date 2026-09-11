@@ -75,6 +75,14 @@ export class VectorPlanError extends Error {
   }
 }
 
+/** Les pièces d'un réseau de murs : parcours de faces exact d'abord, inondation de grille ensuite.
+ *  L'ordre porte la garantie de non-régression — le repli ne s'exécute que si le premier n'a RIEN
+ *  trouvé, jamais pour « améliorer » une lecture qui fonctionnait. */
+function exactOrFloodedRooms(walls: VectorPlanGeometry["walls"], levelId: string): ProjectPlan["rooms"] {
+  const exact = roomsFromWalls(walls.map((wall) => ({ id: wall.id, start: wall.start, end: wall.end, thickness: wall.thickness })) as Wall[]);
+  return exact.length > 0 ? exact : enclosedRoomsFromWalls(walls, levelId) as unknown as ProjectPlan["rooms"];
+}
+
 export function classifySource(segments: number, images: number): PageSourceKind {
   if (segments < MIN_VECTOR_SEGMENTS) return "raster";
   return images > MAX_IMAGES_FOR_VECTOR ? "hybrid" : "pdf_vector";
@@ -186,7 +194,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   /** Bassins DÉSIGNÉS par la compréhension mais non mesurables dans l'image (ni hachuris, ni
    *  aplat) : ils ne deviennent jamais une géométrie — ils rejoignent la résolution utilisateur,
    *  visibles et honnêtes, au lieu de disparaître. */
-  let unmeasuredPools: Array<{ id: string; position: { x: number; y: number }; confidence: number }> = [];
+  const unmeasuredPools: Array<{ id: string; position: { x: number; y: number }; confidence: number }> = [];
   if (!geometry || geometry.walls.length === 0) {
     throw new VectorPlanError("NO_GEOMETRY", "Aucun mur n'a pu être mesuré : aucun trait de maçonnerie apparié sur cette page.", sourceKind);
   }
@@ -479,7 +487,16 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
     // LES PIÈCES D'UN PLAN SCANNÉ : le parcours de faces exact exige un graphe fermé, un scan
     // porte ses portes et ses baies comme des interruptions — l'inondation de grille les
     // rebouche et livre les espaces réellement fermés (voir enclosedRoomsFromWalls).
-    rooms: provider === "pdf-raster" ? enclosedRoomsFromWalls(geometry.walls, levelId) : roomsFromWalls(geometry.walls.map((wall) => ({ id: wall.id, start: wall.start, end: wall.end, thickness: wall.thickness })) as Wall[]),
+    //
+    // ET CELLES D'UN PLAN VECTORIEL MESURÉ. Le parcours de faces attend des murs dont les
+    // EXTRÉMITÉS coïncident : c'est vrai d'un export CAO, faux de murs mesurés sur l'encre, dont
+    // chaque bande s'arrête là où le trait s'arrête. Mesuré sur un plan RDC réel : 65 murs
+    // corrects, 187 m de maçonnerie, 20,3 × 12,1 m d'emprise — et ZÉRO pièce, donc aucun sol dans
+    // le Studio. L'inondation de grille, elle, ne demande pas cette coïncidence.
+    // On garde le parcours exact en premier : il est plus fidèle quand la topologie est propre, et
+    // toutes les planches qui lisaient déjà leurs pièces continuent de les lire à l'identique. Le
+    // repli ne sert que là où il n'y avait rien.
+    rooms: provider === "pdf-raster" ? enclosedRoomsFromWalls(geometry.walls, levelId) : exactOrFloodedRooms(geometry.walls, levelId),
     walls: geometry.walls.map((wall) => ({
       id: wall.id,
       start: wall.start,

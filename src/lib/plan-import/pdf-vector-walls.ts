@@ -178,6 +178,17 @@ export const CONTINUITY_THICKNESS_M = FACE_TOLERANCE_M;
 export const MIN_STROKES_PER_CLASS = 20;
 
 const BLACK = /^#0{3,8}$/i;
+/** L'ENCRE DE LA MAÇONNERIE n'est pas toujours le noir pur. Un même plan trace ses murs en
+ *  « #000000 », « #2d2d2d » et « #3b3b3b » — trois valeurs indiscernables à l'œil, que
+ *  `BLACK` sépare pourtant. Le mobilier et les hachures, eux, sont nettement plus clairs
+ *  (« #8f8f8f », « #ababab » sur la planche mesurée). Le seuil retient donc l'encre, pas le gris. */
+const INK_CHANNEL_MAX = 0x40;
+function isInk(colour: string): boolean {
+  const match = /^#([0-9a-f]{6})$/i.exec(colour);
+  if (!match) return BLACK.test(colour);
+  const value = parseInt(match[1], 16);
+  return ((value >> 16) & 0xff) <= INK_CHANNEL_MAX && ((value >> 8) & 0xff) <= INK_CHANNEL_MAX && (value & 0xff) <= INK_CHANNEL_MAX;
+}
 const lengthOf = (segment: VectorSegment) => Math.hypot(segment.bx - segment.ax, segment.by - segment.ay);
 const angleOf = (segment: VectorSegment) => ((Math.atan2(segment.by - segment.ay, segment.bx - segment.ax) * 180) / Math.PI + 180) % 180;
 
@@ -696,22 +707,48 @@ export function buildVectorGeometry(
   // déjà. Chaque classe est effectivement construite — il n'existe aucun moyen de connaître
   // l'emprise d'une plume sans extraire ses murs — et elles sont peu nombreuses (deux à cinq sur
   // les planches mesurées).
+  // UN MUR N'EST PAS TOUJOURS TRACÉ AVEC UNE SEULE PLUME. Ses deux faces peuvent l'être avec deux
+  // épaisseurs différentes, et l'appariement, qui ne regarde qu'une classe à la fois, ne les voit
+  // alors jamais ensemble. Mesuré sur la même planche : la meilleure classe seule donnait 23 murs
+  // structurels sur 20,3 × 12,1 m ; les mêmes traits noirs FONDUS en une seule famille en donnent
+  // 68 sur 18,9 × 9,6 m — exactement la cote hors-tout imprimée sur la planche, et 165 m de
+  // maçonnerie au lieu de 90.
+  //
+  // Cette mise en commun est donc une candidate de plus, pas une règle de plus : ce qui la
+  // désigne, ou ne la désigne pas, reste l'étendue mesurée de ses murs structurels.
   const classes = blackStrokeClasses(segments);
   if (classes.length === 0) return null;
+  /** Sentinelle : aucune plume réelle ne porte cette largeur, elle ne peut donc collisionner avec
+   *  aucune classe existante. */
+  const POOLED = -1;
+  const candidates: Array<{ segments: VectorSegment[]; width: number }> = [
+    ...classes.map((width) => ({ segments, width })),
+    { segments: segments.map((segment) => (BLACK.test(segment.colour) ? { ...segment, width: POOLED } : segment)), width: POOLED },
+    // La même mise en commun, étendue à l'ENCRE et non au seul noir pur (voir isInk) : sur la
+    // planche mesurée, « #2d2d2d » et « #3b3b3b » portaient 1 300 traits de maçonnerie que le
+    // noir pur laissait de côté — 68 murs structurels et 165 m relevés deviennent 94 et 230 m,
+    // pour une emprise de 18,9 × 9,9 m contre 18,9 × 10,2 m de cotes imprimées.
+    { segments: segments.map((segment) => (isInk(segment.colour) ? { ...segment, colour: "#000000", width: POOLED } : segment)), width: POOLED },
+  ];
   let result: VectorPlanGeometry | null = null;
   let best = 0;
-  for (const width of classes) {
-    const candidate = buildWithStroke(segments, metresPerPoint, levelId, options, width);
+  for (const attempt of candidates) {
+    const candidate = buildWithStroke(attempt.segments, metresPerPoint, levelId, options, attempt.width);
     if (!candidate) continue;
+    // LE MÉTRÉ, et non le nombre de murs ni l'étendue de leur boîte. Compter les murs fait gagner
+    // une plume de mobilier dès qu'elle dessine trois meubles fermés plutôt qu'une pièce — c'est
+    // ce qui cassait Villa Mimoun. Mesurer la boîte fait gagner une plume qui déborde du bâti :
+    // sur la planche mesurée ici, la margelle de piscine donnait 20,3 × 12,1 m à une lecture de
+    // 90 m de maçonnerie, contre 18,9 × 9,6 m — la cote hors-tout imprimée — à celle qui en
+    // relevait 165 m. La longueur cumulée, elle, dit ce qui a réellement été relevé de maçonnerie.
     const kept = structuralWalls(candidate.walls).kept;
-    const xs = kept.flatMap((wall) => [wall.start.x, wall.end.x]);
-    const ys = kept.flatMap((wall) => [wall.start.y, wall.end.y]);
-    const covered = kept.length === 0 ? 0 : (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
-    // `>` et non `>=` : les classes arrivent de la plus épaisse à la plus fine, donc la première à
-    // atteindre une étendue la garde — c'est la règle d'égalité annoncée ci-dessus.
+    const covered = kept.reduce((total, wall) => total + Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y), 0);
+    // `>` et non `>=` : les candidates arrivent de la plus épaisse à la plus fine, la mise en
+    // commun en dernier — la première à atteindre un métré le garde, ce qui laisse la règle
+    // historique décider partout où elle décidait déjà.
     if (result === null || covered > best) { best = covered; result = candidate; }
   }
-  // Aucune plume ne dessine de mur structurel : on rend quand même ce qu'a donné la plus épaisse,
+  // Aucune candidate ne relève de maçonnerie : on rend quand même ce qu'a donné la plus épaisse,
   // pour que l'appelant dispose de la mesure au lieu d'un simple `null` — c'est lui qui refuse.
   return result;
 }
