@@ -16,13 +16,17 @@ import { useDynamicFurnitureCatalog } from "@/components/3d/use-dynamic-furnitur
  *  inventée pour paraître plus riche. Chaque carte est glissable vers la scène (voir
  *  Real3DScene.tsx, handleAssetDrop) ET cliquable via "Ajouter" — le clic reste la seule voie sur
  *  tactile, où le glisser-déposer HTML5 natif n'est pas disponible. */
-export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = "", initialAssetId, projectId, onImported }: {
+export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = "", initialAssetId, projectId, onImported, onImportedToLibrary, libraryNotice }: {
   mode: SceneEditMode; unit: PlanUnit; initialQuery?: string; initialAssetId?: string;
   onPick: (asset: AssetDefinition) => void; onClose: () => void;
   /** Projet auquel rattacher un fichier importé. Absent : la source « appareil » n'est pas
    *  proposée — un import a besoin d'un projet où être stocké. */
   projectId?: string;
   onImported?: (asset: ImportedAsset) => void;
+  /** « Ajouter à ma bibliothèque » : absent = l'écran ne propose que « Utiliser une fois ». */
+  onImportedToLibrary?: (asset: ImportedAsset, file: File) => void;
+  /** Résultat du dernier ajout à la bibliothèque, réussi ou non — jamais tu. */
+  libraryNotice?: string | null;
 }) {
   // TROISIÈME SOURCE (ticket « IMPORT LOCAL », point 5E) : la bibliothèque personnelle et la
   // collection commune ne sont plus les seules entrées. Un GLB valide entre réellement dans la
@@ -54,7 +58,8 @@ export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = 
       <button type="button" data-source="device" className={`catalog-filter${source === "device" ? " is-active" : ""}`} aria-pressed={source === "device"} onClick={() => setSource("device")}>Importer depuis mon appareil</button>
     </div>}
     {source === "device" && projectId && onImported
-      ? <ImportFromDevice projectId={projectId} target="scene" onUse={onImported} />
+      ? <><ImportFromDevice projectId={projectId} target="scene" onUse={onImported} onAddToLibrary={onImportedToLibrary} />
+      {libraryNotice && <p className="edit-hint" role="status" data-testid="library-notice">{libraryNotice}</p>}</>
       : <>
     <div className="catalog-search">
       <input type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet, une marque…" value={query} onChange={(event) => { setRequestedId(undefined); setQuery(event.target.value); }} />

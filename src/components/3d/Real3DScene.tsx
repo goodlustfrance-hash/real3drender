@@ -25,6 +25,7 @@ import { SourcesPanel } from "@/components/3d/SourcesPanel";
 import { ExteriorPanel } from "@/components/3d/ExteriorPanel";
 import { WorkflowBar, type WorkflowStepId } from "@/components/3d/WorkflowBar";
 import { DecorPanel } from "@/components/3d/DecorPanel";
+import { addImportedToLibrary, libraryCategoryFor } from "@/lib/catalog/add-imported-to-library";
 import { type DecorIntent, type DecorSection } from "@/lib/workspace/decor-intent";
 import { readStudioMode, serverStudioMode, subscribeStudioMode, writeStudioMode, type StudioMode } from "@/lib/workspace/studio-mode";
 import type { AiChoiceValue } from "@/components/ai/AiChoice";
@@ -534,6 +535,20 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
    *  les éditions du projet (il sera donc encore là au rechargement, sans fiche produit imposée),
    *  puis posé dans la scène comme n'importe quel meuble du catalogue. Les deux passent par le même
    *  moteur d'édition : annulables, sauvegardées, validées. */
+  /** « Ajouter à ma bibliothèque » (point 5C) : la fiche est créée en BROUILLON dans le catalogue
+   *  personnel, avec le fichier attaché, puis l'objet est posé dans la scène comme un import. Un
+   *  échec est DIT — jamais un ajout silencieusement perdu. */
+  const [libraryNotice, setLibraryNotice] = useState<string | null>(null);
+  const addImportToLibrary = useCallback(async (imported: { assetId: string; url: string; name: string; kind: "image" | "model"; dimensions?: { width: number; depth: number; height: number } }, file: File) => {
+    setLibraryNotice(null);
+    try {
+      const product = await addImportedToLibrary({ name: imported.name, category: libraryCategoryFor("Décoration"), ...(imported.dimensions ? { dimensions: imported.dimensions } : {}) }, file, imported.kind === "model" ? "model" : "thumbnail");
+      setLibraryNotice(`« ${product.name} » a été ajouté à votre bibliothèque. Vous le retrouverez dans « Mes produits ».`);
+    } catch (error) {
+      setLibraryNotice(error instanceof Error ? error.message : "L'ajout à la bibliothèque a échoué.");
+    }
+  }, []);
+
   const importAssetToScene = useCallback((imported: { assetId: string; url: string; name: string; kind: "image" | "model"; dimensions?: { width: number; depth: number; height: number } }) => {
     // Une photo n'est pas un volume : le panneau d'import le dit déjà, et rien ici ne fabrique un
     // faux maillage à partir d'une image (point 5E).
@@ -542,9 +557,19 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       id: `import:${imported.assetId}`, name: imported.name, category: "Décoration",
       modelRef: imported.url, defaultDimensions: imported.dimensions,
     };
-    if (!commit({ kind: "asset-import", asset })) return;
-    addFurniture({ id: asset.id, name: asset.name, category: asset.category, modelRef: asset.modelRef, defaultDimensions: asset.defaultDimensions });
-  }, [commit, addFurniture]);
+    // UNE seule édition : déclarer l'objet ET le poser. Deux commits successifs partiraient tous
+    // deux de l'état du rendu courant, et le second effacerait le premier.
+    const levelId = (activeLevelId !== ALL_LEVELS ? activeLevelId : levels[0]?.id) ?? undefined;
+    const viewTarget = controlsRef.current?.captureView()?.target ?? framing?.target;
+    const position = viewTarget
+      ? { x: convertUnit(viewTarget.x, "m", plan?.unit ?? "m"), y: convertUnit(viewTarget.z, "m", plan?.unit ?? "m") }
+      : plan?.rooms.find((room) => !room.levelId || room.levelId === levelId)?.position ?? { x: 0, y: 0 };
+    const placement: FurniturePlacement = {
+      entityId: `furniture-${crypto.randomUUID()}`, entityType: "furniture", levelId, assetId: asset.id,
+      transform: { position, elevationZ: 0, rotationZ: 0, scale: { x: 1, y: 1, z: 1 } }, provenance: { source: "user" },
+    };
+    commit({ kind: "asset-import", asset, placement });
+  }, [commit, activeLevelId, levels, framing, plan]);
 
   const openReplace = useCallback(() => { setActiveAction(null); setReplacingFurniture(true); }, []);
 
@@ -1089,7 +1114,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       <div className="studio-inspector">
         {videoSourceRenderId && projectId ? (
           <VideoCreatePanel projectId={projectId} sources={[{ id: "render", label: "Rendu", source: { kind: "render", projectId, renderId: videoSourceRenderId }, mode: "produit", previewUrl: renderImage ?? undefined }]} viewName={activeViewName} onClose={() => setVideoSourceRenderId(null)} />
-        ) : replacingFurniture && selectedFurniturePlacement ? <ReplaceFurniturePanel projectId={projectId} onImported={importAssetToScene} currentAssetId={selectedFurniturePlacement.assetId} mode={mode} unit={plan?.unit ?? "m"} onPick={replaceFurniture} onClose={() => setReplacingFurniture(false)} /> : <>
+        ) : replacingFurniture && selectedFurniturePlacement ? <ReplaceFurniturePanel projectId={projectId} onImported={importAssetToScene} onImportedToLibrary={(asset, file) => void addImportToLibrary(asset, file)} libraryNotice={libraryNotice} currentAssetId={selectedFurniturePlacement.assetId} mode={mode} unit={plan?.unit ?? "m"} onPick={replaceFurniture} onClose={() => setReplacingFurniture(false)} /> : <>
           {activeAction === "structure" && <StructurePanel onClose={() => setActiveAction(null)} api={{ onAddWall: addWall, onAddDoor: () => addOpening("door"), onAddWindow: () => addOpening("window"), onDeleteSelection: deleteStructureSelection, onSetRoof: setRoof, roofTemplate, roof: history.present.roof, selection, selectionLabel: resolved ? (resolved.name ?? TYPE_LABEL[resolved.entityType]).toLowerCase() : null, hasWalls: levelWalls.length > 0, levels, activeLevelId, onSelectLevel: changeLevel, onAddLevel: addLevel, onUpdateLevel: updateLevel, onDuplicateLevel: duplicateLevel, onDeleteLevel: deleteLevel, onCreateRoofTerrace: roofTerraceBase ? createRoofTerrace : null, unit: plan?.unit ?? "m" }} />}
           {/* DÉCORER (ticket « SIMPLIFIER REAL3DRENDER », points 2-4). Les cinq panneaux que la barre
              principale ouvrait séparément — Mobilier, Matériaux, Extérieur, Lumière, Imagine — sont
@@ -1118,10 +1143,10 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
               furniture: decorIntent?.furnitureAction === "replace" || decorIntent?.furnitureAction === "delete"
                 ? selectedFurniturePlacement
                   ? decorIntent.furnitureAction === "replace"
-                    ? <ReplaceFurniturePanel projectId={projectId} onImported={importAssetToScene} key={decorIntent.productQuery} initialQuery={decorIntent.productQuery} currentAssetId={selectedFurniturePlacement.assetId} mode={mode} unit={plan?.unit ?? "m"} onPick={(asset) => { replaceFurniture(asset); setDecorIntent(null); setActiveAction(null); }} onClose={() => setDecorIntent(null)} />
+                    ? <ReplaceFurniturePanel projectId={projectId} onImported={importAssetToScene} onImportedToLibrary={(asset, file) => void addImportToLibrary(asset, file)} libraryNotice={libraryNotice} key={decorIntent.productQuery} initialQuery={decorIntent.productQuery} currentAssetId={selectedFurniturePlacement.assetId} mode={mode} unit={plan?.unit ?? "m"} onPick={(asset) => { replaceFurniture(asset); setDecorIntent(null); setActiveAction(null); }} onClose={() => setDecorIntent(null)} />
                     : <aside className="entity-panel"><p>Supprimer le meuble sélectionné ?</p><button type="button" onClick={() => { if (commit({ kind: "furniture-delete", entityId: selectedFurniturePlacement.entityId })) { clear(); setDecorIntent(null); setActiveAction(null); } }}>Confirmer la suppression</button></aside>
                   : <aside className="entity-panel"><p>Sélectionnez le meuble à {decorIntent.furnitureAction === "replace" ? "remplacer" : "supprimer"} dans la scène.</p><button type="button" onClick={() => setDecorIntent(null)}>Annuler</button></aside>
-                : <AddFurniturePanel projectId={projectId} onImported={importAssetToScene} initialAssetId={decorIntent ? undefined : initialAssetId} key={decorIntent?.productQuery} initialQuery={decorIntent?.productQuery} mode={mode} unit={plan?.unit ?? "m"} onPick={addFurniture} onClose={() => setActiveAction(null)} />,
+                : <AddFurniturePanel projectId={projectId} onImported={importAssetToScene} onImportedToLibrary={(asset, file) => void addImportToLibrary(asset, file)} libraryNotice={libraryNotice} initialAssetId={decorIntent ? undefined : initialAssetId} key={decorIntent?.productQuery} initialQuery={decorIntent?.productQuery} mode={mode} unit={plan?.unit ?? "m"} onPick={addFurniture} onClose={() => setActiveAction(null)} />,
               materials: <MaterialPickerPanel key={decorIntent?.materialId} suggestedMaterialId={decorIntent?.materialId} target={materialTarget} onPick={pickMaterial} onClose={() => setActiveAction(null)} currentMaterialId={currentSurfaceMaterialId} override={selection ? displayEdits.materialOverrides?.[selection.entityId] : undefined} onOverride={setMaterialOverride} />,
               exterior: <ExteriorPanel onClose={() => setActiveAction(null)} api={{ objects: history.present.exterior, selection, onAdd: addExterior, onAddAsset: addExteriorAsset, onSelect: (entityId) => setSelection({ entityId, entityType: "exterior" }), onDelete: deleteExterior, onPickGround: selectedExteriorObject ? (material) => { commit({ kind: "exterior-transform", entityId: selectedExteriorObject.entityId, patch: { materialId: material.id } }); } : null, selectedMaterialId: selectedExteriorObject?.materialId ?? null }} />,
               light: <LightingPanel activeAmbianceId={activeAmbianceId} onPick={pickAmbiance} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} onClose={() => setActiveAction(null)} />,

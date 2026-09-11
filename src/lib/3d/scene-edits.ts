@@ -359,10 +359,23 @@ export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditO
   if (operation.kind === "asset-import") {
     const { id, modelRef, defaultDimensions } = operation.asset;
     if (!id || !modelRef) return { ok: false, reason: "import incomplet" };
-    if ((edits.importedAssets ?? []).some((candidate) => candidate.id === id)) return { ok: true, edits };
     const sides = [defaultDimensions?.width, defaultDimensions?.depth, defaultDimensions?.height];
     if (sides.some((side) => typeof side !== "number" || !Number.isFinite(side) || side <= 0)) return { ok: false, reason: "encombrement invalide" };
-    return { ok: true, edits: { ...edits, importedAssets: [...(edits.importedAssets ?? []), operation.asset] } };
+    const already = (edits.importedAssets ?? []).some((candidate) => candidate.id === id);
+    const withAsset: SceneEdits = already ? edits : { ...edits, importedAssets: [...(edits.importedAssets ?? []), operation.asset] };
+    // DÉCLARER puis POSER en UNE SEULE édition, et c'est délibéré. Deux commits successifs partent
+    // tous deux de l'état du rendu courant : le second écrasait le premier, et l'objet importé
+    // disparaissait de la scène au premier enregistrement. Défaut constaté au navigateur — invisible
+    // en lecture de code, puisque chaque opération prise isolément était correcte.
+    if (!operation.placement) return { ok: true, edits: withAsset };
+    if (context.placements.some((candidate) => candidate.entityId === operation.placement!.entityId)) return { ok: false, reason: "identifiant déjà utilisé" };
+    if (operation.placement.assetId !== id) return { ok: false, reason: "le placement ne désigne pas l'objet importé" };
+    // Le catalogue n'a pas besoin d'être consulté : l'objet vient d'être déclaré ci-dessus, sa
+    // géométrie et son encombrement sont donc connus par construction.
+    const problem = describeTransformProblem(operation.placement.transform);
+    if (problem) return { ok: false, reason: problem };
+    if (!isFurnitureTransformValid(operation.placement.transform)) return { ok: false, reason: "transformation invalide" };
+    return { ok: true, edits: { ...withAsset, addedFurniture: [...withAsset.addedFurniture, operation.placement] } };
   }
   if (operation.kind === "furniture-add") {
     if (context.placements.some((candidate) => candidate.entityId === operation.placement.entityId)) return { ok: false, reason: "identifiant déjà utilisé" };

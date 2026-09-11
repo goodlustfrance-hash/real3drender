@@ -51,12 +51,16 @@ export function ImportFromDevice({ projectId, target, onUse, onAddToLibrary, bus
   /** « Utiliser une fois » : l'objet part directement dans le parcours en cours. */
   onUse: (asset: ImportedAsset) => void;
   /** « Ajouter à ma bibliothèque » : absent = l'écran ne le propose pas. */
-  onAddToLibrary?: (asset: ImportedAsset) => void;
+  onAddToLibrary?: (asset: ImportedAsset, file: File) => void;
   busy?: boolean;
 }) {
   const [status, setStatus] = useState<"idle" | "uploading" | "ready" | "failed">("idle");
   const [error, setError] = useState<string | null>(null);
   const [asset, setAsset] = useState<ImportedAsset | null>(null);
+  // Le fichier d'origine est conservé pour « Ajouter à ma bibliothèque » : la fiche produit a son
+  // propre magasin (catalog-product-store.ts), qui refait sa propre validation. On ne recopie pas
+  // l'octet depuis le projet, on renvoie le fichier que l'utilisateur a choisi.
+  const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [measured, setMeasured] = useState<{ width: number; depth: number; height: number } | null>(null);
   const [edited, setEdited] = useState<{ width: string; depth: string; height: string } | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -69,6 +73,7 @@ export function ImportFromDevice({ projectId, target, onUse, onAddToLibrary, bus
     setStatus("uploading");
     setError(null);
     setAsset(null);
+    setSourceFile(file);
     setMeasured(null);
     setEdited(null);
     try {
@@ -89,7 +94,11 @@ export function ImportFromDevice({ projectId, target, onUse, onAddToLibrary, bus
 
   const onMeasured = useCallback((size: { width: number; depth: number; height: number }) => {
     setMeasured(size);
-    setEdited((current) => current ?? { width: formatMetres(size.width), depth: formatMetres(size.depth), height: formatMetres(size.height) });
+    // Un côté mesuré sous le millimètre est une géométrie PLATE (tapis, panneau, affiche) : la
+    // recopier telle quelle afficherait « 0.000 » dans un champ qui bloque ensuite sans que rien
+    // ne l'explique. Le champ reste vide — ce qui se voit — et le texte dit quoi faire.
+    const show = (value: number) => (value >= MIN_ASSET_DIMENSION_M ? formatMetres(value) : "");
+    setEdited((current) => current ?? { width: show(size.width), depth: show(size.depth), height: show(size.height) });
   }, []);
 
   const parsed = edited
@@ -154,7 +163,9 @@ export function ImportFromDevice({ projectId, target, onUse, onAddToLibrary, bus
             </label>
           ))}
         </div>
-        {!dimensionsComplete && <p className="edit-hint">Indiquez les trois dimensions, entre {MIN_ASSET_DIMENSION_M} et {MAX_ASSET_DIMENSION_M} m.</p>}
+        {!dimensionsComplete && <p className="edit-hint" data-testid="dimensions-required">{measured && [measured.width, measured.depth, measured.height].some((side) => side < MIN_ASSET_DIMENSION_M)
+          ? `Ce modèle est plat sur au moins un axe : le fichier ne porte pas cette épaisseur. Indiquez-la, entre ${MIN_ASSET_DIMENSION_M} et ${MAX_ASSET_DIMENSION_M} m.`
+          : `Indiquez les trois dimensions, entre ${MIN_ASSET_DIMENSION_M} et ${MAX_ASSET_DIMENSION_M} m.`}</p>}
       </div>}
 
       {asset.kind === "image" && target === "photo" && <p className="edit-hint" data-testid="image-fidelity-notice">
@@ -165,7 +176,7 @@ export function ImportFromDevice({ projectId, target, onUse, onAddToLibrary, bus
         {/* Deux issues, et le ticket est explicite : « Utiliser une fois » ne doit obliger personne
            à créer une fiche permanente. */}
         {!imageInScene && <button type="button" className="button button-primary" data-testid="import-use-once" disabled={blocked || busy} onClick={() => withDimensions && onUse(withDimensions)}>Utiliser une fois</button>}
-        {onAddToLibrary && !imageInScene && <button type="button" className="button button-secondary" data-testid="import-add-library" disabled={blocked || busy} onClick={() => withDimensions && onAddToLibrary(withDimensions)}>Ajouter à ma bibliothèque</button>}
+        {onAddToLibrary && !imageInScene && <button type="button" className="button button-secondary" data-testid="import-add-library" disabled={blocked || busy} onClick={() => { if (withDimensions && sourceFile) onAddToLibrary(withDimensions, sourceFile); }}>Ajouter à ma bibliothèque</button>}
       </div>
       {blocked && <p className="edit-hint">Renseignez l&apos;encombrement pour continuer : sans lui, l&apos;objet entrerait dans la scène à une échelle arbitraire.</p>}
     </div>}

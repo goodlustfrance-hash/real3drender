@@ -194,6 +194,29 @@ test("un import sans encombrement plausible est refusé plutôt que posé à une
   }
 });
 
+test("déclarer l'objet et le poser est UNE SEULE édition : l'un ne peut pas survivre sans l'autre", () => {
+  // Deux commits successifs partiraient tous deux de l'état du rendu courant, et le second
+  // effacerait le premier : l'objet importé disparaissait alors au premier enregistrement.
+  const history = createEditHistory(emptyEdits());
+  const placement = { entityId: "furniture-import-1", entityType: "furniture" as const, assetId: IMPORTED.id, transform: { position: { x: 1, y: 2 }, elevationZ: 0, rotationZ: 0, scale: { x: 1, y: 1, z: 1 } } };
+  const result = commitSceneEdit(history, { kind: "asset-import", asset: IMPORTED, placement }, CONTEXT);
+  assert.equal(result.rejected, null);
+  assert.deepEqual(result.history.present.importedAssets, [IMPORTED]);
+  assert.deepEqual(result.history.present.addedFurniture.map((item) => item.assetId), [IMPORTED.id]);
+  // Et une seule entrée d'historique : annuler retire l'objet ET sa déclaration.
+  assert.equal(result.history.past.length, 1);
+  const undone = result.history.past[0];
+  assert.equal((undone.importedAssets ?? []).length, 0);
+  assert.equal(undone.addedFurniture.length, 0);
+});
+
+test("un placement qui ne désigne pas l'objet importé est refusé", () => {
+  const history = createEditHistory(emptyEdits());
+  const placement = { entityId: "f1", entityType: "furniture" as const, assetId: "autre-chose", transform: { position: { x: 0, y: 0 }, elevationZ: 0, rotationZ: 0, scale: { x: 1, y: 1, z: 1 } } };
+  const rejected = commitSceneEdit(history, { kind: "asset-import", asset: IMPORTED, placement }, CONTEXT);
+  assert.equal(rejected.rejected, "le placement ne désigne pas l'objet importé");
+});
+
 test("importer deux fois le même fichier ne le duplique pas dans la scène", () => {
   const history = createEditHistory(emptyEdits());
   const once = commitSceneEdit(history, { kind: "asset-import", asset: IMPORTED }, CONTEXT);

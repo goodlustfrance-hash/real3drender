@@ -28,7 +28,12 @@ import { ImportFromDevice, type ImportedAsset } from "@/components/catalog/Impor
  *  « objet non rattaché à une catégorie ». Autrement dit : « remplacer mon canapé par le mien »,
  *  exactement le geste du critère final, était impossible. Les deux panneaux lisent maintenant la
  *  même source. */
-export function ReplaceFurniturePanel({ currentAssetId, mode, unit, onPick, onClose, initialQuery = "", projectId, onImported }: { projectId?: string; onImported?: (asset: ImportedAsset) => void; currentAssetId: string; mode: SceneEditMode; unit: PlanUnit; initialQuery?: string; onPick: (asset: AssetDefinition) => void; onClose: () => void }) {
+export function ReplaceFurniturePanel({ currentAssetId, mode, unit, onPick, onClose, initialQuery = "", projectId, onImported, onImportedToLibrary, libraryNotice }: { projectId?: string; onImported?: (asset: ImportedAsset) => void;
+  /** « Ajouter à ma bibliothèque » : absent = l'écran ne propose que « Utiliser une fois ». */
+  onImportedToLibrary?: (asset: ImportedAsset, file: File) => void;
+  /** Résultat du dernier ajout à la bibliothèque, réussi ou non — jamais tu. */
+  libraryNotice?: string | null;
+  currentAssetId: string; mode: SceneEditMode; unit: PlanUnit; initialQuery?: string; onPick: (asset: AssetDefinition) => void; onClose: () => void }) {
   // Point 5F : « Remplacer par : Ma bibliothèque · Bibliothèque commune · Importer un fichier »,
   // « sans obliger l'utilisateur à quitter son projet ». Les deux bibliothèques sont déjà réunies
   // dans la liste ci-dessous ; l'import les rejoint ici, sans changer d'écran.
@@ -51,7 +56,8 @@ export function ReplaceFurniturePanel({ currentAssetId, mode, unit, onPick, onCl
       <button type="button" data-source="catalog" className={`catalog-filter${source === "catalog" ? " is-active" : ""}`} aria-pressed={source === "catalog"} onClick={() => setSource("catalog")}>Mes bibliothèques</button>
       <button type="button" data-source="device" className={`catalog-filter${source === "device" ? " is-active" : ""}`} aria-pressed={source === "device"} onClick={() => setSource("device")}>Importer un fichier</button>
     </div>}
-    {source === "device" && projectId && onImported && <ImportFromDevice projectId={projectId} target="scene" onUse={onImported} />}
+    {source === "device" && projectId && onImported && <><ImportFromDevice projectId={projectId} target="scene" onUse={onImported} onAddToLibrary={onImportedToLibrary} />
+      {libraryNotice && <p className="edit-hint" role="status" data-testid="library-notice">{libraryNotice}</p>}</>}
     {source === "catalog" && current && <div className="catalog-search">
       <input type="search" aria-label="Rechercher un remplacement" placeholder={`Rechercher dans « ${current.category} »…`} value={query} onChange={(event) => setQuery(event.target.value)} />
     </div>}
