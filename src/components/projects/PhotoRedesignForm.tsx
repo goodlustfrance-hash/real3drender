@@ -1,9 +1,10 @@
 "use client";
 import { AiChoice, type AiChoiceValue } from "@/components/ai/AiChoice";
+import { AiCompare, AiCompareResult } from "@/components/ai/AiCompare";
 import Image from "next/image";
 import { DragEvent, PointerEvent, useRef, useState } from "react";
 import type { PhotoRedesignProposal } from "@/lib/projects/project-types";
-import type { PhotoProductChoice, PhotoRedesignStatus } from "@/components/projects/use-photo-redesign";
+import type { PhotoComparison, PhotoProductChoice, PhotoRedesignStatus } from "@/components/projects/use-photo-redesign";
 import { OperationProgress } from "@/components/ui/OperationProgress";
 import { PIPELINE_STEPS } from "@/lib/ui/operation-progress";
 import { activeImageFor, downloadFileNameFor } from "@/lib/photo-redesign/photo-redesign-history";
@@ -138,7 +139,7 @@ function PhotoZoneOverlay({ src, alt, zone, drawing, onZoneDrawn, onZoneChange, 
  *  parcours de création (NewProjectForm) et le studio d'un projet photo déjà sauvegardé
  *  (PhotoStudio), entièrement piloté par usePhotoRedesign, jamais un second état. Chaque génération
  *  part de la version ACTIVE : "Annuler" déplace ce curseur sans jamais rien supprimer. */
-export function PhotoRedesignForm({ ai, onAiChange, task, resultSource, mode, onModeChange, photo, proposals, activeProposalId, status, error, prompt, onPromptChange, actionIds, onToggleAction, inspiration, onInspirationChange, composedPrompt, onSelectFile, onGenerate, onSelectProposal, onUndo, canUndo, zone, zoneAction, onZoneChange, onZoneActionChange, references, onAddUploadReference, onRemoveReference, onSetReferenceZone, selectedProducts, onToggleProduct }: {
+export function PhotoRedesignForm({ ai, onAiChange, task, resultSource, mode, onModeChange, onCompare, comparison, photo, proposals, activeProposalId, status, error, prompt, onPromptChange, actionIds, onToggleAction, inspiration, onInspirationChange, composedPrompt, onSelectFile, onGenerate, onSelectProposal, onUndo, canUndo, zone, zoneAction, onZoneChange, onZoneActionChange, references, onAddUploadReference, onRemoveReference, onSetReferenceZone, selectedProducts, onToggleProduct }: {
   photo: string | null;
   proposals: PhotoRedesignProposal[];
   activeProposalId: string | null;
@@ -178,6 +179,9 @@ export function PhotoRedesignForm({ ai, onAiChange, task, resultSource, mode, on
   resultSource: "personal" | "platform" | null;
   mode: StudioMode;
   onModeChange: (mode: StudioMode) => void;
+  /** Lance une comparaison 2 IA. Absent = la comparaison n'est pas proposée sur cet écran. */
+  onCompare?: (modelB: string) => void;
+  comparison?: PhotoComparison | null;
 }) {
   const [zoneDrawing, setZoneDrawing] = useState(false);
   // Référence dont on trace/édite la zone. `null` = la zone GLOBALE (comportement historique).
@@ -377,11 +381,16 @@ export function PhotoRedesignForm({ ai, onAiChange, task, resultSource, mode, on
          Studio n'offrait jusqu'ici aucun choix : le fournisseur était imposé par la configuration
          plateforme. Le bloc de coût est porté par ce composant, il n'est plus dupliqué ici. */}
       <AiChoice capability="photo-redesign" task={task} mode={mode} value={ai} onChange={onAiChange} resultSource={resultSource} />
+      {/* COMPARER 2 IA (point 12) : mode Pro uniquement, et jamais sans confirmation explicite du
+         double coût — la confirmation vit dans AiCompare, qui ne montre le bouton de lancement
+         qu'une fois donnée. */}
+      {mode === "pro" && onCompare && <AiCompare capability="photo-redesign" task={task} provider={ai.provider} modelA={ai.model} disabled={!canGenerate} onRun={onCompare} />}
       <button type="button" className="button button-primary button-lg" disabled={!canGenerate} onClick={onGenerate}>{selectedProducts.length > 0 && status === "idle" ? "Générer avec cette sélection" : STATUS_LABEL[status]}</button>
       {/* Le fournisseur d'image ne renvoie AUCUN avancement pendant la génération : on montre donc
          ce qui est vrai — le temps écoulé et les étapes réelles du traitement — jamais un
          pourcentage inventé (ticket « PROGRESSION RÉELLE »). */}
       {isGenerating && <OperationProgress label="Génération de votre version" steps={PIPELINE_STEPS.photoRedesign} note="Comptez de quelques secondes à deux minutes. Laissez cette page ouverte : la nouvelle version s'affichera ici." compact />}
+      {comparison && <AiCompareResult a={comparison.a} b={comparison.b} />}
       {composedPrompt.trim().length > 0 && <p className="photo-composed">Demande envoyée : <em>{composedPrompt}</em></p>}
       <p className="page-description photo-note">La géométrie, la perspective, les ouvertures visibles et le cadrage de la photo originale sont toujours préservés. {zone ? "La zone sélectionnée ci-dessus est modifiée en priorité ; le reste de l'image est préservé autant que possible (aucun masque pixel garanti, approximation)." : "Seuls le mobilier, la décoration, les couleurs, les matériaux visibles, l'éclairage et l'ambiance sont transformés."}</p>
     </div>

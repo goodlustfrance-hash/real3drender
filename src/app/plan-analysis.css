@@ -523,3 +523,14 @@
    du Studio 3D : il reprend les mêmes formes, avec les bordures du reste de la page. */
 .photo-mode-switch { margin-left: auto; gap: 2px; padding: 2px; border: 1px solid var(--border-subtle); border-radius: 99px; }
 .photo-mode-switch .studio-mode-choice { padding: 4px 12px; border-radius: 99px; font-size: 10.5px; }
+
+/* Comparer 2 IA (point 12). Le bloc de confirmation est délibérément visible et écrit noir sur
+   blanc : il annonce un DOUBLE coût, ce n'est pas une case à cocher discrète. */
+.ai-compare-line { display: grid; gap: 4px; margin: 8px 0; font-size: 12px; color: var(--text-secondary); }
+.ai-compare-confirm { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--warning, #d9a441); border-radius: var(--radius-sm); background: rgba(217, 164, 65, .08); }
+.ai-compare-confirm p { margin: 0 0 8px; font-size: 12px; line-height: 1.5; color: var(--text-primary); }
+.ai-compare-result { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.ai-compare-pane { margin: 0; display: grid; gap: 6px; }
+.ai-compare-pane figcaption { font-size: 10.5px; font-weight: 600; color: var(--text-muted); line-height: 1.4; }
+.ai-compare-pane img { width: 100%; border-radius: var(--radius-sm); }
+@media (max-width: 700px) { .ai-compare-result { grid-template-columns: 1fr; } }

@@ -41,7 +41,8 @@ import type { GizmoMode } from "@/lib/3d/gizmo-config";
 import { DUPLICATE_OFFSET } from "@/lib/3d/simple-edit-actions";
 import { LevelSwitcher } from "@/components/3d/LevelSwitcher";
 import { SceneModeToggle } from "@/components/3d/SceneModeToggle";
-import { SceneActionBar, type SceneActionId } from "@/components/3d/SceneActionBar";
+import { SceneActionBar } from "@/components/3d/SceneActionBar";
+import { DECOR_ALIASES, type SceneActionId } from "@/lib/workspace/studio-tools";
 import { AddFurniturePanel } from "@/components/3d/AddFurniturePanel";
 import { ASSET_DRAG_FORMAT } from "@/lib/3d/asset-catalog";
 import { useDynamicFurnitureCatalog } from "@/components/3d/use-dynamic-furniture-catalog";
@@ -192,17 +193,16 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // /projets/<id>?outil=materials, bandeau de workflow, catalogue d'outils) : ils ouvrent désormais
   // DÉCORER sur le bon onglet, au lieu d'ouvrir un panneau concurrent. Aucun point d'entrée existant
   // n'est perdu, et il n'y a toujours qu'un seul parcours par intention (point 4 du ticket).
-  const DECOR_ALIAS: Partial<Record<SceneActionId, DecorSection>> = useMemo(() => ({ add: "furniture", materials: "materials", exterior: "exterior", light: "light", imagine: "style", decor: "all" }), []);
   const onSceneAction = useCallback((action: SceneActionId) => {
     setPreviewVariantId(null);
-    const section = DECOR_ALIAS[action];
+    const section = DECOR_ALIASES[action];
     if (section) {
       setDecorSection(section);
       setActiveAction((current) => (current === "decor" && decorSection === section ? null : "decor"));
       return;
     }
     setActiveAction((current) => action === "select" ? null : current === action ? null : action);
-  }, [DECOR_ALIAS, decorSection]);
+  }, [decorSection]);
 
 
 

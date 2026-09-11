@@ -25,6 +25,12 @@ const MAX_PROMPT_LENGTH = 600;
 
 export type PhotoRedesignStatus = "idle" | "generating" | "done" | "failed";
 
+/** Une version produite pendant une comparaison, avec ce qui l'a réellement produite. La durée est
+ *  mesurée ici (aller-retour complet vu du navigateur) ; le coût en dollars du fournisseur n'est
+ *  jamais renvoyé au client — seul le coût en crédits l'est, et il est déjà affiché avant le clic. */
+export interface PhotoComparisonEntry { proposalId: string; image: string; provider?: string; model?: string; durationMs: number }
+export interface PhotoComparison { a: PhotoComparisonEntry; b: PhotoComparisonEntry }
+
 /** Un produit CHOISI dans le sélecteur catalogue (étape "CONSOLIDATION PRODUIT", point 11). Seuls
  *  `source` et `id` partent au serveur : `name`/`category`/`thumbnail` ne servent qu'à afficher la
  *  sélection — c'est le serveur qui relit l'image réelle du produit (photo-product-resolver.ts). */
@@ -90,6 +96,10 @@ export interface PhotoRedesignApi {
   /** La tâche déduite de la demande courante : c'est elle qui filtre les modèles proposés. */
   task: AiTaskType;
   resultSource: "personal" | "platform" | null;
+  /** Lance DEUX générations réelles sur la même source, avec deux modèles. Le double coût doit être
+   *  confirmé par l'utilisateur AVANT l'appel (point 12). */
+  generateComparison: (projectId: string, modelB: string) => Promise<void>;
+  comparison: PhotoComparison | null;
   setZone: (zone: PhotoZone | null) => void;
   setZoneAction: (action: PhotoZoneAction) => void;
   // Références (ticket « PHOTO STUDIO MULTI-RÉFÉRENCES ») : UNE seule liste ordonnée pour les
@@ -150,6 +160,10 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
   const [ai, setAi] = useState<AiChoiceValue>({ source: "credits", provider: DEFAULT_RENDER_PROVIDER, model: "" });
   // Origine RÉELLE de la clé utilisée par la dernière génération, telle que rapportée par le serveur.
   const [resultSource, setResultSource] = useState<"personal" | "platform" | null>(null);
+  // Résultat d'une comparaison « 2 IA » : les DEUX versions réellement générées, avec ce qui a servi
+  // à les produire. Elles restent aussi dans l'historique — une comparaison ne crée pas un second
+  // système de versions.
+  const [comparison, setComparison] = useState<PhotoComparison | null>(null);
   const [references, setReferences] = useState<PhotoReferenceItem[]>(() =>
     (options.initialProducts ?? []).slice(0, MAX_PHOTO_REFERENCES).map((choice) => ({ key: `${choice.source}:${choice.id}`, origin: choice.source, id: choice.id, name: choice.name, category: choice.category, thumbnail: choice.thumbnail, zone: null })));
   const guard = useRef<InFlightGuard>(createInFlightGuard());
@@ -233,21 +247,26 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
   // part au serveur, qui refuse un modèle incapable plutôt que d'en substituer un autre.
   const task: AiTaskType = photoTaskFor({ zone: zone !== null, zoneAction, hasProduct: references.length > 0 });
 
-  const generate = useCallback(async (projectId: string) => {
+  /** Une génération, avec ses paramètres EXPLICITES. `model` et `baseImage` sont passés plutôt que
+   *  relus depuis l'état : c'est ce qui permet à « Comparer 2 IA » de lancer deux appels sur
+   *  EXACTEMENT la même source avec deux modèles différents — sinon la seconde partirait du résultat
+   *  de la première, et la comparaison ne comparerait rien. */
+  const runGeneration = useCallback(async (projectId: string, overrides?: { model?: string; baseImage?: string }) => {
     const trimmedPrompt = composedPrompt.trim();
     // La base envoyée pour CETTE génération est l'image ACTIVE (une version déjà générée si
     // l'utilisateur en a sélectionné une, sinon l'originale) : c'est ce qui rend l'édition
     // progressive possible ("Original → Version 1 → Version 2..."), tout en restant non
     // destructive — `photo` (l'originale) n'est, lui, jamais réassigné qu'avec la valeur que le
     // serveur confirme comme originale (voir plus bas), quelle que soit l'image envoyée ici.
-    const baseImage = activeImageFor(photo, proposals, activeProposalId);
+    const baseImage = overrides?.baseImage ?? activeImageFor(photo, proposals, activeProposalId);
     // La demande est obligatoire SAUF si au moins un produit est fourni (étape "Produit → Pièce" :
     // "consigne facultative", le produit + la zone éventuelle suffisent à exprimer l'intention) —
     // même règle que le service côté serveur (voir isValidPhotoRedesignInput).
     const hasProduct = references.length > 0;
-    if (!baseImage || (trimmedPrompt.length === 0 && !hasProduct) || trimmedPrompt.length > MAX_PROMPT_LENGTH || !guard.current.tryEnter()) return;
+    if (!baseImage || (trimmedPrompt.length === 0 && !hasProduct) || trimmedPrompt.length > MAX_PROMPT_LENGTH || !guard.current.tryEnter()) return null;
     setStatus("generating");
     setError("");
+    const startedAt = Date.now();
     try {
       const response = await fetch(`/api/projects/${projectId}/photo-redesign`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -258,7 +277,7 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
           ...(zone ? { zone, zoneAction } : {}),
           // CHOIX DE L'IA (points 7 et 11) : ce que l'utilisateur a choisi part tel quel. Le serveur
           // appelle ce fournisseur et ce modèle, ou échoue en le disant — jamais un autre.
-          source: ai.source, provider: ai.provider, ...(ai.model ? { model: ai.model } : {}),
+          source: ai.source, provider: ai.provider, ...((overrides?.model ?? ai.model) ? { model: overrides?.model ?? ai.model } : {}),
           taskType: photoTaskFor({ zone: zone !== null, zoneAction, hasProduct: references.length > 0 }),
           // UNE liste, dans l'ordre affiché : imports et produits catalogue mêlés, chacun avec sa
           // zone propre s'il en a une. Un import transporte son image ; un produit catalogue n'a
@@ -277,13 +296,38 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
       setResultSource(payload.resultSource ?? null);
       setZone(null);
       setStatus("done");
+      return { proposal, durationMs: Date.now() - startedAt, baseImage };
     } catch (redesignError) {
       setError(redesignError instanceof Error ? redesignError.message : "Le redesign a échoué.");
       setStatus("failed");
+      return null;
     } finally {
       guard.current.exit();
     }
   }, [photo, proposals, activeProposalId, composedPrompt, zone, zoneAction, references, ai]);
+
+  const generate = useCallback(async (projectId: string) => { setComparison(null); await runGeneration(projectId); }, [runGeneration]);
+
+  /** COMPARER 2 IA (point 12). DEUX appels réels, sur la même source, la même zone, le même produit
+   *  et le même prompt — seul le modèle change. Le double coût est annoncé et confirmé AVANT, dans
+   *  l'interface (voir PhotoRedesignForm) : ce n'est pas à cette fonction de le redemander, mais
+   *  aucun appelant ne doit l'invoquer sans cette confirmation.
+   *
+   *  Si la première génération échoue, la seconde n'est PAS lancée : comparer un échec à un succès
+   *  ne dit rien, et facturerait une génération pour rien. */
+  const generateComparison = useCallback(async (projectId: string, modelB: string) => {
+    setComparison(null);
+    const source = activeImageFor(photo, proposals, activeProposalId);
+    if (!source) return;
+    const first = await runGeneration(projectId, { baseImage: source, ...(ai.model ? { model: ai.model } : {}) });
+    if (!first) return;
+    const second = await runGeneration(projectId, { baseImage: source, model: modelB });
+    if (!second) return;
+    setComparison({
+      a: { proposalId: first.proposal.id, image: first.proposal.image, provider: first.proposal.providerName, model: first.proposal.model, durationMs: first.durationMs },
+      b: { proposalId: second.proposal.id, image: second.proposal.image, provider: second.proposal.providerName, model: second.proposal.model, durationMs: second.durationMs },
+    });
+  }, [runGeneration, photo, proposals, activeProposalId, ai.model]);
 
   const selectProposal = useCallback((id: string | null) => setActiveProposalId(id), []);
 
@@ -298,7 +342,7 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
     actionIds, toggleAction, inspiration, setInspiration, composedPrompt,
     selectFile, generate, selectProposal, undo, canUndo: activeProposalId !== null,
     zone, zoneAction, setZone, setZoneAction,
-    ai, setAi, task, resultSource,
+    ai, setAi, task, resultSource, generateComparison, comparison,
     references, addUploadReference, removeReference, setReferenceZone, clearReferences,
     selectedProducts, toggleProduct, removeProduct,
   };
