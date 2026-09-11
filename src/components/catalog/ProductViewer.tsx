@@ -63,16 +63,18 @@ export function ProductViewer({ sheet }: { sheet: ProductSheetView }) {
   // dit ce dont le produit est capable. Confondre les deux ferait dire à la page qu'elle montre une
   // 360° alors qu'elle affiche une photo.
   return (
-    <div className="product-viewer" data-mode={showing360 ? "360" : "images"} data-capability={sheet.viewerMode}>
+    <div className="product-viewer" data-mode={showing360 ? modelReady ? "360" : "loading" : "images"} data-capability={sheet.viewerMode}>
       <div className="product-stage">
         {showing360
-          ? <ModelErrorBoundary fallback={<p className="product-stage-note">La vue 360° n&apos;a pas pu être chargée. Les photos du produit restent disponibles ci-dessous.</p>} onError={() => setModelFailed(true)}>
+          ? <Suspense fallback={<p className="product-stage-note">Chargement du modèle 3D… Les informations de la fiche restent modifiables.</p>}>
+            <ModelErrorBoundary fallback={<p className="product-stage-note">La vue 360° n&apos;a pas pu être chargée. Les photos du produit restent disponibles ci-dessous.</p>} onError={() => setModelFailed(true)}>
               <ModelStage url={sheet.modelUrl as string} onReady={onReady} />
             </ModelErrorBoundary>
+            </Suspense>
           : current
             ? <Image src={current.url} alt={`${sheet.name} — ${current.label}`} fill sizes="(max-width: 900px) 100vw, 640px" style={{ objectFit: "contain" }} unoptimized priority />
             : <p className="product-stage-note">Aucune image pour ce produit.</p>}
-        {showing360 && <span className="product-stage-badge">Vue 360° · faites tourner le produit</span>}
+        {showing360 && modelReady && <span className="product-stage-badge">Vue 360° · faites tourner le produit</span>}
       </div>
 
       {modelFailed && <p className="product-stage-note" role="alert">Le modèle 3D ne peut pas être chargé. Vérifiez le fichier et ses textures, puis remplacez-le. Les photos restent disponibles.</p>}

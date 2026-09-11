@@ -1,0 +1,10 @@
+{
+  "during": {
+    "mode": "loading",
+    "nameEcho": "Contrôle de la fiche pendant le chargement",
+    "saveEnabled": true
+  },
+  "modelLoaded": true,
+  "savedProductUnchanged": true,
+  "paidCalls": 0
+}

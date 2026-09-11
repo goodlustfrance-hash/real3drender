@@ -23,7 +23,8 @@
     "paidProductIntegration": "Non relancée ; autorisation budgétaire distincte toujours en attente",
     "studioPlacementAndReload": "library-studio-placement.json : placement réel, canonique inchangé et sauvegarde identique",
     "delete": "library-create-recover.json : clic souris natif, confirmation, suppression et retour liste réels",
-    "automationLimits": "Des sessions Chromium en rendu logiciel ont perdu leur réponse et ont été relancées. Les captures et contrôles retenus ont ensuite été obtenus dans des sessions réactives ; aucune validation déduite d’un délai expiré."
+    "automationLimits": "Des sessions Chromium en rendu logiciel ont perdu leur réponse et ont été relancées. Les captures et contrôles retenus ont ensuite été obtenus dans des sessions réactives ; aucune validation déduite d’un délai expiré.",
+    "loadingIsolation": "library-loading.json : requête GLB suspendue dans Chromium, formulaire React réactif et bouton Enregistrer disponible ; libération puis modèle réel chargé ; aucun changement persistant"
   },
   "model": "model-provenance.json : modèle commun existant converti sans perte en GLB puis uploadé via la fiche personnelle, uniquement en preview",
   "tests": {
