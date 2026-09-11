@@ -23,7 +23,7 @@ import type { RasterUnderstanding } from "./raster-understanding.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
   buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale, largestEnclosedRoom, enclosedRoomsFromWalls,
-  scaleContradiction,
+  scaleContradiction, scaleFromPrintedCotes,
   type ScaleCheck, type ScaleContradiction, type VectorPlanGeometry,
 } from "./pdf-vector-walls.ts";
 
@@ -364,6 +364,9 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     extent: geometry.extent,
     thicknesses: geometry.walls.map((wall) => wall.thickness),
     texts: page.texts.map((entry) => entry.text),
+    // L'ÉCHELLE MESURÉE sur les cotes de CETTE page, quand elle en porte assez (voir
+    // scaleFromPrintedCotes). Elle ne remplace pas le cartouche : elle le confronte.
+    measured: sourceKind === "raster" ? null : scaleFromPrintedCotes(page.texts, page.segments),
     // Sur une page RASTER, l'échelle vient du cartouche LU par OCR (une information imprimée) et
     // l'OCR des cotes décimales échoue souvent sur la petite police de cotation d'un scan : la
     // contre-épreuve PHYSIQUE des épaisseurs suffit alors — une cote lisible qui contredirait

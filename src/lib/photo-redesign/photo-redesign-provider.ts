@@ -1,11 +1,14 @@
 import sharp from "sharp";
 import { prepareProductIntegration, integrateProductLayers, buildProductPlacementReference } from "./product-glb-integration.ts";
 import { capabilitiesFor } from "../ai-guard/model-capabilities.ts";
-import type { PhotoRedesignInput, PhotoRedesignProvider, PhotoRedesignResult } from "./types";
+import type { PhotoFramingChange, PhotoRedesignInput, PhotoRedesignProvider, PhotoRedesignResult } from "./types";
 import { PhotoRedesignError, photoImageSlots, photoProductList } from "./types.ts";
 import { buildZoneMask, maskAppliesTo } from "./photo-mask.ts";
 import { buildPhotoRedesignInstruction } from "./photo-redesign-instruction.ts";
 import { DEFAULT_OPENROUTER_IMAGE_MODEL } from "../render/image-render-provider.ts";
+
+/** Sous 2 %, l'écart vient de l'arrondi de dimensions entières, pas d'un recadrage. */
+const MAX_FRAMING_DRIFT = 0.02;
 import { DEFAULT_MODEL_BY_PROVIDER } from "../render/image-render-adapters.ts";
 import { createImageEditClient } from "../render/image-edit-core.ts";
 import { platformCapabilityOverride, resolveConfiguredApiKey, resolvePersonalProviderKey, resolvePlatformProviderKey } from "../ai-guard/provider-config-store.ts";
@@ -130,6 +133,7 @@ export class OpenRouterPhotoRedesignProvider implements PhotoRedesignProvider {
     const validationAt = Date.now();
     let finalImage = outcome.image, validationFailure: string | undefined;
     let resolution: string | undefined;
+    let framingChanged: PhotoFramingChange | undefined;
     let resultValidationMs = 0;
     if (integration) {
       try { finalImage = await integrateProductLayers(integration, outcome.image); resolution = `${integration.width}x${integration.height}`; }
@@ -145,10 +149,24 @@ export class OpenRouterPhotoRedesignProvider implements PhotoRedesignProvider {
         await decoded.stats(); // Decode pixels: a valid header alone is not a displayable image.
         if (!meta.width || !meta.height) throw new Error("Missing image dimensions");
         resolution = `${meta.width}x${meta.height}`;
+        // Le cadrage rendu est-il celui de la photo de l'utilisateur ? Quand le produit 3D est
+        // composité, l'intégration repose déjà sur la photo source et la question ne se pose pas ;
+        // ici, l'image du fournisseur est livrée telle quelle.
+        //
+        // Mesure SÉPARÉE : une photo source illisible n'est pas un défaut du résultat. Sans elle,
+        // on ne peut rien affirmer sur le cadrage — alors on n'affirme rien, et le résultat reste
+        // valide. C'est le seul comportement acceptable : l'absence de mesure ne doit ni inventer
+        // un recadrage, ni transformer une génération réussie en échec.
+        try {
+          const source = await sharp(Buffer.from(input.photo.slice(input.photo.indexOf(",") + 1), "base64"), { limitInputPixels: 16_777_216 }).metadata();
+          if (source.width && source.height && Math.abs(meta.width / meta.height - source.width / source.height) / (source.width / source.height) > MAX_FRAMING_DRIFT) {
+            framingChanged = { source: `${source.width}x${source.height}`, result: `${meta.width}x${meta.height}` };
+          }
+        } catch { /* photo source non mesurable : aucune affirmation sur le cadrage */ }
       } catch { validationFailure = "Cette IA a renvoyé une image illisible ou incomplète. Résultat rejeté."; }
       resultValidationMs = Date.now() - checkAt;
     }
-    return { resolution, referenceImageCount: slots.length, ...(integration ? { productIntegration: integration.layers.map(l => l.proof) } : {}), ...(validationFailure ? { validationFailure } : {}), timings: { preparation: promptAt - startedAt, prompt: providerAt - promptAt, provider: validationAt - providerAt, integration: integration ? Date.now() - validationAt : 0, validation: resultValidationMs }, image: finalImage, providerName: configured.provider, model: configured.model, ...(outcome.costUsd !== undefined ? { costUsd: outcome.costUsd } : {}) };
+    return { resolution, ...(framingChanged ? { framingChanged } : {}), referenceImageCount: slots.length, ...(integration ? { productIntegration: integration.layers.map(l => l.proof) } : {}), ...(validationFailure ? { validationFailure } : {}), timings: { preparation: promptAt - startedAt, prompt: providerAt - promptAt, provider: validationAt - providerAt, integration: integration ? Date.now() - validationAt : 0, validation: resultValidationMs }, image: finalImage, providerName: configured.provider, model: configured.model, ...(outcome.costUsd !== undefined ? { costUsd: outcome.costUsd } : {}) };
   }
 }
 

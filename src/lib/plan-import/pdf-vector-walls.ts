@@ -1328,6 +1328,89 @@ export function parseScaleLabel(label: string | null | undefined): number | null
   return Number.isInteger(denominator) && denominator > 0 ? denominator : null;
 }
 
+/** L'ÉCHELLE MESURÉE SUR LES COTES IMPRIMÉES, plutôt qu'annoncée par un cartouche.
+ *
+ *  Un cartouche ment plus souvent qu'on ne le croit : il décrit l'échelle du dessin D'ORIGINE, pas
+ *  celle de la planche qu'on a réellement en main. Mesuré sur un dossier réel — cartouche « 1/50 »
+ *  sur une planche A3 dont le plan est en fait au 1/75 — et le cartouche lui-même n'était pas
+ *  extractible : le seul texte d'échelle lisible de la page était une annotation parasite.
+ *
+ *  Ce que ce contrôle mesure, lui, ne dépend d'aucune déclaration. Une cote imprimée (« 8.5 ») est
+ *  écrite le long de la ligne qu'elle cote : la valeur en mètres est lisible, la longueur de la
+ *  ligne est mesurable en points, et leur rapport EST l'échelle. Une seule paire ne prouverait
+ *  rien — n'importe quel nombre trouve une ligne à sa mesure. Plusieurs cotes INDÉPENDANTES qui
+ *  tombent toutes sur le même rapport, elles, ne sont pas une coïncidence : sur la planche
+ *  ci-dessus, treize cotes allant de 1,20 m à 8,50 m s'accordent à 1,5 % près sur le 1/75.
+ *
+ *  Aucune géométrie n'est déduite ici, et aucun dessin n'est redimensionné de force : on rend une
+ *  mesure et le nombre de cotes qui la portent. C'est l'appelant qui décide. */
+export interface CoteScale {
+  metresPerPoint: number;
+  /** Dénominateur correspondant (« 75 » pour 1/75), arrondi au dixième. */
+  denominator: number;
+  /** Les valeurs de cote DISTINCTES qui portent cette mesure, de la plus grande à la plus petite. */
+  cotes: number[];
+  /** Nombre total d'appariements cote/ligne retenus. */
+  pairings: number;
+}
+
+/** Une cote s'écrit avec sa décimale (« 3.76 ») ; les entiers nus d'un plan sont des numéros d'axe,
+ *  de marche ou de menuiserie — voir la même règle dans verifyScale. */
+const COTE_TEXT = /^\d{1,3}[.,]\d{1,2}$/;
+const MIN_COTE_M = 0.5, MAX_COTE_M = 200;
+/** Sous 8 points, la ligne est un tiret ou une amorce : sa longueur ne mesure rien. */
+const MIN_COTE_LINE_PT = 8;
+/** Une cote s'écrit CONTRE sa ligne. Au-delà, le texte appartient à un autre endroit du dessin. */
+const MAX_COTE_OFFSET_PT = 30;
+/** Deux rapports séparés de moins de 1,5 % décrivent la même échelle : c'est l'ordre de grandeur
+ *  de l'arrondi d'une cote imprimée au centimètre. */
+const COTE_FAMILY_TOLERANCE = 0.015;
+/** En dessous, ce n'est plus un accord : c'est une coïncidence entre deux ou trois nombres. */
+const MIN_COTES_FOR_SCALE = 4;
+/** Hors de cette plage, ce n'est pas un plan d'architecture : ni un détail, ni un plan de masse. */
+const MIN_SCALE_DENOMINATOR = 15, MAX_SCALE_DENOMINATOR = 400;
+
+export function scaleFromPrintedCotes(texts: Array<{ text: string; x: number; y: number }>, segments: VectorSegment[]): CoteScale | null {
+  const cotes = texts
+    .map((entry) => ({ value: Number(entry.text.trim().replace(",", ".")), x: entry.x, y: entry.y, raw: entry.text.trim() }))
+    .filter((entry) => COTE_TEXT.test(entry.raw) && Number.isFinite(entry.value) && entry.value >= MIN_COTE_M && entry.value <= MAX_COTE_M);
+  if (cotes.length === 0) return null;
+  const lower = metresPerPoint(MIN_SCALE_DENOMINATOR), upper = metresPerPoint(MAX_SCALE_DENOMINATOR);
+  const pairs: Array<{ value: number; metresPerPoint: number }> = [];
+  for (const cote of cotes) {
+    for (const segment of segments) {
+      const dx = Math.abs(segment.bx - segment.ax), dy = Math.abs(segment.by - segment.ay);
+      const length = Math.hypot(dx, dy);
+      if (length < MIN_COTE_LINE_PT) continue;
+      const horizontal = dy <= 0.6 && dx > 0, vertical = dx <= 0.6 && dy > 0;
+      if (!horizontal && !vertical) continue;
+      // Le texte doit être PORTÉ par cette ligne : compris dans son étendue le long de son axe, et
+      // proche perpendiculairement. Sans ces deux conditions, n'importe quel trait de la planche
+      // ferait l'affaire pour n'importe quel nombre.
+      const [low, high] = horizontal ? [Math.min(segment.ax, segment.bx), Math.max(segment.ax, segment.bx)] : [Math.min(segment.ay, segment.by), Math.max(segment.ay, segment.by)];
+      const along = horizontal ? cote.x : cote.y;
+      const across = Math.abs((horizontal ? segment.ay : segment.ax) - (horizontal ? cote.y : cote.x));
+      if (along < low - 2 || along > high + 2 || across > MAX_COTE_OFFSET_PT) continue;
+      const ratio = cote.value / length;
+      if (ratio < lower || ratio > upper) continue;
+      pairs.push({ value: cote.value, metresPerPoint: ratio });
+    }
+  }
+  if (pairs.length === 0) return null;
+  const sorted = [...pairs].sort((a, b) => a.metresPerPoint - b.metresPerPoint);
+  let best: CoteScale | null = null;
+  for (const seed of sorted) {
+    const family = sorted.filter((pair) => Math.abs(pair.metresPerPoint - seed.metresPerPoint) / seed.metresPerPoint <= COTE_FAMILY_TOLERANCE);
+    const values = [...new Set(family.map((pair) => pair.value))].sort((a, b) => b - a);
+    if (best && (values.length < best.cotes.length || (values.length === best.cotes.length && family.length <= best.pairings))) continue;
+    const median = family[family.length >> 1].metresPerPoint;
+    best = { metresPerPoint: median, denominator: Math.round(median / METRES_PER_POINT_AT_1_1 * 10) / 10, cotes: values, pairings: family.length };
+  }
+  return best && best.cotes.length >= MIN_COTES_FOR_SCALE ? best : null;
+}
+
+const ENVELOPE_CHECK = "emprise des murs / cotes hors-tout imprimées";
+
 export interface ScaleCheck {
   ok: boolean;
   metresPerPoint: number;
@@ -1353,6 +1436,12 @@ export function verifyScale(input: {
   /** Textes de la page : seules les valeurs numériques plausibles comme cotes sont retenues. */
   texts: string[];
   tolerancePercent?: number;
+  /** L'échelle MESURÉE sur les cotes imprimées (voir scaleFromPrintedCotes). Quand elle existe,
+   *  c'est le repère le plus fort dont dispose cette fonction : plusieurs cotes indépendantes,
+   *  chacune comparée à la ligne qu'elle cote, sans aucune hypothèse sur ce que le dessin
+   *  représente. L'appelant la calcule, car lui seul dispose des traits et de la position des
+   *  textes. */
+  measured?: CoteScale | null;
   /** Nombre MINIMAL de repères indépendants exigés. 2 par défaut (cote imprimée + physique) ; une
    *  page RASTER peut ne porter aucune cote lisible par OCR — son échelle vient alors du cartouche
    *  LU sur la page, et la vérification physique des épaisseurs reste l'unique contre-épreuve : on
@@ -1373,6 +1462,17 @@ export function verifyScale(input: {
     .filter((value) => Number.isFinite(value) && value >= 5 && value <= 200);
   const checks: ScaleCheck["checks"] = [];
 
+  // 0. L'ÉCHELLE MESURÉE SUR LES COTES, quand la page en porte assez. C'est le seul repère qui ne
+  //    suppose RIEN : ni ce que le dessin représente, ni où s'arrête le bâtiment. Chaque cote est
+  //    confrontée à la ligne qu'elle cote, et seule leur concordance compte.
+  const measured = input.measured;
+  const confirmedByCotes = measured !== null && measured !== undefined
+    && Math.abs(measured.metresPerPoint - input.metresPerPoint) / measured.metresPerPoint * 100 <= tolerance;
+  if (measured) {
+    const delta = Math.abs(measured.metresPerPoint - input.metresPerPoint) / measured.metresPerPoint * 100;
+    checks.push({ label: `échelle mesurée sur ${measured.cotes.length} cotes imprimées`, expected: measured.denominator, measured: Math.round(input.metresPerPoint / METRES_PER_POINT_AT_1_1 * 10) / 10, deltaPercent: Math.round(delta * 10) / 10, ok: delta <= tolerance });
+  }
+
   // 1. La plus grande cote imprimée doit correspondre à l'emprise mesurée du bâtiment. On cherche
   //    la cote la plus proche de l'emprise plutôt que la plus grande dans l'absolu : une planche
   //    porte aussi des cotes de terrain plus larges que le bâti.
@@ -1384,7 +1484,7 @@ export function verifyScale(input: {
   if (largest.length > 0 && span > 0) {
     const closest = largest.reduce((best, value) => (Math.abs(value - span) < Math.abs(best - span) ? value : best), largest[0]);
     const delta = Math.abs(closest - span) / closest * 100;
-    checks.push({ label: "emprise des murs / cotes hors-tout imprimées", expected: closest, measured: Math.round(span * 100) / 100, deltaPercent: Math.round(delta * 10) / 10, ok: delta <= tolerance });
+    checks.push({ label: ENVELOPE_CHECK, expected: closest, measured: Math.round(span * 100) / 100, deltaPercent: Math.round(delta * 10) / 10, ok: delta <= tolerance });
   }
 
   // 2. Les épaisseurs de mur doivent rester dans les valeurs constructives réelles.
@@ -1395,7 +1495,13 @@ export function verifyScale(input: {
     checks.push({ label: "épaisseur médiane des murs", expected: 0.2, measured: Math.round(median * 1000) / 1000, deltaPercent: 0, ok });
   }
 
-  const failed = checks.filter((check) => !check.ok);
+  // L'EMPRISE N'EST QU'UN PROXY, et un proxy faible : il suppose que la plus grande cote imprimée
+  // est le hors-tout du bâtiment ET que l'emprise des murs mesure la même chose. Sur une planche
+  // réelle, une margelle de piscine et une terrasse débordent du hors-tout coté : 20,84 m mesurés
+  // contre 18,90 m imprimés, soit 10 % — alors que treize cotes de la même page confirmaient
+  // l'échelle à 0,1 % près. Quand les cotes ont tranché, l'emprise reste MESURÉE et affichée, mais
+  // elle ne refuse plus : une coïncidence de treize nombres n'existe pas, un débord de terrasse si.
+  const failed = checks.filter((check) => !check.ok && !(confirmedByCotes && check.label === ENVELOPE_CHECK));
   const minimum = input.minimumChecks ?? 2;
   return {
     ok: checks.length >= minimum && failed.length === 0,

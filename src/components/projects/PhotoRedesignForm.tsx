@@ -288,6 +288,10 @@ export function PhotoRedesignForm({ projectId, onImported, onCancelGeneration, s
       <div className="photo-compare-pane">
         <p className="eyebrow">{activeProposal ? `Version ${activeIndex + 1}` : "Version active — photo originale"}</p>
         {activeProposal?.productIntegration?.length ? <p role="status" className="photo-product-note">Intégration à vérifier : contrôlez l’absence de doublon, le placement et le contact au sol.</p> : null}
+        {/* LE CADRAGE A CHANGÉ. Un modèle d'image rend dans ses propres formats : quand le sien ne
+           correspond pas à celui de la photo, une partie de la pièce a été coupée. On ne peut pas
+           la rendre — mais on ne va pas la laisser disparaître en silence. */}
+        {activeProposal?.framingChanged ? <p role="status" data-testid="framing-changed" className="edit-rejected">Cadrage modifié par l’IA : votre photo fait {activeProposal.framingChanged.source} px, cette version {activeProposal.framingChanged.result} px. Une partie de la pièce a été recadrée. Comparez avec l’original avant de la retenir.</p> : null}
         {activeImage && <PhotoZoneOverlay src={activeImage} alt={activeProposal ? `Version ${activeIndex + 1} : ${activeProposal.prompt}` : "Photo originale de la pièce"} zone={zoneTarget ? references.find((item) => item.key === zoneTarget)?.zone ?? null : zone} drawing={zoneDrawing} onZoneDrawn={(drawn) => { if (zoneTarget) { if (drawn) onSetReferenceZone(zoneTarget, drawn); setZoneTarget(null); } else onZoneChange(drawn); setZoneDrawing(false); }} onZoneChange={(next) => { if (zoneTarget) onSetReferenceZone(zoneTarget, next); else onZoneChange(next); }} disabled={isGenerating} />}
       </div>
     </div>

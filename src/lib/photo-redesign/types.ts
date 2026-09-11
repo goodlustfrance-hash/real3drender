@@ -93,7 +93,13 @@ export function photoImageSlots(input: { photo: string; mask?: string | null; pr
 
 // costUsd (facultatif) : coût réel renvoyé par le fournisseur pour CET appel — jamais un tarif
 // catalogue estimé, même principe que ImageRenderResult (image-render/types.ts).
-export interface PhotoRedesignResult { resolution?: string; referenceImageCount?: number; productIntegration?: import("./product-glb-integration.ts").ProductIntegrationProof[]; validationFailure?: string; timings?: Record<string, number>; image: string; providerName?: string; model?: string; costUsd?: number; }
+/** LE CADRAGE EST REVENU AUTRE. Un modèle d'image rend dans son échelle de formats, pas dans celui
+ *  de la photo : mesuré sur un appel réel, une photo 2046 × 1149 (1,78) est revenue en 1792 × 576
+ *  (3,11) — le plafond et le sol de la pièce avaient disparu. Contrairement à un rendu Studio, ce
+ *  recadrage-là n'est PAS réparable : ce qui a été coupé n'existe plus dans l'image. On le DIT,
+ *  plutôt que de rendre discrètement une pièce amputée. */
+export interface PhotoFramingChange { source: string; result: string }
+export interface PhotoRedesignResult { framingChanged?: PhotoFramingChange; resolution?: string; referenceImageCount?: number; productIntegration?: import("./product-glb-integration.ts").ProductIntegrationProof[]; validationFailure?: string; timings?: Record<string, number>; image: string; providerName?: string; model?: string; costUsd?: number; }
 
 export interface PhotoRedesignProvider { redesign(input: PhotoRedesignInput): Promise<PhotoRedesignResult>; readonly providerName?: string; readonly model?: string; }
 

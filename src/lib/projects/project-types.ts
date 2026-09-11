@@ -56,6 +56,9 @@ import type { PhotoZone, PhotoZoneAction } from "../photo-redesign/photo-zone.ts
  *  `product` (singulier) reste le badge historique du parcours "Produit → Pièce" à image importée. */
 export interface PhotoRedesignProposal {
   resolution?: string; referenceImageCount?: number;
+  /** Le fournisseur a rendu un cadrage autre que celui de la photo : ce qui en a été coupé n'y est
+   *  plus (voir PhotoFramingChange). Présent uniquement dans ce cas. */
+  framingChanged?: import("../photo-redesign/types.ts").PhotoFramingChange;
   requestId?: string; productIntegration?: import("../photo-redesign/product-glb-integration.ts").ProductIntegrationProof[]; costUsd?: number; durationMs?: number; taskType?: string; id: string; prompt: string; image: string; createdAt: string; providerName?: string; model?: string; basedOn?: string | null; zone?: PhotoZone; zoneAction?: PhotoZoneAction; product?: { brandId?: string; productId?: string; variantId?: string; sku?: string }; products?: Array<{ id: string; source: "common" | "user" | "upload"; name: string; category?: string; zone?: PhotoZone }>; }
 
 // Résumé minimal exposé à une liste de projets (voir /projets) : jamais userId, jamais le
