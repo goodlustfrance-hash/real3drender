@@ -183,7 +183,12 @@ const angleOf = (segment: VectorSegment) => ((Math.atan2(segment.by - segment.ay
 
 /** L'épaisseur de plume de la MAÇONNERIE : la plus épaisse des classes suffisamment représentées,
  *  parmi les traits noirs. Le noir écarte d'emblée la végétation (verte) et les repères (bleus) du
- *  dossier réel ; le seuil de représentativité écarte un trait épais isolé. */
+ *  dossier réel ; le seuil de représentativité écarte un trait épais isolé.
+ *
+ *  Cette règle est juste sur la quasi-totalité des planches : la maçonnerie est le trait le plus
+ *  gras. Quand elle ne l'est pas, ce n'est pas ici qu'on le corrige — on ne peut pas le savoir sans
+ *  essayer d'apparier les traits. Voir buildVectorGeometry, qui rattrape le cas mesuré où cette
+ *  plume ne produit AUCUN mur. */
 export function masonryStrokeWidth(segments: VectorSegment[]): number | null {
   const counts = new Map<number, number>();
   for (const segment of segments) {
@@ -193,6 +198,18 @@ export function masonryStrokeWidth(segments: VectorSegment[]): number | null {
   }
   const classes = [...counts.entries()].filter(([, count]) => count >= MIN_STROKES_PER_CLASS).sort((a, b) => b[0] - a[0]);
   return classes.length > 0 ? classes[0][0] : null;
+}
+
+/** Les classes de plume noire d'une planche, de la plus épaisse à la plus fine. La première est
+ *  celle que retient masonryStrokeWidth ; les suivantes sont les recours, dans l'ordre. */
+export function blackStrokeClasses(segments: VectorSegment[]): number[] {
+  const counts = new Map<number, number>();
+  for (const segment of segments) {
+    if (!BLACK.test(segment.colour)) continue;
+    const key = Math.round(segment.width * 100) / 100;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...counts.entries()].filter(([, count]) => count >= MIN_STROKES_PER_CLASS).sort((a, b) => b[0] - a[0]).map(([width]) => width);
 }
 
 /** Un bord de mur, ou un morceau de bord : sa position sur l'axe fixe, et son étendue. */
@@ -660,8 +677,36 @@ export function buildVectorGeometry(
   levelId: string,
   options: { marks?: PlanMarkPoint[]; dimensions?: PrintedDimension[]; gap?: number } = {},
 ): VectorPlanGeometry | null {
-  const strokeWidth = masonryStrokeWidth(segments);
-  if (strokeWidth === null) return null;
+  // RATTRAPAGE DE PLUME. masonryStrokeWidth retient la classe noire la plus épaisse, ce qui est
+  // juste sur la quasi-totalité des planches. Sur un dossier réel mesuré ici (plan RDC au 1/75,
+  // 22 760 traits), cette classe était une plume de cadre : elle donnait 5 murs bruts et AUCUN mur
+  // structurel, et toute la planche était refusée — non pas faute d'encre, mais parce qu'on avait
+  // choisi la mauvaise plume. La classe juste en dessous en donnait 23.
+  //
+  // On ne RECLASSE pas pour autant : sur Villa Mimoun, la plus épaisse donne 19 murs structurels et
+  // les autres 0 à 3 — la règle historique y est manifestement la bonne, et la remplacer par « celle
+  // qui produit le plus de faces » cassait sa lecture. On se contente donc d'un RECOURS, déclenché
+  // par un échec complet : zéro mur structurel. Une planche qui lit correctement n'est jamais
+  // recalculée, et une planche qui ne lisait rien a sa chance.
+  const classes = blackStrokeClasses(segments);
+  if (classes.length === 0) return null;
+  let result = buildWithStroke(segments, metresPerPoint, levelId, options, classes[0]);
+  if (result && structuralWalls(result.walls).kept.length === 0) {
+    for (const fallback of classes.slice(1)) {
+      const candidate = buildWithStroke(segments, metresPerPoint, levelId, options, fallback);
+      if (candidate && structuralWalls(candidate.walls).kept.length > 0) { result = candidate; break; }
+    }
+  }
+  return result;
+}
+
+function buildWithStroke(
+  segments: VectorSegment[],
+  metresPerPoint: number,
+  levelId: string,
+  options: { marks?: PlanMarkPoint[]; dimensions?: PrintedDimension[]; gap?: number },
+  strokeWidth: number,
+): VectorPlanGeometry | null {
   const gap = options.gap ?? COLLINEAR_TOLERANCE_M;
 
   const candidates = segments.filter((segment) => BLACK.test(segment.colour) && Math.round(segment.width * 100) / 100 === strokeWidth);
