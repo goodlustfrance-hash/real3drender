@@ -1,0 +1,15 @@
+{
+  "before": {
+    "generating": true,
+    "cancel": true
+  },
+  "after": {
+    "generating": false,
+    "retry": true,
+    "errors": [
+      "Génération annulée. Vérifiez l’historique avant de relancer si le traitement était déjà terminé."
+    ]
+  },
+  "cancelMs": 309,
+  "fault": "metadata request deliberately paused in Chromium, before any AI request"
+}

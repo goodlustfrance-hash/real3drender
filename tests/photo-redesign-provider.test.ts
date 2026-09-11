@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { describeConfiguredPhotoRedesignProvider, describeOpenRouterPhotoRedesignProvider, OpenRouterPhotoRedesignProvider, getPhotoRedesignProvider } from "../src/lib/photo-redesign/photo-redesign-provider.ts";
@@ -9,7 +10,7 @@ import { withEnv, withMockedFetch, jsonResponse } from "./helpers/fetch-mock.ts"
 // jamais qu'une valeur factice locale à chaque test (même principe que image-render-provider.test.ts
 // et design-suggestion-provider.test.ts).
 const FAKE_API_KEY = "sk-or-test-fake-key-never-sent-anywhere-real";
-const GENERATED_IMAGE = "data:image/png;base64,iVBORtest";
+const GENERATED_IMAGE = `data:image/png;base64,${(await sharp({ create: { width: 64, height: 48, channels: 3, background: "#dddddd" } }).png().toBuffer()).toString("base64")}`;
 const PHOTO = "data:image/jpeg;base64,/9j/aaaa-vraie-photo-de-piece";
 
 const INPUT: PhotoRedesignInput = { photo: PHOTO, prompt: "Transforme cette pièce en salon contemporain chaleureux, bois naturel, travertin, canapé beige et lumière indirecte — secret-marker-xyz" };
@@ -43,6 +44,8 @@ test("redesign() : image générée avec succès, extraite de choices[0].message
   async () => {
     const result = await new OpenRouterPhotoRedesignProvider().redesign(INPUT);
     assert.equal(result.image, GENERATED_IMAGE);
+    assert.equal(result.validationFailure, undefined);
+    assert.equal(result.resolution, "64x48");
     assert.equal(result.providerName, "openrouter");
   },
 )));
@@ -66,21 +69,22 @@ test("redesign() : envoie modalities: [\"image\",\"text\"], la PHOTO (pas une ca
   );
 }));
 
-test("redesign() : une zone sélectionnée (étape 'édition ciblée par zone') est décrite dans l'instruction texte envoyée, jamais un masque pixel distinct — aucun paramètre de masque n'existe dans cette API", () => withEnv({ PHOTO_REDESIGN_PROVIDER: "openrouter", OPENROUTER_API_KEY: FAKE_API_KEY }, () => {
+test("redesign() : une zone sélectionnée produit un vrai guide pixel envoyé en seconde image", () => withEnv({ PHOTO_REDESIGN_PROVIDER: "openrouter", OPENROUTER_API_KEY: FAKE_API_KEY }, () => {
   let capturedBody: Record<string, unknown> | null = null;
   return withMockedFetch(
     async (_url, init) => { capturedBody = JSON.parse(String((init as RequestInit).body)); return jsonResponse(200, { choices: [{ message: { images: [{ image_url: { url: GENERATED_IMAGE } }] } }] }); },
     async () => {
       const zone = { x: 0.1, y: 0.1, width: 0.2, height: 0.2 };
-      await new OpenRouterPhotoRedesignProvider().redesign({ ...INPUT, zone, zoneAction: "remove" });
-      const content = (capturedBody!.messages as Array<{ content: Array<{ type: string; text?: string }> }>)[0].content;
+      const photo = `data:image/png;base64,${(await sharp({ create: { width: 64, height: 64, channels: 3, background: "#bbbbbb" } }).png().toBuffer()).toString("base64")}`;
+      await new OpenRouterPhotoRedesignProvider().redesign({ ...INPUT, photo, zone, zoneAction: "remove" });
+      const content = (capturedBody!.messages as Array<{ content: Array<{ type: string; text?: string; image_url?: { url: string } }> }>)[0].content;
       const textItem = content.find((item) => item.type === "text");
       assert.ok(textItem?.text?.includes("ZONE PRÉCISE"));
       assert.ok(textItem?.text?.includes("Supprime ce qui se trouve dans cette zone"));
-      // Toujours une seule image de référence en entrée — aucun second champ de masque n'est
-      // envoyé (l'API OpenRouter/Gemini utilisée ici, modalities:["image","text"], n'en expose
-      // aucun) : la zone n'existe QUE sous forme textuelle dans l'instruction.
-      assert.equal(content.filter((item) => item.type === "image_url").length, 1);
+      const images = content.filter(item => item.type === "image_url");
+      assert.equal(images.length, 2);
+      const pixels = await sharp(Buffer.from(images[1].image_url!.url.split(",")[1], "base64")).removeAlpha().raw().toBuffer();
+      assert.deepEqual([...pixels.subarray((12 * 64 + 12) * 3, (12 * 64 + 12) * 3 + 3)], [255, 0, 255]);
     },
   );
 }));
@@ -91,7 +95,7 @@ test("redesign() : sans zone, l'instruction ne mentionne aucune restriction de z
     async (_url, init) => { capturedBody = JSON.parse(String((init as RequestInit).body)); return jsonResponse(200, { choices: [{ message: { images: [{ image_url: { url: GENERATED_IMAGE } }] } }] }); },
     async () => {
       await new OpenRouterPhotoRedesignProvider().redesign(INPUT);
-      const content = (capturedBody!.messages as Array<{ content: Array<{ type: string; text?: string }> }>)[0].content;
+      const content = (capturedBody!.messages as Array<{ content: Array<{ type: string; text?: string; image_url?: { url: string } }> }>)[0].content;
       const textItem = content.find((item) => item.type === "text");
       assert.equal(textItem?.text?.includes("ZONE PRÉCISE"), false);
     },
@@ -123,7 +127,7 @@ test("redesign() : avec un produit, l'instruction impose de le préserver (forme
     async (_url, init) => { capturedBody = JSON.parse(String((init as RequestInit).body)); return jsonResponse(200, { choices: [{ message: { images: [{ image_url: { url: GENERATED_IMAGE } }] } }] }); },
     async () => {
       await new OpenRouterPhotoRedesignProvider().redesign({ ...INPUT, product: { image: PRODUCT_IMAGE } });
-      const content = (capturedBody!.messages as Array<{ content: Array<{ type: string; text?: string }> }>)[0].content;
+      const content = (capturedBody!.messages as Array<{ content: Array<{ type: string; text?: string; image_url?: { url: string } }> }>)[0].content;
       const text = content.find((item) => item.type === "text")?.text?.toLowerCase() ?? "";
       assert.ok(text.includes("référence visuelle prioritaire"));
       for (const preserved of ["forme", "proportions", "couleur", "matière", "détails", "logo"]) assert.ok(text.includes(preserved), `doit préserver : ${preserved}`);
@@ -141,7 +145,7 @@ test("redesign() : produit + zone de destination sélectionnée — la zone déc
     async () => {
       const zone = { x: 0.1, y: 0.1, width: 0.3, height: 0.3 };
       await new OpenRouterPhotoRedesignProvider().redesign({ ...INPUT, zone, zoneAction: "add", product: { image: PRODUCT_IMAGE } });
-      const content = (capturedBody!.messages as Array<{ content: Array<{ type: string; text?: string }> }>)[0].content;
+      const content = (capturedBody!.messages as Array<{ content: Array<{ type: string; text?: string; image_url?: { url: string } }> }>)[0].content;
       const text = content.find((item) => item.type === "text")?.text ?? "";
       assert.ok(text.includes("Place ce produit précisément dans la zone"));
     },
@@ -154,7 +158,7 @@ test("redesign() : produit sans zone — un emplacement cohérent est laissé au
     async (_url, init) => { capturedBody = JSON.parse(String((init as RequestInit).body)); return jsonResponse(200, { choices: [{ message: { images: [{ image_url: { url: GENERATED_IMAGE } }] } }] }); },
     async () => {
       await new OpenRouterPhotoRedesignProvider().redesign({ ...INPUT, product: { image: PRODUCT_IMAGE } });
-      const content = (capturedBody!.messages as Array<{ content: Array<{ type: string; text?: string }> }>)[0].content;
+      const content = (capturedBody!.messages as Array<{ content: Array<{ type: string; text?: string; image_url?: { url: string } }> }>)[0].content;
       const text = content.find((item) => item.type === "text")?.text ?? "";
       assert.ok(text.includes("emplacement cohérent et réaliste"));
     },
@@ -224,5 +228,22 @@ test("redesign() : un timeout réseau (AbortError) se propage tel quel, à charg
   async () => {
     try { await new OpenRouterPhotoRedesignProvider().redesign(INPUT); assert.fail("devait lever"); }
     catch (error) { assert.equal((error as Error).name, "AbortError"); }
+  },
+)));
+
+test("une image de zone illisible ne déclenche aucun appel ni repli vers du texte seul", () => withEnv({ PHOTO_REDESIGN_PROVIDER: "openrouter", OPENROUTER_API_KEY: FAKE_API_KEY }, async () => {
+  let calls = 0;
+  const provider = new OpenRouterPhotoRedesignProvider("openrouter", (async () => { calls++; return jsonResponse(200, {}); }) as typeof fetch);
+  await assert.rejects(provider.redesign({ ...INPUT, zone: { x: .1, y: .1, width: .2, height: .2 }, zoneAction: "remove" }), { code: "PHOTO_REDESIGN_INVALID_INPUT" });
+  assert.equal(calls, 0);
+}));
+
+test("une sortie payée au contenu illisible est rejetée et conserve son coût réel", () => withEnv({ PHOTO_REDESIGN_PROVIDER: "openrouter", OPENROUTER_API_KEY: FAKE_API_KEY }, () => withMockedFetch(
+  async () => jsonResponse(200, { choices: [{ message: { images: [{ image_url: { url: "data:image/png;base64,bm90LWltYWdl" } }] } }], usage: { cost: .04 } }),
+  async () => {
+    const result = await new OpenRouterPhotoRedesignProvider().redesign(INPUT);
+    assert.match(result.validationFailure!, /Résultat rejeté/);
+    assert.equal(result.costUsd, .04);
+    assert.equal(result.resolution, undefined);
   },
 )));

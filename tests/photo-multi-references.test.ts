@@ -122,7 +122,7 @@ test("la requête complète : photo + 3 références → instruction, images et 
     consumeQuota: async () => ({ allowed: true, used: 1, limit: 10 }) as never,
     getStorageBytes: async () => 0,
     log: () => {},
-    providerFactory: () => ({ providerName: "test", model: "m", async redesign(input) { sent = input; return { image: IMG("result"), providerName: "test", model: "m" }; } }),
+    providerFactory: () => ({ providerName: "openrouter", model: "google/gemini-2.5-flash-image", async redesign(input) { sent = input; return { image: IMG("result"), providerName: "openrouter", model: "google/gemini-2.5-flash-image" }; } }),
     resolveProducts: async (selections) => selections.map((selection) => ({
       image: IMG(selection.id), name: selection.source === "common" ? "Canapé commun" : "Mon fauteuil",
       category: "Assises", source: selection.source, productId: selection.id,
@@ -144,7 +144,7 @@ test("la requête complète : photo + 3 références → instruction, images et 
       ],
     }),
   }), { params: Promise.resolve({ id: "p1" }) });
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
 
   // 1. TOUTES les images de référence partent réellement au fournisseur, dans l'ordre demandé.
   const input = sent as unknown as PhotoRedesignInput;

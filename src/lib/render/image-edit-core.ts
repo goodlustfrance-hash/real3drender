@@ -23,6 +23,9 @@ export interface ImageEditRequest {
   model: string;
   apiKey: string;
   timeoutMs: number;
+  /** Limite de sortie explicite de la tâche ; évite une réponse textuelle démesurée. */
+  maxOutputTokens?: number;
+  signal?: AbortSignal;
 }
 
 export interface ImageEditOutcome { image: string; costUsd?: number }
@@ -71,6 +74,7 @@ class OpenRouterImageEditClient implements ImageEditClient {
       signal: AbortSignal.timeout(request.timeoutMs),
       body: JSON.stringify({
         model: request.model,
+        ...(request.maxOutputTokens ? { max_tokens: request.maxOutputTokens } : {}),
         provider: { allow_fallbacks: false },
         modalities: ["image", "text"],
         messages: [...(request.systemPrompt ? [{ role: "system", content: request.systemPrompt }] : []), { role: "user", content: [
@@ -271,14 +275,17 @@ export function createImageEditClient(provider: string, errorPrefix: string, fet
     async edit(request) {
       const timeout = Math.min(Number.isFinite(request.timeoutMs) && request.timeoutMs > 0 ? request.timeoutMs : 90_000, 110_000);
       const controller = new AbortController();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const deadline = new Promise<never>((_, reject) => { timer = setTimeout(() => {
-        const error = new DOMException("Délai de génération dépassé", "TimeoutError");
-        controller.abort(error); reject(error);
-      }, timeout); });
-      const boundedFetch: typeof fetch = (url, init) => fetchImpl(url, { ...init, signal: init?.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal });
-      try { return await Promise.race([new factory(errorPrefix, boundedFetch).edit({ ...request, timeoutMs: timeout }), deadline]); }
-      finally { clearTimeout(timer); }
+      const signal = request.signal ? AbortSignal.any([controller.signal, request.signal]) : controller.signal;
+      signal.throwIfAborted();
+      let abort: () => void = () => {};
+      const cancelled = new Promise<never>((_, reject) => {
+        abort = () => reject(signal.reason);
+        signal.addEventListener("abort", abort, { once: true });
+      });
+      const timer = setTimeout(() => controller.abort(new DOMException("Délai de génération dépassé", "TimeoutError")), timeout);
+      const boundedFetch: typeof fetch = (url, init) => fetchImpl(url, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal });
+      try { return await Promise.race([new factory(errorPrefix, boundedFetch).edit({ ...request, timeoutMs: timeout }), cancelled]); }
+      finally { clearTimeout(timer); signal.removeEventListener("abort", abort); }
     },
   };
 }

@@ -54,7 +54,9 @@ import type { PhotoZone, PhotoZoneAction } from "../photo-redesign/photo-zone.ts
  *  n'est lue qu'à l'instant de l'appel fournisseur, jamais recopiée dans l'historique (une photo
  *  produit peut peser plusieurs mégaoctets, et le catalogue reste sa seule source de vérité).
  *  `product` (singulier) reste le badge historique du parcours "Produit → Pièce" à image importée. */
-export interface PhotoRedesignProposal { id: string; prompt: string; image: string; createdAt: string; providerName?: string; model?: string; basedOn?: string | null; zone?: PhotoZone; zoneAction?: PhotoZoneAction; product?: { brandId?: string; productId?: string; variantId?: string; sku?: string }; products?: Array<{ id: string; source: "common" | "user" | "upload"; name: string; category?: string; zone?: PhotoZone }>; }
+export interface PhotoRedesignProposal {
+  resolution?: string; referenceImageCount?: number;
+  requestId?: string; productIntegration?: import("../photo-redesign/product-glb-integration.ts").ProductIntegrationProof[]; costUsd?: number; durationMs?: number; taskType?: string; id: string; prompt: string; image: string; createdAt: string; providerName?: string; model?: string; basedOn?: string | null; zone?: PhotoZone; zoneAction?: PhotoZoneAction; product?: { brandId?: string; productId?: string; variantId?: string; sku?: string }; products?: Array<{ id: string; source: "common" | "user" | "upload"; name: string; category?: string; zone?: PhotoZone }>; }
 
 // Résumé minimal exposé à une liste de projets (voir /projets) : jamais userId, jamais le
 // ProjectPlan ni les SceneEdits complets — une carte n'a besoin que de ça pour s'afficher.

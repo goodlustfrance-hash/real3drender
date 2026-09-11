@@ -27,9 +27,8 @@ const MAX_PROMPT_LENGTH = 600;
 
 export type PhotoRedesignStatus = "idle" | "generating" | "done" | "failed";
 
-/** Une version produite pendant une comparaison, avec ce qui l'a réellement produite. La durée est
- *  mesurée ici (aller-retour complet vu du navigateur) ; le coût en dollars du fournisseur n'est
- *  jamais renvoyé au client — seul le coût en crédits l'est, et il est déjà affiché avant le clic. */
+/** Une version produite pendant une comparaison. La durée couvre l'aller-retour navigateur ;
+ * le coût mesuré par le fournisseur est conservé dans la proposition quand il est disponible. */
 export interface PhotoComparisonEntry { proposalId: string; image: string; provider?: string; model?: string; durationMs: number }
 export interface PhotoComparison { a: PhotoComparisonEntry; b: PhotoComparisonEntry }
 
@@ -39,6 +38,7 @@ export interface PhotoComparison { a: PhotoComparisonEntry; b: PhotoComparisonEn
 export interface PhotoProductChoice { hasModel?: boolean; referenceImages?: number; source: PhotoProductSource; id: string; name: string; category?: string; thumbnail?: string }
 
 export interface UsePhotoRedesignOptions {
+  onSavePhoto?: (photo: string) => Promise<string>;
   // Photo/historique déjà sauvegardés pour ce projet (rechargement de /projets/[id]) : seed l'état
   // initial du hook directement, sans appel réseau — même principe que usePlanAnalysis({initialPlan}).
   initialPhoto?: string | null;
@@ -59,6 +59,7 @@ export interface UsePhotoRedesignOptions {
 
 export interface PhotoRedesignApi {
   photo: string | null;
+  savingPhoto: boolean;
   proposals: PhotoRedesignProposal[];
   activeProposalId: string | null;
   // Image actuellement affichée/comparée ET base envoyée à la PROCHAINE génération (voir
@@ -66,6 +67,7 @@ export interface PhotoRedesignApi {
   // désynchroniser "ce qui est montré" de "ce qui sera transformé".
   activeImage: string | null;
   status: PhotoRedesignStatus;
+  lastSaveSucceeded: boolean | null;
   error: string;
   prompt: string;
   setPrompt: (value: string) => void;
@@ -79,6 +81,7 @@ export interface PhotoRedesignApi {
   composedPrompt: string;
   selectFile: (candidate: File | undefined) => void;
   generate: (projectId: string) => Promise<void>;
+  cancelGeneration: () => void;
   selectProposal: (id: string | null) => void;
   // "Annuler" au niveau des versions (étape "Photo Studio V1") : déplace le curseur actif vers la
   // version précédente (ou l'originale), sans jamais retirer quoi que ce soit de `proposals` —
@@ -103,7 +106,9 @@ export interface PhotoRedesignApi {
   generateComparison: (projectId: string, modelB: string) => Promise<void>;
   comparison: PhotoComparison | null;
   glbReferences: Record<string, PhotoGlbReference>;
+  glbPlacementPreview: string | null;
   glbCamera: PhotoGlbReference["camera"];
+  preparingProducts: boolean;
   previewProducts: (projectId: string) => Promise<void>;
   setGlbCamera: (camera: PhotoGlbReference["camera"]) => void;
   setZone: (zone: PhotoZone | null) => void;
@@ -128,6 +133,13 @@ export interface PhotoRedesignApi {
 /** Une référence telle que l'interface la manipule. `image` n'est renseignée que pour un import
  *  (la seule origine dont le contenu voyage dans la requête) ; un produit catalogue n'a qu'une
  *  miniature d'AFFICHAGE et son identifiant — son image réelle est lue côté serveur. */
+export async function savePhotoSource(projectId: string, photo: string): Promise<string> {
+  const response = await fetch(`/api/projects/${projectId}/photo`, { method: "PUT", signal: AbortSignal.timeout(30_000), headers: { "Content-Type": "application/json" }, body: JSON.stringify({ photo }) });
+  const result = await response.json();
+  if (!response.ok || !result.saved || !result.photo) throw new Error(result.error || "La photo n'a pas pu être enregistrée. Réessayez l'import.");
+  return result.photo;
+}
+
 export interface PhotoReferenceItem {
   hasModel?: boolean;
   referenceImages?: number;
@@ -151,9 +163,13 @@ export interface PhotoReferenceItem {
 // Version 2...", voir activeImageFor/undo). `photo` reste dans tous les cas la seule référence
 // affichée dans le volet "Original" du comparateur.
 export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRedesignApi {
+  const { onSavePhoto } = options;
+  const [savingPhoto, setSavingPhoto] = useState(false);
+  const importingPhoto = useRef(false);
   const [photo, setPhoto] = useState<string | null>(options.initialPhoto ?? null);
   const [proposals, setProposals] = useState<PhotoRedesignProposal[]>(options.initialProposals ?? []);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(options.initialProposals && options.initialProposals.length > 0 ? options.initialProposals[options.initialProposals.length - 1].id : null);
+  const [lastSaveSucceeded, setLastSaveSucceeded] = useState<boolean | null>(null);
   const [status, setStatus] = useState<PhotoRedesignStatus>("idle");
   const [error, setError] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -171,12 +187,17 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
   // Résultat d'une comparaison « 2 IA » : les DEUX versions réellement générées, avec ce qui a servi
   // à les produire. Elles restent aussi dans l'historique — une comparaison ne crée pas un second
   // système de versions.
+  const [preparingProducts, setPreparingProducts] = useState(false);
+  const previewGuard = useRef(false);
   const [glbCamera, updateGlbCamera] = useState({ azimuth: 25, elevation: 12, fov: 40 });
+  const [placementPreview, setPlacementPreview] = useState<{ image: string; photo: string; zone: PhotoZone | null; references: PhotoReferenceItem[]; camera: PhotoGlbReference["camera"] } | null>(null);
   const [glbReferences, setGlbReferences] = useState<Record<string, PhotoGlbReference>>({});
-  const setGlbCamera = useCallback((camera: PhotoGlbReference["camera"]) => { updateGlbCamera(camera); setGlbReferences({}); }, []);
+  const setGlbCamera = useCallback((camera: PhotoGlbReference["camera"]) => { updateGlbCamera(camera); setGlbReferences({}); setPlacementPreview(null); }, []);
   const [comparison, setComparison] = useState<PhotoComparison | null>(null);
   const [references, setReferences] = useState<PhotoReferenceItem[]>(() =>
     (options.initialProducts ?? []).slice(0, MAX_PHOTO_REFERENCES).map((choice) => ({ key: `${choice.source}:${choice.id}`, origin: choice.source, id: choice.id, name: choice.name, category: choice.category, thumbnail: choice.thumbnail, referenceImages: choice.referenceImages, hasModel: choice.hasModel, zone: null })));
+  const generationController = useRef<AbortController | null>(null);
+  const cancelGeneration = useCallback(() => generationController.current?.abort(new DOMException("Génération annulée à votre demande.", "AbortError")), []);
   const guard = useRef<InFlightGuard>(createInFlightGuard());
 
   const composedPrompt = useMemo(() => composePhotoPrompt(actionIds, inspiration, prompt), [actionIds, inspiration, prompt]);
@@ -240,20 +261,27 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
   }, []);
 
   const selectFile = useCallback((candidate: File | undefined) => {
-    if (!candidate) return;
+    if (!candidate || importingPhoto.current) return;
     if (!ACCEPTED_TYPES.includes(candidate.type) || candidate.size === 0 || candidate.size > MAX_BYTES) {
-      setError("Choisissez un JPG, PNG ou WebP de moins de 20 MB.");
-      setStatus("failed");
-      return;
+      setError("Choisissez un JPG, PNG ou WebP de moins de 20 MB."); setStatus("failed"); return;
     }
-    setError("");
-    setStatus("idle");
+    importingPhoto.current = true; setSavingPhoto(true); setError("");
     const reader = new FileReader();
-    reader.onload = () => setPhoto(String(reader.result));
+    const done = () => { importingPhoto.current = false; setSavingPhoto(false); };
+    reader.onerror = () => { setError("Lecture de la photo impossible. Réessayez l'import."); done(); };
+    reader.onload = async () => {
+      try {
+        const image = String(reader.result);
+        const saved = onSavePhoto ? await onSavePhoto(image) : image;
+        setPhoto(saved); setStatus("idle");
+      } catch (error) { setError(error instanceof Error ? error.message : "La photo n'a pas pu être enregistrée."); setStatus("failed"); }
+      finally { done(); }
+    };
     reader.readAsDataURL(candidate);
-  }, []);
+  }, [onSavePhoto]);
 
   const activeImage = activeImageFor(photo, proposals, activeProposalId);
+  const glbPlacementPreview = placementPreview?.photo === activeImage && placementPreview?.zone === zone && placementPreview?.references === references && placementPreview?.camera === glbCamera ? placementPreview.image : null;
 
   // La TÂCHE réelle, déduite de ce que l'utilisateur a demandé. Elle filtre les modèles proposés et
   // part au serveur, qui refuse un modèle incapable plutôt que d'en substituer un autre.
@@ -275,9 +303,22 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
     return artifacts;
   }, [references, glbCamera]);
   const previewProducts = useCallback(async (projectId: string) => {
-    try { setError(""); await prepareGlbReferences(projectId, AbortSignal.timeout(30_000)); }
-    catch (error) { setError(error instanceof Error ? error.message : "Préparation 3D impossible."); }
-  }, [prepareGlbReferences]);
+    if (previewGuard.current) return;
+    previewGuard.current = true; setPreparingProducts(true);
+    try {
+      setError(""); setPlacementPreview(null);
+      const signal = AbortSignal.timeout(30_000);
+      const artifacts = await prepareGlbReferences(projectId, signal);
+      if (Object.keys(artifacts).length && activeImage) {
+        const response = await fetch(`/api/projects/${projectId}/photo-products`, { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ preview: true, photo: activeImage, zone, glbReferences: artifacts, selections: references.filter(r => r.origin !== "upload").map(r => ({ source: r.origin, id: r.id })), zones: Object.fromEntries(references.filter(r => r.zone).map(r => [r.key, r.zone])) }) });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Aperçu du placement impossible.");
+        setPlacementPreview(body.preview ? { image: body.preview, photo: activeImage, zone, references, camera: glbCamera } : null);
+      }
+    }
+    catch (error) { setError(error instanceof Error && error.name === "TimeoutError" ? "Préparation 3D interrompue après 30 secondes. Aucun appel IA lancé. Réessayez." : error instanceof Error ? error.message : "Préparation 3D impossible."); }
+    finally { previewGuard.current = false; setPreparingProducts(false); }
+  }, [prepareGlbReferences, activeImage, zone, references, glbCamera]);
 
   /** Une génération, avec ses paramètres EXPLICITES. `model` et `baseImage` sont passés plutôt que
    *  relus depuis l'état : c'est ce qui permet à « Comparer 2 IA » de lancer deux appels sur
@@ -300,7 +341,8 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
     setError("");
     const startedAt = Date.now();
     try {
-      const signal = AbortSignal.timeout(120_000);
+      const controller = new AbortController(); generationController.current = controller;
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]);
       const artifacts = await prepareGlbReferences(projectId, signal);
       const response = await fetch(`/api/projects/${projectId}/photo-redesign`, {
         signal,
@@ -322,25 +364,33 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
             : { origin: item.origin, id: item.id, ...(item.zone ? { zone: item.zone } : {}) }) } : {}),
         }),
       });
-      const payload = await response.json().catch(() => ({})) as { proposal?: PhotoRedesignProposal; photo?: string; code?: string; timings?: Record<string, number>; costUsd?: number; resultSource?: "personal" | "platform" };
-      if (!response.ok || !payload.proposal) throw new Error(messageForPhotoRedesignResponse(response.status, payload.code));
+      const payload = await response.json().catch(() => ({})) as { proposal?: PhotoRedesignProposal; photo?: string; code?: string; error?: string; saved?: boolean; timings?: Record<string, number>; costUsd?: number; resultSource?: "personal" | "platform" };
+      if (!response.ok || !payload.proposal) throw new Error(payload.error || messageForPhotoRedesignResponse(response.status, payload.code));
       const proposal = payload.proposal;
       const displayAt = Date.now();
       const decoded = new Image(); decoded.src = proposal.image;
-      await decoded.decode();
-      console.info(JSON.stringify({ type: "generation_display", capability: "photo-redesign", provider: proposal.providerName, model: proposal.model, costUsd: payload.costUsd, timings: { ...payload.timings, display: Date.now() - displayAt, total: Date.now() - startedAt } }));
+      await new Promise<void>((resolve, reject) => {
+        const abort = () => reject(signal.reason);
+        signal.addEventListener("abort", abort, { once: true });
+        decoded.decode().then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+        if (signal.aborted) abort();
+      });
+      console.info(JSON.stringify({ type: "generation_display", requestId: proposal.requestId, resolution: `${decoded.naturalWidth}x${decoded.naturalHeight}`, referenceImageCount: proposal.referenceImageCount, capability: "photo-redesign", provider: proposal.providerName, model: proposal.model, costUsd: payload.costUsd, timings: { ...payload.timings, display: Date.now() - displayAt, total: Date.now() - startedAt } }));
       setProposals((current) => [...current, proposal]);
       setActiveProposalId(proposal.id);
       if (payload.photo) setPhoto(payload.photo);
       setResultSource(payload.resultSource ?? null);
       setZone(null);
+      setLastSaveSucceeded(payload.saved === true);
+      if (payload.saved === false) setError("La génération a réussi, mais sa sauvegarde a échoué. Téléchargez cette image avant de quitter la page ; ne relancez pas une génération pour tenter de l’enregistrer.");
       setStatus("done");
       return { proposal, durationMs: Date.now() - startedAt, baseImage };
     } catch (redesignError) {
-      setError(redesignError instanceof Error && (redesignError.name === "TimeoutError" || redesignError.name === "AbortError") ? "Délai de 120 secondes dépassé. Cette IA a échoué. Réessayez explicitement pour lancer un nouvel appel." : redesignError instanceof Error ? redesignError.message : "Le redesign a échoué.");
+      setError(generationController.current?.signal.aborted ? "Génération annulée. Vérifiez l’historique avant de relancer si le traitement était déjà terminé." : redesignError instanceof Error && (redesignError.name === "TimeoutError" || redesignError.name === "AbortError") ? "Délai de 120 secondes dépassé. Cette IA a échoué. Réessayez explicitement pour lancer un nouvel appel." : redesignError instanceof Error ? redesignError.message : "Le redesign a échoué.");
       setStatus("failed");
       return null;
     } finally {
+      generationController.current = null;
       guard.current.exit();
     }
   }, [photo, proposals, activeProposalId, composedPrompt, zone, zoneAction, references, ai, prepareGlbReferences]);
@@ -377,11 +427,11 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
   }, [proposals, activeProposalId]);
 
   return {
-    photo, proposals, activeProposalId, activeImage, status, error, prompt, setPrompt,
+    photo, savingPhoto, proposals, activeProposalId, activeImage, status, lastSaveSucceeded, error, prompt, setPrompt,
     actionIds, toggleAction, inspiration, setInspiration, composedPrompt,
-    selectFile, generate, selectProposal, undo, canUndo: activeProposalId !== null,
+    selectFile, generate, cancelGeneration, selectProposal, undo, canUndo: activeProposalId !== null,
     zone, zoneAction, setZone, setZoneAction,
-    ai, setAi, task, resultSource, generateComparison, comparison, glbReferences, glbCamera, setGlbCamera, previewProducts,
+    ai, setAi, task, resultSource, generateComparison, comparison, glbReferences, glbPlacementPreview, glbCamera, setGlbCamera, previewProducts, preparingProducts,
     references, addUploadReference, removeReference, setReferenceZone, clearReferences,
     selectedProducts, toggleProduct, removeProduct,
   };

@@ -78,6 +78,8 @@ export function toProjectSummary(project: SavedProject): ProjectSummary {
   return { id: project.id, name: project.name, sourceType: project.sourceType, updatedAt: project.updatedAt, hasScene: project.plan !== null || project.photo !== null };
 }
 
+export class ProjectPhotoConflictError extends Error {}
+
 export class ProjectNotFoundError extends Error {
   constructor() {
     super("PROJECT_NOT_FOUND");
@@ -123,6 +125,7 @@ export interface ProjectArchitectureSaver {
 }
 
 export interface ProjectStore extends ProjectPlanSaver, ProjectEditsSaver, ProjectPhotoSaver, ProjectDocumentSaver, ProjectArchitectureSaver {
+  savePhotoSourceIfOwned(id: string, userId: string, photo: string): Promise<SavedProject>;
   create(params: { userId: string; name: string; sourceType: ProjectSourceType }): Promise<SavedProject>;
   getForUser(id: string, userId: string): Promise<SavedProject | null>;
   list(userId: string): Promise<SavedProject[]>;
@@ -350,6 +353,15 @@ export function createFileProjectStore(dataDir: string, duplicateAssets?: (sourc
       const existing = await readProject(id);
       if (!existing || existing.userId !== userId) throw new ProjectNotFoundError();
       await rm(filePath(id), { force: true });
+    },
+    async savePhotoSourceIfOwned(id, userId, photo) {
+      const existing = await readProject(id);
+      if (!existing || existing.userId !== userId) throw new ProjectNotFoundError();
+      if (existing.sourceType !== "photo" || (existing.photo !== null && existing.photo !== photo)) throw new ProjectPhotoConflictError("Ce projet possède déjà une photo source. Créez un autre projet pour une autre photo.");
+      if (existing.photo === photo) return existing;
+      const saved = { ...existing, photo, updatedAt: new Date().toISOString() };
+      await writeProject(saved);
+      return saved;
     },
     async appendPhotoProposal(id, userId, { photo, proposal }) {
       const existing = await readProject(id);

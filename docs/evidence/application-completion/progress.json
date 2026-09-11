@@ -14,13 +14,16 @@
     "Oasis ensuite : métrique/incertitudes/confirmation utilisateur et topologie",
     "parcours visible complet, responsive, erreurs, provenance et save/reload"
   ],
-  "paidCallsThisMission": 0,
+  "paidCallsThisMission": 1,
   "preview": "http://127.0.0.1:3112",
   "previewIsolation": "/tmp/functional-sprint/app, données copiées ; production inchangée",
   "knownArtifacts": "docs/evidence/functional-glb-sprint et docs/evidence/sprint-final-validation (générations A/B/C antérieures), ne pas présenter les reprises hors ligne comme de nouvelles générations",
   "validatedDomains": {
     "tour": "Producteur, sauvegarde privée, navigation multi-niveaux, plein écran, laptop, erreur/récupération et concurrence vérifiés ; voir tour/report.json",
     "projects": "Connexion réelle, erreurs de login, duplication autonome des documents/panoramas, renommage, suppression et ouverture vérifiés ; création/import à venir.",
-    "decor": "Mobilier ajouté/remplacé/supprimé, matériau mural, lumière, save/reload exact et laptop vérifiés ; sol et Style à valider avec les pièces du benchmark."
-  }
+    "decor": "Mobilier ajouté/remplacé/supprimé, matériau mural, lumière, save/reload exact et laptop vérifiés ; sol et Style à valider avec les pièces du benchmark.",
+    "photoSource": "Import without AI, storage/reload exact, invalid image error/recovery, cancellation in Chromium; see photo/report.json. Product integration paid result rejected, corrected code awaiting paid revalidation."
+  },
+  "paidCostUsdThisMission": 0.0696425,
+  "pendingOwnerInput": "Permission for one further paid product integration test <= 0.10 USD, after observed duplicate and corrected placement conditioning. Not yet authorized."
 }

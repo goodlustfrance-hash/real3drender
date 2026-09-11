@@ -1,0 +1,13 @@
+{
+  "error": {
+    "alerts": [
+      "Cette photo est illisible ou trop grande. Exportez-la en JPG puis réimportez-la."
+    ],
+    "fileEnabled": true
+  },
+  "recovery": {
+    "url": "http://127.0.0.1:3112/projets/62860f80-62ed-494f-afc9-354d436572f2",
+    "photo": true,
+    "alerts": []
+  }
+}

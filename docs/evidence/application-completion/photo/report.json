@@ -1,0 +1,59 @@
+{
+  "status": "corrected_in_code_paid_revalidation_pending",
+  "product": {
+    "id": "asset-coffee-table-round-01",
+    "name": "Table basse ronde marbre",
+    "existingModel": "/models/coffee-table-round-01/model.gltf",
+    "format": "glTF, existing catalog association (not a newly linked binary GLB)",
+    "dimensionsM": {
+      "width": 1.3,
+      "depth": 1.3,
+      "height": 0.49
+    }
+  },
+  "paidValidation": {
+    "calls": 1,
+    "provider": "openrouter",
+    "model": "google/gemini-3.1-flash-image",
+    "generationId": "gen-1789105259-re4ACKENOcCmAzifms7l",
+    "requestId": "a0ed8085-c13b-49a8-a3c9-67084335e38b",
+    "costUsd": 0.0696425,
+    "providerMs": 20749,
+    "serverTotalMs": 27177,
+    "routeMs": 30100,
+    "firstDisplayUnder120s": "not proven: Chromium target stopped responding while inspecting a large response; successful visible reload separately verified",
+    "savedReloadExact": true,
+    "visualVerdict": "REJECTED",
+    "reason": "AI drew a second product in the background despite the background-only instruction; hard rectangle boundary visible."
+  },
+  "correctionAfterPaidTest": [
+    "Condition provider with the actual model already placed in the source photo, not only a separate reference and numeric coordinates.",
+    "Edit guide paints only the surroundings; rendered model and silhouette references retained.",
+    "Composite immutable model pixels after AI response; retain original photo outside selected zones; feather the blend inside boundaries.",
+    "Lossless WebP output avoids a 22 MB data URI for the tested image (lossless encoding measured at 5.8 MB binary)."
+  ],
+  "technicalProofs": [
+    "Uniform scaling only; incompatible catalog dimensions rejected before payment.",
+    "Actual RGB alpha and silhouette agree; holes are preserved.",
+    "Background aspect change rejected, actual cost retained in failed validation log.",
+    "Imported source saved before generation, exact persisted source shown after refresh.",
+    "Invalid image shows an error and supports another import into the same draft project.",
+    "Cancellation reaches fetch; real Chromium preparation cancellation 309 ms, no paid call.",
+    "Actual Chromium provider transport fault: 502, explicit error, selected OpenRouter / Gemini 3.1 retained in log; no upstream call or fallback.",
+    "Mira image-only warning visible before generation in Simple mode at 1366 × 768, no horizontal overflow.",
+    "Generated image pixels decoded before successful storage; malformed paid output rejected while retaining measured cost.",
+    "Actual output resolution and provider reference count stored with proposal metadata.",
+    "A failed generation save is explicitly reported and does not navigate away from the downloadable result."
+  ],
+  "pending": [
+    "One further paid visual validation requested from owner; previous maximum of one additional paid call consumed. No authorization assumed.",
+    "Native inpainting availability and complete AI capabilities remain to finish in the AI domain."
+  ],
+  "tests": {
+    "targeted": 161,
+    "tsc": "passed after targeted test typing correction",
+    "eslint": "passed",
+    "projectStoreAndSourceBatch": 55
+  },
+  "production": "untouched; all runtime data under isolated /tmp/functional-sprint/app"
+}

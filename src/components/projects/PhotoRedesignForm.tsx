@@ -142,7 +142,7 @@ function PhotoZoneOverlay({ src, alt, zone, drawing, onZoneDrawn, onZoneChange, 
  *  parcours de création (NewProjectForm) et le studio d'un projet photo déjà sauvegardé
  *  (PhotoStudio), entièrement piloté par usePhotoRedesign, jamais un second état. Chaque génération
  *  part de la version ACTIVE : "Annuler" déplace ce curseur sans jamais rien supprimer. */
-export function PhotoRedesignForm({ onPreviewProducts, glbReferences, glbCamera, onGlbCameraChange, ai, onAiChange, task, resultSource, mode, onModeChange, onCompare, comparison, photo, proposals, activeProposalId, status, error, prompt, onPromptChange, actionIds, onToggleAction, inspiration, onInspirationChange, composedPrompt, onSelectFile, onGenerate, onSelectProposal, onUndo, canUndo, zone, zoneAction, onZoneChange, onZoneActionChange, references, onAddUploadReference, onRemoveReference, onSetReferenceZone, selectedProducts, onToggleProduct }: {
+export function PhotoRedesignForm({ onCancelGeneration, savingPhoto = false, preparingProducts = false, onPreviewProducts, glbReferences, glbPlacementPreview, glbCamera, onGlbCameraChange, ai, onAiChange, task, resultSource, mode, onModeChange, onCompare, comparison, photo, proposals, activeProposalId, status, error, prompt, onPromptChange, actionIds, onToggleAction, inspiration, onInspirationChange, composedPrompt, onSelectFile, onGenerate, onSelectProposal, onUndo, canUndo, zone, zoneAction, onZoneChange, onZoneActionChange, references, onAddUploadReference, onRemoveReference, onSetReferenceZone, selectedProducts, onToggleProduct }: {
   photo: string | null;
   proposals: PhotoRedesignProposal[];
   activeProposalId: string | null;
@@ -167,8 +167,12 @@ export function PhotoRedesignForm({ onPreviewProducts, glbReferences, glbCamera,
   // Références multiples (ticket « PHOTO STUDIO MULTI-RÉFÉRENCES ») : UNE liste ordonnée, imports
   // et produits catalogue mêlés. `zoneTarget` désigne la référence dont on trace la zone — `null`
   // quand c'est la zone globale qui est en cours de tracé.
+  onCancelGeneration?: () => void;
+  savingPhoto?: boolean;
+  preparingProducts?: boolean;
   onPreviewProducts?: () => void;
   glbReferences?: Record<string, PhotoGlbReference>;
+  glbPlacementPreview?: string | null;
   glbCamera?: PhotoGlbReference["camera"];
   onGlbCameraChange?: (camera: PhotoGlbReference["camera"]) => void;
   references: PhotoReferenceItem[];
@@ -202,11 +206,14 @@ export function PhotoRedesignForm({ onPreviewProducts, glbReferences, glbCamera,
   // règle que le service côté serveur) : cocher une action OU choisir un produit suffit — écrire
   // un prompt n'est jamais nécessaire.
   const hasProduct = references.length > 0;
-  const canGenerate = Boolean(activeImage) && (composedPrompt.trim().length > 0 || hasProduct) && status !== "generating";
+  const productActionConflict = references.length > 0 && zone && (zoneAction === "remove" || (zoneAction === "material" && references.some(r => r.hasModel)));
+  const missingModelZone = references.some(r => r.hasModel && !r.zone && !zone);
+  const canGenerate = !preparingProducts && !productActionConflict && !missingModelZone && Boolean(activeImage) && (composedPrompt.trim().length > 0 || hasProduct) && status !== "generating";
   const isGenerating = status === "generating";
 
   if (!photo) {
     return <>
+      {error && <p role="alert" className="form-error">{error}</p>}
       {/* Produits déjà choisis avant même la photo (ticket « PARCOURS VENDEUR ») : un vendeur qui
          arrive depuis sa fiche produit doit VOIR que son produit l'a suivi, sinon la sélection est
          invisible et il la refait. Il ne manque plus que la pièce du client. */}
@@ -229,8 +236,8 @@ export function PhotoRedesignForm({ onPreviewProducts, glbReferences, glbCamera,
         <p className="photo-product-note">Il ne manque que la photo de la pièce du client.</p>
       </div>}
       <label className="upload-zone photo-upload-zone" htmlFor="photo-file" onDragOver={(event) => event.preventDefault()} onDrop={handleDrop}>
-        <div><span className="upload-icon">↑</span><h3>Déposez votre photo ici</h3><p>Glissez-déposez ou cliquez pour parcourir · JPG, PNG ou WebP</p></div>
-        <input id="photo-file" type="file" accept=".jpg,.jpeg,.png,.webp" hidden onChange={(event) => onSelectFile(event.target.files?.[0])} />
+        <div><span className="upload-icon">↑</span><h3>{savingPhoto ? "Enregistrement de votre photo…" : "Déposez votre photo ici"}</h3><p>Glissez-déposez ou cliquez pour parcourir · JPG, PNG ou WebP</p></div>
+        <input disabled={savingPhoto} id="photo-file" type="file" accept=".jpg,.jpeg,.png,.webp" hidden onChange={(event) => { onSelectFile(event.target.files?.[0]); event.target.value = ""; }} />
       </label>
     </>;
   }
@@ -268,10 +275,11 @@ export function PhotoRedesignForm({ onPreviewProducts, glbReferences, glbCamera,
     <div className="photo-compare">
       <div className="photo-compare-pane">
         <p className="eyebrow">Original</p>
-        <Image src={photo} alt="Photo originale de la pièce" width={960} height={640} unoptimized className="photo-compare-image" />
+        <Image src={photo} alt="Photo originale de la pièce" width={960} height={640} unoptimized className="photo-compare-image" style={{ aspectRatio: "auto", objectFit: "contain" }} />
       </div>
       <div className="photo-compare-pane">
         <p className="eyebrow">{activeProposal ? `Version ${activeIndex + 1}` : "Version active — photo originale"}</p>
+        {activeProposal?.productIntegration?.length ? <p role="status" className="photo-product-note">Intégration à vérifier : contrôlez l’absence de doublon, le placement et le contact au sol.</p> : null}
         {activeImage && <PhotoZoneOverlay src={activeImage} alt={activeProposal ? `Version ${activeIndex + 1} : ${activeProposal.prompt}` : "Photo originale de la pièce"} zone={zoneTarget ? references.find((item) => item.key === zoneTarget)?.zone ?? null : zone} drawing={zoneDrawing} onZoneDrawn={(drawn) => { if (zoneTarget) { if (drawn) onSetReferenceZone(zoneTarget, drawn); setZoneTarget(null); } else onZoneChange(drawn); setZoneDrawing(false); }} onZoneChange={(next) => { if (zoneTarget) onSetReferenceZone(zoneTarget, next); else onZoneChange(next); }} disabled={isGenerating} />}
       </div>
     </div>
@@ -345,11 +353,12 @@ export function PhotoRedesignForm({ onPreviewProducts, glbReferences, glbCamera,
         <p className="photo-block-title">Mes références ({references.length}/{MAX_PHOTO_REFERENCES})</p>
         {references.some(ref => !ref.hasModel && !glbReferences?.[ref.key]) && <p data-testid="no-3d-warning" style={{ whiteSpace: "pre-line" }}>{NO_GLB_FIDELITY_WARNING}</p>}
         {glbCamera && onGlbCameraChange && <details><summary>Perspective du produit 3D</summary>
-          <p>Réglez la vue selon la photo cible. Une photo seule ne détermine pas automatiquement la caméra ni l'échelle de la pièce.</p>
+          <p>Réglez la vue selon la photo cible. Une photo seule ne détermine pas automatiquement la caméra ni l&apos;échelle de la pièce.</p>
           {(["azimuth", "elevation", "fov"] as const).map(key => <label key={key}>{({ azimuth: "Orientation", elevation: "Plongée", fov: "Champ de vision" })[key]} (°)<input type="number" min={key === "fov" ? 10 : key === "elevation" ? -80 : -180} max={key === "fov" ? 100 : key === "elevation" ? 80 : 180} value={glbCamera[key]} onChange={e => onGlbCameraChange({ ...glbCamera, [key]: Number(e.target.value) })} /></label>)}
-          {onPreviewProducts && <button type="button" disabled={isGenerating} onClick={onPreviewProducts}>Prévisualiser le produit 3D (sans IA)</button>}
+          {onPreviewProducts && <button type="button" disabled={isGenerating || preparingProducts} onClick={onPreviewProducts}>{preparingProducts ? "Préparation du modèle 3D…" : "Prévisualiser le produit 3D (sans IA)"}</button>}
         </details>}
-        {Object.entries(glbReferences ?? {}).map(([key, ref]) => <figure key={key} data-testid="glb-reference"><figcaption>Référence 3D et silhouette — {ref.dimensions.width} × {ref.dimensions.depth} × {ref.dimensions.height} m</figcaption><img src={ref.rgb} alt="Rendu du modèle 3D réel utilisé" width="220" /><img src={ref.silhouette} alt="Silhouette du modèle 3D réel utilisée" width="220" /></figure>)}
+        {glbPlacementPreview && <figure data-testid="glb-placement-preview"><figcaption>Aperçu du placement — avant retrait de l’ancien objet. Ajustez la zone et la perspective avant de générer.</figcaption><Image unoptimized width={1024} height={1024} src={glbPlacementPreview} alt="Placement du modèle 3D dans la photo avant retouche" style={{ width: "100%", height: "auto" }} /></figure>}
+        {Object.entries(glbReferences ?? {}).map(([key, ref]) => <figure key={key} data-testid="glb-reference"><figcaption>Référence 3D et silhouette — {ref.dimensions.width} × {ref.dimensions.depth} × {ref.dimensions.height} m</figcaption><Image unoptimized height={220} src={ref.rgb} alt="Rendu du modèle 3D réel utilisé" width={220} /><Image unoptimized height={220} src={ref.silhouette} alt="Silhouette du modèle 3D réel utilisée" width={220} /></figure>)}
         <div className="photo-selection-list">
           {references.map((reference, index) => (
             <div key={reference.key} className="photo-selection-item" data-reference={reference.key}>
@@ -362,7 +371,7 @@ export function PhotoRedesignForm({ onPreviewProducts, glbReferences, glbCamera,
                 <span className="photo-reference-zone">
                   {reference.zone
                     ? <>Zone : {describePhotoZonePosition(reference.zone)} · {describeZoneSize(reference.zone)}</>
-                    : <>Placement automatique</>}
+                    : <>{reference.hasModel ? (zone ? "Zone sélectionnée dans la photo" : "Zone à définir pour ce modèle 3D") : "Placement automatique"}</>}
                 </span>
                 <span className="photo-reference-actions">
                   <button type="button" className="button button-secondary button-quiet" data-action="zone" disabled={isGenerating} onClick={() => { onSetReferenceZone(reference.key, null); setZoneTarget(reference.key); setZoneDrawing(true); }}>
@@ -375,7 +384,7 @@ export function PhotoRedesignForm({ onPreviewProducts, glbReferences, glbCamera,
             </div>
           ))}
         </div>
-        <p className="page-description photo-note">Les images réelles de ces références sont envoyées au fournisseur : forme, couleur, matière et proportions sont préservées au maximum. Une référence sans zone est placée automatiquement, à un emplacement cohérent avec sa nature.</p>
+        <p className="page-description photo-note">Les images réelles de ces références sont envoyées au fournisseur : forme, couleur, matière et proportions sont préservées au maximum. Un modèle 3D nécessite une zone de destination ; sa géométrie et ses couleurs sont compositées depuis le rendu réel. Les références photographiques restent interprétées par l’IA.</p>
       </div>}
 
       <div className="photo-actions-block">
@@ -389,7 +398,7 @@ export function PhotoRedesignForm({ onPreviewProducts, glbReferences, glbCamera,
         <textarea id="photo-prompt" rows={2} placeholder={zone ? "ex. parquet chêne clair à lames larges" : "ex. bois naturel, travertin, lumière indirecte"} value={prompt} onChange={(event) => onPromptChange(event.target.value)} />
       </div>
 
-      {error && <p className="upload-error">{error}</p>}
+      {error && <p role="alert" className="upload-error">{error}</p>}
       {/* CHOIX DE L'IA (points 7 à 10, 13). Le même composant que le Render Studio et Décorer :
          en mode Simple, une ligne « Recommandée pour cette tâche » ; en mode Pro, le fournisseur,
          le modèle et ses capacités — filtrés sur ce que la tâche courante exige RÉELLEMENT. Photo
@@ -400,14 +409,17 @@ export function PhotoRedesignForm({ onPreviewProducts, glbReferences, glbCamera,
          double coût — la confirmation vit dans AiCompare, qui ne montre le bouton de lancement
          qu'une fois donnée. */}
       {mode === "pro" && onCompare && <AiCompare capability="photo-redesign" task={task} provider={ai.provider} modelA={ai.model} disabled={!canGenerate} onRun={onCompare} />}
+      {productActionConflict && <p role="status">Retirez les références produit pour supprimer un objet ou modifier une surface, ou choisissez Changer / Ajouter pour intégrer le produit.</p>}
+      {missingModelZone && <p role="status">Définissez une zone de destination pour chaque produit 3D avant de générer.</p>}
       <button type="button" className="button button-primary button-lg" disabled={!canGenerate} onClick={onGenerate}>{selectedProducts.length > 0 && status === "idle" ? "Générer avec cette sélection" : STATUS_LABEL[status]}</button>
       {/* Le fournisseur d'image ne renvoie AUCUN avancement pendant la génération : on montre donc
          ce qui est vrai — le temps écoulé et les étapes réelles du traitement — jamais un
          pourcentage inventé (ticket « PROGRESSION RÉELLE »). */}
+      {isGenerating && onCancelGeneration && <button type="button" className="button button-secondary" onClick={onCancelGeneration}>Annuler la génération</button>}
       {isGenerating && <OperationProgress label="Génération de votre version" steps={PIPELINE_STEPS.photoRedesign} note="Comptez de quelques secondes à deux minutes. Laissez cette page ouverte : la nouvelle version s'affichera ici." compact />}
       {comparison && <AiCompareResult a={comparison.a} b={comparison.b} />}
       {composedPrompt.trim().length > 0 && <p className="photo-composed">Demande envoyée : <em>{composedPrompt}</em></p>}
-      <p className="page-description photo-note">La géométrie, la perspective, les ouvertures visibles et le cadrage de la photo originale sont toujours préservés. {zone ? "La zone sélectionnée ci-dessus est modifiée en priorité ; le reste de l'image est préservé autant que possible (aucun masque pixel garanti, approximation)." : "Seuls le mobilier, la décoration, les couleurs, les matériaux visibles, l'éclairage et l'ambiance sont transformés."}</p>
+      <p className="page-description photo-note">Comparez le résultat à la photo originale avant de le retenir. {zone ? "La retouche cible la zone sélectionnée. Pour un produit 3D, son rendu est intégré directement et la photo hors zone est conservée." : "La retouche concerne le mobilier, la décoration, les matériaux et l’ambiance ; la conservation de la pièce doit être vérifiée."}</p>
     </div>
     </div>
 
@@ -427,6 +439,8 @@ export function PhotoRedesignForm({ onPreviewProducts, glbReferences, glbCamera,
              de chaque référence — relus des métadonnées persistées, jamais reconstitués après
              coup. Aucune image n'y est stockée (voir photo-redesign-handler.ts). */}
           {proposal.products && proposal.products.length > 0 && <span className="photo-history-products">{proposal.products.map((item, position) => `${position + 1}. ${item.name} (${REFERENCE_ORIGIN_LABELS[item.source]}${item.zone ? ", zone" : ""})`).join(" · ")}</span>}
+          <span className="photo-history-products">{proposal.providerName ? `Généré avec ${proposal.providerName} — ${proposal.model ?? "modèle non renseigné"}` : "IA non renseignée pour cette ancienne version"}{proposal.resolution ? ` · ${proposal.resolution}` : ""}{proposal.referenceImageCount !== undefined ? ` · ${proposal.referenceImageCount} références` : ""}{proposal.durationMs !== undefined ? ` · ${(proposal.durationMs / 1000).toFixed(1)} s` : ""}{proposal.costUsd !== undefined ? ` · ${proposal.costUsd.toFixed(4)} USD` : ""}</span>
+          {proposal.productIntegration?.length ? <span className="photo-history-products">Géométrie du modèle 3D conservée par intégration de son rendu.</span> : null}
           <span className="photo-history-date">{formatProposalDate(proposal.createdAt)}</span>
         </button>)}
       </div>

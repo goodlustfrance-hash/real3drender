@@ -318,7 +318,7 @@ test("journalisation d'un succès : provider/modèle/durée/succès/coût, JAMAI
   assert.equal(entry.capability, "photo-redesign");
   assert.equal(entry.success, true);
   assert.equal(entry.costUsd, 0.000789);
-  assert.deepEqual(Object.keys(entry).sort(), ["capability", "costUsd", "durationMs", "model", "provider", "success", "taskType", "timings"]);
+  assert.deepEqual(Object.keys(entry).sort(), ["capability", "costUsd", "durationMs", "model", "provider", "requestId", "success", "taskType", "timings"]);
   const serialized = JSON.stringify(entry);
   for (const forbidden of [PHOTO, VALID_BODY.prompt, result.image, "base64"]) assert.equal(serialized.includes(forbidden), false, `le log contient une donnée interdite : ${forbidden}`);
 });
@@ -329,7 +329,7 @@ test("journalisation d'un succès AVEC un produit (étape 'Produit → Pièce') 
   const handler = createPhotoRedesignHandler({ requireUser: authenticated, rateLimit: createRateLimiter().rateLimit, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning(result), log: (entry) => logCalls.push(entry as unknown as Record<string, unknown>), projects: fakeProjects("owned-photo") });
   await handler(request("project-1", { photo: PHOTO, prompt: "", product: { image: PRODUCT_IMAGE, sku: "SKU-123" } }), context("project-1"));
   const entry = logCalls[0];
-  assert.deepEqual(Object.keys(entry).sort(), ["capability", "durationMs", "model", "provider", "success", "taskType", "timings"]);
+  assert.deepEqual(Object.keys(entry).sort(), ["capability", "durationMs", "model", "provider", "requestId", "success", "taskType", "timings"]);
   const serialized = JSON.stringify(entry);
   for (const forbidden of [PHOTO, PRODUCT_IMAGE, result.image, "base64", "SKU-123"]) assert.equal(serialized.includes(forbidden), false, `le log contient une donnée interdite : ${forbidden}`);
 });
@@ -394,4 +394,26 @@ test("quota consommé une seule fois, seulement quand le redesign est réellemen
   const response = await realHandler(request("project-1", VALID_BODY), context("project-1"));
   assert.equal(response.status, 200);
   assert.equal(quotaCalls, 1);
+});
+
+test("résultat payé mais intégration rejetée : coût journalisé, aucun historique valide ni second appel", async () => {
+  const projects = fakeProjects("owned-photo");
+  const logs: Array<Record<string, unknown>> = [];
+  let calls = 0, commits = 0, releases = 0;
+  const handler = createPhotoRedesignHandler({
+    requireUser: authenticated, projects, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage,
+    providerFactory: () => ({ providerName: "openrouter", model: "google/gemini-2.5-flash-image", async redesign() {
+      calls++;
+      return { image: "data:image/png;base64,paid", costUsd: 0.04, validationFailure: "Le cadrage a changé. Résultat rejeté.", timings: { provider: 1100, integration: 20 } };
+    } }), log: entry => logs.push({ ...entry }),
+    credits: { reserve: async () => ({ status: "reserved", reservationId: "one", credits: 1 }), commit: async () => { commits++; }, release: async () => { releases++; } },
+  });
+  const response = await handler(request("project-1", VALID_BODY), context("project-1"));
+  assert.equal(response.status, 502);
+  assert.match((await response.json()).error, /Résultat rejeté/);
+  assert.equal(projects.appendCalls.length, 0);
+  assert.equal(calls, 1); assert.equal(commits, 1); assert.equal(releases, 0);
+  assert.equal(logs.length, 1); assert.equal(logs[0].success, false); assert.equal(logs[0].costUsd, 0.04);
+  assert.equal((logs[0].timings as Record<string, number>).provider, 1100);
+  assert.equal((logs[0].timings as Record<string, number>).integration, 20);
 });

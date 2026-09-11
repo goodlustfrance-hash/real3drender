@@ -1,0 +1,16 @@
+{
+  "browser": {
+    "hash": "4f0869693da2c4d1ff3b46f746150998b7df847c789588c1781d62bdcba6f617",
+    "loaded": true,
+    "width": 3072,
+    "height": 4096,
+    "overflow": false,
+    "spinner": false
+  },
+  "persistedSha256": "4f0869693da2c4d1ff3b46f746150998b7df847c789588c1781d62bdcba6f617",
+  "exactRoundtrip": true,
+  "proposalId": "a393b4ea-3473-4552-8e9d-daf9f51493a6",
+  "costUsd": 0.0696425,
+  "requestId": "a0ed8085-c13b-49a8-a3c9-67084335e38b",
+  "visualVerdict": "REJECTED: duplicate AI product behind immutable model and rectangular blend seam"
+}

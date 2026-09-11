@@ -47,7 +47,8 @@ export const MAX_PRODUCT_VIEWS = 1;
  *  une SECONDE image de référence envoyée au fournisseur en plus de `photo` (audit confirmé : l'API
  *  chat completions utilisée ici accepte plusieurs blocs image_url dans un même message — voir
  *  photo-redesign-provider.ts). */
-export interface PhotoRedesignInput { timeoutMs?: number; photo: string; prompt: string; zone?: PhotoZone; zoneAction?: PhotoZoneAction; product?: PhotoProductReference; products?: PhotoProductReference[]; }
+export interface PhotoRedesignInput {
+  signal?: AbortSignal; timeoutMs?: number; photo: string; prompt: string; zone?: PhotoZone; zoneAction?: PhotoZoneAction; product?: PhotoProductReference; products?: PhotoProductReference[]; }
 
 /** Liste EFFECTIVE des produits d'une génération (étape "CONSOLIDATION PRODUIT", point 11 :
  *  multi-sélection) : `product` (une image importée à la main, parcours historique "Produit →
@@ -81,8 +82,10 @@ export function photoImageSlots(input: { photo: string; mask?: string | null; pr
 
 // costUsd (facultatif) : coût réel renvoyé par le fournisseur pour CET appel — jamais un tarif
 // catalogue estimé, même principe que ImageRenderResult (image-render/types.ts).
-export interface PhotoRedesignResult { timings?: Record<string, number>; image: string; providerName?: string; model?: string; costUsd?: number; }
+export interface PhotoRedesignResult { resolution?: string; referenceImageCount?: number; productIntegration?: import("./product-glb-integration.ts").ProductIntegrationProof[]; validationFailure?: string; timings?: Record<string, number>; image: string; providerName?: string; model?: string; costUsd?: number; }
 
 export interface PhotoRedesignProvider { redesign(input: PhotoRedesignInput): Promise<PhotoRedesignResult>; readonly providerName?: string; readonly model?: string; }
 
-export type PhotoRedesignErrorCode = "PHOTO_REDESIGN_INVALID_INPUT" | "PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED" | "PHOTO_REDESIGN_PROVIDER_FAILED" | "PHOTO_REDESIGN_PROVIDER_TIMEOUT" | "PHOTO_REDESIGN_INVALID_RESULT";
+export type PhotoRedesignErrorCode = "PHOTO_REDESIGN_CANCELLED" | "PHOTO_REDESIGN_INVALID_INPUT" | "PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED" | "PHOTO_REDESIGN_PROVIDER_FAILED" | "PHOTO_REDESIGN_PROVIDER_TIMEOUT" | "PHOTO_REDESIGN_INVALID_RESULT";
+
+export class PhotoRedesignError extends Error { readonly code: PhotoRedesignErrorCode; constructor(code: PhotoRedesignErrorCode, message: string) { super(message); this.name = "PhotoRedesignError"; this.code = code; } }

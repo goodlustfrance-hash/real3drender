@@ -1,6 +1,6 @@
 import type { PhotoProductDimensions, PhotoGlbReference } from "./types.ts";
 
-export const NO_GLB_FIDELITY_WARNING = "Produit sans modèle 3D :\nla forme exacte ne peut pas être garantie.\nLe résultat utilisera les photos et dimensions comme références.";
+export const NO_GLB_FIDELITY_WARNING = "Produit sans modèle 3D :\nla fidélité géométrique exacte ne peut pas être garantie.";
 
 export function productDimensionsInMeters(dimensions?: PhotoProductDimensions): PhotoGlbReference["dimensions"] {
   if (!dimensions || ![dimensions.width, dimensions.depth, dimensions.height].every(v => typeof v === "number" && Number.isFinite(v) && v > 0)) {
@@ -23,4 +23,16 @@ export function validateGlbReference(raw: unknown, modelUrl: string, dimensions?
     throw new Error("Référence GLB absente ou incohérente avec le produit sélectionné. Préparez à nouveau le produit.");
   }
   return r;
+}
+
+/** A single scale preserves the model's proportions. Catalogue sizes are commonly rounded to
+ * centimetres: allow half a centimetre (or 0.1% for large items), never stretch separate axes. */
+export function uniformProductScale(bounds: PhotoGlbReference["dimensions"], target: PhotoGlbReference["dimensions"]): number {
+  const keys = ["width", "depth", "height"] as const;
+  if (keys.some(k => !Number.isFinite(bounds[k]) || bounds[k] <= 0 || !Number.isFinite(target[k]) || target[k] <= 0)) throw new Error("Le modèle 3D ne possède pas de volume mesurable.");
+  const scale = keys.reduce((sum, k) => sum + bounds[k] * target[k], 0) / keys.reduce((sum, k) => sum + bounds[k] ** 2, 0);
+  if (keys.some(k => Math.abs(bounds[k] * scale - target[k]) > Math.max(0.005, target[k] * 0.001))) {
+    throw new Error("Les dimensions enregistrées contredisent les proportions du modèle 3D. Corrigez la fiche produit avant de générer ; le modèle ne sera pas déformé.");
+  }
+  return scale;
 }

@@ -31,7 +31,7 @@ test("RGB et silhouette sont transmis dans l'ordre décrit au fournisseur, sans 
 });
 test("sans GLB, miniature et galerie restent les références et l'avertissement est explicite", () => {
   assert.deepEqual(photoImageSlots({ photo: "room", products: [{ image: "thumbnail", views: ["gallery"] }] }).map(s => s.image), ["room", "thumbnail", "gallery"]);
-  assert.equal(NO_GLB_FIDELITY_WARNING, "Produit sans modèle 3D :\nla forme exacte ne peut pas être garantie.\nLe résultat utilisera les photos et dimensions comme références.");
+  assert.equal(NO_GLB_FIDELITY_WARNING, "Produit sans modèle 3D :\nla fidélité géométrique exacte ne peut pas être garantie.");
 });
 test("timeout partagé : un fournisseur bloqué est annulé, aucun second appel", async () => {
   let calls = 0; let signal: AbortSignal | null | undefined;
@@ -42,17 +42,29 @@ test("timeout partagé : un fournisseur bloqué est annulé, aucun second appel"
 
 test("le fournisseur reçoit réellement le RGB GLB puis sa silhouette, pas la miniature", async () => {
   const { OpenRouterPhotoRedesignProvider } = await import("../src/lib/photo-redesign/photo-redesign-provider.ts");
+  const { default: sharp } = await import("sharp");
+  const data = (b: Buffer) => `data:image/png;base64,${b.toString("base64")}`;
+  const png = data(await sharp({ create: { width: 64, height: 64, channels: 3, background: "white" } }).png().toBuffer());
+  const shape = Buffer.from('<svg width="64" height="64"><rect x="16" y="16" width="32" height="32" fill="white"/></svg>');
+  const rgb = data(await sharp(shape).png().toBuffer());
+  const silhouette = data(await sharp(shape).flatten({ background: "black" }).png().toBuffer());
+  const reference = { modelUrl: "/model.glb", rgb, silhouette, dimensions: { width: 2.2, height: .8, depth: .95 }, camera: { azimuth: 25, elevation: 12, fov: 40 }, renderMs: 30 };
   let sent: Record<string, unknown> | undefined;
   let calls = 0;
   const provider = new OpenRouterPhotoRedesignProvider("openrouter", (async (_url, init) => {
     calls++; sent = JSON.parse(init!.body as string);
     return Response.json({ choices: [{ message: { images: [{ image_url: { url: png } }] } }], usage: { cost: .01 } });
   }) as typeof fetch, { provider: "openrouter", model: "google/gemini-3.1-flash-image", apiKey: "fake", source: "platform" });
-  const result = await provider.redesign({ photo: png, prompt: "Intègre le produit", products: [{ ...product, image: "data:image/png;base64,dGh1bWJuYWls", glb: reference }] });
+  const result = await provider.redesign({ photo: png, prompt: "Intègre le produit", zone: { x: 0, y: 0, width: 1, height: 1 }, zoneAction: "add", products: [{ ...product, image: "data:image/png;base64,dGh1bWJuYWls", glb: reference }] });
   const messages = sent!.messages as Array<{ content: Array<{ type: string; image_url?: { url: string } }> }>;
-  assert.deepEqual(messages[0].content.filter(c => c.type === "image_url").map(c => c.image_url!.url), [png, reference.rgb, reference.silhouette]);
+  const images = messages[0].content.filter(c => c.type === "image_url").map(c => c.image_url!.url);
+  assert.match(images[0], /^data:image\/jpeg;base64,/);
+  assert.deepEqual(images.slice(1), [reference.rgb, reference.silhouette]);
+  assert.equal(result.productIntegration?.[0].method, "immutable-model-rgb");
+  assert.equal(result.validationFailure, undefined);
   assert.equal(result.model, "google/gemini-3.1-flash-image"); assert.equal(result.costUsd, .01); assert.equal(calls, 1);
   assert.deepEqual(sent!.provider, { allow_fallbacks: false });
+  assert.equal(sent!.max_tokens, 2048);
 });
 
 test("la recommandation exclut une IA qui ne peut pas recevoir toutes les images du GLB", async () => {

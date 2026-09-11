@@ -1,15 +1,15 @@
-import type { PhotoRedesignErrorCode, PhotoRedesignInput, PhotoRedesignProvider, PhotoRedesignResult } from "./types";
+import type { PhotoRedesignInput, PhotoRedesignProvider, PhotoRedesignResult } from "./types";
 import { getPhotoRedesignProvider } from "./photo-redesign-provider.ts";
 import { isValidPhotoZone } from "./photo-zone.ts";
 import { MAX_PHOTO_REFERENCES } from "./photo-references.ts";
-import { photoProductList } from "./types.ts";
+import { PhotoRedesignError, photoProductList } from "./types.ts";
 import { PHOTO_ZONE_ACTION_LABELS } from "./photo-zone.ts";
 
 // Dérivé des libellés, jamais réécrit à la main : ajouter une action à PHOTO_ZONE_ACTION_LABELS
 // sans l'ajouter ici la ferait refuser par ce garde-fou, sans aucun message utile.
 const VALID_ZONE_ACTIONS = new Set(Object.keys(PHOTO_ZONE_ACTION_LABELS));
 
-export class PhotoRedesignError extends Error { readonly code: PhotoRedesignErrorCode; constructor(code: PhotoRedesignErrorCode, message: string) { super(message); this.name = "PhotoRedesignError"; this.code = code; } }
+export { PhotoRedesignError } from "./types.ts";
 
 const MAX_PROMPT_LENGTH = 600;
 // jpeg/png/webp (voir l'étape : "JPG / PNG / WebP d'une pièce réelle") — contrairement à
@@ -81,13 +81,14 @@ export class PhotoRedesignService {
     if (!provider) throw new PhotoRedesignError("PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED", "Le redesign photo n'est pas encore configuré.");
     try {
       const result = await provider.redesign(input);
-      return result.timings ? { ...result, timings: { ...result.timings, validation: validationMs } } : result;
+      return result.timings ? { ...result, timings: { ...result.timings, validation: (result.timings.validation ?? 0) + validationMs } } : result;
     } catch (error) {
       if (error instanceof PhotoRedesignError) throw error;
       if (error instanceof Error && error.message === "PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED") throw new PhotoRedesignError("PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED", "Le redesign photo n'est pas encore configuré.");
       if (error instanceof Error && error.message === "PHOTO_REDESIGN_INVALID_RESULT") throw new PhotoRedesignError("PHOTO_REDESIGN_INVALID_RESULT", "Le résultat du fournisseur est invalide ou incomplet.");
+      if (input.signal?.aborted && input.signal.reason?.name !== "TimeoutError") throw new PhotoRedesignError("PHOTO_REDESIGN_CANCELLED", "Génération annulée à votre demande.");
       if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) throw new PhotoRedesignError("PHOTO_REDESIGN_PROVIDER_TIMEOUT", "Le fournisseur de redesign a dépassé le délai autorisé.");
-      throw new PhotoRedesignError("PHOTO_REDESIGN_PROVIDER_FAILED", "Le fournisseur de redesign a échoué.");
+      throw new PhotoRedesignError("PHOTO_REDESIGN_PROVIDER_FAILED", "Cette IA a échoué. Aucun autre modèle n’a été appelé. Réessayez ou choisissez une autre IA.");
     }
   }
 }

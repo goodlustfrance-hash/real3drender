@@ -1,6 +1,8 @@
+import sharp from "sharp";
+import { prepareProductIntegration, integrateProductLayers, buildProductPlacementReference } from "./product-glb-integration.ts";
 import { capabilitiesFor } from "../ai-guard/model-capabilities.ts";
 import type { PhotoRedesignInput, PhotoRedesignProvider, PhotoRedesignResult } from "./types";
-import { photoImageSlots, photoProductList } from "./types.ts";
+import { PhotoRedesignError, photoImageSlots, photoProductList } from "./types.ts";
 import { buildZoneMask, maskAppliesTo } from "./photo-mask.ts";
 import { buildPhotoRedesignInstruction } from "./photo-redesign-instruction.ts";
 import { DEFAULT_OPENROUTER_IMAGE_MODEL } from "../render/image-render-provider.ts";
@@ -90,33 +92,63 @@ export class OpenRouterPhotoRedesignProvider implements PhotoRedesignProvider {
     const client = createImageEditClient(configured.provider, "PHOTO_REDESIGN", this.fetchImpl);
     if (!client) throw new Error("PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED");
     const startedAt = Date.now();
+    input.signal?.throwIfAborted();
     const products = photoProductList(input);
+    let integration: Awaited<ReturnType<typeof prepareProductIntegration>>;
+    try { integration = await prepareProductIntegration(input.photo, products, input.zone); }
+    catch (error) { throw new PhotoRedesignError("PHOTO_REDESIGN_INVALID_INPUT", error instanceof Error ? error.message : "La référence 3D ne peut pas être préparée."); }
     // LE MASQUE PIXEL : dessiné ici, sur la photo réellement envoyée, quand l'utilisateur a tracé
     // une zone ET demandé d'y changer ou d'y supprimer quelque chose (voir photo-mask.ts). Un
     // fournisseur qui n'accepte qu'une seule image ne peut pas le recevoir — la zone reste alors
     // décrite en texte, comme avant, plutôt que de faire échouer la génération.
-    const mask = input.zone && maskAppliesTo(input.zoneAction) && client.supportsMultipleReferences
+    const placedPhoto = integration ? await buildProductPlacementReference(integration) : input.photo;
+    const mask = integration && maskAppliesTo(input.zoneAction ?? "change") ? await buildProductPlacementReference(integration, true) : input.zone && maskAppliesTo(input.zoneAction) && client.supportsMultipleReferences
       ? await buildZoneMask(input.photo, input.zone)
       : null;
     // Plusieurs références = plusieurs images RÉELLEMENT envoyées : un fournisseur qui n'en accepte
     // qu'une échoue en le disant (voir image-edit-core.ts), jamais un produit silencieusement ignoré.
     // L'ORDRE des images et leur NUMÉROTATION dans l'instruction viennent de la même liste
     // (photoImageSlots) : ils ne peuvent pas diverger.
-    const slots = photoImageSlots({ photo: input.photo, mask, products });
-    if (slots.length > capabilitiesFor(configured.provider, configured.model).maxReferenceImages) throw new Error("PHOTO_REDESIGN_MODEL_REFERENCE_LIMIT");
+    if (input.zone && maskAppliesTo(input.zoneAction) && client.supportsMultipleReferences && !mask) throw new PhotoRedesignError("PHOTO_REDESIGN_INVALID_INPUT", "Impossible de préparer la zone sélectionnée. Réimportez une photo lisible ; aucun appel IA n’a été lancé.");
+    const slots = photoImageSlots({ photo: placedPhoto, mask, products });
+    if (slots.length > capabilitiesFor(configured.provider, configured.model).maxReferenceImages) throw new PhotoRedesignError("PHOTO_REDESIGN_INVALID_INPUT", "Ce modèle ne peut pas recevoir toutes les références. Retirez une référence ou choisissez un modèle compatible.");
     const configuredTimeout = Number(process.env.PHOTO_REDESIGN_TIMEOUT_MS || 90_000);
     const timeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? Math.min(configuredTimeout, 110_000) : 90_000;
     const promptAt = Date.now();
-    const prompt = buildPhotoRedesignInstruction(input.prompt, input.zone, input.zoneAction, products, { mask: mask !== null });
+    const prompt = buildPhotoRedesignInstruction(input.prompt, input.zone, input.zoneAction, products, { mask: mask !== null, ...(integration ? { sourceSize: integration, immutableProducts: products.filter(p => p.glb).map((product, index) => ({ product, placement: integration.layers[index].rect })) } : {}) });
+    const requestedOutputTokens = Number(process.env.PHOTO_REDESIGN_MAX_OUTPUT_TOKENS ?? 2048);
+    const maxOutputTokens = Number.isInteger(requestedOutputTokens) && requestedOutputTokens >= 1280 && requestedOutputTokens <= 8192 ? requestedOutputTokens : 2048;
     const providerAt = Date.now();
     const outcome = await client.edit({
-      prompt,
+      prompt, signal: input.signal,
       images: slots.map((slot) => slot.image),
       model: configured.model,
+      ...(configured.provider === "openrouter" ? { maxOutputTokens } : {}),
       apiKey: this.credentials ? this.credentials.apiKey : resolveApiKey(),
       timeoutMs: Math.max(1, Math.min(timeout, input.timeoutMs ?? 110_000) - (Date.now() - startedAt)),
     });
-    return { timings: { preparation: promptAt - startedAt, prompt: providerAt - promptAt, provider: Date.now() - providerAt }, image: outcome.image, providerName: configured.provider, model: configured.model, ...(outcome.costUsd !== undefined ? { costUsd: outcome.costUsd } : {}) };
+    const validationAt = Date.now();
+    let finalImage = outcome.image, validationFailure: string | undefined;
+    let resolution: string | undefined;
+    let resultValidationMs = 0;
+    if (integration) {
+      try { finalImage = await integrateProductLayers(integration, outcome.image); resolution = `${integration.width}x${integration.height}`; }
+      catch (error) { validationFailure = error instanceof Error ? error.message : "Intégration du produit 3D impossible."; }
+    }
+    if (!integration) {
+      const checkAt = Date.now();
+      try {
+        const match = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+=*)$/.exec(outcome.image);
+        if (!match) throw new Error("Invalid image encoding");
+        const decoded = sharp(Buffer.from(match[1], "base64"), { limitInputPixels: 16_777_216 });
+        const meta = await decoded.metadata();
+        await decoded.stats(); // Decode pixels: a valid header alone is not a displayable image.
+        if (!meta.width || !meta.height) throw new Error("Missing image dimensions");
+        resolution = `${meta.width}x${meta.height}`;
+      } catch { validationFailure = "Cette IA a renvoyé une image illisible ou incomplète. Résultat rejeté."; }
+      resultValidationMs = Date.now() - checkAt;
+    }
+    return { resolution, referenceImageCount: slots.length, ...(integration ? { productIntegration: integration.layers.map(l => l.proof) } : {}), ...(validationFailure ? { validationFailure } : {}), timings: { preparation: promptAt - startedAt, prompt: providerAt - promptAt, provider: validationAt - providerAt, integration: integration ? Date.now() - validationAt : 0, validation: resultValidationMs }, image: finalImage, providerName: configured.provider, model: configured.model, ...(outcome.costUsd !== undefined ? { costUsd: outcome.costUsd } : {}) };
   }
 }
 

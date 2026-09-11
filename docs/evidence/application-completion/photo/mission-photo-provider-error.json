@@ -1,0 +1,19 @@
+{
+  "probe": {
+    "request": {
+      "provider": "openrouter",
+      "model": "google/gemini-3.1-flash-image",
+      "requestId": "64bd0fe1-0ced-481c-a53a-46eadf06a7b2"
+    },
+    "response": {
+      "error": "Cette IA a échoué. Aucun autre modèle n’a été appelé. Réessayez ou choisissez une autre IA.",
+      "code": "PHOTO_REDESIGN_PROVIDER_FAILED"
+    },
+    "status": 502
+  },
+  "alerts": [
+    "Cette IA a échoué. Aucun autre modèle n’a été appelé. Réessayez ou choisissez une autre IA."
+  ],
+  "generating": false,
+  "fault": "local provider transport refused before network; single paid call guard remains consumed"
+}

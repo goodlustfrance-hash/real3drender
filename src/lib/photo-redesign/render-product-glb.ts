@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import type { PhotoProductReference, PhotoGlbReference } from "./types.ts";
-import { productDimensionsInMeters } from "./product-glb-reference.ts";
+import { productDimensionsInMeters, uniformProductScale } from "./product-glb-reference.ts";
 
 function disposeModel(root: THREE.Object3D) {
   root.traverse(object => {
@@ -34,6 +34,7 @@ export async function renderProductGlb(product: PhotoProductReference, signal: A
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   let scene: THREE.Scene | undefined;
+  let modelRoot: THREE.Object3D | undefined;
   try {
     const parsing = loader.parseAsync(await response.arrayBuffer(), new URL(".", new URL(product.modelUrl, location.href)).href);
     const gltf = await new Promise<Awaited<typeof parsing>>((resolve, reject) => {
@@ -47,12 +48,13 @@ export async function renderProductGlb(product: PhotoProductReference, signal: A
     });
     signal.throwIfAborted();
     const model = gltf.scene;
+    modelRoot = model;
     const box = new THREE.Box3().setFromObject(model);
     const size = box.getSize(new THREE.Vector3());
     if (Math.min(size.x, size.y, size.z) <= 0) throw new Error("Le modèle 3D ne possède pas de volume mesurable.");
     const group = new THREE.Group();
     group.add(model);
-    group.scale.set(dimensions.width / size.x, dimensions.height / size.y, dimensions.depth / size.z);
+    group.scale.setScalar(uniformProductScale({ width: size.x, height: size.y, depth: size.z }, dimensions));
     const fitted = new THREE.Box3().setFromObject(group);
     const center = fitted.getCenter(new THREE.Vector3());
     group.position.set(-center.x, -fitted.min.y, -center.z);
@@ -83,6 +85,7 @@ export async function renderProductGlb(product: PhotoProductReference, signal: A
     return { modelUrl: product.modelUrl, rgb, silhouette: canvas.toDataURL("image/png"), dimensions, camera: cameraSettings, renderMs: performance.now() - started };
   } finally {
     if (scene) disposeModel(scene);
+    else if (modelRoot) disposeModel(modelRoot);
     renderer.dispose(); renderer.forceContextLoss(); draco.dispose();
   }
 }

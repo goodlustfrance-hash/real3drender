@@ -1,10 +1,11 @@
+import { createHash } from "node:crypto";
 import { photoTaskFor } from "./photo-redesign-actions.ts";
 import { validateGlbReference } from "./product-glb-reference.ts";
 // Logique de la route POST /api/projects/[id]/photo-redesign, même principe que
 // render-handler.ts/design-handler.ts : aucune dépendance à next/headers, testable en Node nu.
 // route.ts se contente d'assembler les implémentations réelles.
 import { PhotoRedesignError, PhotoRedesignService } from "./photo-redesign-service.ts";
-import type { PhotoProductReference, PhotoRedesignProvider } from "./types";
+import type { PhotoProductReference, PhotoRedesignProvider, PhotoRedesignResult } from "./types";
 import { AuthError, EmailNotVerifiedError } from "../auth/errors.ts";
 import type { AuthenticatedUser } from "../auth/users.ts";
 import type { RateLimitDecision, RateLimitParams } from "../ai-guard/rate-limiter.ts";
@@ -43,7 +44,7 @@ export const PHOTO_REDESIGN_MAX_CONCURRENT = 1;
 // quelques mégaoctets, plafonnée ici par prudence indépendamment de toute limite de proxy.
 export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 
-const statuses = { PHOTO_REDESIGN_INVALID_INPUT: 400, PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED: 503, PHOTO_REDESIGN_INVALID_RESULT: 502, PHOTO_REDESIGN_PROVIDER_TIMEOUT: 504, PHOTO_REDESIGN_PROVIDER_FAILED: 502 } as const;
+const statuses = { PHOTO_REDESIGN_CANCELLED: 499, PHOTO_REDESIGN_INVALID_INPUT: 400, PHOTO_REDESIGN_PROVIDER_NOT_CONFIGURED: 503, PHOTO_REDESIGN_INVALID_RESULT: 502, PHOTO_REDESIGN_PROVIDER_TIMEOUT: 504, PHOTO_REDESIGN_PROVIDER_FAILED: 502 } as const;
 
 /** Résolution du fournisseur pour CETTE génération, quand le client a choisi une IA (ticket
  *  « CHOIX DE L'IA »). Même forme que RenderProviderResolution (render-handler.ts) — et même règle :
@@ -191,16 +192,19 @@ export function createPhotoRedesignHandler(deps: PhotoRedesignRouteDependencies)
         // simplement absent — jamais un produit fantôme sans image.
         const products = references.length > 0 ? buildOrderedReferences(references, resolved) : resolved;
         if (resolved.length !== selections.length) return Response.json({ error: "Un produit sélectionné n'est plus disponible.", code: "PHOTO_REDESIGN_INVALID_INPUT" }, { status: 400 });
+        if (zoneAction === "remove" && (product || products.length)) return Response.json({ error: "Pour supprimer un objet, retirez les références produit : aucun nouveau produit ne doit être ajouté.", code: "PHOTO_REDESIGN_INVALID_INPUT" }, { status: 400 });
+        if (zoneAction === "material" && products.some(p => p.modelUrl)) return Response.json({ error: "Pour intégrer ce modèle 3D, choisissez Changer ou Ajouter.", code: "PHOTO_REDESIGN_INVALID_INPUT" }, { status: 400 });
         for (const item of products) {
           if (!item.modelUrl) continue;
           try {
             const artifacts = body.glbReferences && typeof body.glbReferences === "object" ? body.glbReferences as Record<string, unknown> : {};
+            if (!item.zone && !zone) throw new Error("Sélectionnez une zone de destination pour chaque produit 3D avant de générer.");
             item.glb = validateGlbReference(artifacts[`${item.source}:${item.productId}`], item.modelUrl, item.dimensions);
           } catch (error) {
             return Response.json({ error: error instanceof Error ? error.message : "Référence GLB invalide.", code: "PHOTO_REDESIGN_INVALID_INPUT" }, { status: 400 });
           }
         }
-        const input = { ...(typeof body.timeoutMs === "number" && Number.isFinite(body.timeoutMs) && body.timeoutMs > 0 ? { timeoutMs: Math.min(body.timeoutMs, 110_000) } : {}), photo: body.photo as string, prompt: typeof body.prompt === "string" ? body.prompt : "", zone, zoneAction, product, ...(products.length > 0 ? { products } : {}) };
+        const input = { signal: request.signal, ...(typeof body.timeoutMs === "number" && Number.isFinite(body.timeoutMs) && body.timeoutMs > 0 ? { timeoutMs: Math.min(body.timeoutMs, 110_000) } : {}), photo: body.photo as string, prompt: typeof body.prompt === "string" ? body.prompt : "", zone, zoneAction, product, ...(products.length > 0 ? { products } : {}) };
         // basedOnVersionId (étape "Photo Studio V1") : l'id de la version ACTIVE côté client au
         // moment de la génération, uniquement une métadonnée de lignage pour l'historique (voir
         // PhotoRedesignProposal.basedOn) — jamais revalidé contre l'historique réellement persisté
@@ -233,6 +237,7 @@ export function createPhotoRedesignHandler(deps: PhotoRedesignRouteDependencies)
 
         // CRÉDITS : estimate → reserve → generate → commit, release si la génération échoue.
         const photoReference = typeof body.requestId === "string" && body.requestId.trim().length > 0 && body.requestId.length <= MAX_REQUEST_ID_LENGTH ? body.requestId.trim() : crypto.randomUUID();
+        const loggedRequestId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(photoReference) ? photoReference : createHash("sha256").update(photoReference).digest("hex");
         // `personalKey` omis : Photo Studio n'offre aucun choix de source — le fournisseur prend
         // automatiquement la clé personnelle si elle existe, et le portail applique la même règle.
         const hold = deps.credits ? await deps.credits.reserve({ userId: user.userId, capability: "photo-redesign", reference: photoReference }) : null;
@@ -241,11 +246,15 @@ export function createPhotoRedesignHandler(deps: PhotoRedesignRouteDependencies)
 
         if (input.timeoutMs !== undefined) input.timeoutMs = Math.max(1, input.timeoutMs - (Date.now() - requestAt));
         const startedAt = Date.now();
+        let paidResult: PhotoRedesignResult | undefined;
+        let charged = false;
         try {
-          const result = await new PhotoRedesignService(() => provider).redesign(input);
+          const result = paidResult = await new PhotoRedesignService(() => provider).redesign(input);
           if (hold?.status === "reserved" && deps.credits) {
             await deps.credits.commit({ userId: user.userId, reservationId: hold.reservationId, capability: "photo-redesign", provider: result.providerName, ...(result.model ? { model: result.model } : {}) });
+            charged = true;
           }
+          if (result.validationFailure) throw new PhotoRedesignError("PHOTO_REDESIGN_INVALID_RESULT", result.validationFailure);
           // Journalisation serveur uniquement : provider/modèle/durée/succès/coût — jamais la
           // photo, le prompt de l'utilisateur ou l'image générée (même liste blanche stricte que
           // AiCallLogEntry, voir ai-call-log.ts).
@@ -269,7 +278,7 @@ export function createPhotoRedesignHandler(deps: PhotoRedesignRouteDependencies)
             ...(item.category ? { category: item.category } : {}),
             ...(item.zone ? { zone: item.zone } : {}),
           }));
-          const proposal: PhotoRedesignProposal = { id: crypto.randomUUID(), prompt: input.prompt.trim(), image: result.image, createdAt: new Date().toISOString(), basedOn, ...(zone ? { zone, zoneAction } : {}), ...(product ? { product: productMeta } : {}), ...(productsMeta.length > 0 ? { products: productsMeta } : {}), ...(result.providerName ? { providerName: result.providerName } : {}), ...(result.model ? { model: result.model } : {}) };
+          const proposal: PhotoRedesignProposal = { ...(result.resolution ? { resolution: result.resolution } : {}), ...(result.referenceImageCount !== undefined ? { referenceImageCount: result.referenceImageCount } : {}), requestId: loggedRequestId, ...(result.productIntegration ? { productIntegration: result.productIntegration } : {}), ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}), durationMs: Date.now() - requestAt, taskType: selection.taskType, id: crypto.randomUUID(), prompt: input.prompt.trim(), image: result.image, createdAt: new Date().toISOString(), basedOn, ...(zone ? { zone, zoneAction } : {}), ...(product ? { product: productMeta } : {}), ...(productsMeta.length > 0 ? { products: productsMeta } : {}), ...(result.providerName ? { providerName: result.providerName } : {}), ...(result.model ? { model: result.model } : {}) };
           // Une proposition générée avec succès est renvoyée à l'utilisateur même si sa
           // PERSISTANCE échoue (disque indisponible) : même principe que trySavePlan
           // (plan-analyze-handler.ts) — un échec d'écriture ne doit jamais transformer une
@@ -277,13 +286,13 @@ export function createPhotoRedesignHandler(deps: PhotoRedesignRouteDependencies)
           const storageAt = Date.now();
           const saved = await deps.projects.appendPhotoProposal(id, user.userId, { photo: input.photo, proposal }).catch(() => null);
           const timings = { ...result.timings, preparation: (result.timings?.preparation ?? 0) + startedAt - requestAt - referencesMs, references: referencesMs, glb: products.reduce((sum, p) => sum + (p.glb?.renderMs ?? 0), 0), storage: Date.now() - storageAt, total: Date.now() - requestAt };
-          deps.log({ capability: AI_CAPABILITY, taskType: selection.taskType, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: true, timings, ...(resolution ? { keySource: resolution.source } : {}), ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) });
+          deps.log({ requestId: loggedRequestId, capability: AI_CAPABILITY, taskType: selection.taskType, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: true, timings, ...(result.resolution ? { resolution: result.resolution } : {}), ...(result.referenceImageCount !== undefined ? { referenceImageCount: result.referenceImageCount } : {}), ...(resolution ? { keySource: resolution.source } : {}), ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) });
           // Point 13 : « Généré avec : Provider — Model », et l'origine RÉELLE de la clé utilisée.
           return Response.json({ proposal, timings, ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}), photo: saved?.photo ?? input.photo, saved: saved !== null, ...(resolution ? { resultSource: resolution.source } : {}) }, { headers: rateLimitHeaders(decision) });
         } catch (error) {
           const errorCode = error instanceof PhotoRedesignError ? error.code : "UNKNOWN_ERROR";
-          deps.log({ capability: AI_CAPABILITY, taskType: selection.taskType, provider: provider?.providerName, model: provider?.model, durationMs: Date.now() - startedAt, success: false, errorCode, ...(resolution ? { keySource: resolution.source } : {}) });
-          if (hold?.status === "reserved" && deps.credits) await deps.credits.release({ userId: user.userId, reservationId: hold.reservationId, note: "Génération Photo Studio échouée — crédits restitués" });
+          deps.log({ requestId: loggedRequestId, capability: AI_CAPABILITY, taskType: selection.taskType, provider: provider?.providerName, model: provider?.model, durationMs: Date.now() - startedAt, success: false, errorCode, ...(paidResult?.costUsd !== undefined ? { costUsd: paidResult.costUsd } : {}), ...(paidResult?.timings ? { timings: paidResult.timings } : {}), ...(resolution ? { keySource: resolution.source } : {}) });
+          if (!charged && hold?.status === "reserved" && deps.credits) await deps.credits.release({ userId: user.userId, reservationId: hold.reservationId, note: "Génération Photo Studio échouée — crédits restitués" });
           throw error;
         }
       } finally {

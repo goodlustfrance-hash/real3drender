@@ -1,9 +1,9 @@
 "use client";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ProjectDocumentsPanel } from "@/components/projects/ProjectDocumentsPanel";
-import { usePhotoRedesign } from "@/components/projects/use-photo-redesign";
+import { usePhotoRedesign, savePhotoSource } from "@/components/projects/use-photo-redesign";
 import type { PhotoProductChoice } from "@/components/projects/use-photo-redesign";
 import { PhotoRedesignForm } from "@/components/projects/PhotoRedesignForm";
 import { useStudioMode } from "@/components/workspace/use-studio-mode";
@@ -114,34 +114,41 @@ export function NewProjectForm({ initialMode = "choose", initialInspiration = nu
 	const [photoProjectId, setPhotoProjectId] = useState<string | null>(null);
 	const [photoProjectName, setPhotoProjectName] = useState("");
 	const [photoCreateError, setPhotoCreateError] = useState("");
-	const photoApi = usePhotoRedesign({ initialInspiration, initialProducts, initialEntryPoint });
+
+	const photoCreation = useRef<Promise<string | null> | null>(null);
+	const ensurePhotoProject = async (): Promise<string | null> => {
+		if (photoProjectId) return photoProjectId;
+		if (photoCreation.current) return photoCreation.current;
+		photoCreation.current = (async () => {
+			setPhotoCreateError("");
+			try {
+				const response = await fetch("/api/projects", { method: "POST", signal: AbortSignal.timeout(30_000), headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: photoProjectName.trim() || defaultProjectName("Photo"), sourceType: "photo" }) });
+				const payload = await response.json();
+				if (!response.ok || !payload.project?.id) throw new Error(payload.error || "Impossible de créer le projet pour le moment.");
+				setPhotoProjectId(payload.project.id);
+				return payload.project.id as string;
+			} catch (error) {
+				setPhotoCreateError(error instanceof Error ? error.message : "Impossible de créer le projet pour le moment.");
+				return null;
+			} finally { photoCreation.current = null; }
+		})();
+		return photoCreation.current;
+	};
+	const photoApi = usePhotoRedesign({ initialInspiration, initialProducts, initialEntryPoint, onSavePhoto: async photo => {
+    const id = await ensurePhotoProject();
+    if (!id) throw new Error("Impossible de créer le projet photo. Réessayez l'import.");
+    const saved = await savePhotoSource(id, photo);
+    window.history.replaceState(null, "", `/projets/${id}`);
+    return saved;
+  } });
 	const [studioMode, setStudioMode] = useStudioMode();
 
-	const handlePhotoGenerate = async () => {
-		setPhotoCreateError("");
-		let id = photoProjectId;
-		if (!id) {
-			const name = photoProjectName.trim().length > 0 ? photoProjectName.trim() : defaultProjectName("Photo");
-			try {
-				const response = await fetch("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, sourceType: "photo" }) });
-				const payload = await response.json().catch(() => ({})) as { project?: { id: string } };
-				if (!response.ok || !payload.project?.id) {
-					setPhotoCreateError(response.status === 401 ? "Vous devez être connecté pour créer un projet." : "Impossible de créer le projet pour le moment.");
-					return;
-				}
-				id = payload.project.id;
-				setPhotoProjectId(id);
-			} catch {
-				setPhotoCreateError("Impossible de créer le projet pour le moment.");
-				return;
-			}
-		}
-		await photoApi.generate(id);
-	};
+	const handlePhotoGenerate = async () => { const id = await ensurePhotoProject(); if (id) await photoApi.generate(id); };
+	const handlePhotoPreview = async () => { const id = await ensurePhotoProject(); if (id) await photoApi.previewProducts(id); };
 
 	useEffect(() => {
-		if (photoProjectId && photoApi.status === "done") router.push(`/projets/${photoProjectId}`);
-	}, [photoProjectId, photoApi.status, router]);
+		if (photoProjectId && photoApi.status === "done" && photoApi.lastSaveSucceeded) router.push(`/projets/${photoProjectId}`);
+	}, [photoProjectId, photoApi.status, photoApi.lastSaveSucceeded, router]);
 
 	if (mode === "choose") return <>
 		<header className="page-header"><div><p className="eyebrow">Étape 01 / Nouveau projet</p><h1>Comment souhaitez-<br />vous commencer ?</h1><p className="page-description">Choisissez le point de départ qui correspond à votre intention.</p></div></header>
@@ -149,13 +156,13 @@ export function NewProjectForm({ initialMode = "choose", initialInspiration = nu
 	</>;
 
 	if (mode === "photo") return <>
-		<header className="page-header"><div><p className="eyebrow">Étape 01 / Transformer une pièce</p><h1>Imaginez un nouvel<br />intérieur.</h1><p className="page-description">Importez une photo réelle, décrivez l&apos;ambiance souhaitée : la géométrie et la perspective de la pièce restent toujours préservées.</p></div></header>
-		<button type="button" className="text-link" style={{ marginBottom: 22 }} onClick={() => setMode("choose")}>← Changer de parcours</button>
+		<header className="page-header"><div><p className="eyebrow">Étape 01 / Transformer une pièce</p><h1>Imaginez un nouvel<br />intérieur.</h1><p className="page-description">Importez une photo réelle, décrivez l&apos;ambiance souhaitée : comparez chaque proposition à votre photo originale avant de la retenir.</p></div></header>
+		<button type="button" className="text-link" style={{ marginBottom: 22 }} onClick={() => photoProjectId ? router.push("/projets/nouveau") : setMode("choose")}>← Changer de parcours</button>
 		{/* Le Photo Studio n'est plus contraint par la largeur d'un formulaire (760 px) : il
 		   occupe toute la largeur disponible pour que la scène soit réellement grande (point 11). */}
 		<div className="form-card card photo-studio-card">
 			{!photoProjectId && <div className="field"><label htmlFor="photo-project-name">Nom du projet (facultatif)</label><input id="photo-project-name" placeholder="Ex. Salon lumineux — nommé automatiquement si vous le laissez vide" value={photoProjectName} onChange={(event) => setPhotoProjectName(event.target.value)} /></div>}
-			<PhotoRedesignForm photo={photoApi.photo} proposals={photoApi.proposals} activeProposalId={photoApi.activeProposalId} status={photoApi.status} error={photoApi.error || photoCreateError} prompt={photoApi.prompt} onPromptChange={photoApi.setPrompt} onSelectFile={photoApi.selectFile} onGenerate={handlePhotoGenerate} onSelectProposal={photoApi.selectProposal} onUndo={photoApi.undo} canUndo={photoApi.canUndo} zone={photoApi.zone} zoneAction={photoApi.zoneAction} onZoneChange={photoApi.setZone} onZoneActionChange={photoApi.setZoneAction} references={photoApi.references} onAddUploadReference={photoApi.addUploadReference} onRemoveReference={photoApi.removeReference} onSetReferenceZone={photoApi.setReferenceZone} actionIds={photoApi.actionIds} onToggleAction={photoApi.toggleAction} inspiration={photoApi.inspiration} onInspirationChange={photoApi.setInspiration} composedPrompt={photoApi.composedPrompt} selectedProducts={photoApi.selectedProducts} onToggleProduct={photoApi.toggleProduct} ai={photoApi.ai} onAiChange={photoApi.setAi} task={photoApi.task} resultSource={photoApi.resultSource} mode={studioMode} onModeChange={setStudioMode} onCompare={photoProjectId ? (modelB) => void photoApi.generateComparison(photoProjectId, modelB) : undefined} comparison={photoApi.comparison} glbReferences={photoApi.glbReferences} glbCamera={photoApi.glbCamera} onGlbCameraChange={photoApi.setGlbCamera} />
+			<PhotoRedesignForm photo={photoApi.photo} proposals={photoApi.proposals} activeProposalId={photoApi.activeProposalId} status={photoApi.status} error={photoApi.error || photoCreateError} prompt={photoApi.prompt} onPromptChange={photoApi.setPrompt} onSelectFile={photoApi.selectFile} onGenerate={handlePhotoGenerate} onSelectProposal={photoApi.selectProposal} onUndo={photoApi.undo} canUndo={photoApi.canUndo} zone={photoApi.zone} zoneAction={photoApi.zoneAction} onZoneChange={photoApi.setZone} onZoneActionChange={photoApi.setZoneAction} references={photoApi.references} onAddUploadReference={photoApi.addUploadReference} onRemoveReference={photoApi.removeReference} onSetReferenceZone={photoApi.setReferenceZone} actionIds={photoApi.actionIds} onToggleAction={photoApi.toggleAction} inspiration={photoApi.inspiration} onInspirationChange={photoApi.setInspiration} composedPrompt={photoApi.composedPrompt} selectedProducts={photoApi.selectedProducts} onToggleProduct={photoApi.toggleProduct} ai={photoApi.ai} onAiChange={photoApi.setAi} task={photoApi.task} resultSource={photoApi.resultSource} mode={studioMode} onModeChange={setStudioMode} onCompare={photoProjectId ? (modelB) => void photoApi.generateComparison(photoProjectId, modelB) : undefined} comparison={photoApi.comparison} onPreviewProducts={handlePhotoPreview} onCancelGeneration={photoApi.cancelGeneration} savingPhoto={photoApi.savingPhoto} preparingProducts={photoApi.preparingProducts} glbReferences={photoApi.glbReferences} glbPlacementPreview={photoApi.glbPlacementPreview} glbCamera={photoApi.glbCamera} onGlbCameraChange={photoApi.setGlbCamera} />
 		</div>
 	</>;
 

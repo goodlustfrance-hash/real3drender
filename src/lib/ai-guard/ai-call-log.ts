@@ -8,6 +8,7 @@
 // courte ("1024x683") sans rapport avec le contenu généré ou transmis.
 export interface AiCallLogEntry {
   capability: string;
+  requestId?: string;
   architectureValidation?: { mode: "shadow" | "enforced"; potentialVerdict: "ACCEPTED" | "REJECTED" | null; status: "measured" | "unavailable"; archiveErrors: Array<"source" | "output" | "metrics"> };
   provider?: string;
   model?: string;
@@ -15,6 +16,7 @@ export interface AiCallLogEntry {
   success: boolean;
   errorCode?: string;
   resolution?: string;
+  referenceImageCount?: number;
   costUsd?: number;
   timings?: Record<string, number>;
   // `keySource` (étape "FINITION RENDU + CLÉS API UTILISATEURS", point 2) : "personal" ou

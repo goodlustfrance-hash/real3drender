@@ -192,7 +192,7 @@ const FAMILIES: FamilyRule[] = [
     pattern: /(nano-banana|gemini[-.\d]*(flash|pro)?-?image)/i,
     capabilities: ["text_to_image", "image_edit", "multi_image_reference", "product_reference", "product_identity", "architecture_preservation", "environment_generation"],
     evidence: "verified",
-    note: "Vérifié dans ce dépôt : remplacement de produit avec fond reconstruit, et mise en situation sans altération du bâtiment.",
+    note: "Générations testées dans Real3DRender : retouche avec références et mise en situation. La fidélité produit et la conservation du bâtiment restent à valider sur chaque résultat.",
     maxReferenceImages: 4,
   },
   {
