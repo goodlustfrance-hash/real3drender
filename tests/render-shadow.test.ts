@@ -12,12 +12,14 @@ import { createRateLimiter } from "../src/lib/ai-guard/rate-limiter.ts";
 import { ImageRenderService } from "../src/lib/render/image-render-service.ts";
 import { OpenRouterImageRenderProvider } from "../src/lib/render/image-render-provider.ts";
 import { captureGeometryGuides, guideClass } from "../src/lib/3d/capture-guides.ts";
+import { compareRenderGeometry } from "../src/lib/render/geometry-validation.ts";
+import { messageForRenderResponse } from "../src/lib/render/render-messages.ts";
 import type { ImageRenderInput } from "../src/lib/render/types.ts";
 import type { ProjectPlan } from "../src/types/index.ts";
 
-async function fixture(shift = 0): Promise<ImageRenderInput> {
+async function fixture(shift = 0, hiddenIds: number[] = []): Promise<ImageRenderInput> {
  const encode=async(labels:boolean)=>{
-  const rects=Array.from({length:9},(_,i)=>`<rect x="${10+i%3*60+shift}" y="${10+Math.floor(i/3)*60}" width="28" height="28" fill="${labels?`#${(i+1).toString(16).padStart(2,"0")}0000`:"#777777"}"/>`).join("");
+  const rects=Array.from({length:9},(_,i)=>!labels && hiddenIds.includes(i+1) ? "" : `<rect x="${10+i%3*60+shift}" y="${10+Math.floor(i/3)*60}" width="28" height="28" fill="${labels?`#${(i+1).toString(16).padStart(2,"0")}0000`:"#777777"}"/>`).join("");
   return `data:image/png;base64,${(await sharp(Buffer.from(`<svg width="192" height="192"><rect width="192" height="192" fill="${labels?"black":"white"}"/>${rects}</svg>`)).png().toBuffer()).toString("base64")}`;
  };
  const rgb=await encode(false),labels=await encode(true),camera=new PerspectiveCamera(45,1,.1,100);
@@ -30,7 +32,7 @@ function handlerFor(evidence:RenderEvidenceStore|undefined, renders:ReturnType<t
 const request=(input:ImageRenderInput,id:string)=>new Request("http://local/render",{method:"POST",body:JSON.stringify({...input,source:"credits",provider:"openrouter",requestId:id})});
 const context={params:Promise.resolve({id:"p"})};
 
-test("shadow ACCEPTED and REJECTED both return/succeed/charge normally and archive the exact immutable pair",async()=>{
+test("shadow unverified and REJECTED both return/succeed/charge normally and archive the exact immutable pair",async()=>{
  const dir=await mkdtemp(join(tmpdir(),"r3d-shadow-"));
  try{
   const evidence=createRenderEvidenceStore(dir),renders=createFileRenderStore(dir),source=await fixture();
@@ -39,7 +41,7 @@ test("shadow ACCEPTED and REJECTED both return/succeed/charge normally and archi
    const handler=handlerFor(evidence,renders,output.referenceImage,counters);
    const response=await handler(request(source,`click-${shift}`),context);const body=await response.json();
    assert.equal(response.status,200);assert.equal(body.render.image,output.referenceImage);assert.equal(body.render.saved,true);
-   assert.equal(body.render.architectureValidation.mode,"shadow");assert.equal(body.render.architectureValidation.potentialVerdict,shift?"REJECTED":"ACCEPTED");assert.equal(body.render.architectureValidation.calibrated,false);
+   assert.equal(body.render.architectureValidation.mode,"shadow");assert.equal(body.render.architectureValidation.potentialVerdict,shift?"REJECTED":null);assert.equal(body.render.architectureValidation.calibrated,false);
    assert.deepEqual(counters,{calls:1,commits:1,releases:0});
    const stored=await evidence.read({userId:"u",projectId:"p",jobId:body.render.renderJobId});
    assert.deepEqual(inputFromEvidence(stored),source);assert.equal(stored.sourceHash,body.render.sourceHash);assert.equal(stored.output!.image,output.referenceImage);assert.equal(stored.comparison!.mode,"shadow");assert.equal(stored.comparison!.potentialVerdict,body.render.architectureValidation.potentialVerdict);
@@ -92,4 +94,90 @@ test("source replacement/tampering is detected, GPU state restored on failure, a
   const result=await new OpenRouterImageRenderProvider({apiKey:"test-key",model:"google/gemini-3.1-flash-image",source:"personal"}).render(input);
   assert.deepEqual(sentImages,[input.referenceImage]);assert.deepEqual(result.guideUsage,{sentToProvider:["rgb"],nativeConditioning:[],validationOnly:["depth","normals","segmentation"]});
  }finally{globalThis.fetch=originalFetch;await rm(dir,{recursive:true,force:true});}
+});
+
+test("staging checks visible architecture individually, permits vegetation changes, never certifies a match", async () => {
+  const source = { ...await fixture(), stagingId: "garden-mediterranean" };
+  const identical = await compareRenderGeometry(source, source.referenceImage);
+  assert.equal(identical.status, "unverified");
+  assert.ok(identical.groups.every(g => g.missingFraction === 0));
+  const names: Record<number, string> = { 1: "building", 2: "upper", 3: "opening", 4: "pool", 6: "terrace", 9: "roof" };
+  for (const [id, name] of Object.entries(names)) {
+    const changed = await fixture(0, [Number(id)]);
+    const comparison = await compareRenderGeometry(source, changed.referenceImage);
+    assert.equal(comparison.status, "rejected", name);
+    assert.ok(comparison.groups.find(g => g.name === name)!.missingFraction > .2, name);
+  }
+  const garden = await fixture(0, [7]);
+  const decorated = await compareRenderGeometry(source, garden.referenceImage);
+  assert.equal(decorated.status, "unverified");
+  assert.ok(!decorated.groups.some(g => g.name === "vegetation"));
+  const blank = `data:image/png;base64,${(await sharp({ create: { width: 192, height: 192, channels: 3, background: "white" } }).png().toBuffer()).toString("base64")}`;
+  const invisible = await compareRenderGeometry({ ...source, referenceImage: blank }, blank);
+  assert.equal(invisible.status, "unverified");
+  assert.ok(invisible.groups.every(g => g.samples === 0 && g.unmeasurableSamples! > 0));
+});
+
+test("staging rejection archives the real pair, logs cost once, cannot enter render history, and cannot retry silently", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "r3d-enforced-"));
+  try {
+    const evidence = createRenderEvidenceStore(dir), renders = createFileRenderStore(dir);
+    const source = { ...await fixture(), stagingId: "garden-mediterranean" };
+    const output = await fixture(12);
+    let calls = 0, commits = 0, releases = 0;
+    const logs: import("../src/lib/ai-guard/ai-call-log.ts").AiCallLogEntry[] = [];
+    const handler = createRenderHandler({ evidence, renders, requireUser: async () => ({ userId: "u", email: "test@example.com" }), rateLimit: createRateLimiter().rateLimit,
+      consumeQuota: async () => ({ allowed: true, used: 1, limit: 10, remaining: 9, period: "2026-09" }), getStorageBytes: async () => 0,
+      projects: { getForUser: async () => ({ plan: {} as ProjectPlan }) }, log: entry => logs.push(entry),
+      credits: { reserve: async () => ({ status: "reserved", reservationId: "r", credits: 1 }), commit: async () => { commits++; }, release: async () => { releases++; } },
+      providerFactory: () => ({ source: "platform", provider: { render: async input => {
+        calls++; assert.equal(input.stagingId, source.stagingId); assert.equal(input.referenceImage, source.referenceImage);
+        return { image: output.referenceImage, providerName: "fixture", model: "chosen-model", costUsd: .04, timings: { provider: 12 } };
+      } } }),
+    });
+    const response = await handler(request(source, "staging-click"), context), body = await response.json();
+    assert.equal(response.status, 422);
+    assert.equal(body.error, "Architecture modifiée — résultat rejeté");
+    assert.equal(messageForRenderResponse(response.status, body.code), body.error);
+    assert.equal(body.architectureValidation.mode, "enforced");
+    assert.equal(body.render, undefined);
+    assert.equal((await renders.list({ userId: "u", projectId: "p" })).length, 0);
+    const archived = await evidence.read({ userId: "u", projectId: "p", jobId: body.renderJobId });
+    assert.equal(archived.source.sourceRgb, source.referenceImage);
+    assert.equal(archived.output!.image, output.referenceImage);
+    assert.equal(archived.comparison!.potentialVerdict, "REJECTED");
+    assert.equal(logs.length, 1); assert.equal(logs[0].success, false); assert.equal(logs[0].costUsd, .04);
+    assert.equal(logs[0].model, "chosen-model"); assert.equal(logs[0].timings!.provider, 12);
+    assert.equal(logs[0].errorCode, "RENDER_GEOMETRY_REJECTED");
+    assert.equal((await handler(request(source, "staging-click"), context)).status, 409);
+    assert.deepEqual({ calls, commits, releases }, { calls: 1, commits: 1, releases: 0 });
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("invalid staging guides cannot consume an AI call; a passing comparison is not ACCEPTED", async () => {
+  const source = { ...await fixture(), stagingId: "garden-mediterranean" };
+  let calls = 0;
+  const service = new ImageRenderService(() => ({ render: async () => { calls++; return { image: source.referenceImage }; } }));
+  await assert.rejects(service.render({ ...source, geometryGuides: undefined }), { code: "RENDER_GEOMETRY_UNVERIFIED" });
+  assert.equal(calls, 0);
+  const result = await service.render(source);
+  assert.equal(result.architectureValidation!.potentialVerdict, null);
+  assert.equal(result.architectureValidation!.comparison!.status, "unverified");
+  assert.equal(result.architectureValidation!.mode, "enforced");
+  assert.equal(calls, 1);
+});
+
+test("an unreadable staging output cannot bypass validation or enter usable history", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "r3d-unmeasured-"));
+  try {
+    const renders = createFileRenderStore(dir), evidence = createRenderEvidenceStore(dir);
+    const counters = { calls: 0, commits: 0, releases: 0 };
+    const handler = handlerFor(evidence, renders, "data:image/png;base64,Y29ycnVwdA==", counters);
+    const source = { ...await fixture(), stagingId: "garden-mediterranean" };
+    const response = await handler(request(source, "corrupt-output"), context);
+    assert.equal(response.status, 422);
+    assert.equal((await response.json()).code, "RENDER_GEOMETRY_UNVERIFIED");
+    assert.equal((await renders.list({ userId: "u", projectId: "p" })).length, 0);
+    assert.deepEqual(counters, { calls: 1, commits: 1, releases: 0 });
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

@@ -39,6 +39,7 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
       id: product.id,
       name: product.name,
       category: CATALOG_PRODUCT_CATEGORY_LABELS[product.category],
+      hasModel: Boolean(product.files.model),
       thumbnail: `/api/catalog/products/${product.id}/files/${encodeURIComponent(product.files.thumbnail as string)}`,
     }));
 

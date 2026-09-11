@@ -31,7 +31,7 @@ test("RGB et silhouette sont transmis dans l'ordre décrit au fournisseur, sans 
 });
 test("sans GLB, miniature et galerie restent les références et l'avertissement est explicite", () => {
   assert.deepEqual(photoImageSlots({ photo: "room", products: [{ image: "thumbnail", views: ["gallery"] }] }).map(s => s.image), ["room", "thumbnail", "gallery"]);
-  assert.equal(NO_GLB_FIDELITY_WARNING, "Fidélité géométrique exacte non garantie sans modèle 3D.");
+  assert.equal(NO_GLB_FIDELITY_WARNING, "Produit sans modèle 3D :\nla forme exacte ne peut pas être garantie.\nLe résultat utilisera les photos et dimensions comme références.");
 });
 test("timeout partagé : un fournisseur bloqué est annulé, aucun second appel", async () => {
   let calls = 0; let signal: AbortSignal | null | undefined;

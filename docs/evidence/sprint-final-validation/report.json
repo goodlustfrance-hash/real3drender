@@ -1,0 +1,665 @@
+{
+  "base": "d3da79e",
+  "additionalPaidCalls": 0,
+  "additionalCostUsd": 0,
+  "method": "Offline replay of the actual saved A/B provider outputs against their original Studio RGB and segmentation; no provider network calls. DOM replay exercises the existing RenderPanel error path.",
+  "limits": [
+    "Edge coincidence does not prove semantic fidelity, unchanged camera pose, or absence of new openings. B stays unverified.",
+    "Depth and normals retained and validated for size; comparison uses RGB + segmentation.",
+    "No existing valid GLB in the real library; no GLB replacement generated. Existing glTF assets were not converted or substituted."
+  ],
+  "outputs": {
+    "A": {
+      "sourceHash": "40e1a8d6518092ba6939ab4573746ef93c981c00cd23581d27463f0bd98a919e",
+      "outputHash": "3256716e053467a9d0093e34e72864307e26ad62bd5efc31ba34e7c1a625267c",
+      "originalProvider": "openrouter",
+      "originalModel": "google/gemini-2.5-flash-image",
+      "originalCostUsd": 0.0402834,
+      "originalHttpDurationMs": 14996.699999809265,
+      "revalidationMs": 260.588512,
+      "httpStatus": 422,
+      "message": "Architecture modifiée — résultat rejeté",
+      "historyEntries": 0,
+      "replayReads": 1,
+      "additionalCostUsd": 0,
+      "metrics": {
+        "status": "rejected",
+        "reason": "Le ratio du cadrage a changé.",
+        "width": 512,
+        "height": 410,
+        "tolerancePixels": 2,
+        "perspective": {
+          "aspectRatioError": 0.035409035409035505,
+          "cameraPoseVerified": false
+        },
+        "groups": [
+          {
+            "name": "silhouette",
+            "samples": 825,
+            "unmeasurableSamples": 161,
+            "missingFraction": 0.06303030303030303,
+            "meanDistancePixels": 0.6563395198966832
+          },
+          {
+            "name": "building",
+            "samples": 570,
+            "unmeasurableSamples": 33,
+            "missingFraction": 0.07719298245614035,
+            "meanDistancePixels": 0.6517557642054091
+          },
+          {
+            "name": "upper",
+            "samples": 202,
+            "unmeasurableSamples": 1,
+            "missingFraction": 0.07425742574257425,
+            "meanDistancePixels": 0.5181026658969741
+          },
+          {
+            "name": "opening",
+            "samples": 341,
+            "unmeasurableSamples": 2,
+            "missingFraction": 0.0469208211143695,
+            "meanDistancePixels": 0.7472771313799264
+          },
+          {
+            "name": "pool",
+            "samples": 132,
+            "unmeasurableSamples": 7,
+            "missingFraction": 0.18181818181818182,
+            "meanDistancePixels": 1.176967570316166
+          },
+          {
+            "name": "fence",
+            "samples": 1162,
+            "unmeasurableSamples": 188,
+            "missingFraction": 0.2917383820998279,
+            "meanDistancePixels": 1.1799380344003272
+          },
+          {
+            "name": "terrace",
+            "samples": 648,
+            "unmeasurableSamples": 138,
+            "missingFraction": 0.07407407407407407,
+            "meanDistancePixels": 0.7666277217002629
+          },
+          {
+            "name": "stairs",
+            "samples": 35,
+            "unmeasurableSamples": 30,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.28081220356417685
+          },
+          {
+            "name": "roof",
+            "samples": 429,
+            "unmeasurableSamples": 107,
+            "missingFraction": 0.006993006993006993,
+            "meanDistancePixels": 0.266600538208884
+          }
+        ]
+      },
+      "sourceAgainstItself": {
+        "status": "unverified",
+        "groups": [
+          {
+            "name": "silhouette",
+            "samples": 825,
+            "unmeasurableSamples": 161,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.270647601512075
+          },
+          {
+            "name": "building",
+            "samples": 570,
+            "unmeasurableSamples": 33,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.29608693442403594
+          },
+          {
+            "name": "upper",
+            "samples": 202,
+            "unmeasurableSamples": 1,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.13196462499748704
+          },
+          {
+            "name": "opening",
+            "samples": 341,
+            "unmeasurableSamples": 2,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.3567649684735847
+          },
+          {
+            "name": "pool",
+            "samples": 132,
+            "unmeasurableSamples": 7,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.2764036467745346
+          },
+          {
+            "name": "fence",
+            "samples": 1162,
+            "unmeasurableSamples": 188,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.4394340502272693
+          },
+          {
+            "name": "terrace",
+            "samples": 648,
+            "unmeasurableSamples": 138,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.48006676098871204
+          },
+          {
+            "name": "stairs",
+            "samples": 35,
+            "unmeasurableSamples": 30,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.6020305089104422
+          },
+          {
+            "name": "roof",
+            "samples": 429,
+            "unmeasurableSamples": 107,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.21052146503259847
+          }
+        ]
+      },
+      "log": {
+        "capability": "image-render",
+        "provider": "offline-saved-output",
+        "model": "google/gemini-2.5-flash-image",
+        "durationMs": 202,
+        "success": false,
+        "errorCode": "RENDER_GEOMETRY_REJECTED",
+        "costUsd": 0,
+        "timings": {
+          "validation": 199,
+          "preparation": 24,
+          "total": 226
+        },
+        "keySource": "personal",
+        "taskType": "render-staging",
+        "architectureValidation": {
+          "mode": "enforced",
+          "potentialVerdict": "REJECTED",
+          "status": "measured",
+          "archiveErrors": []
+        }
+      }
+    },
+    "B": {
+      "sourceHash": "40e1a8d6518092ba6939ab4573746ef93c981c00cd23581d27463f0bd98a919e",
+      "outputHash": "4aa45fe1d2317404451bfe0cff49d24b04edbcc6daa0b63a897dec951b40f0fb",
+      "originalProvider": "openrouter",
+      "originalModel": "google/gemini-3.1-flash-image",
+      "originalCostUsd": 0.069754,
+      "originalHttpDurationMs": 17814,
+      "revalidationMs": 217.70602599999995,
+      "httpStatus": 200,
+      "message": "Contours contrôlés — fidélité architecturale à vérifier",
+      "historyEntries": 1,
+      "replayReads": 1,
+      "additionalCostUsd": 0,
+      "metrics": {
+        "status": "unverified",
+        "reason": "Contours contrôlés, mais silhouette sémantique et absence de nouvelles ouvertures non démontrées.",
+        "width": 512,
+        "height": 410,
+        "tolerancePixels": 2,
+        "perspective": {
+          "aspectRatioError": 0.0008475496544910754,
+          "cameraPoseVerified": false
+        },
+        "groups": [
+          {
+            "name": "silhouette",
+            "samples": 825,
+            "unmeasurableSamples": 161,
+            "missingFraction": 0.06909090909090909,
+            "meanDistancePixels": 0.6198484456796065
+          },
+          {
+            "name": "building",
+            "samples": 570,
+            "unmeasurableSamples": 33,
+            "missingFraction": 0.042105263157894736,
+            "meanDistancePixels": 0.44692802771996487
+          },
+          {
+            "name": "upper",
+            "samples": 202,
+            "unmeasurableSamples": 1,
+            "missingFraction": 0.01485148514851485,
+            "meanDistancePixels": 0.39614808134398083
+          },
+          {
+            "name": "opening",
+            "samples": 341,
+            "unmeasurableSamples": 2,
+            "missingFraction": 0.07624633431085044,
+            "meanDistancePixels": 0.909132691803195
+          },
+          {
+            "name": "pool",
+            "samples": 132,
+            "unmeasurableSamples": 7,
+            "missingFraction": 0.06060606060606061,
+            "meanDistancePixels": 0.5201993135794144
+          },
+          {
+            "name": "fence",
+            "samples": 1162,
+            "unmeasurableSamples": 188,
+            "missingFraction": 0.0017211703958691911,
+            "meanDistancePixels": 0.3386521226465941
+          },
+          {
+            "name": "terrace",
+            "samples": 648,
+            "unmeasurableSamples": 138,
+            "missingFraction": 0.047839506172839504,
+            "meanDistancePixels": 0.5272839951922029
+          },
+          {
+            "name": "stairs",
+            "samples": 35,
+            "unmeasurableSamples": 30,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.14285714285714285
+          },
+          {
+            "name": "roof",
+            "samples": 429,
+            "unmeasurableSamples": 107,
+            "missingFraction": 0.03496503496503497,
+            "meanDistancePixels": 0.2339277523627698
+          }
+        ]
+      },
+      "sourceAgainstItself": {
+        "status": "unverified",
+        "groups": [
+          {
+            "name": "silhouette",
+            "samples": 825,
+            "unmeasurableSamples": 161,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.270647601512075
+          },
+          {
+            "name": "building",
+            "samples": 570,
+            "unmeasurableSamples": 33,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.29608693442403594
+          },
+          {
+            "name": "upper",
+            "samples": 202,
+            "unmeasurableSamples": 1,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.13196462499748704
+          },
+          {
+            "name": "opening",
+            "samples": 341,
+            "unmeasurableSamples": 2,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.3567649684735847
+          },
+          {
+            "name": "pool",
+            "samples": 132,
+            "unmeasurableSamples": 7,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.2764036467745346
+          },
+          {
+            "name": "fence",
+            "samples": 1162,
+            "unmeasurableSamples": 188,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.4394340502272693
+          },
+          {
+            "name": "terrace",
+            "samples": 648,
+            "unmeasurableSamples": 138,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.48006676098871204
+          },
+          {
+            "name": "stairs",
+            "samples": 35,
+            "unmeasurableSamples": 30,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.6020305089104422
+          },
+          {
+            "name": "roof",
+            "samples": 429,
+            "unmeasurableSamples": 107,
+            "missingFraction": 0,
+            "meanDistancePixels": 0.21052146503259847
+          }
+        ]
+      },
+      "log": {
+        "capability": "image-render",
+        "provider": "offline-saved-output",
+        "model": "google/gemini-3.1-flash-image",
+        "durationMs": 178,
+        "success": true,
+        "timings": {
+          "validation": 169,
+          "preparation": 13,
+          "storage": 7,
+          "total": 191
+        },
+        "resolution": "1024x819",
+        "keySource": "personal",
+        "taskType": "render-staging",
+        "architectureValidation": {
+          "mode": "enforced",
+          "potentialVerdict": null,
+          "status": "measured",
+          "archiveErrors": []
+        },
+        "costUsd": 0
+      }
+    }
+  },
+  "library": {
+    "commonModels": [
+      {
+        "id": "asset-ottoman-01",
+        "model": "/models/ottoman-01/model.gltf"
+      },
+      {
+        "id": "asset-side-table-wood-01",
+        "model": "/models/side-table-wood-01/model.gltf"
+      },
+      {
+        "id": "asset-modern-coffee-table-02",
+        "model": "/models/modern-coffee-table-02/model.gltf"
+      },
+      {
+        "id": "asset-dining-chair-leather-01",
+        "model": "/models/dining-chair-leather-01/model.gltf"
+      },
+      {
+        "id": "asset-ceiling-lamp-modern-01",
+        "model": "/models/ceiling-lamp-modern-01/model.gltf"
+      },
+      {
+        "id": "asset-outdoor-bench-modular-01",
+        "model": "/models/outdoor-bench-modular-01/model.gltf"
+      },
+      {
+        "id": "asset-outdoor-fire-pit-01",
+        "model": "/models/outdoor-fire-pit-01/model.gltf"
+      },
+      {
+        "id": "asset-planter-pot-clay-01",
+        "model": "/models/planter-pot-clay-01/model.gltf"
+      },
+      {
+        "id": "asset-planter-box-01",
+        "model": "/models/planter-box-01/model.gltf"
+      },
+      {
+        "id": "asset-tree-quiver-01",
+        "model": "/models/tree-quiver-01/model.gltf"
+      },
+      {
+        "id": "asset-tree-pine-small-01",
+        "model": "/models/tree-pine-small-01/model.gltf"
+      },
+      {
+        "id": "asset-shrub-01",
+        "model": "/models/shrub-01/model.gltf"
+      },
+      {
+        "id": "asset-shrub-02",
+        "model": "/models/shrub-02/model.gltf"
+      },
+      {
+        "id": "asset-shrub-03",
+        "model": "/models/shrub-03/model.gltf"
+      },
+      {
+        "id": "asset-shrub-04",
+        "model": "/models/shrub-04/model.gltf"
+      },
+      {
+        "id": "asset-shrub-rooibos-01",
+        "model": "/models/shrub-rooibos-01/model.gltf"
+      },
+      {
+        "id": "asset-grass-tuft-01",
+        "model": "/models/grass-tuft-01/model.gltf"
+      },
+      {
+        "id": "asset-grass-tuft-02",
+        "model": "/models/grass-tuft-02/model.gltf"
+      },
+      {
+        "id": "asset-rock-boulder-01",
+        "model": "/models/rock-boulder-01/model.gltf"
+      },
+      {
+        "id": "asset-rock-07",
+        "model": "/models/rock-07/model.gltf"
+      },
+      {
+        "id": "asset-rock-stone-01",
+        "model": "/models/rock-stone-01/model.gltf"
+      },
+      {
+        "id": "asset-potted-plant-01",
+        "model": "/models/potted-plant-01/model.gltf"
+      },
+      {
+        "id": "asset-potted-plant-02",
+        "model": "/models/potted-plant-02/model.gltf"
+      },
+      {
+        "id": "asset-plant-pachira-01",
+        "model": "/models/plant-pachira-01/model.gltf"
+      },
+      {
+        "id": "asset-plant-anthurium-01",
+        "model": "/models/plant-anthurium-01/model.gltf"
+      },
+      {
+        "id": "asset-plant-fern-01",
+        "model": "/models/plant-fern-01/model.gltf"
+      },
+      {
+        "id": "asset-plant-celandine-01",
+        "model": "/models/plant-celandine-01/model.gltf"
+      },
+      {
+        "id": "asset-sofa-classic-01",
+        "model": "/models/sofa-classic-01/model.gltf"
+      },
+      {
+        "id": "asset-bar-stool-round-01",
+        "model": "/models/bar-stool-round-01/model.gltf"
+      },
+      {
+        "id": "asset-chandelier-02",
+        "model": "/models/chandelier-02/model.gltf"
+      },
+      {
+        "id": "asset-mirror-ornate-01",
+        "model": "/models/mirror-ornate-01/model.gltf"
+      },
+      {
+        "id": "asset-outdoor-bench-painted-01",
+        "model": "/models/outdoor-bench-painted-01/model.gltf"
+      },
+      {
+        "id": "asset-sofa-leather-02",
+        "model": "/models/sofa-leather-02/model.gltf"
+      },
+      {
+        "id": "asset-modular-bench-01",
+        "model": "/models/modular-bench-01/model.gltf"
+      },
+      {
+        "id": "asset-modern-armchair-01",
+        "model": "/models/modern-armchair-01/model.gltf"
+      },
+      {
+        "id": "asset-lounge-chair-midcentury-01",
+        "model": "/models/lounge-chair-midcentury-01/model.gltf"
+      },
+      {
+        "id": "asset-modern-coffee-table-01",
+        "model": "/models/modern-coffee-table-01/model.gltf"
+      },
+      {
+        "id": "asset-coffee-table-round-01",
+        "model": "/models/coffee-table-round-01/model.gltf"
+      },
+      {
+        "id": "asset-side-table-minimal-01",
+        "model": "/models/side-table-minimal-01/model.gltf"
+      },
+      {
+        "id": "asset-dining-chair-modern-01",
+        "model": "/models/dining-chair-modern-01/model.gltf"
+      },
+      {
+        "id": "asset-modern-cabinet-01",
+        "model": "/models/modern-cabinet-01/model.gltf"
+      },
+      {
+        "id": "asset-shelves-contemporary-01",
+        "model": "/models/shelves-contemporary-01/model.gltf"
+      },
+      {
+        "id": "asset-drawer-cabinet-modern-01",
+        "model": "/models/drawer-cabinet-modern-01/model.gltf"
+      },
+      {
+        "id": "asset-pendant-lamp-modern-01",
+        "model": "/models/pendant-lamp-modern-01/model.gltf"
+      },
+      {
+        "id": "asset-plant-calathea-01",
+        "model": "/models/plant-calathea-01/model.gltf"
+      },
+      {
+        "id": "asset-ceramic-vase-modern-01",
+        "model": "/models/ceramic-vase-modern-01/model.gltf"
+      },
+      {
+        "id": "asset-outdoor-table-set-01",
+        "model": "/models/outdoor-table-set-01/model.gltf"
+      },
+      {
+        "id": "asset-armchair-01",
+        "model": "/models/armchair-01/model.gltf"
+      },
+      {
+        "id": "asset-coffee-table-01",
+        "model": "/models/coffee-table-01/model.gltf"
+      },
+      {
+        "id": "asset-bed-frame-01",
+        "model": "/models/bed-frame-01/model.gltf"
+      },
+      {
+        "id": "asset-shelf-01",
+        "model": "/models/shelf-01/model.gltf"
+      },
+      {
+        "id": "asset-desk-lamp-01",
+        "model": "/models/desk-lamp-01/model.gltf"
+      },
+      {
+        "id": "asset-potted-plant-04",
+        "model": "/models/potted-plant-04/model.gltf"
+      },
+      {
+        "id": "asset-ceramic-vase-01",
+        "model": "/models/ceramic-vase-01/model.gltf"
+      },
+      {
+        "id": "asset-folding-stool-01",
+        "model": "/models/folding-stool-01/model.gltf"
+      },
+      {
+        "id": "asset-sofa-01",
+        "model": "/models/sofa-01/model.gltf"
+      },
+      {
+        "id": "asset-school-chair-01",
+        "model": "/models/school-chair-01/model.gltf"
+      },
+      {
+        "id": "asset-school-desk-01",
+        "model": "/models/school-desk-01/model.gltf"
+      },
+      {
+        "id": "asset-electric-stove-01",
+        "model": "/models/electric-stove-01/model.gltf"
+      }
+    ],
+    "userProducts": [
+      {
+        "id": "092603ce-9ede-4815-85ee-b44c53b8f015",
+        "name": "canapé mirty",
+        "model": null,
+        "dimensions": null,
+        "thumbnail": null
+      },
+      {
+        "id": "13f28712-e9a8-422b-bf73-a053963a0a77",
+        "name": "canapé mirty",
+        "model": null,
+        "dimensions": {
+          "width": 4,
+          "depth": 5,
+          "height": 50,
+          "unit": "cm"
+        },
+        "thumbnail": "thumbnail-50b2f5b7.jpg"
+      },
+      {
+        "id": "33eabdd4-5957-44e8-9b78-5416d7fb9042",
+        "name": "Canapé MIRA",
+        "model": null,
+        "dimensions": {
+          "width": 105,
+          "depth": 340,
+          "height": 72,
+          "unit": "cm"
+        },
+        "thumbnail": "thumbnail-beefb391.png"
+      },
+      {
+        "id": "e9d1df05-7e86-49fd-baa6-a097906139b2",
+        "name": "canapé mirty",
+        "model": null,
+        "dimensions": null,
+        "thumbnail": "thumbnail-e4ecccf6.jpg"
+      }
+    ],
+    "unregisteredInvalidGlb": "public/models/diagnostic-invalid.glb"
+  },
+  "browser": {
+    "noGlbWarning": "Exact required wording observed before the Generate button for Mira, selected through the real catalog picker. Background photo is the previous sprint result, not a new generation.",
+    "architecture": "Actual local RenderPanel received the 422 response from offline validation of the original saved A pair. No new generation; original browser capture was not sent to a provider."
+  },
+  "technicalValidation": {
+    "targetedTests": 114,
+    "failed": 0,
+    "typescript": "tsc --noEmit passed",
+    "git": "local only; no push or deploy"
+  }
+}

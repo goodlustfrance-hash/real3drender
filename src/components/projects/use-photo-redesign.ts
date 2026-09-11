@@ -36,7 +36,7 @@ export interface PhotoComparison { a: PhotoComparisonEntry; b: PhotoComparisonEn
 /** Un produit CHOISI dans le sélecteur catalogue (étape "CONSOLIDATION PRODUIT", point 11). Seuls
  *  `source` et `id` partent au serveur : `name`/`category`/`thumbnail` ne servent qu'à afficher la
  *  sélection — c'est le serveur qui relit l'image réelle du produit (photo-product-resolver.ts). */
-export interface PhotoProductChoice { referenceImages?: number; source: PhotoProductSource; id: string; name: string; category?: string; thumbnail?: string }
+export interface PhotoProductChoice { hasModel?: boolean; referenceImages?: number; source: PhotoProductSource; id: string; name: string; category?: string; thumbnail?: string }
 
 export interface UsePhotoRedesignOptions {
   // Photo/historique déjà sauvegardés pour ce projet (rechargement de /projets/[id]) : seed l'état
@@ -129,6 +129,7 @@ export interface PhotoRedesignApi {
  *  (la seule origine dont le contenu voyage dans la requête) ; un produit catalogue n'a qu'une
  *  miniature d'AFFICHAGE et son identifiant — son image réelle est lue côté serveur. */
 export interface PhotoReferenceItem {
+  hasModel?: boolean;
   referenceImages?: number;
   key: string;
   origin: PhotoReferenceOrigin;
@@ -175,7 +176,7 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
   const setGlbCamera = useCallback((camera: PhotoGlbReference["camera"]) => { updateGlbCamera(camera); setGlbReferences({}); }, []);
   const [comparison, setComparison] = useState<PhotoComparison | null>(null);
   const [references, setReferences] = useState<PhotoReferenceItem[]>(() =>
-    (options.initialProducts ?? []).slice(0, MAX_PHOTO_REFERENCES).map((choice) => ({ key: `${choice.source}:${choice.id}`, origin: choice.source, id: choice.id, name: choice.name, category: choice.category, thumbnail: choice.thumbnail, referenceImages: choice.referenceImages, zone: null })));
+    (options.initialProducts ?? []).slice(0, MAX_PHOTO_REFERENCES).map((choice) => ({ key: `${choice.source}:${choice.id}`, origin: choice.source, id: choice.id, name: choice.name, category: choice.category, thumbnail: choice.thumbnail, referenceImages: choice.referenceImages, hasModel: choice.hasModel, zone: null })));
   const guard = useRef<InFlightGuard>(createInFlightGuard());
 
   const composedPrompt = useMemo(() => composePhotoPrompt(actionIds, inspiration, prompt), [actionIds, inspiration, prompt]);
@@ -192,7 +193,7 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
       // Plafond appliqué ici ET côté serveur (voir isValidPhotoRedesignInput) : l'interface ne
       // laisse jamais composer une sélection que le serveur refuserait ensuite.
       if (current.length >= MAX_PHOTO_REFERENCES) return current;
-      return [...current, { key: `${choice.source}:${choice.id}`, origin: choice.source, id: choice.id, name: choice.name, category: choice.category, thumbnail: choice.thumbnail, referenceImages: choice.referenceImages, zone: null }];
+      return [...current, { key: `${choice.source}:${choice.id}`, origin: choice.source, id: choice.id, name: choice.name, category: choice.category, thumbnail: choice.thumbnail, referenceImages: choice.referenceImages, hasModel: choice.hasModel, zone: null }];
     });
   }, []);
 
@@ -208,7 +209,7 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
 
   // Vue dérivée pour le sélecteur de catalogue : jamais un second état à tenir synchronisé.
   const selectedProducts = useMemo<PhotoProductChoice[]>(
-    () => references.filter((item) => item.origin !== "upload").map((item) => ({ source: item.origin as PhotoProductSource, id: item.id as string, name: item.name, category: item.category, thumbnail: item.thumbnail, referenceImages: item.referenceImages })),
+    () => references.filter((item) => item.origin !== "upload").map((item) => ({ source: item.origin as PhotoProductSource, id: item.id as string, name: item.name, category: item.category, thumbnail: item.thumbnail, referenceImages: item.referenceImages, hasModel: item.hasModel })),
     [references],
   );
 

@@ -210,9 +210,10 @@ export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId,
       </button>
       {status === "loading" && <OperationProgress label="Création de votre rendu" steps={PIPELINE_STEPS.imageRender} note="Laissez cette page ouverte : le rendu s'affiche ici dès qu'il est prêt." compact />}
       {architectureValidation?.mode === "shadow" && <p data-architecture-validation-mode="shadow">Validation architecturale : shadow — observation uniquement, sans effet sur votre rendu.</p>}
+      {architectureValidation?.mode === "enforced" && <p data-architecture-validation-mode="enforced">Contrôle architectural actif — fidélité à vérifier, aucune conformité certifiée.</p>}
       {status === "failed" && error && <p className="edit-rejected" role="status">{error}</p>}
-      {architectureValidation?.mode === "shadow" && comparison && <details><summary>Voir les mesures et la frame source</summary>
-        <p>Mesures expérimentales, sans validation ni rejet du résultat.</p>
+      {comparison && <details><summary>Voir les mesures et la frame source</summary>
+        <p>{comparison.status === "rejected" ? (status === "failed" ? "Architecture modifiée — résultat rejeté" : "Écarts architecturaux détectés — fidélité à vérifier") : "Contours contrôlés — fidélité architecturale à vérifier."}</p>
         {projectId && evidenceJobId && <a href={`/api/projects/${projectId}/renders/jobs/${evidenceJobId}`} download>Télécharger la frame source, la proposition et les mesures</a>}
         <ul>{comparison.groups.map(group => <li key={group.name}>{({ silhouette: "Silhouette bâtiment", building: "RDC", upper: "Étage", opening: "Ouvertures", pool: "Piscine", terrace: "Terrasses", fence: "Clôture", vegetation: "Végétation", stairs: "Escalier", roof: "Toiture" } as Record<string,string>)[group.name] ?? group.name} : {group.samples ? `${(group.missingFraction * 100).toFixed(1)} % de contours manquants ; écart moyen ${group.meanDistancePixels.toFixed(2)} px` : "non mesurable dans cette frame"}</li>)}</ul>
         {comparison.overlay && <img src={comparison.overlay} alt="Superposition Studio et proposition : contours concordants en cyan, écarts en rouge. Comparaison en observation." style={{ width: "100%" }} />}
@@ -260,7 +261,7 @@ export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId,
               Appliquer la modification
             </button>
           </div>
-          <p className="edit-hint">La modification repart de la vue Studio actuelle. Les consignes demandent de préserver la géométrie ; le contrôle shadow ne garantit pas encore sa conformité.</p>
+          <p className="edit-hint">La modification repart de la vue Studio actuelle. Les consignes demandent de préserver la géométrie ; le contrôle de contours ne certifie pas sa conformité.</p>
         </div>}
 
         {versions.length > 1 && <div className="render-versions" data-section="versions">
@@ -281,7 +282,7 @@ export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId,
           <p className="edit-hint">Chaque modification crée une version : aucune n&apos;écrase la précédente. Choisissez-en une pour la rouvrir, la télécharger, la modifier à nouveau ou en faire une vidéo.</p>
         </div>}
       </div>}
-      <p className="edit-hint">Le verdict shadow reste expérimental : « À vérifier » ne signifie pas « Conforme ». Les choix du preset précisent l’apparence demandée ; la scène reste la référence géométrique.</p>
+      <p className="edit-hint">Le contrôle de contours reste limité : « À vérifier » ne signifie pas « Conforme ». Les choix du preset précisent l’apparence demandée ; la scène reste la référence géométrique.</p>
       <p className="entity-panel-note">Le rendu est une image générée à partir de la vue actuelle : il ne modifie jamais l&apos;architecture, les matériaux, le mobilier ou la caméra du projet. La toiture, la terrasse, la piscine, la végétation, les revêtements extérieurs et la saison choisie sont transmis au moteur de rendu.</p>
 
       {projectId && history && history.length > 0 && <div className="render-history" style={{ marginTop: 20 }}>

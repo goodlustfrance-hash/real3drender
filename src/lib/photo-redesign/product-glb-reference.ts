@@ -1,6 +1,6 @@
 import type { PhotoProductDimensions, PhotoGlbReference } from "./types.ts";
 
-export const NO_GLB_FIDELITY_WARNING = "Fidélité géométrique exacte non garantie sans modèle 3D.";
+export const NO_GLB_FIDELITY_WARNING = "Produit sans modèle 3D :\nla forme exacte ne peut pas être garantie.\nLe résultat utilisera les photos et dimensions comme références.";
 
 export function productDimensionsInMeters(dimensions?: PhotoProductDimensions): PhotoGlbReference["dimensions"] {
   if (!dimensions || ![dimensions.width, dimensions.depth, dimensions.height].every(v => typeof v === "number" && Number.isFinite(v) && v > 0)) {

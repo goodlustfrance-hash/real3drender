@@ -9,7 +9,7 @@ export interface GeometryComparison {
   height: number;
   tolerancePixels: number;
   perspective: { aspectRatioError: number; cameraPoseVerified: false };
-  groups: Array<{ name: string; samples: number; missingFraction: number; meanDistancePixels: number }>;
+  groups: Array<{ name: string; samples: number; unmeasurableSamples?: number; missingFraction: number; meanDistancePixels: number }>;
   overlay?: string;
 }
 const imageBytes = (image: string) => {
@@ -42,6 +42,18 @@ function gradients(rgb: Uint8Array, width: number, height: number): Float32Array
   }
   return out;
 }
+// Compare only contours that are actually observable in the RGB source. A segmentation
+// boundary between equally lit faces is not evidence that the generated image lost a wall.
+function edgeDistance(edges: Float32Array, width: number, height: number, x: number, y: number): number {
+  let distance = 9;
+  for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
+    const xx = x + dx, yy = y + dy;
+    if (xx >= 0 && xx < width && yy >= 0 && yy < height && edges[yy * width + xx] >= 24) {
+      distance = Math.min(distance, Math.hypot(dx, dy));
+    }
+  }
+  return distance;
+}
 /** This is a rejection screen, NOT a semantic proof of architectural fidelity.
  * Contours can coincide with texture or shadows. Passing the screen must never promote a
  * candidate to a successful final render; retain an explicit unverified state. */
@@ -52,37 +64,34 @@ export async function compareRenderGeometry(input: ImageRenderInput, generated: 
   const meta = await sharp(imageBytes(generated), { limitInputPixels: 20_000_000 }).metadata();
   const aspectRatioError = meta.width && meta.height ? Math.abs(meta.width / meta.height - g.width / g.height) : 1;
   const perspective = { aspectRatioError, cameraPoseVerified: false as const };
-  if (!meta.width || !meta.height || aspectRatioError > 0.01) return { status: "rejected", reason: "Le ratio du cadrage a changé.", width, height, tolerancePixels, perspective, groups: [] };
+  if (!meta.width || !meta.height) return { status: "rejected", reason: "Le ratio du cadrage a changé.", width, height, tolerancePixels, perspective, groups: [] };
   const [source, result, segmentation] = await Promise.all([raster(input.referenceImage, width, height), raster(generated, width, height), raster(g.segmentation, width, height, true)]);
   const edges = gradients(result, width, height);
+  const sourceEdges = gradients(source, width, height);
   const overlay = Buffer.alloc(width * height * 3);
   for (let i = 0; i < overlay.length; i++) overlay[i] = Math.round((source[i] + result[i]) / 2);
   const groups: GeometryComparison["groups"] = [];
   const categories: Record<string, number[]> = {
     silhouette: [GUIDE_CLASSES.building, GUIDE_CLASSES.upper, GUIDE_CLASSES.opening, GUIDE_CLASSES.stairs, GUIDE_CLASSES.roof],
-    ...Object.fromEntries(Object.entries(GUIDE_CLASSES).map(([name, id]) => [name, [id]])),
+    ...Object.fromEntries(Object.entries(GUIDE_CLASSES).filter(([name]) => !input.stagingId || name !== "vegetation").map(([name, id]) => [name, [id]])),
   };
   for (const [name, ids] of Object.entries(categories)) {
-    let samples = 0, missing = 0, distanceSum = 0;
+    let samples = 0, missing = 0, distanceSum = 0, unmeasurableSamples = 0;
     for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
       const i = y * width + x;
       if (!ids.includes(segmentation[i * 3]) || [i - 1, i + 1, i - width, i + width].every(j => ids.includes(segmentation[j * 3]))) continue;
+      if (edgeDistance(sourceEdges, width, height, x, y) > tolerancePixels) { unmeasurableSamples++; continue; }
       samples++;
-      let distance = 9;
-      for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
-        const xx = x + dx, yy = y + dy;
-        if (xx < 0 || xx >= width || yy < 0 || yy >= height) continue;
-        if (edges[yy * width + xx] >= 24) distance = Math.min(distance, Math.hypot(dx, dy));
-      }
+      const distance = edgeDistance(edges, width, height, x, y);
       distanceSum += distance;
       if (distance > tolerancePixels) missing++;
       overlay[i * 3] = distance > tolerancePixels ? 255 : 0;
       overlay[i * 3 + 1] = distance > tolerancePixels ? 0 : 255;
       overlay[i * 3 + 2] = distance > tolerancePixels ? 0 : 255;
     }
-    groups.push({ name, samples, missingFraction: samples ? missing / samples : 0, meanDistancePixels: samples ? distanceSum / samples : 0 });
+    groups.push({ name, samples, unmeasurableSamples, missingFraction: samples ? missing / samples : 0, meanDistancePixels: samples ? distanceSum / samples : 0 });
   }
-  const failed = groups.some(group => group.samples >= 12 && group.missingFraction > 0.2);
+  const failed = aspectRatioError > 0.01 || groups.some(group => group.samples >= 12 && group.missingFraction > 0.2);
   const png = await sharp(overlay, { raw: { width, height, channels: 3 } }).png().toBuffer();
-  return { status: failed ? "rejected" : "unverified", reason: failed ? "Plus de 20 % des contours d’un élément visible divergent de plus de 2 pixels à cette résolution." : "Contours contrôlés, mais silhouette sémantique et absence de nouvelles ouvertures non démontrées.", width, height, tolerancePixels, perspective, groups, overlay: `data:image/png;base64,${png.toString("base64")}` };
+  return { status: failed ? "rejected" : "unverified", reason: aspectRatioError > 0.01 ? "Le ratio du cadrage a changé." : failed ? "Plus de 20 % des contours architecturaux observables dans la source divergent de plus de 2 pixels à cette résolution." : "Contours contrôlés, mais silhouette sémantique et absence de nouvelles ouvertures non démontrées.", width, height, tolerancePixels, perspective, groups, overlay: `data:image/png;base64,${png.toString("base64")}` };
 }

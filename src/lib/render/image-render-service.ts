@@ -20,17 +20,22 @@ export class ImageRenderService {
     if (!provider) throw new RenderError("RENDER_PROVIDER_NOT_CONFIGURED", "Le rendu photoréaliste n'est pas encore configuré.");
     try {
       const source = structuredClone(input);
+      if (source.stagingId) {
+        try { await validateGeometrySource(source); }
+        catch { throw new RenderError("RENDER_GEOMETRY_UNVERIFIED", "Guides Studio absents ou invalides — génération annulée avant appel IA."); }
+      }
+      const mode = source.stagingId ? "enforced" : "shadow";
       const result = await provider.render(structuredClone(source));
       const validationAt = Date.now();
-      let validation = shadowValidation();
+      let validation = shadowValidation(undefined, mode);
       let outputArchiveFailed = false;
       if (evidence) {
         try { await evidence.output(result); } catch { outputArchiveFailed = true; }
       }
       try {
         await validateGeometrySource(source);
-        validation = shadowValidation(await compareRenderGeometry(source, result.image));
-      } catch { /* Shadow measurement failure never changes provider success or credits. */ }
+        validation = shadowValidation(await compareRenderGeometry(source, result.image), mode);
+      } catch { /* A missing comparison stays unavailable; never certify the output. */ }
       if (outputArchiveFailed) validation.archiveErrors.push("output");
       if (evidence) {
         try { await evidence.comparison(validation); } catch { validation.archiveErrors.push("metrics"); }

@@ -1,3 +1,4 @@
+import { validateGeometrySource } from "./geometry-validation.ts";
 import { inputFromEvidence, type RenderEvidenceStore, type RenderJobScope } from "./render-evidence-store.ts";
 // Logique de la route POST /api/projects/[id]/renders, même principe que
 // plan-analyze-handler.ts/save-edits-handler.ts : aucune dépendance à next/headers, testable en
@@ -149,6 +150,11 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
         }
         let input = { ...(typeof body.timeoutMs === "number" && Number.isFinite(body.timeoutMs) && body.timeoutMs > 0 ? { timeoutMs: Math.min(body.timeoutMs, 110_000) } : {}), ...(typeof body.finalPrompt === "string" ? {finalPrompt:body.finalPrompt} : {}), geometryGuides: body.geometryGuides as import("./geometry-lock.ts").GeometryGuides, referenceImage, snapshot: body.snapshot as RenderSnapshot, quality, width: body.width as number, height: body.height as number, ...(instruction ? { instruction } : {}), ...(staging ? { stagingId: staging.id } : {}) };
 
+        if (input.stagingId) {
+          try { await validateGeometrySource(input); }
+          catch { throw new RenderError("RENDER_GEOMETRY_UNVERIFIED", "Guides Studio absents ou invalides — génération annulée avant appel IA."); }
+        }
+
         if (input.snapshot?.projectId !== id) return Response.json({ error: "Projet de capture invalide.", code: "RENDER_INVALID_INPUT" }, { status: 400 });
 
         // Quota de STOCKAGE vérifié avant le quota d'appel (moins coûteux à vérifier, et un
@@ -217,6 +223,16 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
           if (hold?.status === "reserved" && deps.credits) {
             await deps.credits.commit({ userId: user.userId, reservationId: hold.reservationId, capability: "image-render", provider: result.providerName, ...(result.model ? { model: result.model } : {}) });
           }
+          // Provider completed exactly once. Archive rejected proposals as evidence only,
+          // never as usable renders (history, edits or video). Record the paid call's real cost.
+          if (result.architectureValidation?.mode === "enforced" &&
+              (result.architectureValidation.potentialVerdict === "REJECTED" || result.architectureValidation.status === "unavailable")) {
+            const code = result.architectureValidation.potentialVerdict === "REJECTED" ? "RENDER_GEOMETRY_REJECTED" : "RENDER_GEOMETRY_UNVERIFIED";
+            const timings = { ...result.timings, preparation: startedAt - requestAt, total: Date.now() - requestAt };
+            const { comparison, calibrated: _calibrated, ...validationSummary } = result.architectureValidation;
+            deps.log({ capability: AI_CAPABILITY, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: false, errorCode: code, costUsd: result.costUsd, timings, keySource: resolution.source, taskType: selection.taskType, architectureValidation: validationSummary });
+            return Response.json({ code, error: code === "RENDER_GEOMETRY_REJECTED" ? "Architecture modifiée — résultat rejeté" : "Rendu non validé — fidélité architecturale non démontrée", ...evidenceIdentity, comparison, architectureValidation: result.architectureValidation, timings, costUsd: result.costUsd }, { status: 422, headers: rateLimitHeaders(decision) });
+          }
           // Journalisation serveur uniquement : provider/modèle/durée/résolution/succès, et le
           // coût EXACT si le fournisseur le renvoie (voir image-render-provider.ts,
           // response.usage.cost) — jamais l'image de référence, le base64 généré, le prompt
@@ -228,7 +244,7 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
           const storageAt = Date.now();
           const metadata = await deps.renders.save({ userId: user.userId, projectId: id, image: result.image, quality, providerName: result.providerName, model: result.model, ...(basedOn ? { basedOn } : {}), ...evidenceIdentity, ...(result.architectureValidation ? { architectureValidation: { mode: result.architectureValidation.mode, potentialVerdict: result.architectureValidation.potentialVerdict, calibrated: result.architectureValidation.calibrated, status: result.architectureValidation.status, archiveErrors: result.architectureValidation.archiveErrors } } : {}) }).catch(() => null);
           const timings = { ...result.timings, preparation: startedAt - requestAt, storage: Date.now() - storageAt, total: Date.now() - requestAt };
-          deps.log({ capability: AI_CAPABILITY, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: true, timings, resolution: `${input.width}x${input.height}`, keySource: resolution.source, ...(selection.taskType ? { taskType: selection.taskType } : {}), ...(result.architectureValidation ? { architectureValidation: { mode: "shadow" as const, potentialVerdict: result.architectureValidation.potentialVerdict, status: result.architectureValidation.status, archiveErrors: result.architectureValidation.archiveErrors } } : {}), ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) });
+          deps.log({ capability: AI_CAPABILITY, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: true, timings, resolution: `${input.width}x${input.height}`, keySource: resolution.source, ...(selection.taskType ? { taskType: selection.taskType } : {}), ...(result.architectureValidation ? { architectureValidation: { mode: result.architectureValidation.mode, potentialVerdict: result.architectureValidation.potentialVerdict, status: result.architectureValidation.status, archiveErrors: result.architectureValidation.archiveErrors } } : {}), ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) });
           // `source`/`model` renvoyés au client : le Render Studio affiche noir sur blanc quelle
           // clé a produit l'image (point 2, « vérifier que la clé utilisateur est utilisée ») —
           // jamais la clé, seulement son origine.

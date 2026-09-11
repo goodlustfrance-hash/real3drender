@@ -1,4 +1,5 @@
 "use client";
+import { NO_GLB_FIDELITY_WARNING } from "@/lib/photo-redesign/product-glb-reference";
 import Image from "next/image";
 import { ProductAvailability } from "@/components/catalog/ProductAvailability";
 import { useEffect, useMemo, useState } from "react";
@@ -98,7 +99,7 @@ export function CatalogPickerPanel({ selected, onToggle, onClose }: { selected: 
           {shown.map((entry) => {
             const active = isSelected(entry);
             return <button key={`${entry.source}:${entry.id}`} type="button" className={`picker-card${active ? " is-selected" : ""}`} disabled={!active && full}
-              onClick={() => onToggle({ source: entry.source, id: entry.id, name: entry.name, category: entry.category, thumbnail: entry.thumbnail, referenceImages: entry.referenceImages })}>
+              onClick={() => onToggle({ source: entry.source, id: entry.id, name: entry.name, category: entry.category, thumbnail: entry.thumbnail, referenceImages: entry.referenceImages, hasModel: entry.hasModel })}>
               <span className="picker-card-visual">
                 {entry.thumbnail && <Image src={entry.thumbnail} alt="" fill sizes="160px" style={{ objectFit: "contain" }} unoptimized />}
                 {entry.premium && <span className="picker-badge picker-badge-premium">Premium</span>}
@@ -111,7 +112,7 @@ export function CatalogPickerPanel({ selected, onToggle, onClose }: { selected: 
                  parfaitement valable ici (son image part au fournisseur) mais n'existe pas dans la
                  scène 3D — l'absence d'un badge « Modèle 3D » ne le disait pas. */}
               <ProductAvailability hasModel={entry.hasModel} compact />
-              {!entry.hasModel && <small>Fidélité géométrique exacte non garantie sans modèle 3D.</small>}
+              {!entry.hasModel && <small style={{ whiteSpace: "pre-line" }}>{NO_GLB_FIDELITY_WARNING}</small>}
             </button>;
           })}
         </div>

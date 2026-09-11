@@ -1,4 +1,5 @@
 "use client";
+import { NO_GLB_FIDELITY_WARNING } from "@/lib/photo-redesign/product-glb-reference";
 import type { PhotoGlbReference } from "@/lib/photo-redesign/types";
 import { AiChoice, type AiChoiceValue } from "@/components/ai/AiChoice";
 import { AiCompare, AiCompareResult } from "@/components/ai/AiCompare";
@@ -216,7 +217,7 @@ export function PhotoRedesignForm({ onPreviewProducts, glbReferences, glbCamera,
       {inspiration && <p className="photo-product-note" data-testid="preselected-style">Style choisi : <strong>{inspiration}</strong>. Ajoutez la photo de l&apos;espace pour l&apos;appliquer.</p>}
       {references.length > 0 && <div className="photo-selection" data-testid="preselected-products">
         <p className="photo-block-title">Vos produits ({references.length}/{MAX_PHOTO_REFERENCES})</p>
-        <p>Fidélité géométrique exacte non garantie sans modèle 3D.</p>
+        {references.some(ref => !ref.hasModel && !glbReferences?.[ref.key]) && <p data-testid="no-3d-warning" style={{ whiteSpace: "pre-line" }}>{NO_GLB_FIDELITY_WARNING}</p>}
         <ul className="photo-selection-list">
           {references.map((reference) => (
             <li key={reference.key} className="photo-selection-item">
@@ -342,7 +343,7 @@ export function PhotoRedesignForm({ onPreviewProducts, glbReferences, glbCamera,
          sélecteur est ouvert. */}
       {references.length > 0 && <div className="photo-selection" data-testid="reference-list">
         <p className="photo-block-title">Mes références ({references.length}/{MAX_PHOTO_REFERENCES})</p>
-        <p>Fidélité géométrique exacte non garantie sans modèle 3D.</p>
+        {references.some(ref => !ref.hasModel && !glbReferences?.[ref.key]) && <p data-testid="no-3d-warning" style={{ whiteSpace: "pre-line" }}>{NO_GLB_FIDELITY_WARNING}</p>}
         {glbCamera && onGlbCameraChange && <details><summary>Perspective du produit 3D</summary>
           <p>Réglez la vue selon la photo cible. Une photo seule ne détermine pas automatiquement la caméra ni l'échelle de la pièce.</p>
           {(["azimuth", "elevation", "fov"] as const).map(key => <label key={key}>{({ azimuth: "Orientation", elevation: "Plongée", fov: "Champ de vision" })[key]} (°)<input type="number" min={key === "fov" ? 10 : key === "elevation" ? -80 : -180} max={key === "fov" ? 100 : key === "elevation" ? 80 : 180} value={glbCamera[key]} onChange={e => onGlbCameraChange({ ...glbCamera, [key]: Number(e.target.value) })} /></label>)}

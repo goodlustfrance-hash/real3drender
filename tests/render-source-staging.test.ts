@@ -276,11 +276,13 @@ test("un fournisseur non implémenté est refusé avant tout appel", async () =>
   assert.equal(rendered, false);
 });
 
-test("la mise en situation choisie voyage jusqu'à l'entrée du provider", async () => {
+test("une mise en situation sans guides est refusée avant le provider", async () => {
   let received: { stagingId?: string } | null = null;
   const handler = handlerWith({ provider: { async render(input) { received = input; return { image: "data:image/png;base64,ZZZZ" }; } }, source: "platform" });
-  await handler(request({ ...VALID_BODY, stagingId: "pool-resort" }), context);
-  assert.equal((received as unknown as { stagingId?: string })?.stagingId, "pool-resort");
+  const response = await handler(request({ ...VALID_BODY, stagingId: "pool-resort" }), context);
+  assert.equal(response.status, 422);
+  assert.equal((await response.json()).code, "RENDER_GEOMETRY_UNVERIFIED");
+  assert.equal(received, null);
 });
 
 // --- DEUX VERROUS : l'architecture toujours, le décor seulement quand personne ne l'a demandé ----
