@@ -2,9 +2,9 @@
   "base": "6568c1b",
   "status": "active",
   "policy": "Aucun push/deploy, commits locaux, corrections puis preuves Chromium, pas de fin après chaque ticket.",
-  "currentDomain": "auth/projets",
+  "currentDomain": "Décorer",
   "remainingDomains": [
-    "auth/projets et copie des panoramas lors de duplication",
+    "Création projet via import réel, droits et reprise après refresh",
     "Décorer : requêtes naturelles vers vraies opérations, mobilier/matériaux/lumière save/reload",
     "Photo Studio : remplacement/suppression, produit 3D GLB ou glTF réel, identité, masques, annulation et erreurs",
     "bibliothèque personnelle/commune : associations prouvées et upload modèle",
@@ -19,6 +19,7 @@
   "previewIsolation": "/tmp/functional-sprint/app, données copiées ; production inchangée",
   "knownArtifacts": "docs/evidence/functional-glb-sprint et docs/evidence/sprint-final-validation (générations A/B/C antérieures), ne pas présenter les reprises hors ligne comme de nouvelles générations",
   "validatedDomains": {
-    "tour": "Producteur, sauvegarde privée, navigation multi-niveaux, plein écran, laptop, erreur/récupération et concurrence vérifiés ; voir tour/report.json"
+    "tour": "Producteur, sauvegarde privée, navigation multi-niveaux, plein écran, laptop, erreur/récupération et concurrence vérifiés ; voir tour/report.json",
+    "projects": "Connexion réelle, erreurs de login, duplication autonome des documents/panoramas, renommage, suppression et ouverture vérifiés ; création/import à venir."
   }
 }

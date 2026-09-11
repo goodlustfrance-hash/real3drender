@@ -1,3 +1,6 @@
+import { createProjectAssetDuplicator } from "./duplicate-project-assets.ts";
+import { projectDocumentFileStore } from "./project-document-store.ts";
+import { createLocalMediaStorage } from "../media/media-storage.ts";
 import { preserveArchitecturalLayers } from '../architecture/persistence.ts';
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -126,11 +129,9 @@ export interface ProjectStore extends ProjectPlanSaver, ProjectEditsSaver, Proje
   /** Lève ProjectNotFoundError si `id` n'existe pas ou n'appartient pas à `userId` — jamais de
    *  distinction entre les deux cas (même principe que getForUser). */
   renameIfOwned(id: string, userId: string, name: string): Promise<SavedProject>;
-  /** Copie le plan/les éditions/la photo/les propositions (tout ce qui vit DANS le fichier JSON du
-   *  projet) sous un nouvel id. Ne duplique JAMAIS les rendus/vidéos associés : ce sont des fichiers
-   *  binaires potentiellement volumineux vivant dans un store séparé (render-store.ts/
-   *  video-store.ts) — les dupliquer silencieusement doublerait l'espace disque consommé à chaque
-   *  clic, ce que "si l'architecture actuelle le permet proprement" exclut précisément. */
+  /** Copie le modèle, les éditions et les propositions. L'instance serveur copie aussi les
+   * documents sources et panoramas référencés avant publication ; l'historique de rendu/vidéo
+   * indépendant reste attaché à son projet d'origine. */
   duplicateIfOwned(id: string, userId: string): Promise<SavedProject>;
   deleteIfOwned(id: string, userId: string): Promise<void>;
 }
@@ -224,7 +225,7 @@ function readEditsField(raw: unknown): SceneEditsDocument | null {
 // concurrence réel — deux sauvegardes simultanées du même projet — est déjà exclu par le quota
 // d'analyse existant (PLAN_ANALYSIS_MAX_CONCURRENT = 1 par utilisateur, voir
 // plan-analyze-handler.ts) : un verrou dédié serait une infrastructure inutile à ce stade.
-export function createFileProjectStore(dataDir: string): ProjectStore {
+export function createFileProjectStore(dataDir: string, duplicateAssets?: (source: SavedProject, duplicate: SavedProject) => Promise<() => Promise<void>>): ProjectStore {
   let dirReady: Promise<void> | null = null;
   function ensureDir(): Promise<void> {
     if (!dirReady) dirReady = mkdir(dataDir, { recursive: true }).then(() => undefined);
@@ -339,8 +340,10 @@ export function createFileProjectStore(dataDir: string): ProjectStore {
       const existing = await readProject(id);
       if (!existing || existing.userId !== userId) throw new ProjectNotFoundError();
       const now = new Date().toISOString();
-      const duplicate: SavedProject = { ...existing, id: randomUUID(), name: `${existing.name} (copie)`, createdAt: now, updatedAt: now };
-      await writeProject(duplicate);
+      const duplicate: SavedProject = { ...structuredClone(existing), id: randomUUID(), name: `${existing.name} (copie)`, createdAt: now, updatedAt: now };
+      const cleanup = await duplicateAssets?.(existing, duplicate);
+      try { await writeProject(duplicate); }
+      catch (error) { await cleanup?.(); throw error; }
       return duplicate;
     },
     async deleteIfOwned(id, userId) {
@@ -371,7 +374,10 @@ function resolveDataDir(): string {
 // Instance réelle utilisée par les routes (voir src/app/api/projects/route.ts et
 // src/app/api/plans/analyze/route.ts). Les tests construisent leur propre store via
 // createFileProjectStore(tmpDir) pour rester isolés du disque de développement.
-export const projectStore: ProjectStore = createFileProjectStore(resolveDataDir());
+export const projectStore: ProjectStore = createFileProjectStore(resolveDataDir(), createProjectAssetDuplicator(
+  createLocalMediaStorage({ root: process.env.RENDER_DATA_DIR || join(process.cwd(), "data", "renders") }),
+  projectDocumentFileStore,
+));
 
 // Lecture ADMIN UNIQUEMENT (étape "PASSE PRODUCT CREDIBILITY / PRO", /admin/projets) : TOUS les
 // projets, tous utilisateurs confondus — jamais exposée via `ProjectStore` (l'interface que

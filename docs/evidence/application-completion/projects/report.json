@@ -1,0 +1,18 @@
+{
+  "status": "validated_local_for_login_and_mutations",
+  "browser": [
+    "Connexion avec mot de passe incorrect : erreur visible",
+    "Connexion avec mot de passe local correct : dashboard",
+    "Dupliquer deux fois depuis le menu réel",
+    "Renommer depuis la boîte de dialogue réelle",
+    "Supprimer le parent depuis la confirmation réelle",
+    "Copie restante : panorama navigable, 2 images HTTP 200 et documents sources autonomes"
+  ],
+  "checks": {
+    "targetedTests": 60,
+    "typescript": "pass",
+    "eslint": "pass",
+    "paidCalls": 0
+  },
+  "remaining": "Création et import seront vérifiés dans le parcours NIGHTY NINE ; modifications Studio dans Décorer."
+}

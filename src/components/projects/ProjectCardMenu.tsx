@@ -68,11 +68,11 @@ export function ProjectCardMenu({ projectId, projectName }: { projectId: string;
     if (!input || input === projectName) return;
     setBusy(true);
     try {
-      const response = await fetch(`/api/projects/${projectId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: input }) });
+      const response = await fetch(`/api/projects/${projectId}`, { method: "PATCH", signal: AbortSignal.timeout(30_000), headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: input }) });
       if (response.ok) router.refresh();
       else window.alert("Le renommage a échoué.");
     } catch {
-      window.alert("Le renommage a échoué.");
+      window.alert("Le renommage n’a pas pu être confirmé. Actualisez la liste pour vérifier le résultat.");
     } finally {
       setBusy(false);
     }
@@ -82,11 +82,14 @@ export function ProjectCardMenu({ projectId, projectName }: { projectId: string;
     setOpen(false);
     setBusy(true);
     try {
-      const response = await fetch(`/api/projects/${projectId}/duplicate`, { method: "POST" });
+      const response = await fetch(`/api/projects/${projectId}/duplicate`, { method: "POST", signal: AbortSignal.timeout(30_000) });
       if (response.ok) router.refresh();
-      else window.alert("La duplication a échoué.");
+      else {
+        const body = await response.json().catch(() => null);
+        window.alert(body?.error || "La duplication a échoué. Réessayez.");
+      }
     } catch {
-      window.alert("La duplication a échoué.");
+      window.alert("La duplication n’a pas pu être confirmée. Actualisez la liste avant de réessayer pour éviter une seconde copie.");
     } finally {
       setBusy(false);
     }
@@ -98,11 +101,11 @@ export function ProjectCardMenu({ projectId, projectName }: { projectId: string;
     if (!confirmed) return;
     setBusy(true);
     try {
-      const response = await fetch(`/api/projects/${projectId}`, { method: "DELETE" });
+      const response = await fetch(`/api/projects/${projectId}`, { method: "DELETE", signal: AbortSignal.timeout(30_000) });
       if (response.ok) router.refresh();
       else window.alert("La suppression a échoué.");
     } catch {
-      window.alert("La suppression a échoué.");
+      window.alert("La suppression n’a pas pu être confirmée. Actualisez la liste pour vérifier le résultat.");
     } finally {
       setBusy(false);
     }

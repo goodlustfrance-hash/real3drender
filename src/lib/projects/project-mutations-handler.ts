@@ -5,7 +5,7 @@
 // réels.
 import { AuthError } from "../auth/errors.ts";
 import type { AuthenticatedUser } from "../auth/users.ts";
-import type { SavedProject } from "./project-store.ts";
+import { ProjectNotFoundError, type SavedProject } from "./project-store.ts";
 
 const MAX_NAME_LENGTH = 120;
 
@@ -69,12 +69,13 @@ export function createDuplicateProjectHandler(deps: DuplicateProjectRouteDepende
       try {
         const project = await deps.store.duplicateIfOwned(id, user.userId);
         return Response.json({ project: serializeProject(project) }, { status: 201 });
-      } catch {
+      } catch (error) {
+        if (!(error instanceof ProjectNotFoundError)) throw error;
         return Response.json({ error: "Projet introuvable.", code: "PROJECT_NOT_FOUND" }, { status: 404 });
       }
     } catch (error) {
       if (error instanceof AuthError) return Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 });
-      return Response.json({ error: "La duplication a échoué.", code: "PROJECT_DUPLICATE_FAILED" }, { status: 500 });
+      return Response.json({ error: "La duplication a échoué. Vérifiez que les documents et panoramas du projet source sont accessibles, puis réessayez.", code: "PROJECT_DUPLICATE_FAILED" }, { status: 500 });
     }
   };
 }
@@ -84,6 +85,7 @@ export interface DeleteProjectRouteDependencies {
   store: Pick<ProjectMutationStore, "deleteIfOwned">;
   renders: ProjectAssetDeleter;
   videos: ProjectAssetDeleter;
+  documents?: { removeProject(params: { userId: string; projectId: string }): Promise<void> };
 }
 
 export function createDeleteProjectHandler(deps: DeleteProjectRouteDependencies): (request: Request, context: { params: Promise<{ id: string }> }) => Promise<Response> {
@@ -104,6 +106,7 @@ export function createDeleteProjectHandler(deps: DeleteProjectRouteDependencies)
       await Promise.allSettled([
         deps.renders.deleteForProject({ userId: user.userId, projectId: id }),
         deps.videos.deleteForProject({ userId: user.userId, projectId: id }),
+        deps.documents?.removeProject({ userId: user.userId, projectId: id }),
       ]);
       return Response.json({ deleted: true });
     } catch (error) {

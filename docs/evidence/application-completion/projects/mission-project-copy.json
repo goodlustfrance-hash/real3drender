@@ -1,0 +1,21 @@
+{
+  "id": "03c7db37-046a-4eb6-9547-e6a1cd2fc970",
+  "name": "Maison — copie autonome",
+  "deletedParent": true,
+  "canonicalEqual": true,
+  "sourceUnchanged": true,
+  "images": [
+    {
+      "url": "/api/projects/03c7db37-046a-4eb6-9547-e6a1cd2fc970/panoramas/96c109e0-d9f5-4ac7-83b6-2a70bc29f526.jpg",
+      "status": 200,
+      "bytes": 91121
+    },
+    {
+      "url": "/api/projects/03c7db37-046a-4eb6-9547-e6a1cd2fc970/panoramas/0ec17e4d-4a58-4385-9f0f-4b57afe044f6.jpg",
+      "status": 200,
+      "bytes": 89509
+    }
+  ],
+  "documents": 25,
+  "documentFiles": 3
+}
