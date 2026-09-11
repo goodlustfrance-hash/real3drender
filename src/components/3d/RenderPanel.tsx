@@ -38,7 +38,7 @@ const AMBIANCE_GROUPS: Array<AmbianceChoice["group"]> = ["Intérieur", "Extérie
 // le panneau Lumière (mêmes catalogues, mêmes callbacks remontant au même SceneEdits) — les
 // afficher aussi dans le Render Studio évite d'avoir à quitter l'écran de rendu pour les changer,
 // mais il n'existe toujours qu'un seul état.
-export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId, comparison, projectId, status, quality, onQualityChange, onGenerate, onEditRender, versions, activeRenderId, onSelectVersion, image, error, disabledReason, views, activeViewId, activeViewName, onSelectView, onRecenter, onSaveView, onClose, onCreateVideo, onUseForVideo, activeSeasonId, onPickSeason, activeAmbianceId, onPickAmbiance, stagingId, onStagingChange, mode, ai, onAiChange, resultSource }: {
+export function RenderPanel({ onCancel, basePrompt, architectureValidation, evidenceJobId, comparison, projectId, status, quality, onQualityChange, onGenerate, onEditRender, versions, activeRenderId, onSelectVersion, image, error, disabledReason, views, activeViewId, activeViewName, onSelectView, onRecenter, onSaveView, onClose, onCreateVideo, onUseForVideo, activeSeasonId, onPickSeason, activeAmbianceId, onPickAmbiance, stagingId, onStagingChange, mode, ai, onAiChange, resultSource }: {
   basePrompt: string;
   architectureValidation?: import("@/lib/render/shadow-validation").ArchitectureValidation | null;
   evidenceJobId?: string | null;
@@ -48,6 +48,8 @@ export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId,
   quality: RenderQuality;
   onQualityChange: (quality: RenderQuality) => void;
   onGenerate: (prompt: string) => void;
+  /** Interrompt la génération en cours. Absent = l'écran n'en propose pas l'annulation. */
+  onCancel?: () => void;
   /** « Modifier ce rendu » (points 18 à 20) : relance une génération EN PARTANT du rendu choisi,
    *  avec l'instruction saisie. L'architecture reste verrouillée par le snapshot de la scène. */
   onEditRender: (baseRenderId: string, instruction: string, prompt: string) => void;
@@ -206,10 +208,14 @@ export function RenderPanel({ basePrompt, architectureValidation, evidenceJobId,
          qu'aucun crédit n'est consommé — la source choisie ici est la même que celle envoyée au
          serveur, qui la revérifie de son côté. */}
       {/* CTA dominant (point 13) : c'est l'action du panneau, elle ne ressemble plus aux autres. */}
-      <button type="button" className="button button-primary render-generate" onClick={() => onGenerate(finalPrompt)} disabled={status === "loading" || !!aiUnavailable}>
-        {status === "loading" ? "Génération en cours…" : "Générer le rendu"}
+      <button type="button" className="button button-primary render-generate" data-testid="render-generate" onClick={() => onGenerate(finalPrompt)} disabled={status === "loading" || !!aiUnavailable}>
+        {status === "loading" ? "Génération en cours…" : status === "failed" ? "Réessayer" : "Générer le rendu"}
       </button>
-      {status === "loading" && <OperationProgress label="Création de votre rendu" steps={PIPELINE_STEPS.imageRender} note="Laissez cette page ouverte : le rendu s'affiche ici dès qu'il est prêt." compact />}
+      {/* ANNULER (point 1) : interrompt RÉELLEMENT la requête en cours via AbortController — ce
+         n'est pas un bouton qui se contente de masquer le spinner. Un appel déjà parti chez le
+         fournisseur peut néanmoins aboutir de son côté : l'écran le dit plutôt que de le taire. */}
+      {status === "loading" && onCancel && <button type="button" className="button button-secondary" data-testid="render-cancel" onClick={onCancel}>Annuler la génération</button>}
+      {status === "loading" && <OperationProgress label="Création de votre rendu" steps={PIPELINE_STEPS.imageRender} note="Laissez cette page ouverte : le rendu s'affiche ici dès qu'il est prêt. Délai maximum : 120 secondes." compact />}
       {architectureValidation?.mode === "shadow" && <p data-architecture-validation-mode="shadow">Validation architecturale : shadow — observation uniquement, sans effet sur votre rendu.</p>}
       {architectureValidation?.mode === "enforced" && <p data-architecture-validation-mode="enforced">Contrôle architectural actif — fidélité à vérifier, aucune conformité certifiée.</p>}
       {status === "failed" && error && <p className="edit-rejected" role="status">{error}</p>}

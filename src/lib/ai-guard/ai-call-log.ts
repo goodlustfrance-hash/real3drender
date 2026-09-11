@@ -9,6 +9,10 @@
 export interface AiCallLogEntry {
   capability: string;
   requestId?: string;
+  /** Identifiant du dossier de preuves archivé pour CE rendu (voir render-handler.ts). Il relie une
+   *  ligne de journal à la frame source et aux mesures réellement conservées — sans lui, une erreur
+   *  de rendu n'est rattachable à rien. Un identifiant, jamais un contenu. */
+  renderJobId?: string;
   architectureValidation?: { mode: "shadow" | "enforced"; potentialVerdict: "ACCEPTED" | "REJECTED" | null; status: "measured" | "unavailable"; archiveErrors: Array<"source" | "output" | "metrics"> };
   provider?: string;
   model?: string;

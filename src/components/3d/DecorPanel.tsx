@@ -30,7 +30,7 @@ export interface DecorPanelSections {
 
 const SECTIONS: DecorSection[] = ["all", "furniture", "materials", "exterior", "light", "style"];
 
-export function DecorPanel({ section, onSectionChange, mode, onClose, request, onRequestChange, onRun, stagingId, onStagingChange, ai, onAiChange, status, error, image, disabledReason, resultSource, sections }: {
+export function DecorPanel({ onCancel, section, onSectionChange, mode, onClose, request, onRequestChange, onRun, stagingId, onStagingChange, ai, onAiChange, status, error, image, disabledReason, resultSource, sections }: {
   section: DecorSection;
   onSectionChange: (section: DecorSection) => void;
   mode: StudioMode;
@@ -39,6 +39,8 @@ export function DecorPanel({ section, onSectionChange, mode, onClose, request, o
   onRequestChange: (value: string) => void;
   /** Exécute l'intention lue : ouvrir la bonne sous-section, ou lancer une génération. */
   onRun: (intent: DecorIntent) => void;
+  /** Interrompt la génération en cours (point 1). */
+  onCancel?: () => void;
   stagingId: string | null;
   onStagingChange: (stagingId: string | null) => void;
   ai: AiChoiceValue;
@@ -110,9 +112,10 @@ export function DecorPanel({ section, onSectionChange, mode, onClose, request, o
       {disabledReason
         ? <p className="entity-panel-empty">{disabledReason}</p>
         : <button type="button" className="button button-primary render-generate" data-testid="decor-generate" disabled={status === "loading" || !!aiUnavailable} onClick={() => onRun({ ...intent, kind: "render", section: "all", ...(stagingId ? { stagingId } : {}) })}>
-          {status === "loading" ? "Génération en cours…" : "Générer"}
+          {status === "loading" ? "Génération en cours…" : status === "failed" ? "Réessayer" : "Générer"}
         </button>}
-      {status === "loading" && <OperationProgress label="Création de votre visuel" steps={PIPELINE_STEPS.imageRender} note="Laissez cette page ouverte : le résultat s'affiche ici dès qu'il est prêt." compact />}
+      {status === "loading" && onCancel && <button type="button" className="button button-secondary" data-testid="decor-cancel" onClick={onCancel}>Annuler la génération</button>}
+      {status === "loading" && <OperationProgress label="Création de votre visuel" steps={PIPELINE_STEPS.imageRender} note="Laissez cette page ouverte : le résultat s'affiche ici dès qu'il est prêt. Délai maximum : 120 secondes." compact />}
       {status === "failed" && error && <p className="edit-rejected" role="status">{error}</p>}
       {status === "done" && image && <div className="render-result">
         {/* eslint-disable-next-line @next/next/no-img-element -- data URL générée côté client, jamais une ressource statique du site */}

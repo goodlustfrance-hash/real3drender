@@ -367,6 +367,13 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // choix (trois états ici, un objet là-bas) finiraient par diverger.
   const [renderAi, setRenderAi] = useState<AiChoiceValue>({ source: "credits", provider: DEFAULT_RENDER_PROVIDER, model: "" });
   const [renderResultSource, setRenderResultSource] = useState<"personal" | "platform" | null>(null);
+  // ANNULATION DU RENDU (ticket « TERMINER LE PARCOURS RENDU », point 1). Même mécanique que Photo
+  // Studio : un AbortController que l'utilisateur déclenche, combiné au plafond de 120 s par
+  // AbortSignal.any. Les deux causes restent DISTINGUABLES — `abort()` porte une AbortError, le
+  // plafond une TimeoutError — parce qu'un abandon volontaire et un fournisseur qui ne répond pas
+  // n'appellent pas la même conduite : le premier n'est pas une panne, le second l'est.
+  const renderController = useRef<AbortController | null>(null);
+  const cancelRender = useCallback(() => renderController.current?.abort(new DOMException("Rendu annulé à votre demande.", "AbortError")), []);
   const [renderArchitectureValidation, setRenderArchitectureValidation] = useState<import("@/lib/render/shadow-validation").ArchitectureValidation | null>(null);
   const [renderEvidenceJobId, setRenderEvidenceJobId] = useState<string | null>(null);
   const [renderComparison, setRenderComparison] = useState<import("@/lib/render/geometry-validation").GeometryComparison | null>(null);
@@ -866,11 +873,13 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     setRenderImage(null);
     setRenderId(null);
     setRenderResultSource(null);
+    const controller = new AbortController(); renderController.current = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000 - preparationMs)]);
     try {
       // `source`/`provider`/`model` accompagnent l'entrée de rendu : c'est le serveur qui résout la
       // clé correspondante (voir resolveImageRenderCredentials) — le navigateur ne voit jamais
       // aucune clé API, ni celle de l'utilisateur ni celle de la plateforme.
-      const response = await fetch(`/api/projects/${projectId}/renders`, { signal: AbortSignal.timeout(120_000 - preparationMs), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, timeoutMs: Math.max(1, 110_000 - preparationMs), requestId: newRequestId(), source: renderAi.source, provider: renderAi.provider, ...(renderAi.model ? { model: renderAi.model } : {}), taskType: effectiveStagingId ? "render-staging" : "render-architecture", ...(baseRenderId ? { baseRenderId } : {}) }) });
+      const response = await fetch(`/api/projects/${projectId}/renders`, { signal, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, timeoutMs: Math.max(1, 110_000 - preparationMs), requestId: newRequestId(), source: renderAi.source, provider: renderAi.provider, ...(renderAi.model ? { model: renderAi.model } : {}), taskType: effectiveStagingId ? "render-staging" : "render-architecture", ...(baseRenderId ? { baseRenderId } : {}) }) });
       const payload = await response.json().catch(() => ({})) as { timings?: Record<string, number>; costUsd?: number; render?: { model?: string; providerName?: string; id?: string | null; image?: string; source?: "personal" | "platform"; basedOn?: string | null; renderJobId?: string; architectureValidation?: import("@/lib/render/shadow-validation").ArchitectureValidation }; code?: string; renderJobId?: string; comparison?: import("@/lib/render/geometry-validation").GeometryComparison };
       if (!response.ok || !payload.render?.image) { setRenderStatus("failed"); setRenderError(messageForRenderResponse(response.status, payload.code)); setRenderComparison(payload.comparison ?? null); setRenderEvidenceJobId(payload.renderJobId ?? null); return; }
       const displayAt = Date.now();
@@ -893,8 +902,15 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       setRenderStatus("done");
     } catch (error) {
       setRenderStatus("failed");
-      setRenderError(error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError") ? "Délai de 120 secondes dépassé. Cette IA a échoué. Vous pouvez réessayer explicitement." : messageForRenderResponse(0, undefined));
+      setRenderError(
+        controller.signal.aborted
+          ? "Rendu annulé. Si le fournisseur avait déjà terminé, la version peut apparaître dans l'historique : vérifiez-le avant de relancer."
+          : error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
+            ? "Délai de 120 secondes dépassé. Cette IA n'a pas répondu. Aucun autre modèle n'a été essayé — relancez explicitement si vous le souhaitez."
+            : messageForRenderResponse(0, undefined),
+      );
     } finally {
+      renderController.current = null;
       renderInFlight.current = false;
     }
   }, [renderDisabledReason, plan, projectId, history.present, furniture, framing, activeLevelId, renderQuality, renderAi, stagingId]);
@@ -1045,6 +1061,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
              littéralement les mêmes composants, avec les mêmes callbacks vers le même moteur
              d'édition (SceneEdits), donc toujours annulables et sauvegardés. */}
           {activeAction === "decor" && <DecorPanel
+            onCancel={cancelRender}
             section={decorSection}
             onSectionChange={(section) => { setDecorIntent(null); setDecorSection(section); }}
             mode={studioMode}
@@ -1076,7 +1093,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
             }}
           />}
           {activeAction === "camera" && <CameraPanel templates={cameraTemplates} savedViews={history.present.cameraViews} activeId={history.present.activeCameraViewId} onSelectTemplate={selectCamera} onSelectSaved={selectCamera} onDefault={() => selectCamera(null)} onSave={saveCurrentView} onClose={() => setActiveAction(null)} />}
-          {activeAction === "render" && <RenderPanel basePrompt={plan && projectId ? buildRenderInstruction(buildRenderSnapshot({ projectId, plan, edits: history.present, furniture, framing, activeLevelId, defaultFov: FIELD_OF_VIEW }), undefined, stagingId ?? undefined) : ""} architectureValidation={renderArchitectureValidation} evidenceJobId={renderEvidenceJobId} comparison={renderComparison} projectId={projectId} status={renderStatus} quality={renderQuality} onQualityChange={setRenderQuality} onGenerate={(prompt) => void generateRender(undefined, undefined, prompt)} onEditRender={(baseId, instruction, prompt) => void generateRender(baseId, instruction, prompt)} versions={renderVersions} activeRenderId={renderId} onSelectVersion={(version) => { setRenderImage(version.image); setRenderId(version.id); setRenderComparison(null); setRenderArchitectureValidation(null); setRenderEvidenceJobId(null); }} image={renderImage} error={renderError} disabledReason={renderDisabledReason} views={cameraTemplates} activeViewId={history.present.activeCameraViewId} activeViewName={activeViewName} onSelectView={selectCamera} onRecenter={recenterCamera} onSaveView={saveCurrentView} onClose={() => setActiveAction(null)} onCreateVideo={projectId && renderId ? () => setVideoSourceRenderId(renderId) : undefined} onUseForVideo={projectId ? (id) => setVideoSourceRenderId(id) : undefined} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} activeAmbianceId={activeAmbianceId} onPickAmbiance={pickAmbiance} stagingId={stagingId} onStagingChange={setStagingId} mode={studioMode} ai={renderAi} onAiChange={setRenderAi} resultSource={renderResultSource} />}
+          {activeAction === "render" && <RenderPanel onCancel={cancelRender} basePrompt={plan && projectId ? buildRenderInstruction(buildRenderSnapshot({ projectId, plan, edits: history.present, furniture, framing, activeLevelId, defaultFov: FIELD_OF_VIEW }), undefined, stagingId ?? undefined) : ""} architectureValidation={renderArchitectureValidation} evidenceJobId={renderEvidenceJobId} comparison={renderComparison} projectId={projectId} status={renderStatus} quality={renderQuality} onQualityChange={setRenderQuality} onGenerate={(prompt) => void generateRender(undefined, undefined, prompt)} onEditRender={(baseId, instruction, prompt) => void generateRender(baseId, instruction, prompt)} versions={renderVersions} activeRenderId={renderId} onSelectVersion={(version) => { setRenderImage(version.image); setRenderId(version.id); setRenderComparison(null); setRenderArchitectureValidation(null); setRenderEvidenceJobId(null); }} image={renderImage} error={renderError} disabledReason={renderDisabledReason} views={cameraTemplates} activeViewId={history.present.activeCameraViewId} activeViewName={activeViewName} onSelectView={selectCamera} onRecenter={recenterCamera} onSaveView={saveCurrentView} onClose={() => setActiveAction(null)} onCreateVideo={projectId && renderId ? () => setVideoSourceRenderId(renderId) : undefined} onUseForVideo={projectId ? (id) => setVideoSourceRenderId(id) : undefined} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} activeAmbianceId={activeAmbianceId} onPickAmbiance={pickAmbiance} stagingId={stagingId} onStagingChange={setStagingId} mode={studioMode} ai={renderAi} onAiChange={setRenderAi} resultSource={renderResultSource} />}
           {activeAction === "tour" && <TourPanel onClose={() => { setActiveAction(null); setTourPreview(null); }} api={{
             points: tourPoints, levels, activeLevelId: tourLevelId,
             onAddHere: addTourPointHere,

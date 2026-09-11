@@ -112,7 +112,15 @@ test("journalisation d'un rendu réussi : provider/modèle/durée/résolution/su
   // fait partie de la liste blanche d'AiCallLogEntry et ne contient que des verdicts et des
   // compteurs — jamais une image, un prompt ni une clé, ce que vérifie l'assertion ci-dessous.
   // `taskType` n'apparaît que si le client a déclaré une tâche ; VALID_BODY n'en déclare pas.
-  assert.deepEqual(Object.keys(entry).sort(), ["architectureValidation", "capability", "costUsd", "durationMs", "keySource", "model", "provider", "resolution", "success", "timings"]);
+  // `requestId` : ajouté au titre du point 1 du ticket « TERMINER LE PARCOURS RENDU »
+  // (« Journaliser : request/job id »). Sans lui, une ligne de journal ne se rattache à aucune
+  // génération précise — Photo Studio le portait déjà, le rendu non. C'est l'identifiant du CLIC,
+  // jamais un contenu : l'assertion ci-dessous vérifie qu'aucune donnée interdite n'a suivi.
+  assert.deepEqual(Object.keys(entry).sort(), ["architectureValidation", "capability", "costUsd", "durationMs", "keySource", "model", "provider", "requestId", "resolution", "success", "timings"]);
+  // Ce corps n'envoie pas de requestId : le handler en génère un. Ce qui compte est qu'une ligne de
+  // journal ne soit JAMAIS écrite sans identifiant — sinon elle ne se rattache à rien.
+  assert.equal(typeof entry.requestId, "string");
+  assert.ok((entry.requestId as string).length > 0);
   assert.equal("taskType" in entry, false, "aucune clé vide : une tâche non déclarée n'est pas journalisée");
   const serialized = JSON.stringify(entry);
   for (const forbidden of [VALID_BODY.referenceImage, "base64", "OPENROUTER_API_KEY", "sk-or-", result.image]) assert.equal(serialized.includes(forbidden), false, `le log contient une donnée interdite : ${forbidden}`);
