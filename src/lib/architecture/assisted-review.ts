@@ -327,6 +327,10 @@ export function remainingQuestions(plan: ProjectPlan, decisions: AssistedDecisio
 /** État ANTÉRIEUR des seuls éléments touchés — de quoi annuler exactement, sans copier tout le plan.
  *  Une erreur ne doit jamais obliger à recommencer le projet (§5). */
 export interface AssistedUndo {
+  /** Murs AJOUTÉS par cette décision, à retirer pour l'annuler. Les autres champs restaurent ce qui
+   *  existait déjà ; celui-ci retire ce qui n'existait pas — une addition ne s'annule pas en
+   *  remettant un état, mais en enlevant ce qu'on a posé. */
+  addedWallIds?: string[];
   walls?: Wall[];
   doors?: Door[];
   windows?: Window[];
@@ -420,9 +424,10 @@ export function undoLastAssistedDecision(plan: ProjectPlan): ProjectPlan {
     const ids = new Set(previous.map((item) => item.id));
     return [...current.filter((item) => !ids.has(item.id)), ...previous];
   };
+  const removed = new Set(undo.addedWallIds ?? []);
   return {
     ...plan,
-    walls: restore(plan.walls, undo.walls),
+    walls: restore(plan.walls, undo.walls).filter((wall) => !removed.has(wall.id)),
     doors: restore(plan.doors, undo.doors),
     windows: restore(plan.windows, undo.windows),
     openings: restore(plan.openings, undo.openings),
@@ -498,5 +503,12 @@ export function addUserWall(plan: ProjectPlan, start: Coordinate, end: Coordinat
     confidence: 1,
     provenance: { source: "user", analyzedAt: at },
   };
-  return { ...plan, walls: [...plan.walls, wall] };
+  // UN MUR POSÉ S'ANNULE COMME UNE RÉPONSE. Sans décision empilée, « Annuler » ne voyait rien à
+  // annuler : le mur restait, et la topologie ne revenait jamais à son état d'avant. La décision
+  // porte l'identifiant du mur posé — c'est ce que l'annulation retire.
+  const decision: StoredAssistedDecision = {
+    questionId: `add-wall:${wall.id}`, kind: "limit", answer: "wall", actor, decidedAt: at,
+    undo: { addedWallIds: [wall.id], rooms: plan.rooms },
+  };
+  return { ...plan, walls: [...plan.walls, wall], assistedDecisions: [...storedDecisions(plan), decision] };
 }

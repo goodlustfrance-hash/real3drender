@@ -22,7 +22,7 @@ import { extractPdfRasterPage, type RasterPage } from "./pdf-raster-extract.ts";
 import { stripJoineryRuns } from "./raster-vectorize.ts";
 import { classifyPlanPrimitives, type PrimitiveClassification } from "./primitive-classification.ts";
 import { roomsFromWalls } from "./rooms-from-walls.ts";
-import { recoverPartitions } from "./partition-recovery.ts";
+import { diagnoseDocumentedSpaces, recoverPartitions } from "./partition-recovery.ts";
 import type { RasterUnderstanding } from "./raster-understanding.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
@@ -261,6 +261,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     recoveryReasons: partition.reasons,
   })));
   if (recovery.unresolvedLabelPairs.length > 0) geometry.documentedSpaceGaps = recovery.unresolvedLabelPairs;
+
   // QUAND LA PLUME NE TRIE PLUS, IL FAUT TRIER AUTREMENT. Sur une page RASTER il n'y a pas de plume
   // du tout : le mobilier s'apparie en « murs » comme la maçonnerie, et seuls restent les murs qui
   // PORTENT — ceux qui relient quelque chose (voir structuralWalls).
@@ -310,7 +311,12 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     // LA CHASSE TOPOLOGIQUE NE PASSE PLUS APRÈS LA CLASSIFICATION : elle punirait deux fois
     // (voir structuralWalls, `semanticallyClassified`). Ne restent que ses règles d'hygiène.
     // Sans classification, elle reste ce qu'elle était — le tri d'une planche multi-encres.
-    const structural = structuralWalls(geometry.walls, 0.25, { semanticallyClassified: classification !== null });
+    const structural = structuralWalls(geometry.walls, 0.25, {
+      semanticallyClassified: classification !== null,
+      // Les cloisons récupérées ont déjà prouvé leur fonction (deux faces, épaisseur, raccordement) :
+      // elles ne repassent pas devant un juge qui ne regarde que leur direction.
+      provenIds: new Set(geometry.walls.filter((wall) => wall.recoveryReasons && wall.recoveryReasons.length > 0).map((wall) => wall.id)),
+    });
     const keptIds = new Set(structural.kept.map((wall) => wall.id));
     let walls = structural.kept;
     if (walls.length === 0) {
@@ -510,6 +516,19 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   const ceiling = plateCeilingHeight(page.texts);
   const sills = readSillMarks(page.texts).map((mark) => ({ ...mark, x: mark.x * perPoint, y: mark.y * perPoint }));
   const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, sourceKind === "raster" ? "pdf-raster" : "pdf-vector", ceiling, sills, classification !== null);
+
+  // §9 — CE QUE LE DOSSIER NOMME, ET CE QUE LA RECONSTRUCTION EN MONTRE.
+  //
+  // Posé ICI et pas dans la récupération des cloisons : entre les deux, la chaîne écarte encore des
+  // traits non porteurs et referme les espaces autrement. Diagnostiquée trop tôt, une pièce
+  // correctement reconstruite ressortait « espace extérieur » — un diagnostic faux coûte plus cher
+  // que pas de diagnostic du tout.
+  if (recovery.spaceLabels.length > 0) {
+    const xs = plan.walls.flatMap((wall) => [wall.start.x, wall.end.x]);
+    const ys = plan.walls.flatMap((wall) => [wall.start.y, wall.end.y]);
+    plan.documentedSpaces = diagnoseDocumentedSpaces(recovery.spaceLabels, plan.rooms, recovery.journeys,
+      xs.length > 0 ? { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) } : undefined);
+  }
   if (contradiction) {
     plan.detectedElements.push({
       id: `${input.levelId}-scale-unresolved-p${input.pageNumber}`,
@@ -596,6 +615,7 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
   return {
     schemaVersion: "1.0",
     ...(geometry.documentedSpaceGaps ? { documentedSpaceGaps: geometry.documentedSpaceGaps } : {}),
+
     unit: "m",
     dimensions: { width: geometry.extent.width, height: geometry.extent.height },
     coordinateSystem: {
@@ -651,6 +671,11 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
       // certitude affichée n'est pas celle d'un trait vectoriel, et le panneau ne doit pas la
       // présenter comme telle.
       confidence: provider === "pdf-raster" ? 0.85 : 1,
+      // LE MOTIF SURVIT AU MUR. Une cloison récupérée porte la raison qui l'a fait retenir
+      // (raccordement au gros œuvre, séparation d'espaces nommés, épaisseur de cloison) ; sans ce
+      // report, seule la forme de son identifiant permettait encore de la reconnaître dans le plan
+      // enregistré, et la raison était perdue à la première sauvegarde.
+      ...(wall.recoveryReasons && wall.recoveryReasons.length > 0 ? { recoveryReasons: wall.recoveryReasons } : {}),
       provenance,
     })),
     doors: [],

@@ -84,6 +84,16 @@ export function AssistedReviewPanel({ plan, projectId, onResolved }: {
     return { x: local.x, y: local.y };
   };
   const gaps = plan.documentedSpaceGaps ?? [];
+  // CE QUE LE DOSSIER NOMME ET QUI N'EST PAS ENCORE UNE PIÈCE, avec la raison — en clair, sans
+  // vocabulaire d'architecte ni de moteur (§9). « Non détecté » n'est pas une raison : on dit ce
+  // qu'on sait, ou on dit qu'on ne sait pas trancher.
+  const missing = (plan.documentedSpaces ?? []).filter((space) => !space.represented);
+  const spaceReason = (reason: string | null, sharedWith: string[]): string => {
+    if (reason === "ambiguous_partition") return `partage encore son espace avec ${sharedWith.map((name) => `« ${name} »`).join(", ")} : le plan y montre un trait, mais il ne referme pas la pièce`;
+    if (reason === "boundary_not_found") return `partage encore son espace avec ${sharedWith.map((name) => `« ${name} »`).join(", ")} : le plan ne dessine aucune limite entre les deux`;
+    if (reason === "exterior_space") return "est écrit en dehors du plan : ce n'est pas un espace de cette planche";
+    return "n'est refermé par aucune limite : soit l'espace est ouvert (terrasse, porche), soit une cloison manque";
+  };
 
   async function send(body: Record<string, unknown>) {
     setSaving(true);
@@ -120,7 +130,15 @@ export function AssistedReviewPanel({ plan, projectId, onResolved }: {
         <p className="edit-hint">Le dossier nomme pourtant des espaces que la reconstruction laisse ensemble :</p>
         <ul>{gaps.slice(0, 6).map(([a, b]) => <li key={`${a}-${b}`}>« {a} » et « {b} » ne sont pas séparés.</li>)}</ul>
       </div>}
-      {!drawing && <button type="button" data-action="add-wall" disabled={saving} onClick={() => { setDrawing(true); setFrom(null); setHover(null); }}>✚ Ajouter un mur</button>}
+    {missing.length > 0 && <div data-field="documented-spaces">
+        <p className="edit-hint">Espaces nommés par le dossier et pas encore représentés :</p>
+        <ul>{missing.slice(0, 8).map((space) => <li key={space.label}>« {space.label} » {spaceReason(space.reason, space.sharedWith)}.</li>)}</ul>
+      </div>}
+      {missing.length > 0 && <div data-field="documented-spaces">
+      <p className="edit-hint">Espaces nommés par le dossier et pas encore représentés :</p>
+      <ul>{missing.slice(0, 8).map((space) => <li key={space.label}>« {space.label} » {spaceReason(space.reason, space.sharedWith)}.</li>)}</ul>
+    </div>}
+    {!drawing && <button type="button" data-action="add-wall" disabled={saving} onClick={() => { setDrawing(true); setFrom(null); setHover(null); }}>✚ Ajouter un mur</button>}
       {drawing && <>
         <svg className="assisted-plan is-drawing" viewBox={wholePlan} role="img" data-field="assisted-plan"
              preserveAspectRatio="xMidYMid meet" aria-label="Plan complet : cliquez le départ puis l'arrivée du mur"

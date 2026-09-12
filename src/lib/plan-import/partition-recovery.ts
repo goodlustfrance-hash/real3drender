@@ -35,7 +35,8 @@
 //   et seulement à prouver qu'il manque quelque chose.
 import type { Coordinate } from "../../types/index.ts";
 import {
-  MAX_PARTITION_THICKNESS_M, MIN_WALL_THICKNESS_M, MIN_WALL_LENGTH_M, PARTITION_JOIN_M,
+  MAX_PARTITION_THICKNESS_M, MAX_WALL_THICKNESS_M, MIN_WALL_THICKNESS_M, MIN_WALL_LENGTH_M, PARTITION_JOIN_M,
+  enclosedRoomsFromWalls, VECTOR_CLOSURE,
   type ExtractedWall, type VectorSegment,
 } from "./pdf-vector-walls.ts";
 
@@ -56,6 +57,35 @@ export type PartitionRejectionReason =
   | "no_structural_connectivity"
   | "already_extracted";
 
+/** POURQUOI UN ESPACE DOCUMENTÉ N'EST PAS REPRÉSENTÉ (§9). Vocabulaire fermé : « non détecté »
+ *  n'en fait pas partie — ce n'est pas une raison, c'est un constat. */
+export type SpaceGapReason =
+  /** Aucun trait du dessin ne passe entre ce nom et celui qui partage son espace. */
+  | "boundary_not_found"
+  /** Des traits existent le long de la séparation, mais aucun ne referme l'espace. */
+  | "ambiguous_partition"
+  /** Le nom est posé HORS de l'emprise dessinée : il ne décrit pas un espace de ce plan. */
+  | "exterior_space"
+  /** Le nom est dans l'emprise du plan, mais aucun espace clos ne le contient. La reconstruction ne
+   *  referme rien là — soit l'espace est ouvert par nature (terrasse, porche, auvent), soit une
+   *  limite manque. La géométrie seule ne permet pas de trancher entre les deux, et ce module ne
+   *  tranche donc pas : il dit ce qu'il sait. */
+  | "unresolved_geometry";
+
+/** CE QUE LE DOSSIER NOMME, ET CE QUE LA RECONSTRUCTION EN MONTRE. Une ligne par nom de pièce lu
+ *  sur la planche : dans quel espace clos il tombe, et — s'il n'y est pas seul — pourquoi. */
+export interface DocumentedSpace {
+  label: string;
+  point: Coordinate;
+  /** Espace clos qui contient ce nom, `null` quand il n'y en a aucun. */
+  spaceId: string | null;
+  /** Vrai quand ce nom est SEUL dans son espace : la pièce est réellement représentée. */
+  represented: boolean;
+  /** Les autres noms qui partagent le même espace clos. */
+  sharedWith: string[];
+  reason: SpaceGapReason | null;
+}
+
 export interface RecoveredPartition {
   start: Coordinate;
   end: Coordinate;
@@ -73,6 +103,41 @@ export interface RejectedCandidate {
   reason: PartitionRejectionReason;
 }
 
+/** LES ÉTAPES DU PIPELINE, dans l'ordre. Chaque candidat porte la dernière qu'il a ATTEINTE : une
+ *  cloison qui disparaît se lit donc « rejetée à l'étape X par la fonction Y, motif Z », jamais
+ *  « écartée en amont ». C'est la seule façon de corriger la RÈGLE responsable plutôt que d'ajouter
+ *  un seuil de plus. */
+export type PartitionStage =
+  | "primitive"
+  | "merge"
+  | "tile_filter"
+  | "annotation_filter"
+  | "face_pairing"
+  | "documented_gap"
+  | "axis_length"
+  | "connectivity"
+  | "accepted";
+
+export const PARTITION_STAGES: PartitionStage[] = [
+  "primitive", "merge", "tile_filter", "annotation_filter", "face_pairing", "documented_gap", "axis_length", "connectivity", "accepted",
+];
+
+/** Le parcours d'UN candidat, de la primitive PDF à la cloison canonique — ou à l'endroit exact où
+ *  il est mort. */
+export interface CandidateJourney {
+  start: Coordinate;
+  end: Coordinate;
+  colour: string;
+  length: number;
+  /** Dernière étape atteinte. */
+  stage: PartitionStage;
+  /** Fonction qui l'a écarté. `null` quand il est retenu. */
+  rejectedIn: string | null;
+  reason: PartitionRejectionReason | null;
+  /** La mesure qui a tranché, en clair — « écart 0,31 m hors bornes [0,07 ; 0,15] ». */
+  detail: string;
+}
+
 export interface PartitionRecovery {
   recovered: RecoveredPartition[];
   rejected: RejectedCandidate[];
@@ -80,6 +145,15 @@ export interface PartitionRecovery {
    *  dossier les distingue, la reconstruction non. C'est ce qui doit partir au parcours assisté
    *  plutôt que d'être passé sous silence. */
   unresolvedLabelPairs: Array<[string, string]>;
+  /** Le parcours de CHAQUE candidat, étape par étape (§2). Sert au diagnostic et aux tests : une
+   *  cloison qui n'arrive pas au bout doit pouvoir être nommée avec sa cause. */
+  journeys: CandidateJourney[];
+  /** Les noms de pièces lus DANS le bâtiment, avec leur position en mètres. Ils ne fabriquent
+   *  aucune géométrie : ils servent à vérifier ce qui a été reconstruit (voir
+   *  diagnoseDocumentedSpaces). */
+  spaceLabels: Array<{ text: string; point: Coordinate }>;
+  /** Combien de candidats ont atteint chaque étape. */
+  stageCounts: Record<PartitionStage, number>;
 }
 
 // --- SEUILS, TOUS REPRIS DE L'EXISTANT OU JUSTIFIÉS ICI -------------------------------------------
@@ -109,6 +183,10 @@ const TILE_REPEAT_MIN = 4;
 const THICKNESS_EPSILON_M = 0.001;
 /** Un texte à moins de cela d'un trait court en fait une annotation, pas une cloison. */
 const ANNOTATION_NEAR_M = 0.35;
+/** Combien de traits au plus sont ESSAYÉS pour résoudre une contradiction du dossier. Chaque essai
+ *  relance le calcul des espaces clos ; au-delà, c'est que le dessin ne tranche pas, et la question
+ *  revient à l'utilisateur. Ce n'est pas un critère de sélection — seulement une borne de calcul. */
+const MAX_GAP_CANDIDATES = 8;
 
 const len = (a: Coordinate, b: Coordinate): number => Math.hypot(b.x - a.x, b.y - a.y);
 
@@ -128,7 +206,40 @@ function crosses(a1: Coordinate, a2: Coordinate, b1: Coordinate, b2: Coordinate)
   return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0));
 }
 
-interface Polyline { start: Coordinate; end: Coordinate; colour: string; length: number }
+/** UN TRAIT, ET LES PLUMES QUI L'ONT TRACÉ.
+ *
+ *  Une planche d'architecte repasse ses traits : sur celle-ci, 391 positions sont dessinées DEUX
+ *  FOIS ou plus, dans des encres voisines mais distinctes (« #b20000 » puis « #c50000 » : 187 fois).
+ *  Tant qu'un trait ne portait qu'UNE encre, le même trait revenait deux fois dans la liste, et deux
+ *  dégâts s'ensuivaient : ses deux copies passaient pour deux cloisons parallèles et gonflaient le
+ *  comptage de calepinage jusqu'à faire écarter de vrais refends ; et la règle « les deux faces d'un
+ *  ouvrage viennent de la même plume » ne s'appliquait plus, puisque la face gardée pouvait être la
+ *  copie rouge sombre quand sa jumelle était restée rouge vif.
+ *
+ *  Un trait repassé reste UN trait : c'est une identité géométrique, pas une question de couleur. */
+interface Polyline { start: Coordinate; end: Coordinate; inks: string[]; length: number }
+
+/** Deux traits sont LE MÊME trait repassé quand leurs abouts coïncident. La tolérance est celle du
+ *  dessin (2 cm), donc très en dessous de la plus fine cloison (7 cm) : deux FACES d'un ouvrage ne
+ *  peuvent jamais être confondues avec un trait repassé. */
+const DUPLICATE_M = 0.02;
+
+const sameInk = (a: Polyline, b: Polyline): boolean => a.inks.some((ink) => b.inks.includes(ink));
+const unionInks = (a: Polyline, b: Polyline): string[] => [...new Set([...a.inks, ...b.inks])];
+
+/** Fond les traits REPASSÉS — même position, encres différentes — en un seul, qui porte toutes les
+ *  plumes. Sans cela, la même ligne comptait plusieurs fois dans tout ce qui suit. */
+function fuseDuplicates(input: Polyline[]): Polyline[] {
+  const out: Polyline[] = [];
+  for (const line of input) {
+    const twin = out.find((kept) =>
+      (len(kept.start, line.start) <= DUPLICATE_M && len(kept.end, line.end) <= DUPLICATE_M) ||
+      (len(kept.start, line.end) <= DUPLICATE_M && len(kept.end, line.start) <= DUPLICATE_M));
+    if (twin) twin.inks = unionInks(twin, line);
+    else out.push({ ...line, inks: [...line.inks] });
+  }
+  return out;
+}
 
 /** Fond les traits colinéaires et contigus de MÊME encre en polylignes : un mur dessiné en douze
  *  coups de plume reste un mur. */
@@ -145,7 +256,7 @@ function mergeCollinear(input: Polyline[]): Polyline[] {
       for (let j = 0; j < input.length; j += 1) {
         if (taken.has(j)) continue;
         const other = input[j];
-        if (other.colour !== current.colour) continue;
+        if (!sameInk(current, other)) continue;
         const ux = (current.end.x - current.start.x) / current.length;
         const uy = (current.end.y - current.start.y) / current.length;
         const vx = (other.end.x - other.start.x) / other.length;
@@ -168,7 +279,7 @@ function mergeCollinear(input: Polyline[]): Polyline[] {
         let best: [Coordinate, Coordinate] = [points[0], points[1]];
         let bestLength = -1;
         for (const p of points) for (const q of points) { const d = len(p, q); if (d > bestLength) { bestLength = d; best = [p, q]; } }
-        current = { start: best[0], end: best[1], colour: current.colour, length: bestLength };
+        current = { start: best[0], end: best[1], inks: unionInks(current, other), length: bestLength };
         taken.add(j);
         grew = true;
       }
@@ -178,10 +289,70 @@ function mergeCollinear(input: Polyline[]): Polyline[] {
   return out;
 }
 
+/** TOLÉRANCE DE RACCORDEMENT À UN MUR, dérivée de l'ouvrage rencontré (§3) : la face dessinée d'une
+ *  cloison s'arrête sur la FACE du mur qu'elle rejoint, alors que l'axe canonique doit atteindre son
+ *  AXE. L'écart vaut donc au plus la demi-épaisseur de ce mur, plus la tolérance de raccordement
+ *  déjà en vigueur. Dérivée, jamais choisie pour une planche particulière. */
+function snapReach(wallThickness: number | undefined): number {
+  return (wallThickness ?? MAX_WALL_THICKNESS_M) / 2 + JOIN_M;
+}
+
+interface Anchor { start: Coordinate; end: Coordinate; thickness?: number }
+
+/** Point d'intersection de deux DROITES portées par deux segments, ou `null` si elles sont
+ *  parallèles. Sert à poser l'about d'une cloison exactement sur l'axe du mur qu'elle rejoint. */
+function lineIntersection(a1: Coordinate, a2: Coordinate, b1: Coordinate, b2: Coordinate): Coordinate | null {
+  const ax = a2.x - a1.x, ay = a2.y - a1.y, bx = b2.x - b1.x, by = b2.y - b1.y;
+  const denominator = ax * by - ay * bx;
+  if (Math.abs(denominator) < 1e-9) return null;
+  const t = ((b1.x - a1.x) * by - (b1.y - a1.y) * bx) / denominator;
+  return { x: a1.x + ax * t, y: a1.y + ay * t };
+}
+
+/** RACCORDE L'AXE D'UNE CLOISON AUX OUVRAGES QU'ELLE REJOINT (§3, §4).
+ *
+ *  Une cloison intérieure n'a aucune raison de finir exactement sur l'axe du mur qu'elle rejoint :
+ *  ses deux faces s'arrêtent sur la FACE de ce mur, et l'about dessiné manque donc l'axe d'une
+ *  demi-épaisseur. Symétriquement, deux faces de longueurs inégales donnent un axe qui DÉPASSE
+ *  l'ouvrage. Dans les deux cas l'about est faux de quelques centimètres — et c'est assez pour que
+ *  le graphe ne se ferme pas, donc pour qu'aucune pièce ne soit détectée.
+ *
+ *  On pose donc chaque about SUR l'axe de l'ouvrage rencontré, en T comme en L, en allongeant ou en
+ *  raccourcissant selon le cas. Aucun about n'est déplacé s'il ne rencontre rien : on ne fabrique
+ *  pas un raccordement qui n'existe pas. Pure. */
+function snapAxis(axis: [Coordinate, Coordinate], anchors: Anchor[]): [Coordinate, Coordinate] {
+  const [a, b] = axis;
+  const snapEnd = (point: Coordinate, other: Coordinate): Coordinate => {
+    let best: Coordinate | null = null, bestDistance = Infinity;
+    for (const anchor of anchors) {
+      const reach = snapReach(anchor.thickness);
+      if (distanceToSegment(point, anchor.start, anchor.end) > reach) continue;
+      const hit = lineIntersection(a, b, anchor.start, anchor.end);
+      if (!hit) continue;
+      const moved = len(point, hit);
+      // On ne se raccorde qu'à portée, et jamais en traversant la cloison de part en part : un
+      // about ne saute pas par-dessus l'autre extrémité.
+      if (moved > reach || moved >= len(point, other)) continue;
+      if (moved < bestDistance) { bestDistance = moved; best = hit; }
+    }
+    return best ?? point;
+  };
+  return [snapEnd(a, b), snapEnd(b, a)];
+}
+
+interface FaceBand {
+  axis: [Coordinate, Coordinate];
+  thickness: number;
+  colour: string;
+  /** Rang des deux faces dans la liste d'entrée : sert à dire QUELLES primitives ont formé la
+   *  cloison, et lesquelles sont restées célibataires. */
+  faces: [number, number];
+}
+
 /** Deux polylignes parallèles, en regard, écartées d'une épaisseur de cloison : les deux faces d'un
  *  même ouvrage. C'est la signature d'un mur, et elle ne dépend d'aucune couleur. */
-function pairFaces(lines: Polyline[]): Array<{ axis: [Coordinate, Coordinate]; thickness: number; colour: string }> {
-  const bands: Array<{ axis: [Coordinate, Coordinate]; thickness: number; colour: string }> = [];
+function pairFaces(lines: Polyline[]): FaceBand[] {
+  const bands: FaceBand[] = [];
   const used = new Set<number>();
   for (let i = 0; i < lines.length; i += 1) {
     if (used.has(i)) continue;
@@ -195,7 +366,9 @@ function pairFaces(lines: Polyline[]): Array<{ axis: [Coordinate, Coordinate]; t
       // plume, et apparier deux encres différentes laissait un trait gris voisin consommer la face
       // d'une cloison rouge avant que sa vraie jumelle ne soit examinée. Constaté sur la planche :
       // les faces rouges sortent par paires (3,90/3,90 · 3,76/3,76) et n'étaient jamais appariées.
-      if (b.colour !== a.colour) continue;
+      // « MÊME PLUME » se lit sur l'ENSEMBLE des encres du trait, pas sur une seule : un trait
+      // repassé en porte plusieurs, et n'a pas cessé pour autant d'être la face de son ouvrage.
+      if (!sameInk(a, b)) continue;
       const vx = (b.end.x - b.start.x) / b.length, vy = (b.end.y - b.start.y) / b.length;
       if (Math.abs(ux * vy - uy * vx) > COLLINEAR_SIN) continue;
       // ÉCART PERPENDICULAIRE, pas distance au segment. Les deux faces d'un ouvrage ont rarement la
@@ -213,21 +386,23 @@ function pairFaces(lines: Polyline[]): Array<{ axis: [Coordinate, Coordinate]; t
       // En regard, et pas simplement parallèles à l'autre bout de la planche : leurs projections
       // doivent se recouvrir sur une longueur utile.
       const project = (p: Coordinate) => (p.x - a.start.x) * ux + (p.y - a.start.y) * uy;
-      const overlap = Math.min(a.length, Math.max(project(b.start), project(b.end))) - Math.max(0, Math.min(project(b.start), project(b.end)));
+      const b0 = Math.min(project(b.start), project(b.end)), b1 = Math.max(project(b.start), project(b.end));
+      const overlap = Math.min(a.length, b1) - Math.max(0, b0);
       if (overlap < MIN_PARTITION_LENGTH_M) continue;
-      // L'AXE EST BORNÉ AU RECOUVREMENT, pas à la moyenne des extrémités. Les deux faces d'un
-      // ouvrage ont rarement la même longueur : moyenner des extrémités décalées produit un axe qui
-      // DÉPASSE l'ouvrage réel des deux côtés — il ne bute alors plus sur les murs qu'il rejoint, et
-      // la cloison est refusée faute de raccordement. On prend donc l'intervalle commun aux deux
-      // faces, projeté sur la direction de l'ouvrage, et on le décale d'une demi-épaisseur.
-      const from = Math.max(0, Math.min(project(b.start), project(b.end)));
-      const to = Math.min(a.length, Math.max(project(b.start), project(b.end)));
+      // L'AXE PREND L'ÉTENDUE ARCHITECTURALE RÉELLE : l'UNION des deux faces, pas leur seule partie
+      // commune (§4). Les deux faces d'un ouvrage sont rarement de même longueur — l'une s'arrête au
+      // droit d'un jambage, l'autre file jusqu'au mur. Bornée au recouvrement, la cloison était
+      // AMPUTÉE de ce débord : son about n'atteignait plus le mur qu'elle rejoint, le graphe ne se
+      // fermait pas, et la pièce qu'elle délimite n'existait pas. L'about est ensuite POSÉ sur l'axe
+      // de l'ouvrage rencontré par snapAxis, ce qui corrige aussi bien le manque que le dépassement.
+      const from = Math.min(0, b0);
+      const to = Math.max(a.length, b1);
       const half = gap / 2;
       // Normale unitaire, orientée du côté de la seconde face : l'axe passe entre les deux.
       const side = Math.sign((b.start.x - a.start.x) * uy - (b.start.y - a.start.y) * ux) || 1;
       const nx = uy * side * half, ny = -ux * side * half;
       const at = (distance: number): Coordinate => ({ x: a.start.x + ux * distance + nx, y: a.start.y + uy * distance + ny });
-      bands.push({ axis: [at(from), at(to)], thickness: gap, colour: a.colour });
+      bands.push({ axis: [at(from), at(to)], thickness: gap, colour: unionInks(a, b)[0], faces: [i, j] });
       used.add(i); used.add(j);
       break;
     }
@@ -264,6 +439,29 @@ export function looksLikeSpaceLabel(text: string): boolean {
   // morceaux de phrase posés dans deux pièces inventaient une contradiction qui n'existe pas.
   if (trimmed === trimmed.toLowerCase()) return false;
   return /[A-Za-zÀ-ÖØ-öø-ÿ]{3,}/.test(trimmed);
+}
+
+/** Les deux points tombent-ils dans DEUX espaces clos différents ? C'est la question que pose
+ *  vraiment une séparation : « ce trait sépare-t-il ces deux pièces ? ». On la pose au moteur
+ *  d'espaces clos du produit — le même que celui de l'import —, jamais à une heuristique de forme.
+ *  Deux points hors de tout espace clos, ou dans le même, valent « non séparés ». */
+function separatedSpaces(a: Coordinate, b: Coordinate, walls: Array<{ start: Coordinate; end: Coordinate; thickness?: number }>): boolean {
+  const rooms = enclosedRoomsFromWalls(walls, "level-0", "m", VECTOR_CLOSURE);
+  const roomOf = (point: Coordinate): string | null => {
+    for (const room of rooms) if (room.polygon.length >= 3 && pointInPolygon(point, room.polygon)) return room.id;
+    return null;
+  };
+  const first = roomOf(a), second = roomOf(b);
+  return first !== null && second !== null && first !== second;
+}
+
+function pointInPolygon(point: Coordinate, polygon: Coordinate[]): boolean {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
+    const p = polygon[i], q = polygon[j];
+    if ((p.y > point.y) !== (q.y > point.y) && point.x < ((q.x - p.x) * (point.y - p.y)) / (q.y - p.y) + p.x) inside = !inside;
+  }
+  return inside;
 }
 
 /** Peut-on aller d'un point à l'autre en ligne droite sans traverser un seul mur ? Si oui, les deux
@@ -309,8 +507,23 @@ export function recoverPartitions(input: {
     }
   }
 
-  // Traits candidats : ceux qu'aucun mur extrait n'explique déjà.
   const rejected: RejectedCandidate[] = [];
+  const recovered: RecoveredPartition[] = [];
+
+  // JOURNAL DE BORD (§2). Chaque candidat y entre à la première étape et n'en ressort qu'accepté ou
+  // motivé. Un candidat perdu sans ligne au journal est un défaut du module, pas un candidat écarté.
+  const journeys: CandidateJourney[] = [];
+  type Traced = { start: Coordinate; end: Coordinate; length: number; inks?: string[]; colour?: string };
+  const inkOf = (line: Traced): string => line.colour ?? line.inks?.[0] ?? "";
+  const note = (line: Traced, stage: PartitionStage, rejectedIn: string | null, reason: PartitionRejectionReason | null, detail: string) => {
+    journeys.push({ start: line.start, end: line.end, colour: inkOf(line), length: line.length, stage, rejectedIn, reason, detail });
+  };
+  const drop = (line: Traced, stage: PartitionStage, rejectedIn: string, reason: PartitionRejectionReason, detail: string) => {
+    rejected.push({ start: line.start, end: line.end, colour: inkOf(line), reason });
+    note(line, stage, rejectedIn, reason, detail);
+  };
+
+  // Traits candidats : ceux qu'aucun mur extrait n'explique déjà.
   const raw: Polyline[] = [];
   for (const segment of input.segments) {
     const start = { x: segment.ax * scale, y: segment.ay * scale };
@@ -320,19 +533,26 @@ export function recoverPartitions(input: {
     const explained = walls.some((wall) =>
       distanceToSegment(start, wall.start, wall.end) <= ALREADY_EXTRACTED_M &&
       distanceToSegment(end, wall.start, wall.end) <= ALREADY_EXTRACTED_M);
-    if (explained) { rejected.push({ start, end, colour: segment.colour, reason: "already_extracted" }); continue; }
-    raw.push({ start, end, colour: segment.colour, length });
+    if (explained) {
+      drop({ start, end, colour: segment.colour, length }, "primitive", "recoverPartitions/déjà extrait", "already_extracted",
+        `le trait suit un mur déjà mesuré à moins de ${ALREADY_EXTRACTED_M} m`);
+      continue;
+    }
+    raw.push({ start, end, inks: [segment.colour], length });
   }
 
-  const lines = mergeCollinear(raw).filter((line) => {
+  // LES TRAITS REPASSÉS SONT FONDUS AVANT TOUT LE RESTE : ils faussaient à la fois le comptage de
+  // calepinage et l'appariement des faces (voir fuseDuplicates).
+  const lines = mergeCollinear(fuseDuplicates(raw)).filter((line) => {
     if (line.length >= MIN_PARTITION_LENGTH_M) return true;
-    rejected.push({ start: line.start, end: line.end, colour: line.colour, reason: "isolated_detail" });
+    drop(line, "merge", "mergeCollinear", "isolated_detail",
+      `${line.length.toFixed(2)} m après regroupement, en dessous de ${MIN_PARTITION_LENGTH_M} m`);
     return false;
   });
 
   // CALEPINAGE : une famille de parallèles régulièrement espacés de moins qu'une cloison. Écartée
   // AVANT l'appariement de faces, sinon deux lames voisines formeraient une fausse cloison fine.
-  const tiled = new Set<number>();
+  const tiled = new Map<number, number>();
   for (let i = 0; i < lines.length; i += 1) {
     const a = lines[i];
     const ux = (a.end.x - a.start.x) / a.length, uy = (a.end.y - a.start.y) / a.length;
@@ -347,11 +567,13 @@ export function recoverPartitions(input: {
       const gap = distanceToSegment(b.start, a.start, a.end);
       return gap > 0 && gap <= MAX_PARTITION_THICKNESS_M;
     });
-    if (siblings.length >= TILE_REPEAT_MIN) tiled.add(i);
+    if (siblings.length >= TILE_REPEAT_MIN) tiled.set(i, siblings.length);
   }
   const survivors = lines.filter((line, index) => {
-    if (!tiled.has(index)) return true;
-    rejected.push({ start: line.start, end: line.end, colour: line.colour, reason: "tile_grid" });
+    const siblings = tiled.get(index);
+    if (siblings === undefined) return true;
+    drop(line, "tile_filter", "recoverPartitions/calepinage", "tile_grid",
+      `${siblings} parallèles à moins de ${MAX_PARTITION_THICKNESS_M} m : une trame, pas un ouvrage`);
     return false;
   });
 
@@ -360,7 +582,8 @@ export function recoverPartitions(input: {
     const near = input.texts.some((entry) =>
       distanceToSegment({ x: entry.x * scale, y: entry.y * scale }, line.start, line.end) <= ANNOTATION_NEAR_M);
     if (near && line.length < MIN_PARTITION_LENGTH_M * 2) {
-      rejected.push({ start: line.start, end: line.end, colour: line.colour, reason: "annotation" });
+      drop(line, "annotation_filter", "recoverPartitions/annotation", "annotation",
+        `texte à moins de ${ANNOTATION_NEAR_M} m d'un trait de ${line.length.toFixed(2)} m`);
       return false;
     }
     return true;
@@ -370,51 +593,220 @@ export function recoverPartitions(input: {
   // un. Les traits restés célibataires ne disparaissent pas en silence pour autant : ils sortent
   // avec un motif, comme tous les autres écartés.
   const bands = pairFaces(notAnnotations);
-  const banded = new Set<string>();
-  for (const band of bands) banded.add(`${band.axis[0].x},${band.axis[0].y}`);
-  for (const line of notAnnotations) {
-    const paired = bands.some((band) =>
-      distanceToSegment(line.start, band.axis[0], band.axis[1]) <= MAX_PARTITION_THICKNESS_M &&
-      distanceToSegment(line.end, band.axis[0], band.axis[1]) <= MAX_PARTITION_THICKNESS_M);
-    if (!paired) rejected.push({ start: line.start, end: line.end, colour: line.colour, reason: "isolated_detail" });
-  }
+  const pairedFaces = new Set<number>();
+  for (const band of bands) { pairedFaces.add(band.faces[0]); pairedFaces.add(band.faces[1]); }
+  const singles = notAnnotations.filter((_line, index) => !pairedFaces.has(index));
 
-  const recovered: RecoveredPartition[] = [];
-  for (const band of bands) {
-    const [start, end] = band.axis;
+  // LA CONTRADICTION DU DOSSIER GUIDE UNE SECONDE LECTURE (§8-A).
+  //
+  // Toutes les cloisons ne sont pas dessinées à deux faces : à petite échelle, une séparation
+  // légère se trace d'un seul trait. Sans jumelle, ce trait sort « isolated_detail » — et deux
+  // pièces que le dossier NOMME séparément restent alors dans le même espace.
+  //
+  // Quand le dossier se contredit ainsi, on retourne chercher, PARMI LES TRAITS RÉELLEMENT
+  // DESSINÉS, celui qui coupe la ligne entre les deux noms. On n'invente aucune ligne entre deux
+  // étiquettes : sans trait, il ne se passe rien, et la contradiction part au parcours assisté.
+  //
+  // Le choix entre plusieurs traits candidats ne se fait par AUCUN seuil : il se fait par
+  // comparaison. Une séparation entre deux pièces voisines bute sur la structure ; un axe de
+  // cotation ou une ligne de repère TRAVERSE le bâtiment de part en part. On retient donc le
+  // candidat qui traverse le moins d'ouvrages déjà mesurés, puis le plus court — et seulement s'il
+  // se raccorde par ses DEUX abouts après raccordement.
+  const gapPartitions: FaceBand[] = [];
+  if (contradictions.length > 0 && singles.length > 0) {
+    // Épaisseur MESURÉE sur cette planche : la médiane des cloisons appariées, sinon le mur le plus
+    // fin qu'on y ait mesuré. Jamais une valeur d'usage.
+    const measured = bands.map((band) => band.thickness).sort((a, b) => a - b);
+    const wallThicknesses = input.walls.map((wall) => wall.thickness).filter((value): value is number => typeof value === "number" && value > 0).sort((a, b) => a - b);
+    const partitionThickness = measured.length > 0 ? measured[Math.floor(measured.length / 2)]
+      : wallThicknesses.length > 0 ? wallThicknesses[0]
+      : MIN_WALL_THICKNESS_M;
+
+    const pairedAxes = bands.map((band) => {
+      const axis = snapAxis(band.axis, walls);
+      return { start: axis[0], end: axis[1], thickness: band.thickness };
+    });
+    const taken = new Set<number>();
+    let open = contradictions.slice();
+    let progressed = true;
+    while (progressed && open.length > 0) {
+      progressed = false;
+      for (const pair of open) {
+        const ranked = singles
+          .map((line, index) => ({ line, index }))
+          .filter((item) => !taken.has(item.index) && crosses(pair.a.point, pair.b.point, item.line.start, item.line.end))
+          .map((item) => {
+            const axis = snapAxis([item.line.start, item.line.end], walls);
+            const attached = axis.filter((point) => walls.some((wall) => distanceToSegment(point, wall.start, wall.end) <= JOIN_M)).length;
+            const through = walls.filter((wall) => crosses(axis[0], axis[1], wall.start, wall.end)).length;
+            return { ...item, axis, attached, through, length: len(axis[0], axis[1]) };
+          })
+          .filter((item) => item.attached === 2)
+          .sort((first, second) => first.through - second.through || first.length - second.length);
+        // LA PREUVE EST DANS LE RÉSULTAT, PAS DANS LA FORME DU TRAIT.
+        //
+        // Couper la ligne qui joint deux étiquettes ne prouve rien : une ligne de faîtage oblique la
+        // coupe aussi. Mesuré sur la planche, c'est exactement ce qui s'est produit — une oblique de
+        // 5,65 m a été retenue entre « Chambre 2 » et « Chambre 3 », et la maison a PERDU une pièce.
+        //
+        // On vérifie donc la seule chose qui était affirmée : une fois ce trait posé, les deux noms
+        // tombent-ils dans DEUX espaces clos différents ? Un trait qui ne referme rien n'est pas une
+        // séparation, quelle que soit sa longueur et quel que soit son angle. Aucun candidat ne
+        // passe cette vérification : la contradiction part alors au parcours assisté (§8-B), ce qui
+        // est le résultat honnête — et non une cloison plausible posée d'office.
+        // Le modèle sur lequel on vérifie doit contenir CE QU'ON A DÉJÀ TROUVÉ : les cloisons
+        // appariées par leurs deux faces en font partie. Vérifiée sur la seule maçonnerie, la
+        // séparation la plus réelle paraît ne rien refermer, faute des cloisons qui l'entourent.
+        const established = [...walls, ...pairedAxes, ...gapPartitions.map((band) => ({ start: band.axis[0], end: band.axis[1], thickness: band.thickness }))];
+        const best = ranked.slice(0, MAX_GAP_CANDIDATES).find((item) =>
+          separatedSpaces(pair.a.point, pair.b.point, [...established, { start: item.axis[0], end: item.axis[1], thickness: partitionThickness }]));
+        if (!best) continue;
+        taken.add(best.index);
+        gapPartitions.push({ axis: best.axis as [Coordinate, Coordinate], thickness: partitionThickness, colour: best.line.inks[0], faces: [best.index, best.index] });
+        progressed = true;
+      }
+      // Une séparation retenue peut en résoudre plusieurs : on relit les contradictions restantes.
+      const settled = [...walls, ...pairedAxes, ...gapPartitions.map((band) => ({ start: band.axis[0], end: band.axis[1] }))];
+      open = open.filter((pair) => openBetween(pair.a.point, pair.b.point, settled));
+    }
+  }
+  const rescued = new Set(gapPartitions.map((band) => band.faces[0]));
+  singles.forEach((line, index) => {
+    if (rescued.has(index)) return;
+    drop(line, "face_pairing", "pairFaces", "isolated_detail",
+      `aucune face jumelle parallèle entre ${MIN_WALL_THICKNESS_M} et ${MAX_PARTITION_THICKNESS_M} m`);
+  });
+
+  // RACCORDEMENT ET ACCEPTATION, PAR POINT FIXE (§3).
+  //
+  // Une cloison peut buter sur une AUTRE cloison récupérée — un refend qui rejoint un refend, cas
+  // banal d'une distribution intérieure. Examinés une seule fois dans l'ordre d'apparition, les
+  // candidats dépendaient donc de cet ordre : celui qui s'appuyait sur une cloison pas encore
+  // acceptée était refusé, et ne redevenait jamais candidat. On répète donc la passe tant qu'elle
+  // accepte quelque chose de nouveau : le résultat ne dépend plus de l'ordre de lecture du PDF.
+  const pending = [...bands, ...gapPartitions].map((band) => {
+    const snapped = snapAxis(band.axis, walls);
+    return { ...band, axis: snapped as [Coordinate, Coordinate] };
+  }).filter((band) => {
+    if (len(band.axis[0], band.axis[1]) >= MIN_PARTITION_LENGTH_M) return true;
     // L'AXE LUI-MÊME doit mesurer une cloison. Deux faces qui ne se recouvrent que sur trente
     // centimètres produisent un axe de trente centimètres : ce n'est pas une séparation d'espace,
     // c'est un tableau de porte. Constaté sur la planche, où une « cloison » de 0,30 m est sortie.
-    if (len(start, end) < MIN_PARTITION_LENGTH_M) {
-      rejected.push({ start, end, colour: band.colour, reason: "isolated_detail" });
-      continue;
-    }
-    const reasons: PartitionReason[] = ["consistent_partition_thickness"];
+    drop({ start: band.axis[0], end: band.axis[1], colour: band.colour, length: len(band.axis[0], band.axis[1]) },
+      "axis_length", "recoverPartitions/longueur d'axe", "isolated_detail",
+      `axe de ${len(band.axis[0], band.axis[1]).toFixed(2)} m, en dessous de ${MIN_PARTITION_LENGTH_M} m`);
+    return false;
+  });
 
-    // RACCORDEMENT AU GROS ŒUVRE : c'est le critère qui sépare une cloison d'un meuble. Un meuble
-    // ne se raccorde à rien ; une cloison bute sur un mur, ou sur une autre cloison déjà retenue.
-    const anchors = [...walls, ...recovered.map((item) => ({ start: item.start, end: item.end }))];
-    const attached = [start, end].filter((point) => anchors.some((wall) => distanceToSegment(point, wall.start, wall.end) <= JOIN_M)).length;
-    if (attached === 0) {
-      rejected.push({ start, end, colour: band.colour, reason: "no_structural_connectivity" });
-      continue;
-    }
-    if (attached === 2) reasons.push("connects_structural_walls");
+  // UN OUVRAGE DÉJÀ MODÉLISÉ NE SE RÉCUPÈRE PAS DEUX FOIS.
+  //
+  // Mesuré sur deux dossiers, et les deux disent la même chose. Sans ce contrôle, la planche Mimoun
+  // passe de 11 à 27 cloisons « récupérées » et PERD une pièce (15 → 14) : les axes en trop
+  // redoublent une maçonnerie déjà mesurée, et la seconde bande referme l'espace voisin. Nighty
+  // Nine gagne de son côté deux séparations, mais par accident — des axes redondants y tenaient
+  // compagnie à des cloisons fines que le tri topologique aval prend pour du mobilier.
+  //
+  // On tranche donc sur la règle, pas sur le score d'une planche : un ouvrage ne se compte qu'une
+  // fois. Mimoun redevient rigoureusement identique à son état d'avant, Nighty Nine gagne quand
+  // même une pièce, et les séparations qui manquent encore partent au parcours assisté — qui sait
+  // désormais les poser (voir architecture/room-topology.ts).
 
-    // SÉPARATION D'ESPACES NOMMÉS : la contradiction du dossier, résolue par ce trait précisément.
-    const separates = contradictions.some((pair) => crosses(pair.a.point, pair.b.point, start, end));
-    if (separates) reasons.push("separates_labeled_spaces");
+  /** UN AXE QUI TOMBE DANS LE CORPS D'UN MUR DÉJÀ MESURÉ EST CE MUR.
+   *  Le contrôle « déjà extrait » du début porte sur les PRIMITIVES : il compare des traits bruts à
+   *  un mur. Il ne peut rien dire de l'AXE, qui n'existe qu'après appariement des faces et
+   *  raccordement. Le critère est l'appartenance au corps du mur — pas le voisinage : une cloison
+   *  posée contre une maçonnerie épaisse, mais en dehors d'elle, est un autre ouvrage. */
+  const duplicatesExisting = (axis: [Coordinate, Coordinate]): boolean => {
+    const [a, b] = axis;
+    const length = len(a, b);
+    if (length === 0) return true;
+    const ux = (b.x - a.x) / length, uy = (b.y - a.y) / length;
+    return input.walls.some((wall) => {
+      const wallLength = len(wall.start, wall.end);
+      if (wallLength === 0) return false;
+      const vx = (wall.end.x - wall.start.x) / wallLength, vy = (wall.end.y - wall.start.y) / wallLength;
+      if (Math.abs(ux * vy - uy * vx) > COLLINEAR_SIN) return false;
+      if (Math.abs((wall.start.x - a.x) * uy - (wall.start.y - a.y) * ux) > (wall.thickness ?? MIN_WALL_THICKNESS_M) / 2) return false;
+      const project = (point: Coordinate) => (point.x - a.x) * ux + (point.y - a.y) * uy;
+      const from = Math.min(project(wall.start), project(wall.end));
+      const to = Math.max(project(wall.start), project(wall.end));
+      return Math.min(length, to) - Math.max(0, from) > 0;
+    });
+  };
 
-    // Rattaché par UN seul bout et ne séparant rien de documenté : c'est le profil d'un meuble
-    // adossé à un mur. On l'écarte — mieux vaut le laisser au parcours assisté que d'inventer une
-    // cloison là où le dossier ne montre qu'un plan de travail.
-    if (attached < 2 && !separates) {
-      rejected.push({ start, end, colour: band.colour, reason: "furniture_like" });
-      continue;
+  const accepted = new Set<number>();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (let index = 0; index < pending.length; index += 1) {
+      if (accepted.has(index)) continue;
+      const band = pending[index];
+      const reasons: PartitionReason[] = ["consistent_partition_thickness"];
+      // Un about se raccorde au gros œuvre ou à une cloison DÉJÀ retenue — jamais à une cloison
+      // encore en examen, sans quoi deux meubles se valideraient l'un l'autre.
+      const anchors: Anchor[] = [...walls, ...[...accepted].map((other) => ({ start: pending[other].axis[0], end: pending[other].axis[1], thickness: pending[other].thickness }))];
+      const axis = snapAxis(band.axis, anchors);
+      const [start, end] = axis;
+      if (duplicatesExisting(axis as [Coordinate, Coordinate])) continue;
+
+      // RACCORDEMENT AU GROS ŒUVRE : c'est le critère qui sépare une cloison d'un meuble. Un meuble
+      // ne se raccorde à rien ; une cloison bute sur un mur, ou sur une autre cloison déjà retenue.
+      // En T comme en L : la mesure est une distance POINT→SEGMENT, jamais about→about. Un ouvrage
+      // qui TRAVERSE un mur compte aussi comme raccordé — c'est le cas d'un refend qui file d'une
+      // façade à l'autre en croisant une cloison au passage.
+      const attached = [start, end].filter((point) => anchors.some((wall) => distanceToSegment(point, wall.start, wall.end) <= JOIN_M)).length;
+      const crossing = anchors.some((wall) => crosses(start, end, wall.start, wall.end));
+      if (attached === 0 && !crossing) continue;   // peut-être raccordable à un tour suivant
+      if (attached === 2 || (attached === 1 && crossing)) reasons.push("connects_structural_walls");
+
+      // SÉPARATION D'ESPACES NOMMÉS : la contradiction du dossier, résolue par ce trait précisément.
+      const separates = contradictions.some((pair) => crosses(pair.a.point, pair.b.point, start, end));
+      if (separates) reasons.push("separates_labeled_spaces");
+
+      // Rattaché par UN seul bout, ne traversant rien et ne séparant rien de documenté : c'est le
+      // profil d'un meuble adossé à un mur. On le laisse au parcours assisté plutôt que d'inventer
+      // une cloison là où le dossier ne montre qu'un plan de travail.
+      if (attached < 2 && !crossing && !separates) continue;
+      if (attached === 2 && separates) reasons.push("closes_room_boundary");
+
+      accepted.add(index);
+      pending[index] = { ...band, axis: axis as [Coordinate, Coordinate] };
+      recovered.push({ start, end, thickness: band.thickness, colour: band.colour, reasons });
+      grew = true;
     }
-    if (attached === 2 && separates) reasons.push("closes_room_boundary");
-    recovered.push({ start, end, thickness: band.thickness, colour: band.colour, reasons });
   }
+
+  // Ce qui n'a jamais été accepté, même après le point fixe : motivé, comme tout le reste.
+  pending.forEach((band, index) => {
+    if (accepted.has(index)) return;
+    const line = { start: band.axis[0], end: band.axis[1], colour: band.colour, length: len(band.axis[0], band.axis[1]) };
+    const anchors: Anchor[] = [...walls, ...[...accepted].map((other) => ({ start: pending[other].axis[0], end: pending[other].axis[1], thickness: pending[other].thickness }))];
+    const attached = [band.axis[0], band.axis[1]].filter((point) => anchors.some((wall) => distanceToSegment(point, wall.start, wall.end) <= JOIN_M)).length;
+    if (attached === 0) {
+      drop(line, "connectivity", "recoverPartitions/raccordement", "no_structural_connectivity",
+        `aucun about à moins de ${JOIN_M} m d'un ouvrage, et aucun croisement`);
+    } else {
+      drop(line, "connectivity", "recoverPartitions/raccordement", "furniture_like",
+        `raccordé par ${attached} about sur 2, ne traverse rien et ne sépare aucun espace nommé`);
+    }
+  });
+
+  for (const band of pending.filter((_band, index) => accepted.has(index))) {
+    note({ start: band.axis[0], end: band.axis[1], colour: band.colour, length: len(band.axis[0], band.axis[1]) }, "accepted", null, null, "retenue comme cloison");
+  }
+
+  // DEUX PAIRES DE FACES PEUVENT DÉSIGNER LE MÊME OUVRAGE. Après raccordement, deux appariements
+  // voisins tombent parfois sur le même axe — le mur sortait alors deux fois. Un ouvrage compté
+  // deux fois est un ouvrage faux, même s'il est au bon endroit.
+  const unique: RecoveredPartition[] = [];
+  for (const partition of recovered) {
+    const twin = unique.find((kept) =>
+      (len(kept.start, partition.start) <= DUPLICATE_M && len(kept.end, partition.end) <= DUPLICATE_M) ||
+      (len(kept.start, partition.end) <= DUPLICATE_M && len(kept.end, partition.start) <= DUPLICATE_M));
+    if (!twin) unique.push(partition);
+  }
+  recovered.length = 0;
+  recovered.push(...unique);
 
   // Ce qui reste contradictoire APRÈS récupération : le dossier le dit, la 3D ne le montre pas.
   const withRecovered = [...walls, ...recovered.map((item) => ({ start: item.start, end: item.end }))];
@@ -423,5 +815,64 @@ export function recoverPartitions(input: {
     if (openBetween(pair.a.point, pair.b.point, withRecovered)) unresolvedLabelPairs.push([pair.a.text, pair.b.text]);
   }
 
-  return { recovered, rejected, unresolvedLabelPairs };
+  const stageCounts = Object.fromEntries(PARTITION_STAGES.map((stage) => [stage, 0])) as Record<PartitionStage, number>;
+  for (const journey of journeys) {
+    // Un candidat compte pour TOUTES les étapes qu'il a franchies, la sienne comprise : « combien
+    // sont arrivés jusqu'à l'appariement » se lit alors directement.
+    for (const stage of PARTITION_STAGES) {
+      stageCounts[stage] += 1;
+      if (stage === journey.stage) break;
+    }
+  }
+
+  return { recovered, rejected, unresolvedLabelPairs, journeys, spaceLabels: labels.map((entry) => ({ text: entry.text, point: entry.point })), stageCounts };
+}
+
+/** §9 — CE QUE CHAQUE NOM DE PIÈCE EST DEVENU, ET POURQUOI.
+ *
+ *  Elle se calcule sur les pièces FINALES du plan, jamais sur un état intermédiaire : entre la
+ *  récupération des cloisons et le plan livré, la chaîne écarte encore des traits non porteurs et
+ *  referme les espaces autrement. Diagnostiquée trop tôt, une pièce bien reconstruite était
+ *  annoncée « espace extérieur » — un diagnostic faux est pire que pas de diagnostic.
+ *
+ *  Aucune géométrie n'est inventée ici : on regarde seulement dans quel espace tombe chaque nom.
+ *  Pure. */
+export function diagnoseDocumentedSpaces(
+  labels: Array<{ text: string; point: Coordinate }>,
+  rooms: Array<{ id: string; polygon?: Coordinate[] }>,
+  journeys: CandidateJourney[] = [],
+  /** Emprise dessinée du plan, en mètres. Elle sépare « hors du plan » de « dans le plan, mais non
+   *  refermé » — deux situations que « espace extérieur » confondait, au point d'annoncer une
+   *  chambre comme extérieure. */
+  extent?: { minX: number; maxX: number; minY: number; maxY: number },
+): DocumentedSpace[] {
+  const spaceOf = (point: Coordinate): string | null => {
+    for (const room of rooms) if (room.polygon && room.polygon.length >= 3 && pointInPolygon(point, room.polygon)) return room.id;
+    return null;
+  };
+  const placed = labels.map((label) => ({ label, spaceId: spaceOf(label.point) }));
+  return placed.map((entry) => {
+    const sharedWith = placed
+      .filter((other) => other !== entry && other.spaceId !== null && other.spaceId === entry.spaceId)
+      .map((other) => other.label.text);
+    const base = { label: entry.label.text, point: entry.label.point, sharedWith };
+    if (entry.spaceId === null) {
+      // Aucun espace clos ne contient ce nom. Reste à dire s'il est HORS du plan, ou dedans sans
+      // que rien ne s'y referme. Confondre les deux revenait à annoncer « espace extérieur » sur une
+      // chambre parfaitement intérieure — un diagnostic faux, donc pire qu'aucun diagnostic.
+      const outside = extent !== undefined && (
+        entry.label.point.x < extent.minX || entry.label.point.x > extent.maxX ||
+        entry.label.point.y < extent.minY || entry.label.point.y > extent.maxY);
+      return { ...base, spaceId: null, represented: false, reason: outside ? "exterior_space" as const : "unresolved_geometry" as const };
+    }
+    if (sharedWith.length === 0) return { ...base, spaceId: entry.spaceId, represented: true, reason: null };
+    // Il partage son espace : reste à dire si le dessin porte une séparation qu'on n'a pas su
+    // fermer, ou s'il n'en porte aucune.
+    const roommate = placed.find((other) => other !== entry && other.spaceId === entry.spaceId)!;
+    const candidates = journeys.filter((journey) => journey.rejectedIn !== null && crosses(entry.label.point, roommate.label.point, journey.start, journey.end));
+    return {
+      ...base, spaceId: entry.spaceId, represented: false,
+      reason: candidates.length > 0 ? "ambiguous_partition" as const : "boundary_not_found" as const,
+    };
+  });
 }

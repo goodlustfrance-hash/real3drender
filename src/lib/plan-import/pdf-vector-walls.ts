@@ -94,6 +94,9 @@ export interface VectorPlanGeometry {
   /** Espaces que le DOSSIER nomme séparément et que la reconstruction laisse ensemble
    *  (voir partition-recovery.ts). Renseigné par la passe de récupération, absent sinon. */
   documentedSpaceGaps?: Array<[string, string]>;
+  /** Une fiche par nom de pièce lu sur la planche : représenté, ou non représenté AVEC SA RAISON
+   *  (voir partition-recovery.ts, §9). */
+
   /** Travées de façade : elles ne sont PAS des murs et ne comptent pas dans `walls`. */
   facadeSpans: ExtractedFacadeSpan[];
   openings: ExtractedOpening[];
@@ -1275,7 +1278,18 @@ function buildWithStroke(
  *  41 cm) — et faisait retomber la lecture de 14 régions fermées à 4. Ne restent donc que les
  *  règles d'HYGIÈNE GÉOMÉTRIQUE, qui ne présument rien du rôle d'un mur : les retraces de scan,
  *  les ruptures artificielles, et la restauration par continuité. */
-export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25, options: { semanticallyClassified?: boolean } = {}): { kept: ExtractedWall[]; droppedFurniture: ExtractedWall[]; droppedParallel: ExtractedWall[] } {
+export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25, options: { semanticallyClassified?: boolean; provenIds?: ReadonlySet<string> } = {}): { kept: ExtractedWall[]; droppedFurniture: ExtractedWall[]; droppedParallel: ExtractedWall[] } {
+  /** MURS DÉJÀ PROUVÉS AILLEURS. La chasse topologique conclut au mobilier quand une composante ne
+   *  compte que des traits de même direction. C'est un bon indice — un plan de travail, un placard,
+   *  une trame de terrasse s'y reconnaissent —, mais c'est un indice de FORME, et il se trompe sur
+   *  une cloison intérieure isolée, qui est verticale et ne touche que des verticales.
+   *
+   *  Une cloison récupérée (partition-recovery.ts) a déjà passé un examen PLUS EXIGEANT que
+   *  celui-ci : deux faces parallèles appariées, épaisseur d'ouvrage mesurée, raccordement au gros
+   *  œuvre par point fixe, et parfois la séparation de deux espaces que le dossier nomme. La punir
+   *  une seconde fois sur sa seule direction, c'est exactement le double châtiment que cette
+   *  fonction s'interdit déjà après une classification sémantique. */
+  const proven = options.provenIds ?? new Set<string>();
   /** La classification sémantique des primitives a déjà écarté mobilier, sanitaire, cuisine,
    *  cotes, annotations et calepinage : la chasse topologique n'a plus de gibier, seulement des
    *  murs à perdre. */
@@ -1393,7 +1407,7 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25, option
   const kept: ExtractedWall[] = [];
   for (const component of components.values()) {
     const allSameAxis = component.every((wall) => wall.axis === component[0].axis);
-    if (!classified && allSameAxis && component.length > 0) droppedParallel.push(...component);
+    if (!classified && allSameAxis && component.length > 0 && !component.some((wall) => proven.has(wall.id))) droppedParallel.push(...component);
     else kept.push(...component);
   }
   // 3. AUCUNE LIGNE LONGUE HORS DU BÂTIMENT : le cœur porteur du plan est l'emprise de ses murs
