@@ -25,7 +25,7 @@ import { crossCheckVerticalConstraints, type ElevationReading, type SectionReadi
 import { buildContributions, type ArchitectureAnalysis } from "../architecture/architecture-analysis.ts";
 import type { DocumentReadingInput } from "../architecture/section-reading-provider.ts";
 import { DEFAULT_SLAB_M } from "../architecture/vertical-constraints.ts";
-import { associateAltitudes, dossierLintel, elevationLevelsOf, DETERMINISTIC_CONFIDENCE, type AltitudeMark } from "../architecture/document-marks.ts";
+import { associateAltitudes, dossierLintel, dossierRoof, elevationLevelsOf, DETERMINISTIC_CONFIDENCE, type AltitudeMark } from "../architecture/document-marks.ts";
 import { mergeSchedules, type JoineryItem, type MenuiserieScheduleReading } from "../architecture/menuiserie-schedule.ts";
 import { matchJoinery, type JoineryMatch, type PlanMark } from "../architecture/joinery-matching.ts";
 import type { RasterUnderstanding } from "../plan-import/raster-understanding.ts";
@@ -673,6 +673,12 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       // l'allège, la façade cote le linteau, et leur différence est la hauteur de l'ouverture.
       // C'est ce qui manquait à des ouvertures pourtant mesurées pour être réellement percées.
       const withLintel = openingHeightsFromLintel(enriched, dossierLintel(altitudeMarks));
+      // LA COUVERTURE COTÉE PAR LES FAÇADES suit le plan : c'est une MESURE du dossier, au même
+      // titre qu'une hauteur de baie. Elle ne pose aucun toit — la toiture reste une décision de
+      // l'utilisateur —, mais quand il la crée, elle prend la sablière et le faîtage écrits plutôt
+      // qu'un faîtage d'aperçu (voir defaultRoofForLevel).
+      const documentedRoof = dossierRoof(altitudeMarks);
+      if (documentedRoof) withLintel.documentedRoof = documentedRoof;
       const accommodated = accommodateDocumentedOpenings(withLintel);
       // L'ACROTÈRE N'EST PAS UN ÉTAGE (bug production « gros volume supérieur ») : un niveau
       // TOITURE dont la hauteur n'est pas cotée recevait la hauteur d'aperçu (2,70 m) et ses

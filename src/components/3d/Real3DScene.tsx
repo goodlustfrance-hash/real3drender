@@ -748,7 +748,9 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     } finally { setActiveLevelId(activeLevelId); setSelection(selection); panoramaInFlight.current = false; }
   }, [projectId, history.present.tour, levels, commit, activeLevelId, selection, previewVariant]);
 
-  const roofTemplate = useCallback((kind: RoofKind) => targetLevelId ? defaultRoofForLevel(levelWalls, targetLevelId, kind, levelElevationMeters(targetLevel)) : null, [levelWalls, targetLevelId, targetLevel, levelElevationMeters]);
+  // La couverture COTÉE par les façades du dossier, quand il en porte une : le toit proposé prend
+  // alors sa sablière et son faîtage plutôt qu'un faîtage d'aperçu (voir defaultRoofForLevel).
+  const roofTemplate = useCallback((kind: RoofKind) => targetLevelId ? defaultRoofForLevel(levelWalls, targetLevelId, kind, levelElevationMeters(targetLevel), plan?.documentedRoof ?? null) : null, [levelWalls, targetLevelId, targetLevel, levelElevationMeters, plan?.documentedRoof]);
   const setRoof = useCallback((roof: RoofDefinition | null) => { if (commit({ kind: "roof-set", roof }) && roof) setSelection({ entityId: "roof", entityType: "roof", levelId: roof.levelId }); }, [commit]);
 
   // --- Extérieur (étape "AUTHORING 3D", point 2) ------------------------------------------------

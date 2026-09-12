@@ -1,4 +1,4 @@
-import type { PlanUnit, Wall } from "../../types";
+import type { DocumentedRoof, PlanUnit, Wall } from "../../types";
 import type { RoofDefinition, RoofFootprint, RoofKind, WorldCoordinate } from "./types";
 import { toMeters } from "./coordinates.ts";
 import { findMaterialDefinition } from "./material-catalog.ts";
@@ -131,16 +131,32 @@ export function roofGeometry(roof: RoofDefinition, unit: PlanUnit): RoofGeometry
   return { panels, pitchDegrees: (pitch * 180) / Math.PI, ridgeElevationZ: base + rise, eaveElevationZ: base };
 }
 
-/** Toit par défaut proposé à la création : appuyé sur les murs réels du niveau, jamais sur des
- *  dimensions inventées. `null` quand le niveau n'a pas de murs exploitables. */
-export function defaultRoofForLevel(walls: Wall[], levelId: string, kind: RoofKind = "gable", levelElevationZ = 0): RoofDefinition | null {
+/** Faîtage d'APERÇU, employé seulement quand le dossier ne cote pas sa couverture. */
+export const PREVIEW_RIDGE_HEIGHT_M = 1.6;
+/** Écart admis entre la sablière cotée et le haut des murs relevés : la hauteur sous plafond est
+ *  lue sous la retombée, la sablière au-dessus, et quelques dizaines de centimètres les séparent
+ *  légitimement. Au-delà, la cote décrit un autre corps que ce niveau. */
+export const ROOF_COTE_TOLERANCE_M = 1;
+
+/** Toit par défaut proposé à la création : appuyé sur les murs réels du niveau et sur les cotes que
+ *  le dossier écrit, jamais sur des dimensions inventées. `null` quand le niveau n'a pas de murs
+ *  exploitables. */
+export function defaultRoofForLevel(walls: Wall[], levelId: string, kind: RoofKind = "gable", levelElevationZ = 0, documented?: DocumentedRoof | null): RoofDefinition | null {
   const footprint = roofFootprintFromWalls(walls, levelId);
   if (!footprint) return null;
-  const baseElevationZ = roofBaseElevationFromWalls(walls, levelId, levelElevationZ) ?? 2.5 + levelElevationZ;
+  // LA COTE DU DOSSIER PASSE AVANT L'APERÇU. Quand les façades cotent leur sablière et leur
+  // faîtage, la couverture n'a pas à être devinée : sa naissance est la sablière, sa hauteur la
+  // différence des deux — donc sa pente aussi. Le faîtage d'aperçu (1,60 m) ne sert que là où la
+  // planche ne dit rien. Une cote qui ne domine pas le haut des murs n'en est pas une pour ce
+  // niveau-ci : elle décrit un autre corps de bâtiment, et l'aperçu reprend la main.
+  const fromWalls = roofBaseElevationFromWalls(walls, levelId, levelElevationZ) ?? 2.5 + levelElevationZ;
+  const cotes = documented && documented.eavesZ >= fromWalls - ROOF_COTE_TOLERANCE_M ? documented : null;
+  const baseElevationZ = cotes ? cotes.eavesZ : fromWalls;
   // Faîtage le long du CÔTÉ LE PLUS LONG : c'est la disposition usuelle d'une toiture à deux pans,
   // et celle qui minimise la pente pour une même hauteur de faîtage.
   const ridgeAxis = footprint.maxX - footprint.minX >= footprint.maxY - footprint.minY ? "x" : "y";
-  return { kind, levelId, footprint, baseElevationZ, ridgeHeight: kind === "flat" ? 0 : 1.6, ridgeAxis, overhang: 0.4, thickness: 0.2, materialId: null };
+  const ridgeHeight = kind === "flat" ? 0 : cotes ? Math.round((cotes.ridgeZ - cotes.eavesZ) * 100) / 100 : PREVIEW_RIDGE_HEIGHT_M;
+  return { kind, levelId, footprint, baseElevationZ, ridgeHeight, ridgeAxis, overhang: 0.4, thickness: 0.2, materialId: null };
 }
 
 /** Pente réelle d'un toit, en degrés — DÉRIVÉE de la même géométrie que celle affichée

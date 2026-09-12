@@ -227,6 +227,24 @@ export function dossierLintel(marks: AltitudeMark[]): number | null {
   return values.length === 1 ? values[0] : null;
 }
 
+/** LA TOITURE QUE LE DOSSIER COTE : la naissance des pans et leur faîtage, en altitudes absolues.
+ *
+ *  Une façade d'exécution cote sa SABLIÈRE et son FAÎTAGE en toutes lettres. Ces deux altitudes
+ *  suffisent à poser une couverture à deux pans exacte — sa base, sa hauteur, donc sa pente — là où
+ *  l'outil n'en propose aujourd'hui qu'un aperçu à 1,60 m de faîtage.
+ *
+ *  Contrairement au linteau, plusieurs sablières ne se contredisent PAS : un bâtiment à décrochés
+ *  en cote une par corps. C'est la PLUS BASSE qui donne la naissance du toit — celle où le pan
+ *  rencontre la façade la moins haute —, et le faîtage le plus haut qui en donne le sommet. Un
+ *  faîtage qui ne dépasse pas sa sablière ne décrit pas une couverture : rien n'est alors affirmé. */
+export function dossierRoof(marks: AltitudeMark[]): { eavesZ: number; ridgeZ: number } | null {
+  const eaves = marks.filter((mark) => mark.element === "eaves").map((mark) => mark.altitude);
+  const ridges = marks.filter((mark) => mark.element === "ridge").map((mark) => mark.altitude);
+  if (eaves.length === 0 || ridges.length === 0) return null;
+  const eavesZ = Math.min(...eaves), ridgeZ = Math.max(...ridges);
+  return ridgeZ > eavesZ ? { eavesZ, ridgeZ } : null;
+}
+
 // --- HAUTEURS SOUS PLAFOND (plans de faux plafond) ----------------------------------------------
 
 export interface CeilingHeightMark {
