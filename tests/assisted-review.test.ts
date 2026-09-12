@@ -206,3 +206,47 @@ test("une décision dont l'élément a disparu est CONSERVÉE, jamais effacée e
   const rejoue = reapplyAssistedDecisions(sansElement, storedDecisions(decide));
   assert.equal(storedDecisions(rejoue).length, 1);
 });
+
+// --- §8 : EXISTENCE ≠ COTE COMPLÈTE --------------------------------------------------------------
+//
+// Sur le dossier Nighty Nine, 5 ouvertures sur 15 étaient absentes de la 3D pour une seule raison :
+// leur hauteur n'est pas écrite sur le plan. Position, mur porteur et largeur y sont. La géométrie a
+// raison de les écarter — elle ne doit rien inventer (tests/opening-height-safety.test.ts) — mais
+// personne ne le disait, et un élément documenté disparaissait en silence.
+
+test("une ouverture sans hauteur est DEMANDÉE, et signalée comme non représentée", () => {
+  const p = plan({ openings: [{ ...opening("o", 2, 0), height: undefined }] });
+  const [question] = assistedQuestions(p);
+  assert.equal(question.heightUndocumented, true);
+});
+
+test("une ouverture sans hauteur passe AVANT une ouverture déjà visible : c'est elle qui manque au dessin", () => {
+  const p = plan({ openings: [
+    { ...opening("visible", 2, 0), height: 2.1 },
+    { ...opening("absente", 8, 0), height: undefined },
+  ] });
+  assert.equal(assistedQuestions(p)[0].targetIds[0], "absente");
+});
+
+test("répondre « Fenêtre » fait EXISTER l'ouverture, avec une cote marquée non relevée", () => {
+  const p = plan({ openings: [{ ...opening("o", 2, 0), height: undefined }] });
+  const after = applyAssistedDecision(p, assistedQuestions(p)[0], "window", "u", "2026-01-01T00:00:00Z");
+  const w = after.windows[0];
+  assert.ok(typeof w.height === "number" && w.height > 0, "sans hauteur, rien ne peut la dessiner");
+  assert.equal(w.heightStatus, "preview-default", "jamais présentée comme une cote relevée sur le plan");
+  assert.equal(w.provenance?.source, "user", "c'est l'utilisateur qui l'a confirmée, pas le moteur");
+});
+
+test("une hauteur DOCUMENTÉE n'est jamais écrasée par une cote d'usage", () => {
+  const p = plan({ openings: [{ ...opening("o", 2, 0), height: 2.35, elevationZ: 0.4 }] });
+  const after = applyAssistedDecision(p, assistedQuestions(p)[0], "window", "u", "2026-01-01T00:00:00Z");
+  assert.equal(after.windows[0].height, 2.35);
+  assert.equal(after.windows[0].elevationZ, 0.4);
+  assert.notEqual(after.windows[0].heightStatus, "preview-default");
+});
+
+test("une allège relevée survit à la confirmation, seule la hauteur manquante est complétée", () => {
+  const p = plan({ openings: [{ ...opening("o", 2, 0), height: undefined, elevationZ: 1.1 }] });
+  const after = applyAssistedDecision(p, assistedQuestions(p)[0], "window", "u", "2026-01-01T00:00:00Z");
+  assert.equal(after.windows[0].elevationZ, 1.1, "1,10 m est relevé : il reste 1,10 m");
+});

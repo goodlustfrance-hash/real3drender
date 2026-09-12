@@ -127,6 +127,14 @@ export function AssistedReviewPanel({ plan, projectId, onResolved }: {
 
     <p className="photo-block-title" data-field="assisted-question">{current.label}</p>
     {current.covers > 1 && <p className="edit-hint">Ce trait est dessiné en {current.covers} morceaux : votre réponse vaut pour l&apos;ensemble.</p>}
+    {/* §8 — EXISTENCE ≠ COTE COMPLÈTE. Cette ouverture est bien sur le plan : sa position, son mur et
+        sa largeur y sont. Sa hauteur, non — et sans hauteur, rien ne peut la dessiner. Elle
+        disparaissait donc sans un mot. On le dit, et la réponse la fait exister avec une hauteur
+        d'usage, signalée comme telle et jamais présentée comme relevée sur le plan. */}
+    {current.heightUndocumented && <p className="edit-hint" data-field="assisted-height-undocumented">
+      Cette ouverture est sur le plan, mais sa hauteur n&apos;y est pas indiquée : elle n&apos;apparaît donc pas encore en 3D.
+      Votre réponse lui donnera une hauteur d&apos;usage, signalée comme non relevée sur le plan.
+    </p>}
 
     <div className="catalog-filters" data-field="assisted-answers">
       {ASSISTED_ANSWERS[current.kind].map((answer: AssistedAnswer) => (

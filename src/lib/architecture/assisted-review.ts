@@ -43,6 +43,36 @@ const MIN_STRUCTURING_WALL_LENGTH = 0.5;
 /** Une ouverture plus étroite que cela n'est pas « une ouverture importante » au sens de §2. */
 const MIN_STRUCTURING_OPENING_WIDTH = 0.4;
 
+// EXISTENCE ≠ COTE COMPLÈTE (§8). Une ouverture dont le plan prouve la présence, la position, le
+// mur porteur et la largeur, mais PAS la hauteur, était purement et simplement absente de la 3D :
+// segmentWallWithOpenings l'écarte — à juste titre, car la géométrie ne doit RIEN inventer (voir
+// tests/opening-height-safety.test.ts, règle délibérée qui reste intacte). Sauf que personne ne le
+// disait, et l'élément documenté disparaissait en silence. Sur le dossier Nighty Nine : 5 des 15
+// ouvertures, alors que tout le reste de leur définition est prouvé.
+//
+// Ces cotes-ci ne sont donc pas inventées PAR LE MOTEUR : elles sont CONFIRMÉES PAR L'UTILISATEUR au
+// moment où il répond « Porte » ou « Fenêtre ». Et elles restent marquées `heightStatus:
+// "preview-default"` — la convention que le produit emploie déjà pour les murs et les niveaux : une
+// valeur d'affichage, jamais une donnée relevée. Rien ne prétendra jamais qu'elles viennent du plan.
+const CONFIRMED_DOOR_HEIGHT_M = 2.04;
+const CONFIRMED_WINDOW_HEIGHT_M = 1.2;
+const CONFIRMED_WINDOW_SILL_M = 0.9;
+
+/** La hauteur de cette ouverture est-elle absente du dossier ? Si oui, elle existe sur le plan mais
+ *  ne peut pas être représentée telle quelle. */
+export function openingHeightUndocumented(opening: Opening): boolean {
+  return !(typeof opening.height === "number" && Number.isFinite(opening.height) && opening.height > 0);
+}
+
+/** Complète UNIQUEMENT ce qui manque, jamais ce qui est documenté. Une allège relevée à 1,10 m reste
+ *  à 1,10 m. Pure. */
+function withConfirmedDimensions(opening: Opening, kind: "door" | "window"): Opening {
+  if (!openingHeightUndocumented(opening)) return opening;
+  const height = kind === "door" ? CONFIRMED_DOOR_HEIGHT_M : CONFIRMED_WINDOW_HEIGHT_M;
+  const elevationZ = kind === "door" ? 0 : (opening.elevationZ ?? CONFIRMED_WINDOW_SILL_M);
+  return { ...opening, height, elevationZ, heightStatus: "preview-default" };
+}
+
 /** Plafond de questions posées d'un coup. Au-delà, le reste est COMPTÉ et annoncé, jamais caché :
  *  « quelques décisions utiles, pas des centaines de segments ». */
 export const MAX_ASSISTED_QUESTIONS = 12;
@@ -91,6 +121,9 @@ export interface AssistedQuestion {
   /** Plus c'est haut, plus la réponse change la reconstruction. Sert à choisir les questions
    *  posées quand il y en a plus que le plafond — jamais affiché. */
   weight: number;
+  /** Ouverture dont la hauteur n'est PAS sur le plan : elle existe, mais rien ne la représente tant
+   *  qu'une cote n'est pas confirmée (§8). L'écran le dit, plutôt que de la laisser disparaître. */
+  heightUndocumented?: boolean;
 }
 
 export interface AssistedDecision {
@@ -243,7 +276,11 @@ function buildQuestions(plan: ProjectPlan): AssistedQuestion[] {
     if (!uncertain(opening.confidence) && opening.type !== "opening") continue;
     questions.push({
       id: openingSignature(opening), kind: "opening", targetIds: [opening.id], outline: [opening.position],
-      label: ASSISTED_QUESTION_LABELS.opening, covers: 1, weight: width * 2,
+      label: ASSISTED_QUESTION_LABELS.opening, covers: 1,
+      // Une ouverture absente de la 3D pèse plus qu'une ouverture déjà visible mais mal nommée :
+      // c'est elle qui manque au dessin.
+      weight: openingHeightUndocumented(opening) ? width * 4 : width * 2,
+      heightUndocumented: openingHeightUndocumented(opening),
     });
   }
 
@@ -347,9 +384,9 @@ export function applyAssistedDecision(
       } else if (answer === "door") {
         // Le type CHANGE et l'élément change de liste : une porte rangée dans `windows` ne serait
         // pas une porte pour le moteur 3D, qui lit ces listes séparément.
-        next = { ...plan, ...without, doors: [...without.doors, { ...confirmed(found), type: "door" as const }] };
+        next = { ...plan, ...without, doors: [...without.doors, { ...withConfirmedDimensions(confirmed(found), "door"), type: "door" as const }] };
       } else {
-        next = { ...plan, ...without, windows: [...without.windows, { ...confirmed(found), type: "window" as const }] };
+        next = { ...plan, ...without, windows: [...without.windows, { ...withConfirmedDimensions(confirmed(found), "window"), type: "window" as const }] };
       }
     } else {
       undo.rooms = plan.rooms.filter((room) => targets.has(room.id));
