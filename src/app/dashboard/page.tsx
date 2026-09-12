@@ -264,14 +264,36 @@ export default async function DashboardPage() {
   // délibérément deux fois plus larges — ce sont les deux portes d'entrée réelles du produit
   // (importer un plan / partir d'une photo), tout le reste en découle.
   const openProject = projects[0] ? `/projets/${projects[0].id}` : null;
-  const createCards = [
+  // LES TROIS PORTES D'ENTRÉE — celles par lesquelles un projet COMMENCE. Elles mènent chacune à un
+  // parcours réellement différent : importer un plan, partir d'une photo, mettre un produit en
+  // situation. Toujours affichées.
+  const entryCards = [
     { id: "plan", title: "Plan → 3D", copy: "Importez un plan, obtenez une scène 3D à l'échelle.", href: "/projets/nouveau?type=plan", media: "/media/tools/plan-2d.webp", available: status.planStudio, feature: true },
     { id: "photo", title: "Transformer une photo", copy: "La photo d'une pièce réelle, redécorée sans toucher à son architecture.", href: "/projets/nouveau?type=photo", media: "/media/tools/salon-contemporain.webp", available: status.photoStudio, feature: true },
-    { id: "product", title: "Visualiser mes produits", copy: "Vos produits dans la pièce d'un client.", href: "/projets/nouveau?type=photo", media: "/media/tools/produit-piece-premium.webp", available: status.photoStudio, feature: false },
+    // `action=product` (raccourci existant, voir PHOTO_ENTRY_POINTS) : sans lui, cette carte et
+    // « Transformer une photo » menaient à la MÊME page sous deux promesses — constaté au
+    // navigateur. Le raccourci ouvre Photo Studio sur l'intention « Remplacer un objet », donc
+    // directement sur le choix du produit : la porte est enfin distincte de sa voisine.
+    { id: "product", title: "Visualiser mes produits", copy: "Vos produits dans la pièce d'un client.", href: "/projets/nouveau?type=photo&action=product", media: "/media/tools/produit-piece-premium.webp", available: status.photoStudio, feature: false },
+  ];
+  // CE QUI VIENT APRÈS UN PROJET, ET QUI N'A DE SENS QU'AVEC UN PROJET (ticket « LIVRAISON
+  // PRODUIT », point 2 : « pas de choix techniques avant de commencer »).
+  //
+  // Ces trois cartes retombaient toutes sur `openProject ?? "/projets/nouveau"`. Pour quelqu'un qui
+  // n'a encore aucun projet, « Imagine », « Rendu photoréaliste » et « Vidéo » étaient donc TROIS
+  // PROMESSES DIFFÉRENTES menant à la MÊME page de création — trois portes peintes sur un mur. Un
+  // nouvel utilisateur voyait six entrées là où le produit n'en a que trois, et les trois qu'il
+  // pouvait essayer d'abord étaient noyées.
+  //
+  // Elles ne sont donc proposées que lorsqu'il y a réellement un projet à reprendre — leur `href`
+  // désigne alors ce projet, et la promesse est tenue. Rien n'est retiré du produit : ces trois
+  // outils restent listés dans /outils et accessibles depuis le Studio de chaque projet.
+  const continuationCards = [
     { id: "imagine", title: "Imagine", copy: "Plusieurs directions de style pour une pièce.", href: openProject ?? "/projets/nouveau", media: "/media/tools/imagine-styles.webp", available: status.imagine, feature: false },
     { id: "render", title: "Rendu photoréaliste", copy: "Une image finale depuis la vue de votre choix.", href: openProject ?? "/projets/nouveau", media: "/media/tools/rendu-apres.webp", available: status.renders, feature: false },
     { id: "video", title: "Vidéo", copy: "Orbit, travelling ou visite intérieure.", href: openProject ?? "/projets/nouveau", media: "/media/tools/rendu-exterieur-premium.webp", available: status.videoStudio, feature: false },
-  ].filter((card) => card.available);
+  ];
+  const createCards = [...entryCards, ...(openProject ? continuationCards : [])].filter((card) => card.available);
 
   // "Explorer les outils", image-first (point 8) : quatre familles réelles, chacune ouvrant
   // /outils préfiltré sur cette famille — jamais une vignette décorative sans destination.
