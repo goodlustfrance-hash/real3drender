@@ -420,6 +420,15 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         // lecture par vision reste le repli quand la page ne porte pas ses cotes.
         let readDirectly = false;
         const marks = marksByDocument.get(document.id);
+        // UNE COTE LUE EST UNE COTE ACQUISE, même quand la façade ne suffit pas à empiler les
+        // NIVEAUX. Ce sont deux services distincts : établir les planchers demande des altitudes de
+        // DALLE, tandis que le linteau, la sablière et le faîtage servent ailleurs — la hauteur des
+        // baies est une soustraction linteau − allège, et la toiture se pose sur la sablière et le
+        // faîtage. Les jeter parce qu'aucune dalle n'est cotée revenait à perdre les cotes que la
+        // planche écrit noir sur blanc : mesuré sur un dossier réel, une façade qui cote « Linteau
+        // 2.15 », « Sablière 2.73 » et « Faîtage 4.37 » sans jamais coter sa dalle laissait les
+        // quinze ouvertures du RDC refusées faute de hauteur, et la maison sans toit.
+        if (marks) altitudeMarks.push(...marks);
         if (marks) {
           const model = associateAltitudes(marks, levelsForReading.map((level) => level.key), { knownSlabs });
           const levels = elevationLevelsOf(model, DEFAULT_SLAB_M);
@@ -427,7 +436,6 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
             const base = { documentId: document.id, documentName: document.filename, deterministic: true, levels, openings: [], confidence: DETERMINISTIC_CONFIDENCE, ...(model.highest !== null ? { totalHeight: model.highest } : {}) };
             if (document.type === "section") sections.push({ ...base, ...(model.acroterium !== null ? { acroteriumHeight: model.acroterium } : {}) });
             else elevations.push({ ...base, orientation: "inconnue" });
-            altitudeMarks.push(...marks);
             readDirectly = true;
             statuses.set(document.id, "analyzed");
           }
@@ -436,7 +444,6 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         const reused = validatedSectionReading(project.architecture, project.documents, document, levelsForReading.map(level => level.key));
         if (reused) {
           sections.push(reused);
-          if (marks) altitudeMarks.push(...marks);
           statuses.set(document.id, "analyzed");
           continue;
         }
