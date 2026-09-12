@@ -17,6 +17,7 @@ import { SceneDropTarget, type SceneDropTargetHandle } from "@/components/3d/Sce
 import type { Coordinate, ProjectPlan } from "@/types";
 import type { AssetDefinition, CameraPreset, DesignVariant, ExteriorKind, ExteriorTransformOverride, FurnitureAssetRef, FurniturePlacement, FurnitureTransformOverride, ImportedSceneAsset, LevelOverride, LevelVisibility, MaterialDefinition, OpeningTransformOverride, RoofDefinition, RoofKind, SceneEditOperation, SceneEdits, SceneSelection, SurfaceMaterialOverride, WallTransformOverride } from "@/lib/3d/types";
 import { ProjectPlanScene } from "@/components/3d/ProjectPlanScene";
+import { documentedRoofFor } from "@/lib/3d/roof";
 import { ArchitecturalResolutionPanel } from "./ArchitecturalResolutionPanel";
 import { AssistedReviewPanel } from "./AssistedReviewPanel";
 import { EntityPropertiesPanel, type BoundaryEditingApi, type ExteriorEditingApi, type FurnitureEditingApi, type OpeningEditingApi, type RoofEditingApi, type WallEditingApi } from "@/components/3d/EntityPropertiesPanel";
@@ -248,6 +249,20 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // Étendue de la toiture et des objets extérieurs (étape "AUTHORING 3D") : ni l'une ni les autres
   // n'existent dans `plan.walls`, le cadrage automatique les ignorerait donc — un arbre ou une
   // piscine posés à côté du bâtiment resteraient hors champ, y compris après « Recentrer ».
+  // LA TOITURE COTÉE PAR LE DOSSIER FAIT PARTIE DU PLAN, PAS DES ÉDITIONS (§9). Nighty Nine cote sa
+  // sablière et son faîtage sur les façades ; la toiture exacte s'en déduisait déjà, mais restait un
+  // MODÈLE à appliquer à la main dans le panneau Structure — la vue livrée était donc une maison
+  // sans toit alors que la couverture était documentée. Elle est dérivée des murs du PLAN, jamais
+  // des éditions : c'est une donnée lue sur la planche, au même titre qu'un mur.
+  const documentedRoof = useMemo(() => {
+    const level = plan?.levels[0];
+    if (!plan || !level) return null;
+    return documentedRoofFor(
+      plan.walls.filter((wall) => !wall.levelId || wall.levelId === level.id),
+      level.id, toMeters(level.elevationZ, plan.unit), plan.documentedRoof, history.present,
+    );
+  }, [plan, history.present]);
+
   const extraExtent = useMemo(() => {
     if (!plan) return null;
     const xs: number[] = [], zs: number[] = [];
@@ -279,7 +294,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       // Un arbre monte : sa couronne compte dans la hauteur à cadrer, jamais le creux d'un bassin.
       for (const zone of plan.site.landscape) if (zone.kind === "tree") top = Math.max(top, toMeters(zone.spread, plan.unit) * 1.6);
     }
-    const roof = history.present.roof;
+    const roof = history.present.roof ?? documentedRoof;
     if (roof) {
       xs.push(toMeters(roof.footprint.minX, plan.unit) - roof.overhang, toMeters(roof.footprint.maxX, plan.unit) + roof.overhang);
       zs.push(toMeters(roof.footprint.minY, plan.unit) - roof.overhang, toMeters(roof.footprint.maxY, plan.unit) + roof.overhang);
@@ -287,7 +302,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     }
     if (xs.length === 0) return null;
     return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), top };
-  }, [plan, history.present.exterior, history.present.roof]);
+  }, [plan, history.present.exterior, history.present.roof, documentedRoof]);
 
   const framing = useMemo(() => plan ? planFraming(plan.walls, plan.levels, plan.unit, FIELD_OF_VIEW, undefined, extraExtent) : null, [plan, extraExtent]);
   // committedWalls/committedOpenings reflètent UNIQUEMENT l'état RÉELLEMENT commité
@@ -323,7 +338,11 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // jamais eu lieu.
   const previewVariant = useMemo(() => designVariants.find((variant) => variant.id === previewVariantId) ?? null, [designVariants, previewVariantId]);
   const previewResult = useMemo(() => previewVariant ? applySceneEditOperation(history.present, { kind: "design-variant-apply", variant: previewVariant }, editContext) : null, [previewVariant, history.present, editContext]);
-  const displayEdits = previewResult?.ok ? previewResult.edits : history.present;
+
+  const baseEdits = previewResult?.ok ? previewResult.edits : history.present;
+  // Une toiture posée par l'utilisateur prime toujours ; une toiture qu'il a retirée ne revient pas
+  // (roofDismissed) — les deux cas sont déjà écartés par documentedRoofFor.
+  const displayEdits = useMemo(() => (documentedRoof ? { ...baseEdits, roof: documentedRoof } : baseEdits), [baseEdits, documentedRoof]);
 
   const editedFurniture = useMemo(() => applyFurnitureEdits(furniture, displayEdits), [furniture, displayEdits]);
   const editedWalls = useMemo(() => plan ? applyWallEdits(plan.walls, displayEdits) : [], [plan, displayEdits]);
@@ -588,9 +607,9 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     // Toit et objets extérieurs réutilisent le MÊME catalogue de matériaux que les murs et les sols
     // (voir MaterialPickerPanel) : un seul système de matériaux dans tout le produit, jamais un
     // second catalogue « extérieur » parallèle.
-    else if (selection?.entityType === "roof" && history.present.roof) commit({ kind: "roof-set", roof: { ...history.present.roof, materialId: material.id } });
+    else if (selection?.entityType === "roof" && displayEdits.roof) commit({ kind: "roof-set", roof: { ...displayEdits.roof, materialId: material.id } });
     else if (selection?.entityType === "exterior") commit({ kind: "exterior-transform", entityId: selection.entityId, patch: { materialId: material.id } });
-  }, [selection, commit, history]);
+  }, [selection, commit, displayEdits.roof]);
   const materialTarget: "wall" | "room" | null = selection?.entityType === "wall" || selection?.entityType === "roof" || selection?.entityType === "exterior" ? "wall" : selection?.entityType === "room" ? "room" : null;
 
   // Réglages fins de la surface sélectionnée (étape "FINAL PRODUCT PASS", point 14). Le matériau
@@ -804,7 +823,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     if (!roofTerraceBase || !plan) return;
     const template = defaultRoofForLevel(roofTerraceBase.walls, roofTerraceBase.level.id, "flat", levelElevationMeters(roofTerraceBase.level));
     if (!template) return;
-    const current = history.present.roof;
+    const current = displayEdits.roof;
     const roof: RoofDefinition = current
       ? { ...current, kind: "flat", ridgeHeight: 0, levelId: roofTerraceBase.level.id, footprint: template.footprint, baseElevationZ: template.baseElevationZ }
       : template;
@@ -813,7 +832,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     const topMeters = roof.baseElevationZ + roof.thickness;
     const level = { ...nextLevelTemplate(levels, "roof-terrace", `level-${crypto.randomUUID()}`), elevationZ: convertUnit(topMeters, "m", plan.unit), index: roofTerraceBase.level.index + 1 };
     if (commit({ kind: "roof-terrace-create", level, roof })) changeLevel(level.id);
-  }, [roofTerraceBase, plan, levels, history.present.roof, commit, changeLevel, levelElevationMeters]);
+  }, [roofTerraceBase, plan, levels, displayEdits.roof, commit, changeLevel, levelElevationMeters]);
 
   /** Pose un asset RÉEL de la bibliothèque comme objet d'extérieur (ticket « ASSETS IMPORTÉS →
    *  STUDIO ») : même opération, même validation et même persistance qu'un objet procédural — seul
@@ -850,9 +869,9 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     hidden: displayEdits.boundary?.hidden === true,
     onChange: (patch) => commit({ kind: "boundary-set", patch }),
   } : undefined;
-  const roofEditing: RoofEditingApi | undefined = selection?.entityType === "roof" && history.present.roof ? {
+  const roofEditing: RoofEditingApi | undefined = selection?.entityType === "roof" && displayEdits.roof ? {
     ...historyControls,
-    onChange: (patch: Partial<RoofDefinition>) => commit({ kind: "roof-set", roof: { ...history.present.roof, ...patch } as RoofDefinition }),
+    onChange: (patch: Partial<RoofDefinition>) => commit({ kind: "roof-set", roof: { ...displayEdits.roof, ...patch } as RoofDefinition }),
     onDelete: () => { if (commit({ kind: "roof-set", roof: null })) clear(); },
   } : undefined;
 
@@ -1118,7 +1137,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
         {videoSourceRenderId && projectId ? (
           <VideoCreatePanel projectId={projectId} sources={[{ id: "render", label: "Rendu", source: { kind: "render", projectId, renderId: videoSourceRenderId }, mode: "produit", previewUrl: renderImage ?? undefined }]} viewName={activeViewName} onClose={() => setVideoSourceRenderId(null)} />
         ) : replacingFurniture && selectedFurniturePlacement ? <ReplaceFurniturePanel projectId={projectId} onImported={importAssetToScene} onImportedToLibrary={(asset, file) => void addImportToLibrary(asset, file)} libraryNotice={libraryNotice} currentAssetId={selectedFurniturePlacement.assetId} mode={mode} unit={plan?.unit ?? "m"} onPick={replaceFurniture} onClose={() => setReplacingFurniture(false)} /> : <>
-          {activeAction === "structure" && <StructurePanel onClose={() => setActiveAction(null)} api={{ onAddWall: addWall, onAddDoor: () => addOpening("door"), onAddWindow: () => addOpening("window"), onDeleteSelection: deleteStructureSelection, onSetRoof: setRoof, roofTemplate, roof: history.present.roof, selection, selectionLabel: resolved ? (resolved.name ?? TYPE_LABEL[resolved.entityType]).toLowerCase() : null, hasWalls: levelWalls.length > 0, levels, activeLevelId, onSelectLevel: changeLevel, onAddLevel: addLevel, onUpdateLevel: updateLevel, onDuplicateLevel: duplicateLevel, onDeleteLevel: deleteLevel, onCreateRoofTerrace: roofTerraceBase ? createRoofTerrace : null, unit: plan?.unit ?? "m" }} />}
+          {activeAction === "structure" && <StructurePanel onClose={() => setActiveAction(null)} api={{ onAddWall: addWall, onAddDoor: () => addOpening("door"), onAddWindow: () => addOpening("window"), onDeleteSelection: deleteStructureSelection, onSetRoof: setRoof, roofTemplate, roof: displayEdits.roof, selection, selectionLabel: resolved ? (resolved.name ?? TYPE_LABEL[resolved.entityType]).toLowerCase() : null, hasWalls: levelWalls.length > 0, levels, activeLevelId, onSelectLevel: changeLevel, onAddLevel: addLevel, onUpdateLevel: updateLevel, onDuplicateLevel: duplicateLevel, onDeleteLevel: deleteLevel, onCreateRoofTerrace: roofTerraceBase ? createRoofTerrace : null, unit: plan?.unit ?? "m" }} />}
           {/* DÉCORER (ticket « SIMPLIFIER REAL3DRENDER », points 2-4). Les cinq panneaux que la barre
              principale ouvrait séparément — Mobilier, Matériaux, Extérieur, Lumière, Imagine — sont
              passés ICI tels quels, en sous-sections d'un seul outil. Aucun n'a été réécrit : ce sont

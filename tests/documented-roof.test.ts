@@ -64,3 +64,45 @@ test("un toit plat reste plat, coté ou non", () => {
   assert.ok(roof);
   assert.equal(roof.ridgeHeight, 0);
 });
+
+// --- LA TOITURE COTÉE EST EFFECTIVE, PAS SEULEMENT PROPOSÉE (ticket « LIVRAISON PRODUIT », §9) ----
+
+import { documentedRoofFor } from "../src/lib/3d/roof.ts";
+
+const roofWalls = [
+  { id: "w1", start: { x: 0, y: 0 }, end: { x: 12, y: 0 }, thickness: 0.2, thicknessStatus: "known" as const, height: 2.7, baseElevationZ: 0, levelId: "level-0", confidence: 1 },
+  { id: "w2", start: { x: 12, y: 0 }, end: { x: 12, y: 8 }, thickness: 0.2, thicknessStatus: "known" as const, height: 2.7, baseElevationZ: 0, levelId: "level-0", confidence: 1 },
+  { id: "w3", start: { x: 12, y: 8 }, end: { x: 0, y: 8 }, thickness: 0.2, thicknessStatus: "known" as const, height: 2.7, baseElevationZ: 0, levelId: "level-0", confidence: 1 },
+  { id: "w4", start: { x: 0, y: 8 }, end: { x: 0, y: 0 }, thickness: 0.2, thicknessStatus: "known" as const, height: 2.7, baseElevationZ: 0, levelId: "level-0", confidence: 1 },
+];
+const noEdits = { roof: null };
+
+test("une sablière et un faîtage cotés donnent une toiture RÉELLE, à la hauteur du dossier", () => {
+  const roof = documentedRoofFor(roofWalls, "level-0", 0, { eavesZ: 2.73, ridgeZ: 4.37 }, noEdits);
+  assert.ok(roof, "le dossier cote sa couverture : elle doit exister");
+  assert.equal(roof!.baseElevationZ, 2.73);
+  assert.equal(roof!.ridgeHeight, 1.64, "la hauteur du faîtage est la différence des deux cotes, pas un aperçu");
+});
+
+test("sans cotes au dossier, AUCUNE toiture n'est fabriquée", () => {
+  assert.equal(documentedRoofFor(roofWalls, "level-0", 0, null, noEdits), null);
+  assert.equal(documentedRoofFor(roofWalls, "level-0", 0, undefined, noEdits), null);
+});
+
+test("un faîtage qui ne domine pas la sablière n'est pas une toiture", () => {
+  assert.equal(documentedRoofFor(roofWalls, "level-0", 0, { eavesZ: 4, ridgeZ: 3 }, noEdits), null);
+});
+
+test("la toiture de l'utilisateur prime sur celle du dossier", () => {
+  const sienne = documentedRoofFor(roofWalls, "level-0", 0, { eavesZ: 2.73, ridgeZ: 4.37 }, noEdits)!;
+  assert.equal(documentedRoofFor(roofWalls, "level-0", 0, { eavesZ: 2.73, ridgeZ: 4.37 }, { roof: sienne }), null);
+});
+
+test("une toiture RETIRÉE ne revient pas : c'est tout l'objet de roofDismissed", () => {
+  assert.equal(documentedRoofFor(roofWalls, "level-0", 0, { eavesZ: 2.73, ridgeZ: 4.37 }, { roof: null, roofDismissed: true }), null);
+});
+
+test("une cote qui ne domine pas le haut des murs décrit un autre corps de bâtiment : rien n'est montré", () => {
+  // Sablière annoncée à 1,50 m alors que les murs montent à 2,70 : ce n'est pas la couverture d'ici.
+  assert.equal(documentedRoofFor(roofWalls, "level-0", 0, { eavesZ: 1.5, ridgeZ: 3 }, noEdits), null);
+});

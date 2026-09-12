@@ -548,11 +548,17 @@ export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditO
     return { ok: true, edits: { ...edits, boundary: { ...edits.boundary, ...operation.patch } } };
   }
   if (operation.kind === "roof-set") {
-    if (operation.roof === null) return edits.roof === null ? { ok: true, edits } : { ok: true, edits: { ...edits, roof: null } };
+    // RETIRER UNE TOITURE DOCUMENTÉE DOIT POUVOIR SE DIRE. Auparavant, « supprimer » alors qu'aucune
+    // toiture d'édition n'existait ne produisait AUCUN changement — un no-op. Depuis que la toiture
+    // cotée par le dossier s'affiche d'office (voir documentedRoofFor, roof.ts), ce no-op laissait
+    // l'utilisateur sans moyen de s'en défaire : elle revenait au rendu suivant.
+    if (operation.roof === null) return edits.roof === null && edits.roofDismissed === true
+      ? { ok: true, edits }
+      : { ok: true, edits: { ...edits, roof: null, roofDismissed: true } };
     const problem = describeRoofProblem(operation.roof);
     if (problem) return { ok: false, reason: problem };
     if (!context.levelIds.includes(operation.roof.levelId)) return { ok: false, reason: "niveau inconnu" };
-    return { ok: true, edits: { ...edits, roof: operation.roof } };
+    return { ok: true, edits: { ...edits, roof: operation.roof, roofDismissed: false } };
   }
   // Extérieur (point 2) : liste plate, une entrée par objet — ajouter/déplacer/supprimer suivent la
   // même mécanique que le mobilier, mais sans catalogue d'asset obligatoire (la plupart des natures
