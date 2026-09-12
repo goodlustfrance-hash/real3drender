@@ -346,6 +346,15 @@ export function PhotoRedesignForm({ projectId, onImported, onCancelGeneration, s
           ? PHOTO_ZONE_ACTION_HINTS[zoneAction]
           : "Aucune zone tracée : ces quatre actions n'ont rien à cibler et ne sont pas envoyées. Tracez une zone sur la photo pour les activer."}</p>
         {!zone && <button type="button" className="button button-secondary button-quiet" disabled={isGenerating} onClick={() => { setZoneTarget(null); setZoneDrawing(true); }}>▢ Sélectionner une zone</button>}
+        {/* CHANGER ET AJOUTER ATTENDENT UN PRODUIT, et le sélecteur qui en porte les trois sources
+           (collection Real3DRender, mes produits, import depuis l'appareil) vivait uniquement au
+           milieu de la liste « Que voulez-vous modifier ? ». Quelqu'un qui vient de tracer sa zone
+           et de cliquer « Changer » cherche le produit ICI : le chemin existait, il ne se voyait
+           pas. On l'ouvre depuis l'endroit où l'intention est formée — c'est le MÊME sélecteur,
+           pas un second chemin. */}
+        {zone && (zoneAction === "change" || zoneAction === "add") && <button type="button" className="button button-secondary button-quiet" data-field="zone-pick-product" disabled={isGenerating} onClick={() => setPickerOpen(true)}>
+          {selectedProducts.length > 0 ? `▧ ${selectedProducts.length} produit${selectedProducts.length > 1 ? "s" : ""} choisi${selectedProducts.length > 1 ? "s" : ""} — changer` : "▧ Choisir le produit (mes bibliothèques ou mon appareil)"}
+        </button>}
       </div>
 
       <div className="photo-actions-block">
