@@ -450,3 +450,53 @@ export function reapplyAssistedDecisions(plan: ProjectPlan, decisions: StoredAss
   }
   return next;
 }
+
+// --- AJOUTER CE QUI N'A JAMAIS ÉTÉ EXTRAIT (ticket « LIVRAISON PRODUIT », §6) ---------------------
+//
+// Les questions ci-dessus portent sur ce que le moteur a PRODUIT : elles confirment ou refusent. Or
+// une cloison que le moteur n'a jamais tracée n'est pas incertaine — elle est absente, et aucune
+// confirmation ne peut la faire apparaître. C'est exactement le cas de la distribution que la
+// planche Nighty Nine dessine en encre rouge : la passe de récupération (partition-recovery.ts) en
+// retrouve une partie, le dossier prouve qu'il en manque d'autres (documentedSpaceGaps), et il faut
+// bien un moyen de les poser.
+//
+// D'où ce filet de sécurité, et son ordre : automatique d'abord, correction manuelle SEULEMENT pour
+// ce qui reste. Le mur ajouté est un mur comme les autres — même type, même géométrie — avec une
+// provenance qui dit d'où il vient.
+
+/** Épaisseur donnée à un mur ajouté : la MÉDIANE de celles déjà mesurées sur ce plan. Reprendre ce
+ *  que la planche fait vaut mieux qu'une valeur d'usage, et une médiane résiste aux murs extrêmes
+ *  mieux qu'une moyenne. Repli sur 0,10 m — une cloison — si le plan n'en mesure aucune. */
+export function medianWallThickness(plan: ProjectPlan): number {
+  const values = plan.walls.map((wall) => wall.thickness).filter((value): value is number => typeof value === "number" && value > 0).sort((a, b) => a - b);
+  if (values.length === 0) return 0.1;
+  return values[Math.floor(values.length / 2)];
+}
+
+/** Longueur minimale d'un mur ajouté : en dessous, c'est un clic qui a glissé, pas un ouvrage. */
+export const MIN_ADDED_WALL_LENGTH_M = 0.3;
+
+/** Ajoute un mur TRACÉ PAR L'UTILISATEUR. Il porte `provenance.source = "user"` et `confidence = 1`
+ *  — les deux mêmes marques qu'une décision assistée, donc le parcours ne le remettra jamais en
+ *  question. Reprend l'épaisseur et la hauteur de la planche plutôt que d'en inventer. PURE : le
+ *  recalcul des pièces est fait par l'appelant, avec le moteur qui en a déjà la charge. */
+export function addUserWall(plan: ProjectPlan, start: Coordinate, end: Coordinate, actor: string, at: string): ProjectPlan {
+  if (!actor) throw new Error("ACTOR_REQUIRED");
+  for (const value of [start.x, start.y, end.x, end.y]) if (!Number.isFinite(value)) throw new Error("INVALID_GEOMETRY");
+  if (Math.hypot(end.x - start.x, end.y - start.y) < MIN_ADDED_WALL_LENGTH_M) throw new Error("WALL_TOO_SHORT");
+  const reference = plan.walls[0];
+  const wall: Wall = {
+    id: `wall-user-${at}-${plan.walls.length}`,
+    start: { x: start.x, y: start.y },
+    end: { x: end.x, y: end.y },
+    thickness: medianWallThickness(plan),
+    thicknessStatus: "known",
+    height: reference?.height ?? plan.levels[0]?.height ?? 2.5,
+    heightStatus: reference?.heightStatus ?? "derived-from-level",
+    baseElevationZ: reference?.baseElevationZ ?? 0,
+    levelId: reference?.levelId ?? plan.levels[0]?.id,
+    confidence: 1,
+    provenance: { source: "user", analyzedAt: at },
+  };
+  return { ...plan, walls: [...plan.walls, wall] };
+}

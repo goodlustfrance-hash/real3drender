@@ -22,6 +22,7 @@ import { extractPdfRasterPage, type RasterPage } from "./pdf-raster-extract.ts";
 import { stripJoineryRuns } from "./raster-vectorize.ts";
 import { classifyPlanPrimitives, type PrimitiveClassification } from "./primitive-classification.ts";
 import { roomsFromWalls } from "./rooms-from-walls.ts";
+import { recoverPartitions } from "./partition-recovery.ts";
 import type { RasterUnderstanding } from "./raster-understanding.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
@@ -238,6 +239,28 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   if (!geometry || geometry.walls.length === 0) {
     throw new VectorPlanError("NO_GEOMETRY", "Aucun mur n'a pu être mesuré : aucun trait de maçonnerie apparié sur cette page.", sourceKind);
   }
+
+  // RÉCUPÉRATION DES CLOISONS ÉCARTÉES PAR LEUR ENCRE (partition-recovery.ts).
+  //
+  // La passe ci-dessus ne regarde que les encres NEUTRES : un rouge « #c50000 » n'est jamais
+  // examiné, et sur une planche qui y met une partie de sa distribution intérieure, ces cloisons ne
+  // sont pas « ambiguës » — elles n'existent nulle part, donc aucun parcours de confirmation ne peut
+  // les rattraper. Cette passe est strictement ADDITIVE : elle travaille sur ce que la première n'a
+  // pas consommé, DANS LE MÊME REPÈRE, et n'altère rien de ce qu'elle a produit.
+  //
+  // Elle juge sur la fonction, jamais sur la couleur : raccordement au gros œuvre, séparation de
+  // deux espaces que le dossier nomme séparément, épaisseur de cloison. Chaque cloison retenue
+  // porte la raison qui l'a fait retenir.
+  const recovery = recoverPartitions({ segments, walls: geometry.walls, texts: page.texts, metresPerPoint: perPoint });
+  geometry.walls.push(...recovery.recovered.map((partition, index) => ({
+    id: `partition-recovered-${index}`,
+    start: partition.start,
+    end: partition.end,
+    thickness: partition.thickness,
+    axis: (Math.abs(partition.end.x - partition.start.x) >= Math.abs(partition.end.y - partition.start.y) ? "h" : "v") as "h" | "v",
+    recoveryReasons: partition.reasons,
+  })));
+  if (recovery.unresolvedLabelPairs.length > 0) geometry.documentedSpaceGaps = recovery.unresolvedLabelPairs;
   // QUAND LA PLUME NE TRIE PLUS, IL FAUT TRIER AUTREMENT. Sur une page RASTER il n'y a pas de plume
   // du tout : le mobilier s'apparie en « murs » comme la maçonnerie, et seuls restent les murs qui
   // PORTENT — ceux qui relient quelque chose (voir structuralWalls).
@@ -572,6 +595,7 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
   const claimed = new Set<SillMark>();
   return {
     schemaVersion: "1.0",
+    ...(geometry.documentedSpaceGaps ? { documentedSpaceGaps: geometry.documentedSpaceGaps } : {}),
     unit: "m",
     dimensions: { width: geometry.extent.width, height: geometry.extent.height },
     coordinateSystem: {

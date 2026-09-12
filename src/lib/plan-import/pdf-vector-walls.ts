@@ -44,6 +44,9 @@ export interface ExtractedWall {
   axis: "h" | "v";
   /** Repères des baies en about qui ont fait avancer l'extrémité de ce mur jusqu'à leur jambage. */
   extendedTo?: string[];
+  /** Pourquoi cette cloison a été RETENUE par la passe de récupération (partition-recovery.ts).
+   *  Absent pour un mur de la passe principale : il n'a pas eu à être récupéré. */
+  recoveryReasons?: string[];
 }
 export interface ExtractedOpening {
   id: string;
@@ -88,6 +91,9 @@ export interface ExtractedFacadeSpan {
 
 export interface VectorPlanGeometry {
   walls: ExtractedWall[];
+  /** Espaces que le DOSSIER nomme séparément et que la reconstruction laisse ensemble
+   *  (voir partition-recovery.ts). Renseigné par la passe de récupération, absent sinon. */
+  documentedSpaceGaps?: Array<[string, string]>;
   /** Travées de façade : elles ne sont PAS des murs et ne comptent pas dans `walls`. */
   facadeSpans: ExtractedFacadeSpan[];
   openings: ExtractedOpening[];
