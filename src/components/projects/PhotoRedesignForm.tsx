@@ -12,8 +12,9 @@ import { OperationProgress } from "@/components/ui/OperationProgress";
 import { PIPELINE_STEPS } from "@/lib/ui/operation-progress";
 import { activeImageFor, downloadFileNameFor } from "@/lib/photo-redesign/photo-redesign-history";
 import { PHOTO_INSPIRATIONS, PHOTO_STUDIO_ACTIONS } from "@/lib/photo-redesign/photo-redesign-actions";
+import { PHOTO_INTENTS, photoIntentDescriptor, photoIntentStep, intentForZoneAction, type PhotoIntent } from "@/lib/photo-redesign/photo-intent";
 import type { PhotoZone, PhotoZoneAction } from "@/lib/photo-redesign/photo-zone";
-import { PHOTO_ZONE_ACTION_HINTS, PHOTO_ZONE_ACTION_LABELS, describePhotoZonePosition, zoneFromPointerDrag } from "@/lib/photo-redesign/photo-zone";
+import { describePhotoZonePosition, zoneFromPointerDrag } from "@/lib/photo-redesign/photo-zone";
 import type { AiTaskType } from "@/lib/ai-guard/model-capabilities";
 import { STUDIO_MODE_HINTS, STUDIO_MODE_LABELS, type StudioMode } from "@/lib/workspace/studio-mode";
 import type { ZoneHandle, ZoneTarget } from "@/lib/photo-redesign/photo-zone-edit";
@@ -205,6 +206,18 @@ export function PhotoRedesignForm({ projectId, onImported, onCancelGeneration, s
   // Référence dont on trace/édite la zone. `null` = la zone GLOBALE (comportement historique).
   const [zoneTarget, setZoneTarget] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // SOURCE sur laquelle ouvrir le sélecteur (point 5 : « Mon appareil » est une entrée principale,
+  // pas une sous-rubrique). Trois boutons, trois ouvertures directes — le sélecteur garde ses
+  // onglets, on ne fait que choisir celui sur lequel il s'ouvre.
+  const [pickerTab, setPickerTab] = useState<"common" | "user" | "device">("common");
+  // INTENTION COURANTE (point 3). Elle démarre à `null` : le premier écran pose UNE question au lieu
+  // d'afficher quatre boutons grisés. Exception : un raccourci d'entrée (`?action=`, voir
+  // PHOTO_ENTRY_POINTS) a déjà coché une action rapide en amont — l'utilisateur a donc déjà exprimé
+  // son intention ailleurs, et la redemander serait la lui faire dire deux fois.
+  const [intent, setIntent] = useState<PhotoIntent | null>(() => {
+    if (actionIds.length === 0) return null;
+    return actionIds.includes("full-redesign") ? "redecorate" : intentForZoneAction(zoneAction);
+  });
   const handleDrop = (event: DragEvent<HTMLLabelElement>) => { event.preventDefault(); onSelectFile(event.dataTransfer.files[0]); };
   const activeProposal = proposals.find((item) => item.id === activeProposalId) ?? null;
   const activeIndex = activeProposal ? proposals.findIndex((item) => item.id === activeProposalId) : -1;
@@ -216,7 +229,41 @@ export function PhotoRedesignForm({ projectId, onImported, onCancelGeneration, s
   const productActionConflict = references.length > 0 && zone && (zoneAction === "remove" || (zoneAction === "material" && references.some(r => r.hasModel)));
   const missingModelZone = references.some(r => r.hasModel && !r.zone && !zone);
   const referenceImageCount = photoReferenceImageCount({ zone: !!zone, zoneAction, references });
-  const canGenerate = !aiUnavailable && !preparingProducts && !productActionConflict && !missingModelZone && Boolean(activeImage) && (composedPrompt.trim().length > 0 || hasProduct) && status !== "generating";
+  // --- INTENTION : UNE SEULE FONCTION TRADUIT LE CLIC EN RÉGLAGES MOTEUR ------------------------
+  //
+  // Choisir « Remplacer un objet » doit suffire. C'est ici — et nulle part ailleurs — que cette
+  // intention devient ce que le serveur comprend déjà : une action de zone, une action rapide
+  // éventuelle, et l'ouverture immédiate du tracé quand une zone est attendue. L'utilisateur ne
+  // règle jamais ces trois choses lui-même : il dit ce qu'il veut faire.
+  const chooseIntent = (next: PhotoIntent) => {
+    const descriptor = photoIntentDescriptor(next);
+    setIntent(next);
+    if (descriptor.zoneAction) onZoneActionChange(descriptor.zoneAction);
+    // Les actions rapides deviennent le RÉSULTAT de l'intention, plus une liste à cocher soi-même :
+    // on retire celles posées par l'intention précédente avant d'appliquer la nouvelle, sinon deux
+    // consignes contradictoires partiraient ensemble (« supprime un élément » + « redessine tout »).
+    const wanted = descriptor.actionId;
+    for (const id of actionIds) if (id !== wanted) onToggleAction(id);
+    if (wanted && !actionIds.includes(wanted)) onToggleAction(wanted);
+    if (!descriptor.needsZone) {
+      // « Redécorer toute la pièce » porte sur la pièce ENTIÈRE : garder une zone tracée
+      // restreindrait silencieusement la transformation au rectangle, à l'inverse de ce qui est
+      // annoncé. On la retire, et on le dit dans le texte de l'étape.
+      if (zone) onZoneChange(null);
+      setZoneDrawing(false);
+    } else if (!zone) {
+      // Zone attendue et aucune tracée : le mode tracé s'arme TOUT DE SUITE. C'est ce qui remplace
+      // « cliquez sur Sélectionner une zone, puis choisissez une action » par un seul geste.
+      setZoneTarget(null);
+      setZoneDrawing(true);
+    }
+  };
+  const openPicker = (tab: "common" | "user" | "device") => { setPickerTab(tab); setPickerOpen(true); };
+  // L'ÉTAPE COURANTE EST CALCULÉE AILLEURS (photo-intent.ts, fonction pure et testée) : l'écran la
+  // lit, il ne la déduit plus lui-même. C'est ce qui garantit qu'un bouton actif correspond toujours
+  // à un envoi que le serveur accepte.
+  const step = photoIntentStep({ intent, hasZone: Boolean(zone), productCount: references.length, style: inspiration, freeText: prompt });
+  const canGenerate = !aiUnavailable && !preparingProducts && !productActionConflict && !missingModelZone && Boolean(activeImage) && step.canGenerate && (composedPrompt.trim().length > 0 || hasProduct) && status !== "generating";
   // POURQUOI « GÉNÉRER » EST GRIS. Deux des six verrous se disaient déjà (conflit produit/action,
   // zone de destination manquante) ; les quatre autres laissaient un bouton gris muet, c'est-à-dire
   // une impasse : rien à l'écran ne dit quoi faire pour en sortir. Chaque verrou porte maintenant sa
@@ -226,6 +273,10 @@ export function PhotoRedesignForm({ projectId, onImported, onCancelGeneration, s
     : preparingProducts ? "Préparation du modèle 3D en cours : la génération partira dès qu’il est prêt."
     : productActionConflict ? "Retirez les références produit, ou choisissez Changer / Ajouter."
     : missingModelZone ? "Définissez une zone de destination pour chaque produit 3D."
+    // La phrase de l'ÉTAPE passe avant l'ancienne phrase fourre-tout : « Entourez l'objet à
+    // remplacer » se comprend, « choisissez une action, une modification, un style ou un produit »
+    // demande de deviner laquelle des quatre. L'ancienne reste en dernier recours.
+    : !step.canGenerate && step.message ? step.message
     : composedPrompt.trim().length === 0 && !hasProduct ? "Choisissez une action sur la zone, une modification, un style ou un produit — ou écrivez votre demande."
     : null;
   const isGenerating = status === "generating";
@@ -327,55 +378,80 @@ export function PhotoRedesignForm({ projectId, onImported, onCancelGeneration, s
     </div>
 
     <div className="photo-controls">
-      {/* Étape "CONSOLIDATION PRODUIT", point 9 : de grandes actions visuelles remplacent le
-         textarea comme point d'entrée. Cocher une action suffit à générer — aucun texte requis. */}
-      {/* ÉTAPE 1 — L'ACTION (ticket « SIMPLIFIER REAL3DRENDER », point 5 : Changer / Ajouter /
-         Supprimer / Modifier). Elle vivait auparavant dans le bandeau de la zone, sous les boutons
-         de redimensionnement, là où personne ne la voyait : c'est pourtant elle qui décide si le
-         moteur EFFACE ce qui occupe la zone ou se contente de le repeindre.
-         Elle ne s'applique qu'à une zone tracée — sans zone, aucune action de zone n'est envoyée au
-         serveur. Plutôt que de laisser quatre boutons sans effet, on le dit et on propose de tracer. */}
-      <div className="photo-actions-block" data-section="zone-action">
-        <p className="photo-block-title">Action sur la zone</p>
-        <div className="catalog-filters">
-          {(Object.keys(PHOTO_ZONE_ACTION_LABELS) as PhotoZoneAction[]).map((action) => (
-            <button key={action} type="button" data-zone-action={action} disabled={!zone || isGenerating} title={PHOTO_ZONE_ACTION_HINTS[action]} className={`catalog-filter${zone && zoneAction === action ? " is-active" : ""}`} onClick={() => onZoneActionChange(action)}>{PHOTO_ZONE_ACTION_LABELS[action]}</button>
-          ))}
-        </div>
-        <p className="edit-hint">{zone
-          ? PHOTO_ZONE_ACTION_HINTS[zoneAction]
-          : "Aucune zone tracée : ces quatre actions n'ont rien à cibler et ne sont pas envoyées. Tracez une zone sur la photo pour les activer."}</p>
-        {!zone && <button type="button" className="button button-secondary button-quiet" disabled={isGenerating} onClick={() => { setZoneTarget(null); setZoneDrawing(true); }}>▢ Sélectionner une zone</button>}
-        {/* CHANGER ET AJOUTER ATTENDENT UN PRODUIT, et le sélecteur qui en porte les trois sources
-           (collection Real3DRender, mes produits, import depuis l'appareil) vivait uniquement au
-           milieu de la liste « Que voulez-vous modifier ? ». Quelqu'un qui vient de tracer sa zone
-           et de cliquer « Changer » cherche le produit ICI : le chemin existait, il ne se voyait
-           pas. On l'ouvre depuis l'endroit où l'intention est formée — c'est le MÊME sélecteur,
-           pas un second chemin. */}
-        {zone && (zoneAction === "change" || zoneAction === "add") && <button type="button" className="button button-secondary button-quiet" data-field="zone-pick-product" disabled={isGenerating} onClick={() => setPickerOpen(true)}>
-          {selectedProducts.length > 0 ? `▧ ${selectedProducts.length} produit${selectedProducts.length > 1 ? "s" : ""} choisi${selectedProducts.length > 1 ? "s" : ""} — changer` : "▧ Choisir le produit (mes bibliothèques ou mon appareil)"}
-        </button>}
-      </div>
-
-      <div className="photo-actions-block">
+      {/* ÉTAPE 1 — L'INTENTION (ticket « LIVRAISON PRODUIT », point 3).
+         AVANT : deux listes posaient la même question dans deux vocabulaires — « Action sur la
+         zone » (quatre boutons GRISÉS tant qu'aucun rectangle n'était tracé, accompagnés d'une
+         phrase disant qu'ils ne servaient à rien) et « Que voulez-vous modifier ? » (neuf phrases à
+         cocher). Le premier écran d'un produit de retouche commençait par des commandes mortes.
+         MAINTENANT : une question, cinq réponses, aucune désactivée. Choisir suffit — la traduction
+         en action de zone, en action rapide et en armement du tracé se fait dans chooseIntent(),
+         jamais par l'utilisateur. Les neuf actions rapides ne disparaissent pas : elles descendent
+         en mode Pro, où le détail est chez lui (point 29). */}
+      <div className="photo-actions-block" data-section="intent">
         <p className="photo-block-title">Que voulez-vous modifier ?</p>
         <div className="photo-action-grid">
-          {PHOTO_STUDIO_ACTIONS.map((action) => (
-            <button key={action.id} type="button" className={`photo-action${actionIds.includes(action.id) ? " is-active" : ""}`} disabled={isGenerating} onClick={() => onToggleAction(action.id)}>
-              <span className="photo-action-icon" aria-hidden="true">{action.icon}</span>
-              <strong>{action.label}</strong>
-              <small>{action.hint}</small>
-            </button>
-          ))}
-          <button type="button" className={`photo-action photo-action-catalog${selectedProducts.length > 0 ? " is-active" : ""}`} disabled={isGenerating} onClick={() => setPickerOpen((open) => !open)}>
-            <span className="photo-action-icon" aria-hidden="true">▧</span>
-            <strong>Ajouter depuis le catalogue</strong>
-            <small>{selectedProducts.length > 0 ? `${selectedProducts.length} produit${selectedProducts.length > 1 ? "s" : ""} sélectionné${selectedProducts.length > 1 ? "s" : ""}` : "Collection Real3DRender ou mes produits"}</small>
-          </button>
+          {PHOTO_INTENTS.map((id) => {
+            const descriptor = photoIntentDescriptor(id);
+            return <button key={id} type="button" data-intent={id} className={`photo-action${intent === id ? " is-active" : ""}`} disabled={isGenerating} onClick={() => chooseIntent(id)}>
+              <span className="photo-action-icon" aria-hidden="true">{descriptor.icon}</span>
+              <strong>{descriptor.label}</strong>
+              <small>{descriptor.hint}</small>
+            </button>;
+          })}
         </div>
       </div>
 
-      {pickerOpen && <CatalogPickerPanel selected={selectedProducts} onToggle={onToggleProduct} onClose={() => setPickerOpen(false)} projectId={projectId} onImported={onImported} />}
+      {/* ÉTAPES SUIVANTES (point 30 : « ÉTAPE 1 / ÉTAPE 2 / ÉTAPE 3 quand nécessaire »).
+         Un seul bloc, qui ne montre QUE ce que l'intention courante réclame. Le rang et le total
+         viennent de photoIntentSteps() — jamais d'un nombre écrit en dur qui se désynchroniserait
+         du parcours réel. */}
+      {intent && <div className="photo-actions-block" data-section="intent-step">
+        {step.index !== null && step.total !== null && step.total > 1
+          && <p className="eyebrow" data-field="step-counter">Étape {step.index} sur {step.total}</p>}
+        {step.message && <p className="photo-block-title" data-field="step-message">{step.message}</p>}
+        {step.id === "ready" && <p className="photo-block-title" data-field="step-ready">Tout est prêt. Lancez la génération.</p>}
+
+        {/* DÉSIGNATION — le mot « masque » n'apparaît nulle part (point 4). On entoure un objet. */}
+        {photoIntentDescriptor(intent).needsZone && <button type="button" data-field="draw-zone" className={`button button-secondary button-quiet${zoneDrawing && zoneTarget === null ? " is-active" : ""}`} disabled={isGenerating} onClick={() => { if (zone) onZoneChange(null); setZoneTarget(null); setZoneDrawing(true); }}>
+          {zone ? "▢ Entourer autrement" : "▢ Entourer sur la photo"}
+        </button>}
+
+        {/* LES TROIS SOURCES, AU MÊME NIVEAU (points 5 et 26). « Mon appareil » n'est pas rangé
+           derrière un sous-menu : c'est un bouton comme les deux autres, et il ouvre le sélecteur
+           DÉJÀ positionné dessus. Le sélecteur lui-même n'est pas reconstruit — il garde ses
+           onglets, son catalogue et son import. */}
+        {photoIntentDescriptor(intent).needsProduct && <div className="photo-action-grid" data-section="product-sources">
+          <button type="button" data-source="common" className="photo-action" disabled={isGenerating} onClick={() => openPicker("common")}>
+            <span className="photo-action-icon" aria-hidden="true">▧</span><strong>Collection Real3DRender</strong><small>Notre catalogue de produits</small>
+          </button>
+          <button type="button" data-source="user" className="photo-action" disabled={isGenerating} onClick={() => openPicker("user")}>
+            <span className="photo-action-icon" aria-hidden="true">☰</span><strong>Mes produits</strong><small>Votre bibliothèque</small>
+          </button>
+          {projectId && onImported && <button type="button" data-source="device" className="photo-action" disabled={isGenerating} onClick={() => openPicker("device")}>
+            <span className="photo-action-icon" aria-hidden="true">↑</span><strong>Mon appareil</strong><small>Photo, appareil photo ou modèle 3D</small>
+          </button>}
+        </div>}
+
+        {/* STYLE — affiché là où il est demandé, pas dans un bloc lointain. « Redécorer » l'exige,
+           « Modifier » l'accepte comme alternative à une phrase écrite. */}
+        {(intent === "redecorate" || intent === "modify") && <div className="catalog-filters" data-section="intent-style">
+          {PHOTO_INSPIRATIONS.map((label) => <button key={label} type="button" data-style={label} className={`catalog-filter${inspiration === label ? " is-active" : ""}`} disabled={isGenerating} onClick={() => onInspirationChange(inspiration === label ? null : label)}>{label}</button>)}
+        </div>}
+
+        {/* L'ARCHITECTURE EST PRÉSERVÉE, ET C'EST DIT (point 7). Ce n'est PAS une case à cocher :
+           l'instruction envoyée au fournisseur préserve la géométrie, les ouvertures, la
+           perspective et le cadrage de façon INCONDITIONNELLE (voir FIDELITY_PREAMBLE_HEAD,
+           photo-redesign-instruction.ts), et aucun chemin ne permet de la désactiver. Afficher une
+           case cochée mais sans effet serait un bouton fantôme de plus ; on énonce donc la règle
+           réelle, à l'endroit où elle rassure — au moment de redécorer toute la pièce. */}
+        {intent === "redecorate" && <p className="edit-hint" data-field="architecture-preserved">Architecture préservée : murs, ouvertures, volumes, plafond et cadrage restent ceux de votre photo. Mobilier, matières, luminaires, plantes et ambiance sont repris.</p>}
+      </div>}
+
+      {/* `key={pickerTab}` : cliquer « Mon appareil » alors que le sélecteur est DÉJÀ ouvert sur la
+         collection ne faisait rien — `initialTab` n'est lu qu'au montage, et le panneau restait sur
+         son onglet. Changer de source le remonte donc sur la bonne, ce qui est exactement ce que
+         l'utilisateur demande en cliquant une AUTRE source. Constaté au navigateur. */}
+      {pickerOpen && <CatalogPickerPanel key={pickerTab} initialTab={pickerTab} selected={selectedProducts} onToggle={onToggleProduct} onClose={() => setPickerOpen(false)} projectId={projectId} onImported={onImported} />}
 
       {/* Mes références (ticket « PHOTO STUDIO MULTI-RÉFÉRENCES ») : UNE liste ordonnée, imports et
          produits catalogue mêlés. Chaque ligne montre sa miniature, son nom, son ORIGINE réelle,
@@ -419,12 +495,27 @@ export function PhotoRedesignForm({ projectId, onImported, onCancelGeneration, s
         <p className="page-description photo-note">Les images réelles de ces références sont envoyées au fournisseur : forme, couleur, matière et proportions sont préservées au maximum. Un modèle 3D nécessite une zone de destination ; sa géométrie et ses couleurs sont compositées depuis le rendu réel. Les références photographiques restent interprétées par l’IA.</p>
       </div>}
 
-      <div className="photo-actions-block">
+      {/* RÉGLAGES AVANCÉS — MODE PRO UNIQUEMENT (point 29 : le mode Simple ne montre que ce qui sert
+         à l'étape en cours). Rien n'est retiré du produit : le style libre hors intention et les
+         neuf actions rapides restent accessibles, mais à l'étage où le détail est chez lui. En mode
+         Simple, le style est demandé par l'étape qui en a besoin, et les actions rapides sont le
+         RÉSULTAT de l'intention choisie. */}
+      {mode === "pro" && <div className="photo-actions-block" data-section="advanced">
         <p className="photo-block-title">Style (facultatif)</p>
         <div className="catalog-filters">
           {PHOTO_INSPIRATIONS.map((label) => <button key={label} type="button" className={`catalog-filter${inspiration === label ? " is-active" : ""}`} onClick={() => onInspirationChange(inspiration === label ? null : label)}>{label}</button>)}
         </div>
-      </div>
+        <p className="photo-block-title">Consignes complémentaires</p>
+        <div className="photo-action-grid">
+          {PHOTO_STUDIO_ACTIONS.map((action) => (
+            <button key={action.id} type="button" data-quick-action={action.id} className={`photo-action${actionIds.includes(action.id) ? " is-active" : ""}`} disabled={isGenerating} onClick={() => onToggleAction(action.id)}>
+              <span className="photo-action-icon" aria-hidden="true">{action.icon}</span>
+              <strong>{action.label}</strong>
+              <small>{action.hint}</small>
+            </button>
+          ))}
+        </div>
+      </div>}
 
       <div className="field"><label htmlFor="photo-prompt">Décrivez éventuellement votre demande… (facultatif)</label>
         <textarea id="photo-prompt" rows={2} placeholder={zone ? "ex. parquet chêne clair à lames larges" : "ex. bois naturel, travertin, lumière indirecte"} value={prompt} onChange={(event) => onPromptChange(event.target.value)} />

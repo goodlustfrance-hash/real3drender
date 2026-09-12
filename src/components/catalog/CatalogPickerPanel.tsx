@@ -25,7 +25,7 @@ function formatDimensions(width?: number, depth?: number, height?: number, unit?
  *  n'est jamais proposé : sans image réelle, il ne pourrait pas servir de référence visuelle au
  *  fournisseur (voir photo-product-resolver.ts) — mieux vaut ne pas le montrer que promettre une
  *  fidélité produit impossible à tenir. */
-export function CatalogPickerPanel({ selected, onToggle, onClose, projectId, onImported }: {
+export function CatalogPickerPanel({ selected, onToggle, onClose, projectId, onImported, initialTab }: {
   selected: PhotoProductChoice[];
   onToggle: (choice: PhotoProductChoice) => void;
   onClose: () => void;
@@ -33,8 +33,17 @@ export function CatalogPickerPanel({ selected, onToggle, onClose, projectId, onI
    *  l'onglet « Importer depuis mon appareil » n'est pas proposé, plutôt que proposé et cassé. */
   projectId?: string;
   onImported?: (asset: ImportedAsset) => void;
+  /** Source ouverte d'emblée (ticket « LIVRAISON PRODUIT », point 5 : « Mon appareil » doit être une
+   *  VRAIE entrée principale, pas une sous-rubrique à retrouver). L'étape « produit » du Photo
+   *  Studio propose les trois sources comme trois boutons ; celui sur lequel on clique ouvre CE
+   *  sélecteur déjà positionné dessus, au lieu de l'ouvrir sur la collection puis de laisser
+   *  chercher l'onglet. Les onglets restent tous présents : c'est un point d'entrée, jamais un
+   *  mode verrouillé. Absent = collection, le comportement historique. */
+  initialTab?: PhotoProductSource | "device";
 }) {
-  const [tab, setTab] = useState<PhotoProductSource | "device">("common");
+  // « device » demandé sans projet enregistré : l'onglet n'existe pas (voir ci-dessous), on retombe
+  // sur la collection plutôt que d'ouvrir un panneau vide.
+  const [tab, setTab] = useState<PhotoProductSource | "device">(initialTab === "device" && !(projectId && onImported) ? "common" : initialTab ?? "common");
   const [common, setCommon] = useState<ResolvedCommonAsset[] | null>(null);
   const [mine, setMine] = useState<PublicCatalogProduct[] | null>(null);
   const [query, setQuery] = useState("");
