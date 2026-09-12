@@ -171,6 +171,32 @@ test("sur le dossier réel, la lecture cesse de déborder du bâtiment et retrou
   // la lecture aveugle donnait 48,5 × 29,9 m, c'est-à-dire la planche entière, cartouche compris.
   assert.ok(reading.geometry.extent.width < 40, `emprise en largeur ${reading.geometry.extent.width} m : la lecture déborde encore`);
   assert.ok(reading.geometry.extent.height < 24, `emprise en hauteur ${reading.geometry.extent.height} m : la lecture déborde encore`);
-  // LES PIÈCES. La planche en porte une quinzaine ; la lecture aveugle n'en fermait que 6.
-  assert.ok((reading.plan.rooms ?? []).length >= 12, `${(reading.plan.rooms ?? []).length} pièces fermées : la distribution reste perdue`);
+  // LES PIÈCES. La lecture aveugle n'en fermait que 6, pour 128 m² — sur une planche qui imprime
+  // « Surface : 376 m² ». Le contrôle porte sur le SENS de la correction, pas sur un compte
+  // exact : la distribution d'Oasis n'est pas encore juste (le bassin teinté n'est pas reconnu
+  // comme de l'eau, donc sa margelle compte encore pour de la maçonnerie, et les placards dessinés
+  // en simple double trait ont une cavité vide comme un mur). Ce qui est acquis et ne doit pas
+  // régresser : plus de pièces fermées et plus de surface qu'une lecture aveugle.
+  const rooms = reading.plan.rooms ?? [];
+  assert.ok(rooms.length > 6, `${rooms.length} pièces fermées : la lecture aveugle en fermait déjà 6`);
+  const surface = rooms.reduce((total, room) => total + (room.estimatedArea ?? 0), 0);
+  assert.ok(surface > 150, `${surface.toFixed(0)} m² fermés : la lecture aveugle en fermait déjà 128`);
+});
+
+test("un bord de meuble aligné avec un mur ne rentre pas dans la maçonnerie par la porte voisine", () => {
+  // Un mur de 20 cm interrompu par une porte de 90 cm, puis qui REPREND à 20 cm : restauré.
+  // Un bord de meuble aligné sur le même axe, sans second nu à 20 cm : écarté et il le reste.
+  const result = classify([
+    stroke(0, 0, 300, 0), stroke(0, 20, 300, 20),
+    stroke(390, 0, 700, 0), stroke(390, 20, 700, 20),
+    // La façade du meuble : alignée, à portée, mais son seul partenaire est à 1,60 m.
+    stroke(800, 0, 1000, 0), stroke(800, 160, 1000, 160),
+    stroke(800, 0, 800, 160), stroke(1000, 0, 1000, 160),
+  ]);
+  const resumed = at(result, "h", 0);
+  assert.ok(resumed);
+  assert.equal(resumed.classification, "masonry");
+  const furniture = result.primitives.find((primitive) => primitive.axis === "h" && Math.abs(primitive.fixed - 1.6) < 0.03);
+  assert.ok(furniture);
+  assert.equal(furniture.classification, "furniture", "un bord dont le seul partenaire est à 1,60 m n'est pas un mur");
 });

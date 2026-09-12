@@ -34,6 +34,7 @@
 import {
   ANGLE_TOLERANCE_DEG, COLLINEAR_TOLERANCE_M, MAX_WALL_THICKNESS_M, MIN_WALL_THICKNESS_M,
   MAX_PARTITION_THICKNESS_M, PATTERN_MIN_LINES, PATTERN_PITCH_MAX_M,
+  PATTERN_EXTENT_TOLERANCE, PATTERN_EXTENT_TOLERANCE_M,
   type VectorSegment,
 } from "./pdf-vector-walls.ts";
 
@@ -108,6 +109,11 @@ const AXIS_LINE_MIN_LENGTH_M = 2;
 const DENSITY_CELL_M = 0.75;
 /** Une primitive longue et indécidable change le bâtiment : elle se dit, elle ne se tranche pas. */
 const AMBIGUOUS_MIN_LENGTH_M = 3;
+/** Interruption qu'un mur peut reprendre par-dessus : une porte, une baie, un jour de plume. */
+const MAX_INTERRUPTION_M = 1.6;
+/** Écart admis entre l'épaisseur d'un mur et celle du morceau qui le reprend. Un même ouvrage se
+ *  dessine à la même cote ; le centimètre et demi de jeu est celui de la vectorisation. */
+const RESUMED_THICKNESS_TOLERANCE_M = 0.03;
 
 const angleOf = (segment: { ax: number; ay: number; bx: number; by: number }) =>
   (Math.atan2(segment.by - segment.ay, segment.bx - segment.ax) * 180 / Math.PI + 180) % 180;
@@ -229,26 +235,31 @@ function traversals(primitive: PlanPrimitive, index: ReturnType<typeof indexOf>)
   return count;
 }
 
-/** LES FAMILLES DE CALEPINAGE : au moins PATTERN_MIN_LINES bords parallèles à PAS RÉGULIER sous
- *  PATTERN_PITCH_MAX_M, couvrant la même bande. Un carrelage, un bardage, une échelle de nez de
- *  marches. Même définition que `fillPatternIds`, appliquée aux primitives au lieu des murs. */
+/** LES FAMILLES DE CALEPINAGE. Même définition que `fillPatternIds` côté murs, appliquée aux
+ *  primitives un cran plus tôt : ce qui fait un motif de remplissage n'est pas d'être parallèle et
+ *  régulier — deux façades qui se font face le sont aussi — c'est d'avoir LA MÊME ÉTENDUE. Un
+ *  carrelage, un bardage, une échelle de nez de marches couvrent tous la même bande, d'un bout à
+ *  l'autre, et ils sont au moins PATTERN_MIN_LINES à le faire, à un entraxe moyen serré.
+ *
+ *  Exiger seulement un recouvrement et un pas régulier ne suffit pas : sur une planche qui porte
+ *  un millier de bords parallèles, trouver cinq lignes à pas constant est une coïncidence, pas un
+ *  motif — mesuré, la règle lâche emportait les longues façades de Villa Oasis (22 à 30 m). */
 function hatchFamilies(primitives: PlanPrimitive[]): Set<PlanPrimitive> {
   const combed = new Set<PlanPrimitive>();
   for (const axis of ["h", "v"] as const) {
     const lines = primitives.filter((primitive) => primitive.axis === axis).sort((first, second) => first.fixed - second.fixed);
-    for (let start = 0; start < lines.length; start += 1) {
-      const family = [lines[start]];
-      let pitch = 0;
-      for (let at = start + 1; at < lines.length; at += 1) {
-        const step = lines[at].fixed - family[family.length - 1].fixed;
-        if (step <= 0 || step > PATTERN_PITCH_MAX_M) continue;
-        if (pitch > 0 && Math.abs(step - pitch) > pitch * 0.25) continue;
-        const overlap = Math.min(lines[at].hi, family[0].hi) - Math.max(lines[at].lo, family[0].lo);
-        if (overlap < Math.min(lengthOf(lines[at]), lengthOf(family[0])) * 0.7) continue;
-        if (pitch === 0) pitch = step;
-        family.push(lines[at]);
-      }
-      if (family.length >= PATTERN_MIN_LINES) for (const line of family) combed.add(line);
+    const families: PlanPrimitive[][] = [];
+    for (const line of lines) {
+      const tolerance = Math.min(PATTERN_EXTENT_TOLERANCE_M, lengthOf(line) * PATTERN_EXTENT_TOLERANCE);
+      const family = families.find(([first]) => Math.abs(first.lo - line.lo) <= tolerance && Math.abs(first.hi - line.hi) <= tolerance);
+      if (family) family.push(line); else families.push([line]);
+    }
+    for (const family of families) {
+      if (family.length < PATTERN_MIN_LINES) continue;
+      // L'entraxe MOYEN : ce qui compte est la densité de la trame, pas la régularité de chaque pas.
+      const pitch = (family[family.length - 1].fixed - family[0].fixed) / (family.length - 1);
+      if (pitch <= 0 || pitch > PATTERN_PITCH_MAX_M) continue;
+      for (const line of family) combed.add(line);
     }
   }
   return combed;
@@ -432,22 +443,40 @@ export function classifyPlanPrimitives(input: {
     }
   }
 
-  // 5. CONTINUITÉ : un bord écarté qui PROLONGE un nu prouvé, sur la même ligne d'axe et à moins
-  //    d'une largeur de baie, est de la maçonnerie interrompue — par une porte, par le seuil du
-  //    scan. L'encre existe, la ligne existe : rien n'est inventé, un morceau est rendu.
+  // 5. CONTINUITÉ : un bord écarté qui PROLONGE un nu prouvé est de la maçonnerie interrompue —
+  //    par une porte, par le seuil du scan. L'encre existe, la ligne existe : rien n'est inventé,
+  //    un morceau est rendu.
+  //
+  //    MAIS UN MUR INTERROMPU REPREND AVEC SON ÉPAISSEUR. C'est ce qui distingue le morceau de
+  //    maçonnerie qui reprend après une porte du bord de meuble qui se trouve aligné avec un mur :
+  //    le premier a, lui aussi, un second nu à la MÊME distance ; le second n'en a pas — c'est
+  //    précisément pour cela qu'il a été écarté. Sans cette exigence, l'alignement seul suffisait,
+  //    et tout un dortoir de lits rentrait dans la maçonnerie par la porte de la chambre voisine
+  //    (mesuré sur Villa Oasis : les cinq chambres meublées revenaient en bloc).
   const proven = () => primitives.filter((primitive) => primitive.classification === "masonry" || primitive.classification === "partition");
+  /** Le bord a-t-il un SECOND NU à l'épaisseur de l'ouvrage qu'il prolonge ? */
+  const resumesThickness = (primitive: PlanPrimitive, thickness: number): boolean =>
+    index[primitive.axis].some((other) => {
+      if (other === primitive) return false;
+      if (Math.abs(Math.abs(other.fixed - primitive.fixed) - thickness) > RESUMED_THICKNESS_TOLERANCE_M) return false;
+      const overlap = Math.min(other.hi, primitive.hi) - Math.max(other.lo, primitive.lo);
+      return overlap >= Math.min(lengthOf(other), lengthOf(primitive)) * PAIR_OVERLAP_SHARE;
+    });
   for (let round = 0; round < 3; round += 1) {
     const anchors = indexOf(proven());
     let restored = 0;
     for (const primitive of primitives) {
       if (primitive.classification !== "furniture") continue;
-      const continues = anchors[primitive.axis].some((anchor) =>
-        Math.abs(anchor.fixed - primitive.fixed) <= COLLINEAR_TOLERANCE_M * 4
-        && (primitive.lo - anchor.hi > 0 ? primitive.lo - anchor.hi : anchor.lo - primitive.hi) <= 1.6
-        && Math.max(primitive.lo - anchor.hi, anchor.lo - primitive.hi) > -COLLINEAR_TOLERANCE_M);
-      if (!continues) continue;
+      const anchor = anchors[primitive.axis].find((candidate) =>
+        candidate.pairedThickness !== undefined
+        && Math.abs(candidate.fixed - primitive.fixed) <= COLLINEAR_TOLERANCE_M * 4
+        && (primitive.lo - candidate.hi > 0 ? primitive.lo - candidate.hi : candidate.lo - primitive.hi) <= MAX_INTERRUPTION_M
+        && Math.max(primitive.lo - candidate.hi, candidate.lo - primitive.hi) > -COLLINEAR_TOLERANCE_M
+        && resumesThickness(primitive, candidate.pairedThickness));
+      if (!anchor) continue;
       primitive.classification = "masonry";
-      primitive.evidence.push("prolonge sur la même ligne d'axe un nu déjà prouvé, à moins d'une largeur de baie : maçonnerie interrompue");
+      primitive.pairedThickness = anchor.pairedThickness;
+      primitive.evidence.push(`prolonge un nu prouvé sur la même ligne d'axe et reprend son épaisseur de ${((anchor.pairedThickness ?? 0) * 100).toFixed(0)} cm : maçonnerie interrompue`);
       restored += 1;
     }
     if (restored === 0) break;

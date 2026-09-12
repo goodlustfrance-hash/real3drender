@@ -1337,7 +1337,13 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25, option
   //  donc le classement des plumes : la couche du MOBILIER gagne contre celle des murs. La règle 2
   //  (composante tout-parallèle) ne les attrape pas : un calepinage est un QUADRILLAGE, ses traits
   //  horizontaux et verticaux se croisent et forment une composante parfaitement mixte.
-  if (!classified) {
+  // CETTE RÈGLE-CI RESTE, CLASSÉE OU NON, et c'est la seule de la chasse dans ce cas : elle ne
+  // présume rien du RÔLE d'un mur, elle compare des ÉPAISSEURS MESURÉES — une information que le
+  // niveau des primitives n'a pas encore (une primitive est un bord, elle n'a pas d'épaisseur).
+  // C'est ce qui lui permet d'épargner les façades qui BORDENT un calepinage sur la même étendue :
+  // elles sont plus épaisses que ses lignes. La classification amont attrape les trames que leur
+  // étendue commune trahit ; celle-ci attrape celles que seule leur minceur trahit.
+  {
     const combed = fillPatternIds(alive);
     if (combed.size > 0) {
       droppedParallel.push(...alive.filter((wall) => combed.has(wall.id)));
