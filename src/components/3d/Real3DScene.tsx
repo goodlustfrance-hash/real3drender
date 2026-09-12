@@ -1170,7 +1170,13 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
             tourHref: projectId && saveStatus !== "saving" && saveStatus !== "failed" ? `/projets/${projectId}/visite` : null,
           }} />}
           {activeAction === "sources" && <SourcesPanel projectId={projectId ?? null} onClose={() => setActiveAction(null)} />}
-          {activeAction === null && plan && projectId && <ArchitecturalResolutionPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}
+          {/* La résolution d'une ambiguïté demande une SURFACE PORTEUSE et une ALTITUDE : c'est une
+             question d'architecte, pas de particulier. Elle reste donc en mode Pro, où le
+             vocabulaire du dossier est chez lui. Le mode Simple n'ignore pas l'ambiguïté pour
+             autant — il l'annonce en clair et dit où la trancher (voir SimpleCompletenessSummary) :
+             c'est la règle du mode Simple, « ni diagnostics ni vocabulaire interne », sans jamais
+             cacher qu'il reste quelque chose à décider. */}
+          {activeAction === null && studioMode === "pro" && plan && projectId && <ArchitecturalResolutionPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}
           {activeAction === null && <EntityPropertiesPanel entity={resolved} onClear={clear} furnitureEditing={furnitureEditing} openingEditing={openingEditing} wallEditing={wallEditing} roofEditing={roofEditing} exteriorEditing={exteriorEditing} boundaryEditing={boundaryEditing} mode={mode} planSummary={resolved ? null : planSummary} />}
         </>}
       </div>
