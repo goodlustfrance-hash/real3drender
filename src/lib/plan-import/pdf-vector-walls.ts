@@ -1258,8 +1258,22 @@ function buildWithStroke(
  *  un seul mur : deux murs de même axe à moins de 6 cm d'écart qui se chevauchent sont un double
  *  trait de compression, pas une double cloison.
  *
- *  Aucune longueur minimale, aucun compteur : la structure est ce qui tient par ses liaisons. */
-export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kept: ExtractedWall[]; droppedFurniture: ExtractedWall[]; droppedParallel: ExtractedWall[] } {
+ *  Aucune longueur minimale, aucun compteur : la structure est ce qui tient par ses liaisons.
+ *
+ *  QUAND LES PRIMITIVES ONT DÉJÀ ÉTÉ CLASSÉES (`semanticallyClassified`), ces règles-ci ne sont
+ *  plus celles qui séparent le mobilier de la maçonnerie — la classification l'a fait en amont,
+ *  sur des preuves de DESSIN (cavité de mur vide, traversée d'une ligne d'axe, famille de
+ *  calepinage) plutôt que sur la topologie d'un appariement déjà pollué. Les faire tourir en plus
+ *  punit deux fois : mesuré sur Villa Oasis classée, la chasse topologique retirait encore 172 m
+ *  de maçonnerie réelle — dont la façade gauche (10,2 m / 25 cm) et la façade basse (14,2 m /
+ *  41 cm) — et faisait retomber la lecture de 14 régions fermées à 4. Ne restent donc que les
+ *  règles d'HYGIÈNE GÉOMÉTRIQUE, qui ne présument rien du rôle d'un mur : les retraces de scan,
+ *  les ruptures artificielles, et la restauration par continuité. */
+export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25, options: { semanticallyClassified?: boolean } = {}): { kept: ExtractedWall[]; droppedFurniture: ExtractedWall[]; droppedParallel: ExtractedWall[] } {
+  /** La classification sémantique des primitives a déjà écarté mobilier, sanitaire, cuisine,
+   *  cotes, annotations et calepinage : la chasse topologique n'a plus de gibier, seulement des
+   *  murs à perdre. */
+  const classified = options.semanticallyClassified === true;
   // SYMÉTRIQUE : une jonction en T pose l'about d'une cloison au MILIEU d'un mur — l'about touche
   // le corps, mais aucune extrémité du mur ne touche la cloison. Tester un seul sens élagueait le
   // mur porteur puis, privé de son appui, la cloison elle-même : toute une aile disparaissait.
@@ -1323,7 +1337,7 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kep
   //  donc le classement des plumes : la couche du MOBILIER gagne contre celle des murs. La règle 2
   //  (composante tout-parallèle) ne les attrape pas : un calepinage est un QUADRILLAGE, ses traits
   //  horizontaux et verticaux se croisent et forment une composante parfaitement mixte.
-  {
+  if (!classified) {
     const combed = fillPatternIds(alive);
     if (combed.size > 0) {
       droppedParallel.push(...alive.filter((wall) => combed.has(wall.id)));
@@ -1333,7 +1347,7 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kep
 
   // 1. ÉLAGAGE ITERATIF des abouts libres. Chaque tour retire les murs dont une extrémité ne
   //    rejoint aucun mur restant ; on recommence tant que quelque chose bouge.
-  for (;;) {
+  if (!classified) for (;;) {
     const survivors = alive.filter((wall) =>
       alive.some((other) => other !== wall && touches(wall, other)));
     if (survivors.length === alive.length) break;
@@ -1347,7 +1361,7 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kep
   //  les longs murs réels d'un plan (façades, refends) sont épais, et les vraies cloisons fines
   //  courent entre murs, jamais sur toute la planche. Mesuré sur le dossier réel : chaînes à
   //  0,09-0,13 m pour 8-17 m ; murs porteurs longs à 0,25-0,45 m.
-  alive = alive.filter((wall) => {
+  if (!classified) alive = alive.filter((wall) => {
     const thin = wall.thickness < 0.15;
     const span = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
     return !(thin && span > 5);
@@ -1367,14 +1381,14 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kep
   const kept: ExtractedWall[] = [];
   for (const component of components.values()) {
     const allSameAxis = component.every((wall) => wall.axis === component[0].axis);
-    if (allSameAxis && component.length > 0) droppedParallel.push(...component);
+    if (!classified && allSameAxis && component.length > 0) droppedParallel.push(...component);
     else kept.push(...component);
   }
   // 3. AUCUNE LIGNE LONGUE HORS DU BÂTIMENT : le cœur porteur du plan est l'emprise de ses murs
   //    ÉPAIS (≥ 18 cm) dans la plus grande composante — une fine ligne qui court à plus d'un mètre
   //    de ce cœur ET sur plus de 3 m n'y rattache rien (chaîne de cotes en marge, bordure, limite
   //    de terrain). Une petite construction détachée reste : elle ne court pas sur toute la planche.
-  {
+  if (!classified) {
     const lengthOf = (wall: ExtractedWall) => Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
     let core: ExtractedWall[] = [];
     for (const component of components.values()) {
@@ -1408,7 +1422,7 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kep
   //    porte ou de baie sur la MÊME ligne (≤ 1,25 m d'interruption), pièce fermable à lui seul
   //    (≥ 4 m²), ou masse d'aile réelle (≥ 8 m de maçonnerie). Une vraie aile détachée passe par
   //    l'une ou l'autre de ces preuves ; un amas décoratif n'en passe aucune.
-  {
+  if (!classified) {
     const lengthOf = (wall: ExtractedWall) => Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
     const axisOf = (wall: ExtractedWall) => (Math.abs(wall.end.y - wall.start.y) <= Math.abs(wall.end.x - wall.start.x)
       ? { horizontal: true, fixed: (wall.start.y + wall.end.y) / 2 }
@@ -1479,7 +1493,7 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25): { kep
   //    au squelette, pas de la maçonnerie (mesuré sur le vrai RDC : lits appariés à 0,51-0,59 m
   //    d'épaisseur, comptoirs à 0,24-0,34 — l'épaisseur appariée ne distingue pas un meuble d'une
   //    cloison, la topologie oui). Ne reste sur le graphe que ce qui participe à un cycle.
-  {
+  if (!classified) {
     // LIENS DU GRAPHE : la jonction (≤ 25 cm) ET la continuité d'axe (≤ 8 m sur la même ligne —
     // une baie ou une porte interrompt le mur, le mur continue au-dessus). Sans le second lien,
     // chaque baie documentée casse le cycle du contour et le moteur détruisait ses jambages.

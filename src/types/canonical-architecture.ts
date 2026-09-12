@@ -5,6 +5,17 @@ import type { VectorPlanGeometry, VectorSegment } from "../lib/plan-import/pdf-v
 export interface PdfArchitectureEvidence {
   /** Classification amont raster, y compris les faces ambiguës non converties en murs. */
   rasterJoineryDecisions?: import("../lib/plan-import/raster-vectorize.ts").RasterJoineryDecision[];
+  /** CLASSIFICATION SÉMANTIQUE DES PRIMITIVES, quand la plume ne triait pas : ce qui a été écarté
+   *  de l'appariement des faces de murs et pourquoi, les gammes d'épaisseur que la planche s'est
+   *  révélée porter, et les ambiguïtés structurantes restées à trancher par l'utilisateur. Les
+   *  primitives elles-mêmes ne sont pas conservées — `segments` les porte déjà. */
+  primitiveClassification?: {
+    primitives: number;
+    structuralSegments: number;
+    excluded: Array<{ classification: string; count: number; lengthM: number }>;
+    thicknessModes: Array<{ thicknessM: number; lengthM: number }>;
+    requiresUserResolution: Array<{ axis: "h" | "v"; fixed: number; lo: number; hi: number; reason: string }>;
+  };
   page: number;
   metresPerPoint: number;
   segments: VectorSegment[];

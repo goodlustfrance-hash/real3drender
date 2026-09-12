@@ -20,6 +20,7 @@ import { plateCeilingHeight, readSillMarks, type PlateCeilingHeight, type SillMa
 import { extractPdfVectorPage, type PdfVectorPage } from "./pdf-vector-extract.ts";
 import { extractPdfRasterPage, type RasterPage } from "./pdf-raster-extract.ts";
 import { stripJoineryRuns } from "./raster-vectorize.ts";
+import { classifyPlanPrimitives, type PrimitiveClassification } from "./primitive-classification.ts";
 import { roomsFromWalls } from "./rooms-from-walls.ts";
 import type { RasterUnderstanding } from "./raster-understanding.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
@@ -247,8 +248,46 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   // NINE : la couche qui porte les cloisons porte aussi les meubles). Là où une plume unique
   // suffit — Villa Mimoun, plume 0,96 —, rien ne change : le tri reste celui du dessinateur.
   const sortedByPen = sourceKind !== "raster" && geometry.strokeWidth !== null;
+  /** La classification sémantique des primitives, quand elle a eu lieu — conservée en preuve. */
+  let classification: PrimitiveClassification | null = null;
   if (!sortedByPen) {
-    const structural = structuralWalls(geometry.walls);
+    // LA CLASSIFICATION DES PRIMITIVES REMPLACE UNE PLUME ABSENTE, elle ne corrige pas une plume
+    // présente. Sur une planche VECTORIELLE, même lue en plusieurs encres, chaque trait porte
+    // encore son épaisseur : la menuiserie y est tracée plus fin que la maçonnerie, et c'est cette
+    // distinction qui perce les baies. Classer sur TOUS les traits d'une telle planche fond la
+    // face d'un mur avec la ligne de cote qui la longe, et remplit de menuiserie la cavité qui
+    // devait être vide — mesuré : NIGHTY NINE (57 murs, 5 pièces) et Villa Mimoun étage (111
+    // murs, 12 pièces) tombaient tous deux au refus « ne ferment aucune pièce ». Sur un SCAN, il
+    // n'y a aucune plume à respecter : tous les traits sortent à la même épaisseur (voir
+    // rasterSegments), et c'est là, et seulement là, que la classification a quelque chose à
+    // remplacer. Les planches vectorielles multi-encres gardent donc leur tri topologique.
+    const classifiable = sourceKind === "raster";
+    if (classifiable) {
+    // LA CLASSIFICATION VIENT AVANT L'APPARIEMENT, et c'est tout l'objet de cette couche
+    // (voir primitive-classification.ts). Ce qui n'est pas de la maçonnerie candidate — mobilier,
+    // sanitaire, cuisine, chaînes de cotes, lignes d'axe, calepinage, cartouche — ne participe
+    // PAS à l'appariement des faces de murs. Puis la planche est relue, sur ses seuls traits
+    // structurels : la géométrie mesurée plus haut ne servait qu'à savoir si la plume triait.
+    //
+    // Mesuré sur Villa Oasis (scan 1/119, mobilier et équipements partout) : 3 190 m de faces
+    // appariées deviennent 779 m, l'histogramme d'épaisseurs PLAT (7 à 62 cm) redevient une
+    // gamme de modes (23, 24, 21 cm de maçonnerie ; 11, 9, 8 cm de cloison), l'emprise tombe de
+    // 48,5 × 29,9 m à 35,4 × 20,2 m, et 6 pièces deviennent 16.
+    classification = classifyPlanPrimitives({
+      segments,
+      metresPerPoint: perPoint,
+      ...(sourceKind === "raster" ? { gap: SCAN_GAP_M } : {}),
+      texts: page.texts.map((entry) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint })),
+    });
+    const reread = buildVectorGeometry(classification.structural, perPoint, input.levelId, { marks, dimensions, overall, ...(sourceKind === "raster" ? { gap: SCAN_GAP_M } : {}) });
+    // Une relecture qui ne relève PLUS RIEN n'est pas une lecture : la classification a écarté
+    // trop, et ce qui avait été mesuré reste la mesure. Rien n'est jamais remplacé par du vide.
+    if (reread && reread.walls.length > 0) Object.assign(geometry, reread);
+    }
+    // LA CHASSE TOPOLOGIQUE NE PASSE PLUS APRÈS LA CLASSIFICATION : elle punirait deux fois
+    // (voir structuralWalls, `semanticallyClassified`). Ne restent que ses règles d'hygiène.
+    // Sans classification, elle reste ce qu'elle était — le tri d'une planche multi-encres.
+    const structural = structuralWalls(geometry.walls, 0.25, { semanticallyClassified: classification !== null });
     const keptIds = new Set(structural.kept.map((wall) => wall.id));
     let walls = structural.kept;
     if (walls.length === 0) {
@@ -447,7 +486,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   // des ouvertures mesurées.
   const ceiling = plateCeilingHeight(page.texts);
   const sills = readSillMarks(page.texts).map((mark) => ({ ...mark, x: mark.x * perPoint, y: mark.y * perPoint }));
-  const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, sourceKind === "raster" ? "pdf-raster" : "pdf-vector", ceiling, sills);
+  const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, sourceKind === "raster" ? "pdf-raster" : "pdf-vector", ceiling, sills, classification !== null);
   if (contradiction) {
     plan.detectedElements.push({
       id: `${input.levelId}-scale-unresolved-p${input.pageNumber}`,
@@ -498,7 +537,18 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
       refused: [],
     };
   }
-  plan.pdfEvidence = { page: input.pageNumber, metresPerPoint: perPoint, segments: page.segments, geometry, marks, ...(rasterJoinery ? { rasterJoineryDecisions: rasterJoinery.decisions } : {}) };
+  plan.pdfEvidence = { page: input.pageNumber, metresPerPoint: perPoint, segments: page.segments, geometry, marks,
+    ...(rasterJoinery ? { rasterJoineryDecisions: rasterJoinery.decisions } : {}),
+    // CE QUI A ÉTÉ ÉCARTÉ DE L'APPARIEMENT SE DIT. Une lecture qui retire 400 m de lignes d'axe
+    // et 245 m de mobilier doit pouvoir le montrer : c'est la preuve de la décision, et c'est ce
+    // qui permet de la contester. Les primitives ne sont pas recopiées — `segments` les porte.
+    ...(classification ? { primitiveClassification: {
+      primitives: classification.primitives.length,
+      structuralSegments: classification.structural.length,
+      excluded: classification.excluded,
+      thicknessModes: classification.thicknessModes.slice(0, 8),
+      requiresUserResolution: classification.requiresUserResolution,
+    } } : {}) };
   // HABITABLE ? Une planche de TOITURE ne porte ni portes ni fenêtres : ses espaces sont des
   // terrasses. Le rôle de page LU par la compréhension décide — jamais le nom du projet.
   const findings = geometryFindings(plan, { levelId: input.levelId, habitable: understanding?.pageRole !== "plan_toiture" });
@@ -517,7 +567,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
  *  qualifiera. */
 export const PREVIEW_WALL_HEIGHT_M = 2.5;
 
-function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: number, page: { width: number; height: number }, stairs: ExtractedStair[] = [], provider = "pdf-vector", ceiling: PlateCeilingHeight | null = null, sills: SillMark[] = []): ProjectPlan {
+function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: number, page: { width: number; height: number }, stairs: ExtractedStair[] = [], provider = "pdf-vector", ceiling: PlateCeilingHeight | null = null, sills: SillMark[] = [], classifiedPrimitives = false): ProjectPlan {
   const provenance = { source: "imported" as const, provider };
   const claimed = new Set<SillMark>();
   return {
@@ -550,7 +600,17 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
     // On garde le parcours exact en premier : il est plus fidèle quand la topologie est propre, et
     // toutes les planches qui lisaient déjà leurs pièces continuent de les lire à l'identique. Le
     // repli ne sert que là où il n'y avait rien.
-    rooms: provider === "pdf-raster" ? enclosedRoomsFromWalls(geometry.walls, levelId) : exactOrFloodedRooms(geometry.walls, levelId),
+    // LA FERMETURE SUIT L'ÉTAT DE LA LECTURE, PAS L'ORIGINE DU DOCUMENT. Les rayons généreux de
+    // SCAN_CLOSURE rebouchent les jours de plume d'une encre compressée ; ils coûtent en échange
+    // 1,20 m sur la largeur de CHAQUE pièce, et effacent donc exactement les petites — salles
+    // d'eau, W.C, dressings, dégagements. Une planche dont les primitives ont été CLASSÉES a déjà
+    // été recousue en amont (fusion colinéaire au pas du scan, puis restauration des maçonneries
+    // interrompues) : il n'y a plus de jour de 60 cm à ponter, et la fermeture serrée suffit.
+    // Mesuré sur Villa Oasis classée : 6 pièces pour 128 m² avec les rayons de scan, 16 pièces
+    // pour 270 m² avec les rayons serrés — contre 376 m² imprimés sur la planche.
+    rooms: provider === "pdf-raster"
+      ? enclosedRoomsFromWalls(geometry.walls, levelId, "m", classifiedPrimitives ? VECTOR_CLOSURE : undefined)
+      : exactOrFloodedRooms(geometry.walls, levelId),
     walls: geometry.walls.map((wall) => ({
       id: wall.id,
       start: wall.start,
