@@ -8,6 +8,7 @@ import { growScale, nudgePosition, rotateBy, shrinkScale, type NudgeDirection } 
 import { findMaterialDefinition } from "@/lib/3d/material-catalog";
 import { findExteriorKind } from "@/lib/3d/exterior-catalog";
 import { certaintyGap, certaintyLabel, type PlanCertainty } from "@/lib/3d/plan-certainty";
+import { coverageLabel, coverageSentence, planCoverage } from "@/lib/3d/plan-coverage";
 
 // Un materialId inconnu (matériau retiré du catalogue, document corrompu) retombe sur "Non défini"
 // plutôt que d'afficher un identifiant technique brut — même principe de repli sûr que côté rendu
@@ -465,6 +466,7 @@ export interface ProjectPlanSummary { projectId?: string; completeness?: import(
 // simplement relocalisée dans l'inspecteur pour que la scène reste la surface dominante. Aucun
 // tutoriel intrusif : 4 lignes de texte, jamais affichées une fois qu'une entité est sélectionnée.
 function ProjectSummary({ summary, mode }: { summary: ProjectPlanSummary; mode: SceneEditMode }) {
+  const coverage = planCoverage(summary.completeness);
   return <>
     {/* C'est ICI que « 0 ouverture · 85 % de confiance » était affiché sur un dossier faux : le
         constat mesuré passe donc avant les chiffres, jamais après. */}
@@ -484,8 +486,16 @@ function ProjectSummary({ summary, mode }: { summary: ProjectPlanSummary; mode: 
       {/* « 0 pièce · 100 % de confiance » : le chiffre affirmait une certitude totale sur un plan
           où le découpage en pièces n'avait rien produit. Il porte désormais son périmètre, et la
           phrase en dessous dit ce qu'il ne couvre pas. */}
-      <div><strong>{summary.certainty.percent === null ? "—" : `${summary.certainty.percent}%`}</strong><span>{certaintyLabel(summary.certainty)}</span></div>
+      <div><strong data-field="reliability-percent">{summary.certainty.percent === null ? "—" : `${summary.certainty.percent}%`}</strong><span>{certaintyLabel(summary.certainty)}</span></div>
+      {/* FIABILITÉ ET COUVERTURE SONT DEUX CHOSES (point 18). « 98 % » décrit la QUALITÉ de ce qui a
+          été reconstruit ; il ne dit rien de la PART du dossier qui l'a été — un moteur qui ne
+          reconstruit qu'un mur, mais très bien, affiche 100 %. La couverture se lit en niveaux et
+          jamais en pourcentage, précisément pour qu'on ne puisse pas la confondre avec le taux
+          affiché juste à côté. Elle est COMPTÉE dans le rapport de complétude (plan-coverage.ts),
+          pas estimée. */}
+      <div><strong data-field="coverage-grade">{coverageLabel(coverage)}</strong><span>couverture du dossier</span></div>
     </div>
+    {coverageSentence(coverage) && <p className="panel-hint" data-field="coverage-sentence">{coverageSentence(coverage)}</p>}
     {certaintyGap(summary.certainty) && <p className="panel-hint" data-field="certainty-gap">{certaintyGap(summary.certainty)}</p>}
     {summary.rooms.length > 0 && <ul className="studio-summary-rooms">
       {summary.rooms.map((room) => <li key={room.id}>{room.name}{room.estimatedArea ? ` · ${Number(room.estimatedArea.toFixed(1))} m²` : ""}</li>)}
