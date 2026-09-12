@@ -2750,3 +2750,36 @@ html[data-intro="seen"] .brand-intro { display: none; }
 .architectural-resolution input[type="checkbox"] { margin-right: 8px; }
 .architectural-resolution button { width: 100%; padding: 10px; border-radius: 6px; background: #b99b87; color: #161a20; font-size: 12px; font-weight: 600; }
 .architectural-resolution button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* PARCOURS ASSISTÉ (ticket « LIVRAISON PRODUIT », §14) : l'extrait de plan sur lequel on tranche.
+   Le dessin vit dans les coordonnées du PLAN — d'où `vector-effect: non-scaling-stroke`, sans quoi
+   l'épaisseur des traits suivrait le zoom du viewBox et un mur de 20 cm disparaîtrait sur une villa
+   de 40 m. Le repère du plan descend vers le bas (positiveY "down") : aucune inversion ici, le SVG
+   a la même convention. */
+.assisted-plan {
+  width: 100%;
+  aspect-ratio: 1;
+  max-height: 260px;
+  display: block;
+  margin: 0.75rem 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+.assisted-plan-wall {
+  stroke: color-mix(in srgb, currentColor 35%, transparent);
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+}
+.assisted-plan-target {
+  stroke: color-mix(in srgb, currentColor 45%, transparent);
+  fill: color-mix(in srgb, currentColor 12%, transparent);
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  cursor: pointer;
+}
+.assisted-plan-target.is-current {
+  stroke: #e0663a;
+  fill: color-mix(in srgb, #e0663a 22%, transparent);
+  stroke-width: 3;
+}
+.assisted-review .catalog-filters { margin-top: 0.5rem; }
