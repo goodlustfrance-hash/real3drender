@@ -83,7 +83,7 @@ export interface ProjectRebuildDeps {
    *  perdre une géométrie exacte, et la payer. Facultative : sans elle, le comportement est
    *  exactement celui d'avant. Un refus de lecture (page raster, échelle non vérifiable, géométrie
    *  invraisemblable) fait retomber sur l'analyse d'image, jamais sur un plan inventé. */
-  readPdfVector?: (input: { bytes: ArrayBuffer; pageNumber: number; levelId: string; understand?: () => Promise<RasterUnderstanding | null> }) => Promise<ProjectPlan>;
+  readPdfVector?: (input: { bytes: ArrayBuffer; pageNumber: number; levelId: string; scaleDenominator?: number; understand?: () => Promise<RasterUnderstanding | null> }) => Promise<ProjectPlan>;
   /** COMPRÉHENSION VISUELLE d'une page scannée (mission « PIPELINE RASTER PROFESSIONNEL ») :
    *  candidats sémantiques (mobilier à ignorer, bassins, baies repérées) mesurés ensuite par le
    *  CV. Facultative : sans elle ou sans fournisseur configuré, le pipeline raster garde son
@@ -251,7 +251,10 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
             ? () => deps.understandPage!({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber })
             : undefined;
           const vector = !cad && deps.readPdfVector && pageNumber !== null && document.mimeType === "application/pdf"
-            ? await deps.readPdfVector({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber, levelId: `level-${String(document.level)}`, understand }).catch(() => null)
+            // L'ÉCHELLE TRANCHÉE PAR L'UTILISATEUR passe avant le cartouche, et seulement si elle
+            // existe : c'est la réponse au point de résolution ouvert par une planche qui contredit
+            // sa propre échelle (voir ProjectDocument.scaleDenominator).
+            ? await deps.readPdfVector({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber, levelId: `level-${String(document.level)}`, ...(document.scaleDenominator ? { scaleDenominator: document.scaleDenominator } : {}), understand }).catch(() => null)
             : null;
           const plan = cad
             ? await deps.readCad!({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, filename: document.filename, mimeType: document.mimeType, ...(document.viewId ? { viewId: document.viewId } : {}) })
@@ -265,6 +268,13 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
                 ? await deps.analyze(new File([new Uint8Array(bytes)], document.filename, { type: document.mimeType }), pageNumber ?? undefined)
                 : null;
           if (!plan) { statuses.set(document.id, "failed"); continue; }
+          // UN POINT DE RÉSOLUTION DOIT SAVOIR SUR QUOI IL PORTE. La lecture d'une page ne connaît
+          // pas le dossier : elle relève qu'une échelle est contredite, sans pouvoir dire QUEL
+          // document la porte. C'est ici, et seulement ici, que les deux se rencontrent — sans ce
+          // rattachement, l'avertissement affiché ne peut proposer aucune action.
+          for (const element of plan.detectedElements) {
+            if (element.metadata?.kind === "page-scale") element.metadata = { ...element.metadata, documentId: document.id };
+          }
           sources.push({ level: document.level as Exclude<ProjectDocument["level"], null>, name: levelDisplayName(document.level as Exclude<ProjectDocument["level"], null>), plan });
           sourceDocumentIds.push(document.id);
           statuses.set(document.id, "analyzed");

@@ -1745,8 +1745,10 @@ const MAX_COTE_OFFSET_PT = 30;
 const COTE_FAMILY_TOLERANCE = 0.015;
 /** En dessous, ce n'est plus un accord : c'est une coïncidence entre deux ou trois nombres. */
 const MIN_COTES_FOR_SCALE = 4;
-/** Hors de cette plage, ce n'est pas un plan d'architecture : ni un détail, ni un plan de masse. */
-const MIN_SCALE_DENOMINATOR = 15, MAX_SCALE_DENOMINATOR = 400;
+/** Hors de cette plage, ce n'est pas un plan d'architecture : ni un détail, ni un plan de masse.
+ *  Exportée : c'est aussi la plage dans laquelle une échelle DÉCIDÉE par l'utilisateur est admise —
+ *  la même règle, au même endroit. */
+export const MIN_SCALE_DENOMINATOR = 15, MAX_SCALE_DENOMINATOR = 400;
 
 export function scaleFromPrintedCotes(texts: Array<{ text: string; x: number; y: number }>, segments: VectorSegment[]): CoteScale | null {
   const cotes = texts

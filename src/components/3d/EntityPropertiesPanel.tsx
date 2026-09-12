@@ -468,7 +468,7 @@ function ProjectSummary({ summary }: { summary: ProjectPlanSummary }) {
   return <>
     {/* C'est ICI que « 0 ouverture · 85 % de confiance » était affiché sur un dossier faux : le
         constat mesuré passe donc avant les chiffres, jamais après. */}
-    <ReconstructionAlert reliability={summary.reliability} />
+    <ReconstructionAlert reliability={summary.reliability} projectId={summary.projectId} />
     <ArchitecturalCompletenessPanel report={summary.completeness} projectId={summary.projectId} />
     <div className="studio-summary-stats">
       <div><strong>{summary.rooms.length}</strong><span>pièce{summary.rooms.length > 1 ? "s" : ""}</span></div>

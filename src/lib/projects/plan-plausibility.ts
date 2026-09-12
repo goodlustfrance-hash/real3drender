@@ -205,12 +205,18 @@ export function unresolvedScaleFindings(elements: ProjectPlan["detectedElements"
   const findings: PlausibilityFinding[] = [];
   for (const element of elements) {
     if (element.metadata?.kind !== "page-scale" || element.metadata.status !== "requires_user_resolution") continue;
-    const { page, statedDenominator, minimumDenominator, printedSurfaceM2, sheetSurfaceM2 } = element.metadata;
+    const { page, statedDenominator, minimumDenominator, printedSurfaceM2, sheetSurfaceM2, documentId } = element.metadata;
     findings.push({
       code: "PAGE_SCALE_UNCONFIRMED",
       severity: "warning",
       message: `Échelle de la page ${page} à confirmer : les dimensions de ce niveau sont provisoires.`,
       measured: `cartouche 1/${statedDenominator} → planche ${sheetSurfaceM2} m², alors que le plan porte « ${printedSurfaceM2} m² » ; l'échelle réelle est au moins 1/${minimumDenominator}.`,
+      // La RÉSOLUTION n'accompagne le constat que si le document a pu lui être rattaché : sans lui,
+      // il n'y a rien à corriger, et proposer une action qui ne mène nulle part serait pire que de
+      // n'en proposer aucune.
+      ...(typeof documentId === "string" && typeof page === "number" && typeof statedDenominator === "number" && typeof minimumDenominator === "number"
+        ? { resolution: { kind: "page-scale" as const, documentId, page, statedDenominator, minimumDenominator } }
+        : {}),
     });
   }
   return findings;

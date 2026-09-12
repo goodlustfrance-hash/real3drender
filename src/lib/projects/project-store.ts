@@ -181,6 +181,10 @@ function readDocuments(value: unknown): ProjectDocument[] {
       // Les pages ÉCARTÉES VOLONTAIREMENT d'une liasse. Même exigence : sans elles à la relecture,
       // la réconciliation rattacherait à chaque chargement une page que l'utilisateur a retirée.
       ...(Array.isArray(entry.excludedViewIds) ? { excludedViewIds: entry.excludedViewIds.filter((value): value is string => typeof value === "string") } : {}),
+      // L'ÉCHELLE TRANCHÉE PAR L'UTILISATEUR sur une planche qui contredit son cartouche. Même
+      // exigence que les champs ci-dessus : sans elle à la relecture, la décision est enregistrée
+      // puis silencieusement oubliée, et la reconstruction suivante retombe sur le cartouche faux.
+      ...(typeof entry.scaleDenominator === "number" && Number.isFinite(entry.scaleDenominator) ? { scaleDenominator: entry.scaleDenominator } : {}),
     });
   }
   return documents.sort((a, b) => a.order - b.order);

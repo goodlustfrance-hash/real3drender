@@ -79,7 +79,12 @@ export interface Revision { revisionId: string; entityId: string; action: "creat
  *  src/lib/projects/plan-plausibility.ts). Le contrat vit ici parce qu'il voyage avec le
  *  ProjectPlan : il est enregistré avec lui et lu par l'interface. */
 export type PlausibilityCode = "FABRICATED_GRID" | "NO_PERIMETER_WALL" | "NO_INTERIOR_WALL" | "NO_OPENING" | "LEVEL_SCALE_MISMATCH" | "OPENINGS_CONTRADICT_ELEVATION" | "PAGE_SCALE_UNCONFIRMED";
-export interface PlausibilityFinding { code: PlausibilityCode; severity: "blocking" | "warning"; message: string; measured: string; levelId?: string; }
+/** `resolution` : ce que l'utilisateur peut FAIRE de ce constat, quand il peut en faire quelque
+ *  chose. Un constat sans résolution reste un constat — c'est le cas de la plupart —, mais une
+ *  échelle de planche contredite se tranche, et il faut alors pouvoir la trancher là où elle est
+ *  signalée plutôt que de renvoyer l'utilisateur chercher où cliquer. */
+export interface FindingResolution { kind: "page-scale"; documentId: string; page: number; statedDenominator: number; minimumDenominator: number; }
+export interface PlausibilityFinding { code: PlausibilityCode; severity: "blocking" | "warning"; message: string; measured: string; levelId?: string; resolution?: FindingResolution; }
 /** `trustworthy: false` interdit de présenter la scène comme une reconstruction fidèle du dossier.
  *  `ceiling` est le plafond de confiance imposé par les constats. */
 export interface PlanReliability { trustworthy: boolean; ceiling: number; findings: PlausibilityFinding[]; }

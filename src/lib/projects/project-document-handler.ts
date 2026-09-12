@@ -8,6 +8,7 @@ import type { AuthenticatedUser } from "../auth/users.ts";
 import { guessDocumentRole, documentSetReadiness, PROJECT_DOCUMENT_TYPES, type ProjectDocument, type ProjectDocumentType } from "./project-document.ts";
 import { MAX_DOCUMENT_BYTES, MAX_DOCUMENTS_PER_PROJECT } from "./project-document-store.ts";
 import { reconcilePdfPages, type ReconcilablePage } from "./pdf-page-reconciliation.ts";
+import { MAX_SCALE_DENOMINATOR, MIN_SCALE_DENOMINATOR } from "../plan-import/pdf-vector-walls.ts";
 
 export interface ProjectDocumentDeps {
   requireUser: () => Promise<AuthenticatedUser>;
@@ -120,7 +121,7 @@ export function createUploadDocumentsHandler(deps: ProjectDocumentDeps) {
   };
 }
 
-interface DocumentPatch { id?: unknown; type?: unknown; level?: unknown; order?: unknown; filename?: unknown }
+interface DocumentPatch { id?: unknown; type?: unknown; level?: unknown; order?: unknown; filename?: unknown; scaleDenominator?: unknown }
 
 /** PATCH : corrections de l'utilisateur — type, niveau, ordre, nom. Toute correction marque le
  *  document `confirmedByUser` : la devinette ne doit plus jamais réécrire un choix humain. */
@@ -146,6 +147,12 @@ export function createUpdateDocumentsHandler(deps: Pick<ProjectDocumentDeps, "re
         if (patch.level === null || typeof patch.level === "number" || patch.level === "roof" || patch.level === "roof_terrace") next.level = patch.level as ProjectDocument["level"];
         if (typeof patch.order === "number") next.order = patch.order;
         if (typeof patch.filename === "string" && patch.filename.trim().length > 0) next.filename = patch.filename.trim().slice(0, 200);
+        // L'ÉCHELLE TRANCHÉE PAR L'UTILISATEUR, quand la planche contredit son propre cartouche.
+        // Bornée à ce qu'un dessin d'architecture peut être — un 1/1 ou un 1/100000 n'est pas une
+        // décision, c'est une faute de frappe —, et `null` la retire pour revenir au cartouche.
+        if (patch.scaleDenominator === null) delete next.scaleDenominator;
+        else if (typeof patch.scaleDenominator === "number" && Number.isFinite(patch.scaleDenominator)
+          && patch.scaleDenominator >= MIN_SCALE_DENOMINATOR && patch.scaleDenominator <= MAX_SCALE_DENOMINATOR) next.scaleDenominator = Math.round(patch.scaleDenominator);
         byId.set(patch.id, next);
       }
       const ordered = [...byId.values()].sort((a, b) => a.order - b.order);

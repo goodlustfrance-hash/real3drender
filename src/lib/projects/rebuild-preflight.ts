@@ -60,7 +60,7 @@ export interface RebuildPreflightDeps {
   getFile: (documentId: string) => Promise<ArrayBuffer | null>;
   /** La MÊME lecture vectorielle que la reconstruction. Elle LÈVE quand la page n'est pas
    *  mesurable : c'est son message qui devient la raison affichée. */
-  readPdfVector?: (input: { bytes: ArrayBuffer; pageNumber: number; levelId: string }) => Promise<unknown>;
+  readPdfVector?: (input: { bytes: ArrayBuffer; pageNumber: number; levelId: string; scaleDenominator?: number }) => Promise<unknown>;
   /** La MÊME lecture de texte que la reconstruction : cotes d'altitude, repères, hauteurs. */
   readPageMarks?: (input: { bytes: ArrayBuffer; pageNumber: number; documentId: string; documentName: string; pageType?: PdfPageType }) => Promise<PageEnrichmentRead>;
   isCad?: (input: { filename: string; mimeType: string }) => boolean;
@@ -104,7 +104,9 @@ export async function inspectRebuildAiUsage(deps: RebuildPreflightDeps): Promise
     // Fichier introuvable : la reconstruction marquera ce document en échec sans rien appeler.
     if (!bytes) { local += 1; continue; }
     try {
-      await deps.readPdfVector({ bytes, pageNumber, levelId: `level-${String(document.level)}` });
+      // Même échelle que la reconstruction : sans cela, l'annonce refuserait une planche que la
+      // reconstruction lit très bien depuis que l'utilisateur en a tranché l'échelle.
+      await deps.readPdfVector({ bytes, pageNumber, levelId: `level-${String(document.level)}`, ...(document.scaleDenominator ? { scaleDenominator: document.scaleDenominator } : {}) });
       local += 1;
     } catch (error) {
       needsAi.push({ documentId: document.id, label: labelOf(document), filename: document.filename, role: "plan", reason: reasonOf(error) });

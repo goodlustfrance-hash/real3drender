@@ -102,6 +102,16 @@ export interface ProjectDocument {
    *  n'apportent pas du tout la même chose. Conservé ici pour que l'enrichissement sache à quelle
    *  page demander quoi SANS reclasser le PDF. */
   pageType?: PdfPageType;
+  /** L'ÉCHELLE DE CETTE PLANCHE, DÉCIDÉE PAR L'UTILISATEUR — le dénominateur seul (« 119 » pour
+   *  1/119). Elle n'existe que s'il l'a donnée : la lecture prend le cartouche partout ailleurs, et
+   *  n'en déduit jamais une.
+   *
+   *  Elle répond au seul cas qu'aucune mesure ne tranche : une planche RÉDUITE garde le cartouche
+   *  de son original, et rien sur le tirage ne dit de combien. Le contrôle de surface prouve alors
+   *  que l'échelle annoncée est impossible (voir scaleContradiction) sans pouvoir donner la vraie —
+   *  et lire le bâtiment deux fois trop petit fait passer ses murs pour de la menuiserie. Seul
+   *  l'utilisateur peut trancher ; sa décision est conservée ici et la reconstruction la reprend. */
+  scaleDenominator?: number;
 }
 
 /** Les documents RÉELLEMENT exploitables pour la reconstruction : un fichier dont on a extrait des
