@@ -56,6 +56,12 @@ export function DecorPanel({ onCancel, section, onSectionChange, mode, onClose, 
   // écrit, plutôt que de découvrir l'aiguillage après avoir payé une génération.
   const [aiUnavailable, setAiUnavailable] = useState<string | null>("Vérification des IA disponibles…");
   const intent = useMemo(() => readDecorIntent(request), [request]);
+  // POURQUOI « APPLIQUER » EST GRIS — même règle que partout : un bouton inactif porte sa raison à
+  // l'écran. Ici, la première est presque toujours la bonne : le champ de demande est vide.
+  const runBlockedReason = request.trim().length === 0 ? "Écrivez ce que vous voulez : « ajoute une table basse », « mur beige », « parquet clair », « ambiance soirée »."
+    : status === "loading" ? "Génération en cours."
+    : (intent.kind === "render" || intent.kind === "staging") && (disabledReason || aiUnavailable) ? (disabledReason ?? aiUnavailable)
+    : null;
   // La tâche envoyée au sélecteur d'IA dépend de ce que l'utilisateur demande : avec un décor, le
   // modèle doit savoir composer un environnement EN PLUS de préserver l'architecture.
   const task = stagingId || intent.kind === "staging" ? "render-staging" : "render-architecture";
@@ -89,9 +95,12 @@ export function DecorPanel({ onCancel, section, onSectionChange, mode, onClose, 
           <strong>Compris :</strong> {intent.explanation}
           {intent.matched.length > 0 && <span className="decor-intent-words"> (reconnu : {intent.matched.join(", ")})</span>}
         </p>}
-        <button type="button" className="button button-secondary" data-testid="decor-run" disabled={request.trim().length === 0 || status === "loading" || ((intent.kind === "render" || intent.kind === "staging") && Boolean(disabledReason || aiUnavailable))} onClick={() => onRun(intent)}>
+        <button type="button" className="button button-secondary" data-testid="decor-run" title={runBlockedReason ?? undefined} disabled={request.trim().length === 0 || status === "loading" || ((intent.kind === "render" || intent.kind === "staging") && Boolean(disabledReason || aiUnavailable))} onClick={() => onRun(intent)}>
           {intent.kind === "staging" || intent.kind === "render" ? "Appliquer et générer" : intent.ambianceId ? "Appliquer cette ambiance" : `Ouvrir ${DECOR_SECTION_LABELS[intent.section]}`}
         </button>
+        {/* Le bouton reste gris tant que rien n'est demandé : c'est juste, mais un champ vide à côté
+            d'un bouton gris ne dit pas lequel des deux attend l'autre. On le dit. */}
+        {runBlockedReason && <p className="edit-hint" data-field="decor-run-reason">{runBlockedReason}</p>}
       </div>
 
       {/* Produit (point 3). Dans le Studio 3D, un produit se pose depuis l'onglet Mobilier : les deux

@@ -1,5 +1,5 @@
 "use client";
-import { ArchitecturalCompletenessPanel } from "./ArchitecturalCompletenessPanel";
+import { ArchitecturalCompletenessPanel, SimpleCompletenessSummary } from "./ArchitecturalCompletenessPanel";
 import type { BoundaryOverride, ExteriorTransformOverride, FurnitureTransformOverride, OpeningTransformOverride, ResolvedEntity, RoofDefinition, WallTransformOverride } from "@/lib/3d/types";
 import type { Coordinate, PlanReliability, PlanUnit, StairMeasureStatus } from "@/types";
 import { ReconstructionAlert } from "@/components/projects/ReconstructionAlert";
@@ -464,12 +464,19 @@ export interface ProjectPlanSummary { projectId?: string; completeness?: import(
 // PlanAnalysisResult.tsx, toujours utilisée telle quelle pour le parcours d'import) — même donnée,
 // simplement relocalisée dans l'inspecteur pour que la scène reste la surface dominante. Aucun
 // tutoriel intrusif : 4 lignes de texte, jamais affichées une fois qu'une entité est sélectionnée.
-function ProjectSummary({ summary }: { summary: ProjectPlanSummary }) {
+function ProjectSummary({ summary, mode }: { summary: ProjectPlanSummary; mode: SceneEditMode }) {
   return <>
     {/* C'est ICI que « 0 ouverture · 85 % de confiance » était affiché sur un dossier faux : le
         constat mesuré passe donc avant les chiffres, jamais après. */}
     <ReconstructionAlert reliability={summary.reliability} projectId={summary.projectId} />
-    <ArchitecturalCompletenessPanel report={summary.completeness} projectId={summary.projectId} />
+    {/* LE MÊME CONSTAT, DANS LA LANGUE DU MODE. En SIMPLE, une phrase qui dit ce qui est reconnu et
+        ce qui reste à confirmer ; en PRO, l'instrument de contrôle complet avec ses sources et ses
+        catégories. C'est la règle du mode Simple (« ni diagnostics, ni métriques, ni vocabulaire
+        interne »), appliquée là où elle manquait le plus : ce panneau s'ouvre sur CHAQUE projet de
+        plan, avant toute sélection. */}
+    {mode === "simple"
+      ? <SimpleCompletenessSummary report={summary.completeness} rooms={summary.rooms.length} />
+      : <ArchitecturalCompletenessPanel report={summary.completeness} projectId={summary.projectId} />}
     <div className="studio-summary-stats">
       <div><strong>{summary.rooms.length}</strong><span>pièce{summary.rooms.length > 1 ? "s" : ""}</span></div>
       <div><strong>{summary.wallsCount}</strong><span>mur{summary.wallsCount > 1 ? "s" : ""}</span></div>
@@ -512,7 +519,7 @@ export function EntityPropertiesPanel({ entity, onClear, furnitureEditing, openi
       {entity && <button type="button" className="entity-panel-clear" onClick={onClear}>Désélectionner</button>}
     </div>
     {!entity && !planSummary && <p className="entity-panel-empty">Cliquez un mur, une porte, une fenêtre, une pièce ou un meuble dans la scène pour afficher ses propriétés.</p>}
-    {!entity && planSummary && <ProjectSummary summary={planSummary} />}
+    {!entity && planSummary && <ProjectSummary summary={planSummary} mode={mode} />}
     {entity && view && <>
       <h3 className="entity-panel-title">{view.title}</h3>
       {view.showTechnicalDetails && <dl className="entity-panel-list">{rows(entity).map(([label, value]) => <div key={label} className="entity-panel-row"><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}

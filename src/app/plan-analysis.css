@@ -236,6 +236,11 @@
 .workflow-step:disabled { opacity: .42; cursor: not-allowed; }
 .workflow-step-index { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: color-mix(in srgb, var(--text-secondary) 18%, transparent); font-size: 9px; }
 .workflow-step.is-active .workflow-step-index { background: var(--accent-bright); color: var(--r3d-black); }
+/* La RAISON d'une étape désactivée, à l'écran et non dans un `title` : un bouton gris sans
+   explication est exactement ce qu'un utilisateur ne peut pas résoudre seul. Elle se range en fin
+   de bandeau, se pousse à droite quand la place le permet, et se replie avec le reste. */
+.workflow-step-reason { align-self: center; margin-left: auto; padding-left: 14px; color: var(--text-muted); font-size: 10.5px; line-height: 1.35; white-space: normal; }
+@media (max-width: 900px) { .workflow-step-reason { margin-left: 0; padding-left: 8px; } }
 
 /* Panneaux Structure / Extérieur : réutilisent .entity-panel (même colonne, même chrome) et
    n'ajoutent que le regroupement et la grille de choix qui leur sont propres. */

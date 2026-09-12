@@ -142,6 +142,23 @@ test("les hotspots sont de vrais points, à leur altitude réelle, et traversent
   assert.equal(tourHotspotsFrom(points[2], points, elevations).some((hotspot) => hotspot.point.id === "toit"), true);
 });
 
+test("deux points de vue au même endroit ne se posent pas de marqueur l'un sur l'autre", () => {
+  // Mesuré dans le navigateur : deux points posés sans bouger la caméra donnaient un hotspot à
+  // « 0,0 m », projeté sur l'origine de la caméra — donc un <button> cliquable à -47, -23 px, hors
+  // du cadre. Un point confondu avec celui où l'on se tient n'a ni direction ni chemin : il n'est
+  // pas une destination. Il reste atteignable par la liste de points, qui est la vraie navigation.
+  const elevations = [{ id: "level-0", elevationMeters: 0, name: "RDC", visible: true }];
+  const here = { ...point("a", "Séjour", "level-0", 3, 2), yaw: 318 };
+  const same = { ...point("b", "Cuisine", "level-0", 3, 2), order: 1 };
+  assert.deepEqual(tourHotspotsFrom(here, [here, same], elevations), [], "aucun marqueur vers un point confondu");
+  // À trente centimètres on n'a pas bougé ; au-delà, la direction existe et le marqueur revient.
+  assert.deepEqual(tourHotspotsFrom(here, [here, { ...same, position: { x: 3.3, z: 2 } }], elevations), []);
+  assert.deepEqual(
+    tourHotspotsFrom(here, [here, { ...same, position: { x: 5, z: 2 } }], elevations).map((hotspot) => hotspot.point.id),
+    ["b"],
+  );
+});
+
 test("la visite virtuelle est un outil distinct de la vidéo « Visite intérieure »", () => {
   const tour = TOOL_CATALOG.find((entry) => entry.id === "virtual-tour");
   const video = TOOL_CATALOG.find((entry) => entry.id === "video-interior");

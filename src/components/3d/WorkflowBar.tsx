@@ -20,6 +20,10 @@ const STEPS: Array<{ id: WorkflowStepId; label: string }> = [
   { id: "video", label: "Vidéo" },
 ];
 
+// UN BOUTON INACTIF DIT POURQUOI, À L'ÉCRAN. « Vidéo » est désactivée tant qu'aucun rendu n'existe
+// — c'est juste, et la raison était pourtant rangée dans un `title`, donc invisible au doigt comme
+// au premier regard. Elle s'affiche maintenant sous le bandeau, en clair, et reste dans le `title`
+// pour les lecteurs d'écran qui la lisent là.
 export function WorkflowBar({ activeId, onSelect, videoDisabledReason }: { activeId: WorkflowStepId | null; onSelect: (step: WorkflowStepId) => void; videoDisabledReason?: string }) {
   return <nav className="workflow-bar" aria-label="Étapes du projet">
     {STEPS.map((step, index) => {
@@ -37,5 +41,6 @@ export function WorkflowBar({ activeId, onSelect, videoDisabledReason }: { activ
         <span className="workflow-step-label">{step.label}</span>
       </button>;
     })}
+    {videoDisabledReason && <span className="workflow-step-reason" data-field="video-disabled-reason">Vidéo : {videoDisabledReason}</span>}
   </nav>;
 }

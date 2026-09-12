@@ -139,9 +139,20 @@ export function visitableTourPoints(points: ReadonlyArray<TourPoint>, levels: Re
 
 export interface TourHotspot { point: TourPoint; world: { x: number; y: number; z: number }; distanceMeters: number; levelName: string; isOtherLevel: boolean }
 
+/** DEUX POINTS DE VUE AU MÊME ENDROIT SONT LE MÊME ENDROIT. En dessous de cette distance, il n'y a
+ *  ni direction dans laquelle regarder, ni chemin à parcourir : un demi-mètre, c'est l'emprise du
+ *  visiteur lui-même. */
+export const TOUR_HOTSPOT_MIN_DISTANCE_M = 0.5;
+
 /** Hotspots visibles DEPUIS un point : tous les autres points visitables, à leur position réelle
  *  dans la scène. Aucun hotspot décoratif — chacun correspond à un point enregistré, et sa
- *  direction est celle du vrai point, pas une décoration posée sur le pourtour. */
+ *  direction est celle du vrai point, pas une décoration posée sur le pourtour.
+ *
+ *  UN POINT CONFONDU AVEC CELUI OÙ L'ON SE TIENT N'EST PAS UNE DESTINATION. Sa direction est
+ *  indéfinie : la projection à l'écran dégénère et le marqueur se pose sur l'origine de la caméra,
+ *  c'est-à-dire HORS du cadre — mesuré à -47, -23 px, un bouton cliquable invisible, et portant
+ *  « 0,0 m » comme distance à parcourir. Ces points restent atteignables par la liste du bas, qui
+ *  est la navigation fiable ; ce qui disparaît est seulement un marqueur qui ne montrait rien. */
 export function tourHotspotsFrom(current: TourPoint, points: ReadonlyArray<TourPoint>, levels: ReadonlyArray<TourLevelElevation>): TourHotspot[] {
   const origin = tourPointWorldPosition(current, levels);
   return visitableTourPoints(points, levels)
@@ -151,6 +162,7 @@ export function tourHotspotsFrom(current: TourPoint, points: ReadonlyArray<TourP
       const distanceMeters = Math.hypot(world.x - origin.x, world.y - origin.y, world.z - origin.z);
       return { point, world, distanceMeters, levelName: levels.find((level) => level.id === point.levelId)?.name ?? "", isOtherLevel: point.levelId !== current.levelId };
     })
+    .filter((hotspot) => hotspot.distanceMeters >= TOUR_HOTSPOT_MIN_DISTANCE_M)
     .sort((a, b) => a.distanceMeters - b.distanceMeters);
 }
 

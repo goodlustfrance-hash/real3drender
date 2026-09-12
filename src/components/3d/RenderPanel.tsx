@@ -265,10 +265,14 @@ export function RenderPanel({ onCancel, basePrompt, architectureValidation, evid
           />
           <div className="render-edit-actions">
             <button type="button" className="button button-primary" data-testid="apply-render-edit" disabled={editInstruction.trim().length === 0}
+              title={editInstruction.trim().length === 0 ? "Écrivez d’abord la modification voulue." : undefined}
               onClick={() => { onEditRender(activeRenderId ?? latestRenderId, editInstruction, finalPrompt); setEditInstruction(""); }}>
               Appliquer la modification
             </button>
           </div>
+          {/* Le champ vide est la seule raison possible d'un bouton gris ici : on la dit, comme
+              partout ailleurs, plutôt que de laisser deviner lequel des deux attend l'autre. */}
+          {editInstruction.trim().length === 0 && <p className="edit-hint" data-field="render-edit-reason">Écrivez la modification voulue pour activer le bouton.</p>}
           <p className="edit-hint">La modification repart de la vue Studio actuelle. Les consignes demandent de préserver la géométrie ; le contrôle de contours ne certifie pas sa conformité.</p>
         </div>}
 

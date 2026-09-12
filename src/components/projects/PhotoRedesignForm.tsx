@@ -217,6 +217,17 @@ export function PhotoRedesignForm({ projectId, onImported, onCancelGeneration, s
   const missingModelZone = references.some(r => r.hasModel && !r.zone && !zone);
   const referenceImageCount = photoReferenceImageCount({ zone: !!zone, zoneAction, references });
   const canGenerate = !aiUnavailable && !preparingProducts && !productActionConflict && !missingModelZone && Boolean(activeImage) && (composedPrompt.trim().length > 0 || hasProduct) && status !== "generating";
+  // POURQUOI « GÉNÉRER » EST GRIS. Deux des six verrous se disaient déjà (conflit produit/action,
+  // zone de destination manquante) ; les quatre autres laissaient un bouton gris muet, c'est-à-dire
+  // une impasse : rien à l'écran ne dit quoi faire pour en sortir. Chaque verrou porte maintenant sa
+  // phrase, et c'est celle du PREMIER qui s'affiche — en donner six à la fois ne renseigne personne.
+  const generateBlockedReason = !activeImage ? "Ajoutez d’abord une photo à modifier."
+    : aiUnavailable ? aiUnavailable
+    : preparingProducts ? "Préparation du modèle 3D en cours : la génération partira dès qu’il est prêt."
+    : productActionConflict ? "Retirez les références produit, ou choisissez Changer / Ajouter."
+    : missingModelZone ? "Définissez une zone de destination pour chaque produit 3D."
+    : composedPrompt.trim().length === 0 && !hasProduct ? "Choisissez une action sur la zone, une modification, un style ou un produit — ou écrivez votre demande."
+    : null;
   const isGenerating = status === "generating";
 
   if (!photo) {
@@ -423,7 +434,12 @@ export function PhotoRedesignForm({ projectId, onImported, onCancelGeneration, s
       {mode === "pro" && onCompare && <AiCompare referenceImageCount={referenceImageCount} capability="photo-redesign" task={task} provider={ai.provider} modelA={ai.model} disabled={!canGenerate} onRun={onCompare} />}
       {productActionConflict && <p role="status">Retirez les références produit pour supprimer un objet ou modifier une surface, ou choisissez Changer / Ajouter pour intégrer le produit.</p>}
       {missingModelZone && <p role="status">Définissez une zone de destination pour chaque produit 3D avant de générer.</p>}
-      <button type="button" className="button button-primary button-lg" disabled={!canGenerate} onClick={onGenerate}>{selectedProducts.length > 0 && status === "idle" ? "Générer avec cette sélection" : STATUS_LABEL[status]}</button>
+      <button type="button" className="button button-primary button-lg" disabled={!canGenerate} onClick={onGenerate} title={generateBlockedReason ?? undefined}>{selectedProducts.length > 0 && status === "idle" ? "Générer avec cette sélection" : STATUS_LABEL[status]}</button>
+      {/* La raison s'affiche SOUS le bouton, jamais seulement dans un `title` : le verrou qui reste
+          le plus souvent (« ni action, ni produit, ni demande ») n'est pas devinable. Les deux
+          verrous déjà expliqués ci-dessus ne se répètent pas ici. */}
+      {generateBlockedReason && !productActionConflict && !missingModelZone
+        && <p className="panel-hint" data-field="generate-blocked-reason">{generateBlockedReason}</p>}
       {/* Le fournisseur d'image ne renvoie AUCUN avancement pendant la génération : on montre donc
          ce qui est vrai — le temps écoulé et les étapes réelles du traitement — jamais un
          pourcentage inventé (ticket « PROGRESSION RÉELLE »). */}
