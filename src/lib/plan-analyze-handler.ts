@@ -40,7 +40,9 @@ export interface AnalyzeRouteDependencies {
   requireUser: () => Promise<AuthenticatedUser>;
   rateLimit: (params: RateLimitParams) => RateLimitDecision;
   consumeQuota: (params: ConsumeQuotaParams) => Promise<QuotaConsumeResult>;
-  providerFactory: () => PlanAnalysisProvider | null;
+  /** Reçoit l'utilisateur authentifié : sa configuration « plan-analysis » est résolue pour lui,
+   *  explicitement, comme dans la reconstruction — une seule règle de clés. */
+  providerFactory: (userId?: string) => PlanAnalysisProvider | null;
   log: AiCallSink;
   // Optionnel (contrairement aux autres dépendances) : de nombreux tests existants exercent
   // l'analyse elle-même sans se soucier de persistance. Omis, aucune sauvegarde n'est tentée —
@@ -83,7 +85,7 @@ export function createAnalyzeHandler(deps: AnalyzeRouteDependencies): (request: 
         // Un seul appel à providerFactory() : l'instance sert à la fois à l'analyse et à
         // l'identité (providerName/model) journalisée ci-dessous, pour qu'elles ne puissent
         // jamais diverger.
-        const provider = deps.providerFactory();
+        const provider = deps.providerFactory(user.userId);
         const startedAt = Date.now();
         try {
           const plan = await new PlanAnalysisService(() => provider).analyze({ file: file instanceof File ? file : null as unknown as File });

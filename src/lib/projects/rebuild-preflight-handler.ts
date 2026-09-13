@@ -16,8 +16,11 @@ export interface RebuildPreflightHandlerDeps extends Omit<RebuildPreflightDeps, 
   getProject: (id: string, userId: string) => Promise<{ id: string; documents: ProjectDocument[]; architecture?: ArchitectureAnalysis | null } | null>;
   getFile: (params: { userId: string; projectId: string; documentId: string }) => Promise<Buffer | null>;
   /** Résolu à CHAQUE requête, jamais au chargement du module : une clé configurée depuis l'admin
-   *  change la réponse sans redémarrage. */
-  documentReadingConfigured: () => boolean;
+   *  change la réponse sans redémarrage. Pour le propriétaire du projet, comme la reconstruction. */
+  documentReadingConfigured: (userId: string) => boolean;
+  /** DIAGNOSTIC SÉCURISÉ de la configuration d'analyse que la reconstruction utilisera pour ce
+   *  propriétaire : fournisseur, capacité, provenance de la clé — jamais la clé, ni un fragment. */
+  analysisProvider?: (userId: string) => { capability: "plan-analysis"; provider: string | null; keySource: "personal" | "platform" | "none" };
 }
 
 export function createRebuildPreflightHandler(deps: RebuildPreflightHandlerDeps) {
@@ -37,9 +40,9 @@ export function createRebuildPreflightHandler(deps: RebuildPreflightHandlerDeps)
         ...(deps.readPdfVector ? { readPdfVector: deps.readPdfVector } : {}),
         ...(deps.readPageMarks ? { readPageMarks: deps.readPageMarks } : {}),
         ...(deps.isCad ? { isCad: deps.isCad } : {}),
-        documentReadingConfigured: deps.documentReadingConfigured(),
+        documentReadingConfigured: deps.documentReadingConfigured(user.userId),
       });
-      return Response.json(preflight);
+      return Response.json({ ...preflight, ...(deps.analysisProvider ? { analysisProvider: deps.analysisProvider(user.userId) } : {}) });
     } catch (error) {
       if (error instanceof AuthError) return Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 });
       return Response.json({ error: "Vérification du dossier impossible.", code: "PREFLIGHT_FAILED" }, { status: 500 });

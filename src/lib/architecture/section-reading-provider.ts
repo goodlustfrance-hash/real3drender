@@ -11,7 +11,8 @@
 // d'architecture), la même clé, le même quota. Aucune capacité ni aucun fournisseur n'est inventé.
 import { prepareDocumentPage } from "../document-renderer.ts";
 import { describeConfiguredProvider } from "../plan-analysis-provider.ts";
-import { resolveConfiguredApiKey } from "../ai-guard/provider-config-store.ts";
+import { currentUserId } from "../auth/request-context.ts";
+import { resolvePlanAnalysis } from "../plan-analysis-provider.ts";
 import type { ElevationReading, LevelKey, SectionReading } from "./vertical-constraints.ts";
 
 export interface DocumentReadingInput {
@@ -20,6 +21,9 @@ export interface DocumentReadingInput {
   /** Page de la liasse PDF où se trouve RÉELLEMENT cette coupe ou cette façade (ticket « PDF
    *  MULTIPAGE »). Absente = page 1, comme avant. */
   page?: number;
+  /** Propriétaire du projet : c'est SA configuration « plan-analysis » (clé personnelle, sinon
+   *  plateforme) qui paie la lecture — passé explicitement, jamais deviné du contexte. */
+  userId?: string;
 }
 
 export interface DocumentReadingProvider {
@@ -177,9 +181,11 @@ export class OpenRouterDocumentReadingProvider implements DocumentReadingProvide
   readonly model = describeConfiguredProvider()?.model;
 
   private async call(input: DocumentReadingInput, instruction: string, schemaName: string, schema: Record<string, unknown>): Promise<unknown> {
-    const configured = describeConfiguredProvider();
+    // Même résolution que l'analyse de plan, pour le propriétaire du projet (voir resolvePlanAnalysis).
+    const resolution = resolvePlanAnalysis(input.userId ?? currentUserId());
+    const configured = resolution.configured;
     if (!configured || configured.provider !== "openrouter") throw new Error("DOCUMENT_READING_PROVIDER_NOT_CONFIGURED");
-    const apiKey = resolveConfiguredApiKey("plan-analysis")?.apiKey ?? process.env.OPENROUTER_API_KEY;
+    const apiKey = resolution.apiKey;
     if (!apiKey) throw new Error("DOCUMENT_READING_PROVIDER_NOT_CONFIGURED");
     const document = await prepareDocumentPage({ bytes: input.bytes, mimeType: input.mimeType, filename: input.filename, ...(input.page ? { page: input.page } : {}) });
     const encoded = Buffer.from(document.bytes).toString("base64");
@@ -220,8 +226,8 @@ export class OpenRouterDocumentReadingProvider implements DocumentReadingProvide
 
 /** `null` tant qu'aucun fournisseur vision n'est configuré : la reconstruction continue alors
  *  exactement comme avant ce ticket (plans de niveau seuls), sans jamais fabriquer de hauteurs. */
-export function getDocumentReadingProvider(): DocumentReadingProvider | null {
-  const configured = describeConfiguredProvider();
+export function getDocumentReadingProvider(userId: string | undefined = currentUserId()): DocumentReadingProvider | null {
+  const configured = describeConfiguredProvider(process.env, userId);
   if (!configured || configured.provider !== "openrouter") return null;
   return new OpenRouterDocumentReadingProvider();
 }

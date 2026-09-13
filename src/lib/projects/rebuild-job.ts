@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { createFileJobStore, type Job, type JobStore } from "../jobs/job-store.ts";
 import { REBUILD_STEPS, REBUILD_STEP_LABELS, type RebuildStep } from "./rebuild-steps.ts";
 import type { AuthenticatedUser } from "../auth/users.ts";
+import { currentUserId } from "../auth/request-context.ts";
 
 // RECONSTRUCTION EN TÂCHE DE FOND (ticket « CRÉER MON BÂTIMENT 3D NE FAIT RIEN », points 2, 5 et 6).
 //
@@ -106,6 +107,9 @@ export async function startRebuildJob(params: {
   void (async () => {
     try {
       await enqueue(() => store.update(key, { status: "processing" }));
+      // Identité au démarrage du travail de fond : le propriétaire est connu ici, explicitement ; le
+      // contexte implicite est noté à côté pour le diagnostic. Des identifiants, jamais un secret.
+      console.log(JSON.stringify({ type: "rebuild_identity", stage: "job", projectId, userId: user.userId, contextUserId: currentUserId() ?? null }));
       const response = await runner.run({
         projectId,
         onProgress: (step, detail) => { void enqueue(() => store.update(key, { payload: { step, ...(detail ? { detail } : {}) } })); },

@@ -3,6 +3,7 @@ import { projectStore } from "./project-store.ts";
 import { projectDocumentFileStore } from "./project-document-store.ts";
 import { createRebuildProjectHandler } from "./project-rebuild-handler.ts";
 import { PlanAnalysisService } from "../plan-analysis-service.ts";
+import { describePlanAnalysisKeySource } from "../plan-analysis-provider.ts";
 import { getDocumentReadingProvider } from "../architecture/section-reading-provider.ts";
 import { isCADFile, readCADDocument } from "../cad/cad-registry.ts";
 import { canonicalToProjectPlan } from "../cad/canonical-to-plan.ts";
@@ -44,12 +45,12 @@ const readingCache = async <T>(kind: "section" | "elevation", input: DocumentRea
   return result;
 };
 const readSection = (input: DocumentReadingInput) => {
-  const provider = getDocumentReadingProvider();
+  const provider = getDocumentReadingProvider(input.userId);
   if (!provider) throw new Error("DOCUMENT_READING_PROVIDER_NOT_CONFIGURED");
   return readingCache("section", input, () => provider.readSection(input));
 };
 const readElevation = (input: DocumentReadingInput) => {
-  const provider = getDocumentReadingProvider();
+  const provider = getDocumentReadingProvider(input.userId);
   if (!provider) throw new Error("DOCUMENT_READING_PROVIDER_NOT_CONFIGURED");
   return readingCache("elevation", input, () => provider.readElevation(input));
 };
@@ -97,7 +98,7 @@ export const rebuildProject = createRebuildProjectHandler({
   requireUser,
   getProject: (id, userId) => projectStore.getForUser(id, userId),
   getFile: projectDocumentFileStore.get,
-  analyze: (file, page) => service.analyze({ file, ...(page ? { page } : {}) }),
+  analyze: (file, page, userId) => service.analyze({ file, ...(page ? { page } : {}), ...(userId ? { userId } : {}) }),
   readPdfVector: async (input) => (await readVectorPlanPage(input)).plan,
   // Compréhension visuelle des pages scannées : candidats sémantiques mesurés par le CV. Sans
   // fournisseur configuré, understandRasterPage renvoie null et le pipeline reste CV seul.
@@ -134,5 +135,7 @@ export const rebuildPreflight = createRebuildPreflightHandler({
   readPdfVector: (input) => readVectorPlanPage(input),
   readPageMarks: readPageEnrichment,
   isCad: isCADFile,
-  documentReadingConfigured: () => getDocumentReadingProvider() !== null,
+  documentReadingConfigured: (userId) => getDocumentReadingProvider(userId) !== null,
+  // Diagnostic sans secret : la MÊME résolution que l'analyse lancée par le job, pour ce propriétaire.
+  analysisProvider: (userId) => describePlanAnalysisKeySource(userId),
 });

@@ -39,10 +39,14 @@ export interface PlanAnalysisRequest {
 	file: File;
 	/** Page de la liasse PDF à analyser (ticket « PDF MULTIPAGE »). Absente = page 1. */
 	page?: number;
+	/** Utilisateur pour qui l'analyse est faite — le propriétaire du projet. Sa configuration
+	 *  « plan-analysis » est résolue EXPLICITEMENT (clé personnelle, sinon plateforme) : un job de
+	 *  fond n'a pas à retrouver l'utilisateur dans un contexte implicite qu'il peut avoir perdu. */
+	userId?: string;
 }
 export class PlanAnalysisService {
-	private readonly providerFactory: () => PlanAnalysisProvider | null;
-	constructor(providerFactory: () => PlanAnalysisProvider | null = getPlanAnalysisProvider) { this.providerFactory = providerFactory; }
+	private readonly providerFactory: (userId?: string) => PlanAnalysisProvider | null;
+	constructor(providerFactory: (userId?: string) => PlanAnalysisProvider | null = getPlanAnalysisProvider) { this.providerFactory = providerFactory; }
 	async analyze(request: PlanAnalysisRequest): Promise<ProjectPlan> {
 		const file = request.file;
 		if (!(file instanceof File)) throw new PlanAnalysisError("MISSING_FILE", "Fichier manquant.");
@@ -50,7 +54,7 @@ export class PlanAnalysisService {
 		if (file.size === 0 || file.size > PLAN_MAX_BYTES) throw new PlanAnalysisError("FILE_TOO_LARGE", "Le fichier doit peser moins de 20 MB.");
 		const bytes = new Uint8Array(await file.arrayBuffer());
 		if (!signatures[file.type as keyof typeof signatures](bytes)) throw new PlanAnalysisError("INVALID_SIGNATURE", "La signature du fichier ne correspond pas à son format déclaré.");
-		const provider = this.providerFactory();
+		const provider = this.providerFactory(request.userId);
 		if (!provider) throw new PlanAnalysisError("PROVIDER_NOT_CONFIGURED", "Analyse IA non configurée.");
 		try { return validateAndNormalizePlan(await provider.analyze({ bytes: bytes.buffer, mimeType: file.type, filename: "plan-upload", ...(request.page ? { page: request.page } : {}) })); }
 		catch (error) { throw toPlanAnalysisError(error); }

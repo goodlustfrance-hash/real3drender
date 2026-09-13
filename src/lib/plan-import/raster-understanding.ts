@@ -127,9 +127,9 @@ export function normalizeUnderstanding(raw: unknown, page: number): RasterUnders
 /** Comprend une page d'un PDF scanné : rendu, appel vision, validation, cache. `null` quand aucun
  *  fournisseur multimodal n'est configuré — le pipeline retombe alors exactement sur son chemin
  *  CV seul, sans erreur nouvelle (fallback économique). */
-export async function understandRasterPage(input: { bytes: ArrayBuffer; pageNumber: number }): Promise<RasterUnderstanding | null> {
-  if (!describeConfiguredProvider()) return null;
-  const configured = describeConfiguredProvider()!;
+export async function understandRasterPage(input: { bytes: ArrayBuffer; pageNumber: number; userId?: string }): Promise<RasterUnderstanding | null> {
+  const configured = describeConfiguredProvider(process.env, input.userId);
+  if (!configured) return null;
   const key = createHash("sha256").update(new Uint8Array(input.bytes)).update(`:${UNDERSTANDING_PROMPT_VERSION}:${configured.provider}:${configured.model}:${input.pageNumber}`).digest("hex");
   const dir = process.env.PDF_PRIMITIVES_CACHE_DIR ?? join(process.cwd(), "data", "vision-understanding");
   const file = join(dir, `${key}.json`);
@@ -138,7 +138,7 @@ export async function understandRasterPage(input: { bytes: ArrayBuffer; pageNumb
   // payload d'image léger répond en secondes là où une pleine résolution fait pendre l'appel
   // (mesuré : 313 Ko → 1,9 s ; pleine échelle → abandon après 180 s).
   const rendered = await renderPdfPage(input.bytes, input.pageNumber, 1);
-  const raw = await requestVisionJson({ image: { bytes: new Uint8Array(rendered.bytes), mimeType: "image/png" }, instruction: INSTRUCTION });
+  const raw = await requestVisionJson({ image: { bytes: new Uint8Array(rendered.bytes), mimeType: "image/png" }, instruction: INSTRUCTION, ...(input.userId ? { userId: input.userId } : {}) });
   const understanding = normalizeUnderstanding(raw, input.pageNumber);
   await mkdir(dir, { recursive: true });
   await writeFile(file, JSON.stringify(understanding));

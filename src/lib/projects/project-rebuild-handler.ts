@@ -39,6 +39,7 @@ import { reconcilePdfPages, type ReconcilablePage } from "./pdf-page-reconciliat
 import type { Coordinate } from "../../types";
 import type { RebuildStep } from "./rebuild-steps.ts";
 import type { RebuildDocumentFailure } from "./rebuild-job.ts";
+import { currentUserId } from "../auth/request-context.ts";
 import { countCutOpenings } from "../3d/opening-cut-count.ts";
 export type { RebuildStep } from "./rebuild-steps.ts";
 
@@ -95,7 +96,8 @@ export interface ProjectRebuildDeps {
   /** Le pipeline d'analyse EXISTANT (vision IA), un document à la fois. `page` désigne la page de
    *  la liasse PDF dont vient ce document logique (ticket « PDF MULTIPAGE ») : sans elle, c'est la
    *  page 1 — donc, sur un dossier d'architecte, la couverture. */
-  analyze: (file: File, page?: number) => Promise<ProjectPlan>;
+  /** `userId` : propriétaire du projet, dont la configuration « plan-analysis » paie l'analyse. */
+  analyze: (file: File, page?: number, userId?: string) => Promise<ProjectPlan>;
   /** Lecture VECTORIELLE d'une page de PDF (ticket « PDF VECTORIEL → GÉOMÉTRIE XY MÉTRIQUE
    *  RÉELLE ») : les plans d'exécution sont des PDF vectoriels, et leurs murs sont MESURABLES. On ne
    *  demande donc pas à un modèle de vision de les redessiner à partir d'une capture — ce serait
@@ -107,7 +109,7 @@ export interface ProjectRebuildDeps {
    *  candidats sémantiques (mobilier à ignorer, bassins, baies repérées) mesurés ensuite par le
    *  CV. Facultative : sans elle ou sans fournisseur configuré, le pipeline raster garde son
    *  comportement CV seul — aucun appel silencieux, aucun chemin d'erreur nouveau. */
-  understandPage?: (input: { bytes: ArrayBuffer; pageNumber: number }) => Promise<RasterUnderstanding | null>;
+  understandPage?: (input: { bytes: ArrayBuffer; pageNumber: number; userId?: string }) => Promise<RasterUnderstanding | null>;
   /** Lecture CAD DÉTERMINISTE (ticket « IMPORT CAD INDÉPENDANT ») : un DXF/DWG/IFC du dossier est
    *  lu par le registre d'adapters, jamais rasterisé puis confié à un modèle de vision — ce serait
    *  perdre une géométrie exacte pour la faire deviner, et payer un appel IA pour cela. Facultatif :
@@ -165,6 +167,9 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
     try {
       const user = await deps.requireUser();
       const { id } = await context.params;
+      // Identité de la reconstruction : le propriétaire, explicitement, et l'état du contexte implicite
+      // à côté — c'est ce qui localise une clé personnelle introuvable. Identifiants seulement.
+      console.log(JSON.stringify({ type: "rebuild_identity", stage: "rebuild", projectId: id, userId: user.userId, contextUserId: currentUserId() ?? null }));
       let project = await deps.getProject(id, user.userId);
       if (!project) return Response.json({ error: "Projet introuvable.", code: "PROJECT_NOT_FOUND" }, { status: 404 });
 
@@ -283,7 +288,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           // page s'avère RASTER au moment de sa lecture. Son échec ou son absence ne change RIEN
           // au pipeline : le CV mesure seul, comme avant.
           const understand = allowAi && deps.understandPage && pageNumber !== null && document.mimeType === "application/pdf"
-            ? () => deps.understandPage!({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber })
+            ? () => deps.understandPage!({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber, userId: user.userId })
             : undefined;
           const vector = !cad && deps.readPdfVector && pageNumber !== null && document.mimeType === "application/pdf"
             // L'ÉCHELLE TRANCHÉE PAR L'UTILISATEUR passe avant le cartouche, et seulement si elle
@@ -300,7 +305,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
               // refus n'invente rien : le niveau est marqué illisible, et il est NOMMÉ dans la
               // réponse — jamais un bâtiment amputé qui passerait pour complet.
               : allowAi
-                ? await deps.analyze(new File([new Uint8Array(bytes)], document.filename, { type: document.mimeType }), pageNumber ?? undefined)
+                ? await deps.analyze(new File([new Uint8Array(bytes)], document.filename, { type: document.mimeType }), pageNumber ?? undefined, user.userId)
                 : null;
           if (!plan) { fail(document, { code: cad ? "CAD_UNREADABLE" : !allowAi ? "AI_NOT_ALLOWED" : "NO_PLAN" }); continue; }
           // UN POINT DE RÉSOLUTION DOIT SAVOIR SUR QUOI IL PORTE. La lecture d'une page ne connaît
@@ -359,7 +364,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           const pageNumber = pageNumberOf(document.viewId);
           const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.sourceDocumentId ?? document.id });
           if (!bytes || pageNumber === null || document.mimeType !== "application/pdf") continue;
-          const understood = await deps.understandPage({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber }).catch(() => null);
+          const understood = await deps.understandPage({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber, userId: user.userId }).catch(() => null);
           if (understood && understood.openings.length > 0) {
             // LE CADRE ARCHITECTURAL UTILE : les limites réelles du bâtiment de chaque élévation
             // sont LUES PAR LE CV (ligne de base), pas supposées depuis les ouvertures ni la page.
@@ -499,7 +504,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         // Même règle que pour les plans : la lecture par vision est payante, elle ne part pas sans
         // accord explicite. Les hauteurs retombent alors sur ce que les plans disaient déjà.
         if (!allowAi) { statuses.set(document.id, "failed"); continue; }
-        const input: DocumentReadingInput = { bytes: payload.bytes, mimeType: payload.mimeType, filename: document.filename, documentId: document.id, documentName: document.filename, levels: levelsForReading, ...(page !== null ? { page } : {}) };
+        const input: DocumentReadingInput = { bytes: payload.bytes, mimeType: payload.mimeType, filename: document.filename, documentId: document.id, documentName: document.filename, levels: levelsForReading, ...(page !== null ? { page } : {}), userId: user.userId };
         try {
           if (document.type === "section" && deps.readSection) sections.push(await deps.readSection(input));
           else if (document.type === "elevation" && deps.readElevation) elevations.push(await deps.readElevation(input));

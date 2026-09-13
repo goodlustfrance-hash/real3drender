@@ -4,7 +4,8 @@ import { geometryFindings, withReliability } from "./projects/plan-plausibility.
 import { prepareDocumentPage, type VisionDocument } from "./document-renderer.ts";
 import { NORMALIZABLE_RASTER_TYPES, normalizeRasterForAnalysis } from "./plan-import/raster-normalization.ts";
 import { PlanAnalysisCallError, performPlanAnalysisCall, type AnalysisImageInfo, type PlanAnalysisCallContext, type PlanAnalysisStrategy } from "./plan-analysis-call.ts";
-import { platformCapabilityOverride, resolveConfiguredApiKey } from "./ai-guard/provider-config-store.ts";
+import { platformCapabilityOverride, resolveConfiguredApiKey, resolveProviderKey, type ResolvedProviderKey } from "./ai-guard/provider-config-store.ts";
+import { currentUserId } from "./auth/request-context.ts";
 import { isOpenAICompatibleProvider, resolveBaseUrl } from "./ai-guard/openai-compatible.ts";
 import { assertPublicHost } from "./ai-guard/openai-compatible-net.ts";
 
@@ -264,8 +265,7 @@ export const DEFAULT_OPENAI_COMPATIBLE_MODELS: Record<string, string> = {
 /** Configuration d'un fournisseur compatible OpenAI pour l'analyse de plan : elle vient
  *  ENTIÈREMENT de ce que l'utilisateur (ou l'administrateur) a enregistré — clé, base URL, modèle.
  *  `null` dès qu'une pièce manque : jamais d'endpoint deviné. */
-export function describeOpenAICompatible(env: NodeJS.ProcessEnv = process.env): ConfiguredProvider | null {
-  const stored = resolveConfiguredApiKey("plan-analysis");
+export function describeOpenAICompatible(env: NodeJS.ProcessEnv = process.env, stored: ResolvedProviderKey | null = resolveConfiguredApiKey("plan-analysis")): ConfiguredProvider | null {
   if (!stored || !isOpenAICompatibleProvider(stored.provider)) return null;
   const baseUrl = resolveBaseUrl(stored.provider, stored.baseUrl);
   if (!baseUrl) return null;
@@ -285,42 +285,69 @@ export function describeOpenAICompatible(env: NodeJS.ProcessEnv = process.env): 
 // PLAN_ANALYSIS_PROVIDER — seul describeConfiguredProvider() (plus bas) l'utilise, pour DÉCIDER
 // quelle classe instancier ; une fois une classe choisie, son propre describeX() reste la seule
 // autorité sur "suis-je configuré", exactement comme avant.
-export function describeOpenAI(env: NodeJS.ProcessEnv = process.env): ConfiguredProvider | null {
-  const stored = resolveConfiguredApiKey("plan-analysis");
+export function describeOpenAI(env: NodeJS.ProcessEnv = process.env, stored: ResolvedProviderKey | null = resolveConfiguredApiKey("plan-analysis")): ConfiguredProvider | null {
   if (stored?.provider === "openai") return { provider: "openai", model: env.OPENAI_VISION_MODEL || DEFAULT_VISION_MODEL };
   return env.OPENAI_API_KEY ? { provider: "openai", model: env.OPENAI_VISION_MODEL || DEFAULT_VISION_MODEL } : null;
 }
 
-export function describeOpenRouter(env: NodeJS.ProcessEnv = process.env): ConfiguredProvider | null {
-  const stored = resolveConfiguredApiKey("plan-analysis");
+export function describeOpenRouter(env: NodeJS.ProcessEnv = process.env, stored: ResolvedProviderKey | null = resolveConfiguredApiKey("plan-analysis")): ConfiguredProvider | null {
   if (stored?.provider === "openrouter") return { provider: "openrouter", model: env.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL };
   return env.OPENROUTER_API_KEY ? { provider: "openrouter", model: env.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL } : null;
 }
 
-// Sélecteur : une config STOCKÉE (admin) décide directement, sans jamais consulter
-// PLAN_ANALYSIS_PROVIDER — un admin peut ainsi choisir "openrouter" pour cette capacité sans
-// jamais toucher au .env. En l'absence de toute config stockée, comportement HISTORIQUE inchangé :
-// PLAN_ANALYSIS_PROVIDER choisit explicitement entre "openai" et "openrouter", une valeur absente
-// ou égale à "openai" retombe sur OPENAI_API_KEY seule, toute autre valeur est "non configuré".
-export function describeConfiguredProvider(env: NodeJS.ProcessEnv = process.env): ConfiguredProvider | null {
+/** Provenance de la clé qui paierait l'analyse : `personal` (clé du compte), `platform` (clé
+ *  plateforme enregistrée ou variable d'environnement du serveur), `none` (non configuré). */
+export type PlanAnalysisKeySource = "personal" | "platform" | "none";
+export interface PlanAnalysisResolution { configured: ConfiguredProvider | null; apiKey: string | null; keySource: PlanAnalysisKeySource }
+
+/** UNE SEULE SOURCE DE VÉRITÉ pour la configuration « plan-analysis » d'un utilisateur, qu'on
+ *  l'interroge depuis l'écran, un appel direct ou un job de reconstruction en arrière-plan
+ *  (ticket « LE JOB DE RECONSTRUCTION NE VOIT PAS LA CLÉ IA DU COMPTE »).
+ *
+ *  MESURÉ SUR LE PREVIEW : l'écran des clés voyait la clé personnelle, le job répondait
+ *  PROVIDER_NOT_CONFIGURED sans aucune requête. L'écran passe `userId` EXPLICITEMENT au resolver ;
+ *  l'analyse, elle, ne le cherchait que dans le contexte implicite de la requête
+ *  (request-context.ts) — vide dans le job exécuté par Next. En production, l'échec était masqué
+ *  par le repli silencieux sur OPENROUTER_API_KEY. `userId` est donc désormais un PARAMÈTRE.
+ *
+ *  Règle, via le resolver du produit (resolveProviderKey) : clé personnelle valide > clé
+ *  plateforme enregistrée > variable d'environnement du serveur > non configuré. Une clé
+ *  enregistrée pour une autre capacité n'est jamais consultée. */
+export function resolvePlanAnalysis(userId: string | undefined, env: NodeJS.ProcessEnv = process.env): PlanAnalysisResolution {
+  const none: PlanAnalysisResolution = { configured: null, apiKey: null, keySource: "none" };
   // Ticket « SUPER ADMIN CONFIGURATION ÉDITABLE » : une capacité désactivée depuis /admin/systeme
-  // renvoie null ici, c'est-à-dire exactement l'état « non configuré » que le reste du code sait
-  // déjà traiter proprement — jamais un chemin d'erreur nouveau, jamais un appel payant.
+  // est exactement l'état « non configuré » — jamais un chemin d'erreur nouveau, jamais un appel payant.
   const override = platformCapabilityOverride("plan-analysis");
-  if (!override.enabled) return null;
-  const stored = resolveConfiguredApiKey("plan-analysis");
-  const described = stored?.provider === "openai" ? describeOpenAI(env)
-    : stored?.provider === "openrouter" ? describeOpenRouter(env)
-    : stored && isOpenAICompatibleProvider(stored.provider) ? describeOpenAICompatible(env)
-    : env.PLAN_ANALYSIS_PROVIDER === "openrouter" ? describeOpenRouter(env)
-    : (env.PLAN_ANALYSIS_PROVIDER === "openai" || !env.PLAN_ANALYSIS_PROVIDER) ? describeOpenAI(env)
+  if (!override.enabled) return none;
+  const stored = resolveProviderKey("plan-analysis", userId);
+  // Une config STOCKÉE décide directement ; sinon, comportement HISTORIQUE : PLAN_ANALYSIS_PROVIDER
+  // choisit entre "openai" et "openrouter" (absent = "openai"), toute autre valeur = non configuré.
+  const described = stored?.provider === "openai" ? describeOpenAI(env, stored)
+    : stored?.provider === "openrouter" ? describeOpenRouter(env, stored)
+    : stored && isOpenAICompatibleProvider(stored.provider) ? describeOpenAICompatible(env, stored)
+    : env.PLAN_ANALYSIS_PROVIDER === "openrouter" ? describeOpenRouter(env, null)
+    : (env.PLAN_ANALYSIS_PROVIDER === "openai" || !env.PLAN_ANALYSIS_PROVIDER) ? describeOpenAI(env, null)
     : null;
-  if (!described) return null;
+  if (!described) return none;
   // Priorité du modèle : surcharge plateforme > modèle enregistré avec la clé > variable
-  // d'environnement > défaut du code (ces deux derniers sont déjà résolus par describeOpenAI/
-  // describeOpenRouter).
+  // d'environnement > défaut du code.
   const model = override.model || stored?.model;
-  return model ? { ...described, model } : described;
+  const configured = model ? { ...described, model } : described;
+  if (stored && stored.provider === configured.provider) return { configured, apiKey: stored.apiKey, keySource: stored.source };
+  const envKey = configured.provider === "openrouter" ? env.OPENROUTER_API_KEY : configured.provider === "openai" ? env.OPENAI_API_KEY : undefined;
+  return envKey ? { configured, apiKey: envKey, keySource: "platform" } : none;
+}
+
+/** `userId` absent = utilisateur du contexte de requête, comportement historique des appelants
+ *  qui n'en ont pas (crédits, réglages plateforme). Les chemins d'analyse le passent explicitement. */
+export function describeConfiguredProvider(env: NodeJS.ProcessEnv = process.env, userId: string | undefined = currentUserId()): ConfiguredProvider | null {
+  return resolvePlanAnalysis(userId, env).configured;
+}
+
+/** DIAGNOSTIC SÉCURISÉ : ce que la reconstruction utilisera pour ce propriétaire. Jamais la clé. */
+export function describePlanAnalysisKeySource(userId: string | undefined): { capability: "plan-analysis"; provider: string | null; keySource: PlanAnalysisKeySource } {
+  const resolution = resolvePlanAnalysis(userId);
+  return { capability: "plan-analysis", provider: resolution.configured?.provider ?? null, keySource: resolution.keySource };
 }
 
 function resolveOpenAIApiKey(): string { const stored = resolveConfiguredApiKey("plan-analysis"); return (stored?.provider === "openai" ? stored.apiKey : undefined) ?? process.env.OPENAI_API_KEY as string; }
@@ -354,15 +381,21 @@ const analysisTimeout = (fallback: number) => {
 
 export class OpenAIPlanAnalysisProvider implements PlanAnalysisProvider {
   readonly providerName = "openai";
-  // Résolu une fois à la construction : getPlanAnalysisProvider() ne construit cette classe que
-  // lorsque describeConfiguredProvider() a déjà résolu "openai" (clé admin ou OPENAI_API_KEY).
-  readonly model = describeOpenAI()?.model;
+  readonly model: string | undefined;
+  /** Identifiants DÉJÀ résolus pour l'utilisateur (voir getPlanAnalysisProvider). `null` =
+   *  résolution historique, depuis le contexte de requête. */
+  private readonly credentials: { apiKey: string; model: string } | null;
+
+  constructor(credentials: { apiKey: string; model: string } | null = null) {
+    this.credentials = credentials;
+    this.model = credentials?.model ?? describeOpenAI()?.model;
+  }
 
   async analyze(input: PlanAnalysisInput): Promise<ProjectPlan> {
     const { document, image } = await prepareAnalysisDocument(input);
-    const configured = describeOpenAI();
+    const configured = this.credentials ?? describeOpenAI();
     if (!configured) throw new Error("ANALYSIS_PROVIDER_NOT_CONFIGURED");
-    const apiKey = resolveOpenAIApiKey();
+    const apiKey = this.credentials?.apiKey ?? resolveOpenAIApiKey();
     const encoded = Buffer.from(document.bytes).toString("base64");
     const content = { type: "input_image", image_url: `data:${document.mimeType};base64,${encoded}`, detail: "high" };
     const timeout = analysisTimeout(45_000);
@@ -774,15 +807,19 @@ export class OpenRouterPlanAnalysisProvider implements PlanAnalysisProvider {
   readonly model: string | undefined;
   /** `null` = comportement historique OpenRouter, strictement inchangé. */
   private readonly endpoint: OpenAICompatibleEndpoint | null;
+  /** Clé et modèle OpenRouter DÉJÀ résolus pour l'utilisateur (voir getPlanAnalysisProvider).
+   *  `null` = résolution historique, depuis le contexte de requête. */
+  private readonly credentials: { apiKey: string; model: string } | null;
 
   // Une SEULE implémentation du pipeline en deux phases (géométrie puis sémantique), quel que soit
   // le fournisseur compatible OpenAI derrière : Mistral, NVIDIA, une passerelle ou OpenRouter
   // partagent le même protocole. Écrire un second pipeline par fournisseur, c'était garantir qu'ils
   // divergent (ticket « PROVIDERS IA OUVERTS »).
-  constructor(endpoint: OpenAICompatibleEndpoint | null = null) {
+  constructor(endpoint: OpenAICompatibleEndpoint | null = null, credentials: { apiKey: string; model: string } | null = null) {
     this.endpoint = endpoint;
+    this.credentials = endpoint ? null : credentials;
     this.providerName = endpoint?.providerName ?? "openrouter";
-    this.model = endpoint?.model ?? describeOpenRouter()?.model;
+    this.model = endpoint?.model ?? credentials?.model ?? describeOpenRouter()?.model;
   }
 
   private async callStructured(params: { apiKey: string; model: string; timeout: number; encoded: string; mimeType: string; instructionText: string; schemaName: string; schema: Record<string, unknown>; phase: "geometry" | "semantic"; attempt?: number; strategy?: PlanAnalysisStrategy; image: AnalysisImageInfo }): Promise<unknown> {
@@ -950,9 +987,9 @@ export class OpenRouterPlanAnalysisProvider implements PlanAnalysisProvider {
 
   async analyze(input: PlanAnalysisInput): Promise<ProjectPlan> {
     const { document, image } = await prepareAnalysisDocument(input);
-    const configured = this.endpoint ?? describeOpenRouter();
+    const configured = this.endpoint ?? this.credentials ?? describeOpenRouter();
     if (!configured) throw new Error("ANALYSIS_PROVIDER_NOT_CONFIGURED");
-    const apiKey = this.endpoint ? this.endpoint.apiKey : resolveOpenRouterApiKey();
+    const apiKey = this.endpoint ? this.endpoint.apiKey : this.credentials?.apiKey ?? resolveOpenRouterApiKey();
     const encoded = Buffer.from(document.bytes).toString("base64");
     const timeout = analysisTimeout(45_000);
 
@@ -986,17 +1023,23 @@ export class OpenRouterPlanAnalysisProvider implements PlanAnalysisProvider {
   }
 }
 
-export function getPlanAnalysisProvider(): PlanAnalysisProvider | null {
-  const configured = describeConfiguredProvider();
-  if (!configured) return null;
-  if (configured.provider === "openrouter") return new OpenRouterPlanAnalysisProvider();
-  if (configured.provider === "openai") return new OpenAIPlanAnalysisProvider();
+/** Fournisseur d'analyse de plan POUR un utilisateur : la configuration est résolue une seule fois
+ *  (resolvePlanAnalysis), puis confiée au fournisseur — qui ne la recherche plus dans un contexte
+ *  implicite. `userId` absent = utilisateur du contexte de requête (comportement historique). */
+export function getPlanAnalysisProvider(userId: string | undefined = currentUserId()): PlanAnalysisProvider | null {
+  const resolution = resolvePlanAnalysis(userId);
+  // Journal SANS SECRET : qui, quelle capacité, quel fournisseur, quelle provenance de clé. Le
+  // contexte implicite est noté à côté : c'est ce qui a permis de voir qu'il était vide dans le job.
+  console.log(JSON.stringify({ type: "plan_analysis_key_resolution", userId: userId ?? null, contextUserId: currentUserId() ?? null, capability: "plan-analysis", provider: resolution.configured?.provider ?? null, keySource: resolution.keySource }));
+  const { configured, apiKey } = resolution;
+  if (!configured || !apiKey) return null;
+  if (configured.provider === "openrouter") return new OpenRouterPlanAnalysisProvider(null, { apiKey, model: configured.model });
+  if (configured.provider === "openai") return new OpenAIPlanAnalysisProvider({ apiKey, model: configured.model });
   // Fournisseur compatible API OpenAI (Mistral, NVIDIA, OmniRoute, personnalisé) : même pipeline,
   // endpoint et clé résolus depuis la configuration enregistrée. Une pièce manquante (base URL
   // refusée, clé absente) a déjà fait renvoyer `null` à describeOpenAICompatible.
-  const stored = resolveConfiguredApiKey("plan-analysis");
-  if (!stored || !configured.baseUrl) return null;
-  return new OpenRouterPlanAnalysisProvider({ providerName: configured.provider, baseUrl: configured.baseUrl, apiKey: stored.apiKey, model: configured.model });
+  if (!configured.baseUrl) return null;
+  return new OpenRouterPlanAnalysisProvider({ providerName: configured.provider, baseUrl: configured.baseUrl, apiKey, model: configured.model });
 }
 
 // --- COUCHE DE COMPRÉHENSION VISUELLE GÉNÉRIQUE (mission « PIPELINE RASTER PROFESSIONNEL ») ------
@@ -1005,9 +1048,12 @@ export function getPlanAnalysisProvider(): PlanAnalysisProvider | null {
 // dimensions — uniquement des candidats sémantiques (polygones normalisés, types, repères écrits,
 // confiances) que le moteur CV mesure ensuite. Réutilise exactement la résolution de fournisseur,
 // de clé et d'endpoint des providers d'analyse de plan ci-dessus : aucune capacité inventée.
-export async function requestVisionJson(input: { image: { bytes: Uint8Array; mimeType: string }; instruction: string; timeoutMs?: number }): Promise<unknown> {
-  const configured = describeConfiguredProvider();
-  if (!configured) throw new Error("ANALYSIS_PROVIDER_NOT_CONFIGURED");
+export async function requestVisionJson(input: { image: { bytes: Uint8Array; mimeType: string }; instruction: string; timeoutMs?: number; userId?: string }): Promise<unknown> {
+  // Même résolution que l'analyse de plan, pour le propriétaire du projet (voir resolvePlanAnalysis).
+  const resolution = resolvePlanAnalysis(input.userId ?? currentUserId());
+  const configured = resolution.configured;
+  if (!configured || !resolution.apiKey) throw new Error("ANALYSIS_PROVIDER_NOT_CONFIGURED");
+  const resolvedApiKey = resolution.apiKey;
   const encoded = Buffer.from(input.image.bytes).toString("base64");
   const configuredTimeout = Number(process.env.PLAN_ANALYSIS_TIMEOUT_MS || 60_000);
   const timeout = input.timeoutMs ?? (Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 60_000);
@@ -1027,7 +1073,7 @@ export async function requestVisionJson(input: { image: { bytes: Uint8Array; mim
     }
   };
   if (configured.provider === "openai") {
-    const apiKey = resolveOpenAIApiKey();
+    const apiKey = resolvedApiKey;
     const response = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(timeout), body: JSON.stringify({ model: configured.model, input: [{ role: "user", content: [{ type: "input_image", image_url: `data:${input.image.mimeType};base64,${encoded}`, detail: "high" }, { type: "input_text", text: input.instruction }] }], text: { format: { type: "json_object" } } }) });
     if (!response.ok) throw new Error(`ANALYSIS_PROVIDER_FAILED_${response.status}`);
     const result = await response.json() as { output_text?: string };
@@ -1035,7 +1081,7 @@ export async function requestVisionJson(input: { image: { bytes: Uint8Array; mim
   }
   // OpenRouter et tout endpoint compatible OpenAI (Mistral, NVIDIA, passerelle) : chat
   // completions, images en content[].image_url.url — même protocole que ci-dessus.
-  const apiKey = configured.provider === "openrouter" ? resolveOpenRouterApiKey() : (resolveConfiguredApiKey("plan-analysis")?.apiKey ?? "");
+  const apiKey = resolvedApiKey;
   const baseUrl = configured.baseUrl ?? "https://openrouter.ai/api/v1";
   if (configured.baseUrl) await assertPublicHost(configured.baseUrl);
   const response = await fetch(`${baseUrl}/chat/completions`, { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(timeout), body: JSON.stringify({ model: configured.model, temperature: 0, max_tokens: 8192, response_format: { type: "json_object" }, messages: [{ role: "user", content: [{ type: "text", text: input.instruction }, { type: "image_url", image_url: { url: `data:${input.image.mimeType};base64,${encoded}` } }] }] }) });
