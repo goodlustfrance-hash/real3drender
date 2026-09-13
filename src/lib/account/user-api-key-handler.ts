@@ -32,6 +32,9 @@ export interface UserApiKeyDependencies {
    *  quand le fournisseur en exige une (ticket « PROVIDERS IA »). */
   listModels?: (provider: string, userId: string, capability: ProviderCapability) => Promise<CompatibleModel[]>;
   providerAvailability?: (capability: ProviderCapability, provider: string, userId: string) => { credits: boolean; personal: boolean } | undefined;
+  /** Le modèle que la plateforme appelle par défaut pour cette capacité chez ce fournisseur — il
+   *  départage les modèles de même score (voir rankModelsForTask). Un identifiant, jamais une clé. */
+  configuredModel?: (capability: ProviderCapability, provider: string) => string | null | undefined;
 }
 
 function unauthenticated(error: unknown) {
@@ -59,7 +62,7 @@ export const CAPABILITY_LABELS: Record<ProviderCapability, string> = {
 
 /** GET /api/account/api-keys : l'état des clés DE L'UTILISATEUR COURANT, plus le catalogue réel des
  *  fournisseurs et des modèles image compatibles (voir provider-catalog.ts). */
-export function createUserApiKeyListHandler(deps: Pick<UserApiKeyDependencies, "requireUser" | "getPersonalStatuses" | "listModels" | "providerAvailability">) {
+export function createUserApiKeyListHandler(deps: Pick<UserApiKeyDependencies, "requireUser" | "getPersonalStatuses" | "listModels" | "providerAvailability" | "configuredModel">) {
   return async function GET(request: Request) {
     try {
       const user = await deps.requireUser();
@@ -81,6 +84,7 @@ export function createUserApiKeyListHandler(deps: Pick<UserApiKeyDependencies, "
         imageModels: models,
         imageModelProvider: provider,
         imageModelCapability: capability,
+        imageModelConfigured: (provider ? deps.configuredModel?.(capability, provider) : null) ?? null,
         // Le formulaire doit savoir QUELS fournisseurs réclament une base URL ou un nom : cette
         // information vient du catalogue, jamais d'une liste recopiée côté client.
         openAiCompatible: Object.values(OPENAI_COMPATIBLE_PROVIDERS).map((provider) => ({ id: provider.id, name: provider.name, defaultBaseUrl: provider.defaultBaseUrl ?? "", requiresBaseUrl: provider.requiresBaseUrl, requiresLabel: provider.requiresLabel, hint: provider.hint })),

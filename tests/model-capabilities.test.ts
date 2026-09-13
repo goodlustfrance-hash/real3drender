@@ -79,3 +79,23 @@ test("les preuves d'un modèle OpenRouter ne sont pas transmises à un autre mod
   const earlier = capabilitiesFor("openrouter", "google/gemini-2.5-flash-image");
   assert.deepEqual(earlier.verifiedCapabilities, ["image_edit", "environment_generation"]);
 });
+
+// Nighty Nine, mise en situation « Jardin contemporain », vue axonométrique : gemini-2.5-flash-image,
+// recommandé parce qu'il précède 3.1 dans l'alphabet, a déplacé la caméra deux fois (rejet architectural
+// justifié). Rejoué à l'identique avec gemini-3.1-flash-image, le modèle configuré par la plateforme :
+// accepté (silhouette 5 %, bâtiment 4 %, toiture 1 %). Le départage suit donc la configuration.
+test("à score égal, le modèle configuré par la plateforme est recommandé avant l'ordre alphabétique", () => {
+  const OLDER = "google/gemini-2.5-flash-image";
+  const models = [{ id: OLDER }, { id: GEMINI }];
+  const tie = rankModelsForTask("openrouter", models, "render-staging");
+  assert.equal(tie[0].score, tie[1].score, "les deux modèles doivent être réellement à égalité");
+  // Sans configuration : comportement historique, strictement alphabétique.
+  assert.equal(recommendModelForTask("openrouter", models, "render-staging")?.profile.model, OLDER);
+  // Configuration présente parmi les candidats : elle départage.
+  assert.equal(recommendModelForTask("openrouter", models, "render-staging", 1, GEMINI)?.profile.model, GEMINI);
+  assert.equal(recommendModelForTask("openrouter", [...models].reverse(), "render-staging", 1, GEMINI)?.profile.model, GEMINI);
+  // Configuration absente des candidats : rien ne change.
+  assert.equal(recommendModelForTask("openrouter", models, "render-staging", 1, "google/gemini-3-pro-image")?.profile.model, OLDER);
+  // Le choix de l'exploitant ne remonte jamais un modèle moins capable.
+  assert.equal(recommendModelForTask("openrouter", [{ id: KONTEXT }, { id: GEMINI }], "photo-replace", 1, KONTEXT)?.profile.model, GEMINI);
+});

@@ -26,7 +26,7 @@ import { aiChoiceProblem, type AiProviderAvailability } from "@/lib/ai-guard/ai-
 // par la tâche. Un modèle incapable n'est pas grisé en bas de liste : il n'est pas dans la liste.
 export interface AiChoiceValue { source: RenderSource; provider: string; model: string }
 
-interface KeyState { requestKey: string; providers: Array<{ id: string; name: string; availability?: AiProviderAvailability }>; models: CompatibleModel[] }
+interface KeyState { requestKey: string; providers: Array<{ id: string; name: string; availability?: AiProviderAvailability }>; models: CompatibleModel[]; configuredModel: string | null }
 
 export function AiChoice({ referenceImageCount = 1, capability, task, mode, value, onChange, resultSource, personalOverride, onAvailabilityChange }: {
   /** La capacité facturable concernée. Bornée aux capacités qui ont réellement un coût et un
@@ -56,11 +56,11 @@ export function AiChoice({ referenceImageCount = 1, capability, task, mode, valu
     const controller = new AbortController();
     fetch(`/api/account/api-keys?capability=${encodeURIComponent(capability)}&provider=${encodeURIComponent(value.provider)}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]) })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error("keys"))))
-      .then((payload: { keys?: Array<{ capability: string; providers: KeyState["providers"] }>; imageModels?: CompatibleModel[]; imageModelProvider?: string; imageModelCapability?: string }) => {
+      .then((payload: { keys?: Array<{ capability: string; providers: KeyState["providers"] }>; imageModels?: CompatibleModel[]; imageModelProvider?: string; imageModelCapability?: string; imageModelConfigured?: string | null }) => {
         if (cancelled) return;
         if (payload.imageModelProvider !== value.provider || payload.imageModelCapability !== capability) throw new Error("model catalogue mismatch");
         const entry = payload.keys?.find((item) => item.capability === capability);
-        setKeyState({ requestKey, providers: entry?.providers ?? [], models: payload.imageModels ?? [] });
+        setKeyState({ requestKey, providers: entry?.providers ?? [], models: payload.imageModels ?? [], configuredModel: payload.imageModelConfigured ?? null });
       })
       .catch(() => { if (!cancelled) setLoadError({ requestKey, message: "La liste des IA n'a pas pu être chargée dans le délai prévu. Vérifiez votre connexion puis réessayez." }); });
     return () => { cancelled = true; controller.abort(); };
@@ -77,8 +77,9 @@ export function AiChoice({ referenceImageCount = 1, capability, task, mode, valu
   // rendu et re-calcule les trois listes dérivées ci-dessous à chaque frappe de l'utilisateur.
   const models = useMemo(() => keyState?.models ?? [], [keyState]);
   // Les modèles RÉELLEMENT capables d'exécuter CETTE tâche, du plus adapté au moins adapté.
-  const compatible = useMemo(() => rankModelsForTask(value.provider, models, task, referenceImageCount), [value.provider, models, task, referenceImageCount]);
-  const recommended = useMemo(() => recommendModelForTask(value.provider, models, task, referenceImageCount), [value.provider, models, task, referenceImageCount]);
+  const configuredModel = keyState?.configuredModel ?? null;
+  const compatible = useMemo(() => rankModelsForTask(value.provider, models, task, referenceImageCount, configuredModel), [value.provider, models, task, referenceImageCount, configuredModel]);
+  const recommended = useMemo(() => recommendModelForTask(value.provider, models, task, referenceImageCount, configuredModel), [value.provider, models, task, referenceImageCount, configuredModel]);
   const rejected = useMemo(() => models.filter((model) => !compatible.some((entry) => entry.profile.model === model.id)), [models, compatible]);
   useEffect(() => {
     if ((mode === "simple" || !value.model) && recommended && value.model !== recommended.profile.model) {

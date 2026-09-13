@@ -1,7 +1,7 @@
 import { requireUser } from "../../../../lib/auth/session.ts";
 import { getPersonalProviderStatuses, platformCapabilityOverride, resolvePersonalProviderKey, resolvePlatformProviderKey } from "../../../../lib/ai-guard/provider-config-store.ts";
 import { resolvePhotoRedesignCredentials } from "../../../../lib/photo-redesign/photo-redesign-provider.ts";
-import { resolveImageRenderCredentials } from "../../../../lib/render/image-render-provider.ts";
+import { describeConfiguredImageRenderProvider, resolveImageRenderCredentials } from "../../../../lib/render/image-render-provider.ts";
 import { listModelsForProviderServer } from "../../../../lib/ai-guard/provider-models-server.ts";
 import { createUserApiKeyListHandler, USER_CONFIGURABLE_CAPABILITIES } from "../../../../lib/account/user-api-key-handler.ts";
 
@@ -22,6 +22,13 @@ export const GET = createUserApiKeyListHandler({
     // Les mêmes résolveurs que la génération, y compris la configuration .env.
     // Seuls deux booléens sortent ; aucune clé ni fragment de clé n'est sérialisé ici.
     return { credits: !("error" in resolve({ provider, source: "credits" }, userId)), personal: !("error" in resolve({ provider, source: "personal" }, userId)) };
+  },
+  // Le modèle réellement appelé par défaut pour le rendu (admin > IMAGE_RENDER_MODEL > défaut du code),
+  // uniquement pour le fournisseur qui le porte : un identifiant OpenRouter n'a aucun sens ailleurs.
+  configuredModel: (capability, provider) => {
+    if (capability !== "image-render") return null;
+    const configured = describeConfiguredImageRenderProvider();
+    return configured?.provider === provider ? configured.model : null;
   },
   // La clé ET la base URL sont cherchées sur TOUTES les capacités configurables : un utilisateur
   // qui a enregistré Mistral pour l'analyse de plan doit voir ses modèles sans avoir à ressaisir sa

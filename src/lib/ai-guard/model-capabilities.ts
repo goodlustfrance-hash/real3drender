@@ -278,19 +278,27 @@ function scoreOf(profile: ModelProfile, task: AiTaskType): { score: number; matc
 }
 
 /** Les modèles RÉELLEMENT utilisables pour cette tâche, du plus adapté au moins adapté. Un modèle
- *  qui ne remplit pas les capacités requises est ABSENT, jamais grisé en bas de liste. */
-export function rankModelsForTask(provider: string, models: Array<{ id: string; name?: string }>, task: AiTaskType, referenceImageCount = 1): RankedModel[] {
+ *  qui ne remplit pas les capacités requises est ABSENT, jamais grisé en bas de liste.
+ *
+ *  À SCORE ÉGAL, LE MODÈLE CONFIGURÉ PAR LA PLATEFORME PASSE DEVANT. L'ordre alphabétique départageait
+ *  seul, et « google/gemini-2.5-flash-image » précède « google/gemini-3.1-flash-image » : sur Nighty
+ *  Nine (mise en situation, vue axonométrique), le panneau recommandait donc 2.5, qui a déplacé la
+ *  caméra deux fois — rejet architectural justifié —, alors que la plateforme est configurée sur
+ *  3.1, qui a conservé la même vue (silhouette 5 %, bâtiment 4 %, toiture 1 %). Le choix de
+ *  l'exploitant ne crée aucun score : il ne départage que deux modèles déjà équivalents, et un
+ *  modèle configuré absent des candidats laisse l'ordre inchangé. */
+export function rankModelsForTask(provider: string, models: Array<{ id: string; name?: string }>, task: AiTaskType, referenceImageCount = 1, configuredModel?: string | null): RankedModel[] {
   return models
     .filter((model) => modelSupportsTask(provider, model.id, task) && capabilitiesFor(provider, model.id).maxReferenceImages >= referenceImageCount)
     .map((model) => {
       const profile = capabilitiesFor(provider, model.id);
       return { profile, ...scoreOf(profile, task) };
     })
-    .sort((a, b) => b.score - a.score || a.profile.model.localeCompare(b.profile.model));
+    .sort((a, b) => b.score - a.score || Number(b.profile.model === configuredModel) - Number(a.profile.model === configuredModel) || a.profile.model.localeCompare(b.profile.model));
 }
 
 /** Le modèle recommandé pour cette tâche, ou `null` si aucun ne convient — auquel cas l'interface
  *  doit le DIRE, pas retomber sur un modèle incapable. */
-export function recommendModelForTask(provider: string, models: Array<{ id: string; name?: string }>, task: AiTaskType, referenceImageCount = 1): RankedModel | null {
-  return rankModelsForTask(provider, models, task, referenceImageCount)[0] ?? null;
+export function recommendModelForTask(provider: string, models: Array<{ id: string; name?: string }>, task: AiTaskType, referenceImageCount = 1, configuredModel?: string | null): RankedModel | null {
+  return rankModelsForTask(provider, models, task, referenceImageCount, configuredModel)[0] ?? null;
 }
