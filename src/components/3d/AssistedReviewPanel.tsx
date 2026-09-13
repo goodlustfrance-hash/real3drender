@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import type { Coordinate, ProjectPlan } from "@/types";
 import {
-  assistedQuestions, remainingQuestions, storedDecisions, MIN_ADDED_WALL_LENGTH_M,
+  assistedQuestions, pendingSuggestions, remainingQuestions, storedDecisions, MIN_ADDED_WALL_LENGTH_M,
   ASSISTED_ANSWERS, ASSISTED_ANSWER_LABELS,
   type AssistedAnswer, type AssistedQuestion,
 } from "@/lib/architecture/assisted-review";
@@ -95,6 +95,24 @@ export function AssistedReviewPanel({ plan, projectId, onResolved }: {
     return "n'est refermé par aucune limite : soit l'espace est ouvert (terrasse, porche), soit une cloison manque";
   };
 
+  // §6 — QUAND LE DOCUMENT NE TRANCHE PAS, LE DIRE, PUIS DONNER LE GESTE.
+  //
+  // Les séparations que le dossier permet de proposer sont posées par le panneau voisin
+  // (PartitionSuggestionPanel). Ce qui arrive ici est le reste : des espaces nommés pour lesquels
+  // AUCUN trait assez fiable n'existe. On ne les laisse pas en « couverture partielle » sans issue —
+  // on nomme le manque, et « Ajouter un mur » est juste en dessous.
+  const stillOpen = pendingSuggestions(plan).length;
+  const documentedBlock = missing.length > 0
+    ? <div data-field="documented-spaces">
+        <p className="edit-hint">
+          {stillOpen > 0
+            ? "Espaces nommés par le dossier et pas encore représentés :"
+            : "Aucune limite suffisamment fiable n'a été trouvée pour ces espaces :"}
+        </p>
+        <ul>{missing.slice(0, 8).map((space) => <li key={space.label}>« {space.label} » {spaceReason(space.reason, space.sharedWith)}.</li>)}</ul>
+      </div>
+    : null;
+
   async function send(body: Record<string, unknown>) {
     setSaving(true);
     setError("");
@@ -118,7 +136,10 @@ export function AssistedReviewPanel({ plan, projectId, onResolved }: {
   // corrections ont été faites, on laisse de quoi revenir en arrière — une erreur ne doit pas
   // obliger à recommencer le projet (§5).
   if (questions.length === 0) {
-    if (decisions.length === 0) return null;
+    // PLUS DE QUESTION N'EST PAS PLUS RIEN À FAIRE (§6). Tant qu'un espace que le dossier NOMME
+    // n'est pas représenté, ce panneau reste — c'est là que vit « Ajouter un mur », le filet de
+    // sécurité quand le document ne porte aucune limite assez fiable.
+    if (decisions.length === 0 && missing.length === 0 && gaps.length === 0) return null;
     return <section aria-label="Corrections du plan" className="source-issue assisted-review" data-field="assisted-done">
       <strong>Plus rien à confirmer sur ce plan.</strong>
       <p>{decisions.length} correction{decisions.length > 1 ? "s" : ""} enregistrée{decisions.length > 1 ? "s" : ""}. Elles sont conservées avec le projet et réappliquées si le plan est reconstruit.</p>
@@ -130,14 +151,7 @@ export function AssistedReviewPanel({ plan, projectId, onResolved }: {
         <p className="edit-hint">Le dossier nomme pourtant des espaces que la reconstruction laisse ensemble :</p>
         <ul>{gaps.slice(0, 6).map(([a, b]) => <li key={`${a}-${b}`}>« {a} » et « {b} » ne sont pas séparés.</li>)}</ul>
       </div>}
-    {missing.length > 0 && <div data-field="documented-spaces">
-        <p className="edit-hint">Espaces nommés par le dossier et pas encore représentés :</p>
-        <ul>{missing.slice(0, 8).map((space) => <li key={space.label}>« {space.label} » {spaceReason(space.reason, space.sharedWith)}.</li>)}</ul>
-      </div>}
-      {missing.length > 0 && <div data-field="documented-spaces">
-      <p className="edit-hint">Espaces nommés par le dossier et pas encore représentés :</p>
-      <ul>{missing.slice(0, 8).map((space) => <li key={space.label}>« {space.label} » {spaceReason(space.reason, space.sharedWith)}.</li>)}</ul>
-    </div>}
+      {documentedBlock}
     {!drawing && <button type="button" data-action="add-wall" disabled={saving} onClick={() => { setDrawing(true); setFrom(null); setHover(null); }}>✚ Ajouter un mur</button>}
       {drawing && <>
         <svg className="assisted-plan is-drawing" viewBox={wholePlan} role="img" data-field="assisted-plan"
@@ -235,6 +249,8 @@ export function AssistedReviewPanel({ plan, projectId, onResolved }: {
       <p className="edit-hint">Le dossier nomme des espaces que la reconstruction laisse ensemble :</p>
       <ul>{gaps.slice(0, 6).map(([a, b]) => <li key={`${a}-${b}`}>« {a} » et « {b} » ne sont pas séparés.</li>)}</ul>
     </div>}
+
+    {documentedBlock}
 
     {!drawing && <button type="button" data-action="add-wall" disabled={saving} onClick={() => { setDrawing(true); setFrom(null); setHover(null); }}>✚ Ajouter un mur</button>}
     {drawing && <p className="edit-hint" role="status" data-field="draw-hint">

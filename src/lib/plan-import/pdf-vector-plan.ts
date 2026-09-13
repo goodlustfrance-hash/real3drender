@@ -261,6 +261,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     recoveryReasons: partition.reasons,
   })));
   if (recovery.unresolvedLabelPairs.length > 0) geometry.documentedSpaceGaps = recovery.unresolvedLabelPairs;
+  if (recovery.suggestions.length > 0) geometry.partitionSuggestions = recovery.suggestions;
 
   // QUAND LA PLUME NE TRIE PLUS, IL FAUT TRIER AUTREMENT. Sur une page RASTER il n'y a pas de plume
   // du tout : le mobilier s'apparie en « murs » comme la maçonnerie, et seuls restent les murs qui
@@ -615,6 +616,7 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
   return {
     schemaVersion: "1.0",
     ...(geometry.documentedSpaceGaps ? { documentedSpaceGaps: geometry.documentedSpaceGaps } : {}),
+    ...(geometry.partitionSuggestions ? { partitionSuggestions: geometry.partitionSuggestions } : {}),
 
     unit: "m",
     dimensions: { width: geometry.extent.width, height: geometry.extent.height },

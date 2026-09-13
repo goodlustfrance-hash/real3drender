@@ -86,6 +86,37 @@ export interface DocumentedSpace {
   reason: SpaceGapReason | null;
 }
 
+/** LES TROIS SORTS D'UN CANDIDAT DE CLOISON (§2 du ticket « corrections assistées »).
+ *
+ *  Jusqu'ici il n'y en avait que deux : retenu, ou écarté. Or entre « prouvé » et « bruit » il
+ *  existe une troisième situation, et c'est la plus fréquente sur une planche réelle : un trait
+ *  BIEN DESSINÉ, raccordé au gros œuvre, à l'épaisseur d'une cloison, qui passe entre deux pièces
+ *  que le dossier nomme séparément — mais qui ne referme pas l'espace à lui seul. Le refuser en
+ *  silence, c'est jeter la meilleure information qu'on ait. Le poser d'office, c'est inventer.
+ *  On le PROPOSE. */
+export type PartitionStatus = "AUTO_ACCEPTED" | "USER_CONFIRMATION_REQUIRED" | "REJECTED";
+
+/** UNE SÉPARATION PROPOSÉE À LA CONFIRMATION. Elle ne porte que de la géométrie RÉELLEMENT
+ *  DESSINÉE : `source` est le trait tel qu'il figure dans le PDF, `start`/`end` ce même trait une
+ *  fois raccordé aux ouvrages qu'il rejoint. Rien n'est inventé entre deux étiquettes. */
+export interface PartitionSuggestion {
+  /** Signature GÉOMÉTRIQUE, pas un rang : une décision doit survivre à une reconstruction qui
+   *  renumérote tout. Deux imports du même dossier donnent la même signature. */
+  id: string;
+  start: Coordinate;
+  end: Coordinate;
+  thickness: number;
+  colour: string;
+  /** Le trait source, avant raccordement — c'est lui qu'on montre à l'utilisateur (§4). */
+  source: { start: Coordinate; end: Coordinate };
+  /** Les deux espaces documentés que cette séparation distinguerait. Les noms viennent des
+   *  étiquettes du dossier, jamais d'une liste écrite dans le code. */
+  separates: [string, string];
+  status: "USER_CONFIRMATION_REQUIRED";
+  /** Preuves réunies, dans le vocabulaire fermé des raisons d'accepter. */
+  evidence: PartitionReason[];
+}
+
 export interface RecoveredPartition {
   start: Coordinate;
   end: Coordinate;
@@ -148,6 +179,10 @@ export interface PartitionRecovery {
   /** Le parcours de CHAQUE candidat, étape par étape (§2). Sert au diagnostic et aux tests : une
    *  cloison qui n'arrive pas au bout doit pouvoir être nommée avec sa cause. */
   journeys: CandidateJourney[];
+  /** Séparations PLAUSIBLES mais pas prouvées, à faire confirmer (§1-§3). Ordonnées : la plus
+   *  probante d'abord. Volontairement PEU NOMBREUSES — quatre bonnes questions valent mieux que
+   *  cinquante segments à trier. */
+  suggestions: PartitionSuggestion[];
   /** Les noms de pièces lus DANS le bâtiment, avec leur position en mètres. Ils ne fabriquent
    *  aucune géométrie : ils servent à vérifier ce qui a été reconstruit (voir
    *  diagnoseDocumentedSpaces). */
@@ -187,6 +222,43 @@ const ANNOTATION_NEAR_M = 0.35;
  *  relance le calcul des espaces clos ; au-delà, c'est que le dessin ne tranche pas, et la question
  *  revient à l'utilisateur. Ce n'est pas un critère de sélection — seulement une borne de calcul. */
 const MAX_GAP_CANDIDATES = 8;
+/** Combien de séparations au plus sont proposées à la confirmation. Une correction assistée n'a de
+ *  valeur que si elle reste courte : au-delà, l'utilisateur ne trie plus, il abandonne. */
+const MAX_SUGGESTIONS = 6;
+
+/** UNE CLOISON SUIT LA TRAME DU BÂTIMENT (§5 : ne pas proposer de bruit).
+ *
+ *  Le piège mesuré sur la planche : une ligne de FAÎTAGE. Elle est bien dessinée, elle se raccorde
+ *  au gros œuvre par ses deux abouts, elle passe entre « Chambre 2 » et « Chambre 3 » — elle réunit
+ *  donc toutes les preuves qu'on sait vérifier, et elle est pourtant une arête de toiture, pas une
+ *  cloison. La proposer, c'est poser une mauvaise question ; l'accepter faisait perdre une pièce.
+ *
+ *  Ce qui la trahit n'est ni sa longueur ni son angle en degrés, mais le fait qu'AUCUNE MAÇONNERIE
+ *  du plan ne va dans cette direction. Une cloison intérieure, elle, suit la trame que le bâtiment
+ *  emploie déjà. La règle se lit donc sur le dessin lui-même : la direction du candidat doit être
+ *  celle d'un mur MESURÉ au moins aussi long que lui. Aucune valeur n'est écrite ici — le seuil est
+ *  le candidat lui-même, et un plan aux murs obliques valide ses propres obliques. */
+function followsStructuralGrid(
+  start: Coordinate, end: Coordinate,
+  walls: Array<{ start: Coordinate; end: Coordinate }>,
+): boolean {
+  const length = len(start, end);
+  if (length === 0) return false;
+  const ux = (end.x - start.x) / length, uy = (end.y - start.y) / length;
+  return walls.some((wall) => {
+    const wallLength = len(wall.start, wall.end);
+    if (wallLength < length) return false;
+    const vx = (wall.end.x - wall.start.x) / wallLength, vy = (wall.end.y - wall.start.y) / wallLength;
+    return Math.abs(ux * vy - uy * vx) <= COLLINEAR_SIN;
+  });
+}
+
+/** Signature géométrique d'une séparation, au centimètre. Indépendante du sens de parcours : le
+ *  même ouvrage lu à l'endroit ou à l'envers donne la même signature. */
+export function suggestionSignature(start: Coordinate, end: Coordinate): string {
+  const at = (point: Coordinate) => `${Math.round(point.x * 100)},${Math.round(point.y * 100)}`;
+  return [at(start), at(end)].sort().join("|");
+}
 
 const len = (a: Coordinate, b: Coordinate): number => Math.hypot(b.x - a.x, b.y - a.y);
 
@@ -613,6 +685,7 @@ export function recoverPartitions(input: {
   // candidat qui traverse le moins d'ouvrages déjà mesurés, puis le plus court — et seulement s'il
   // se raccorde par ses DEUX abouts après raccordement.
   const gapPartitions: FaceBand[] = [];
+  const suggestions: PartitionSuggestion[] = [];
   if (contradictions.length > 0 && singles.length > 0) {
     // Épaisseur MESURÉE sur cette planche : la médiane des cloisons appariées, sinon le mur le plus
     // fin qu'on y ait mesuré. Jamais une valeur d'usage.
@@ -626,23 +699,35 @@ export function recoverPartitions(input: {
       const axis = snapAxis(band.axis, walls);
       return { start: axis[0], end: axis[1], thickness: band.thickness };
     });
+    /** Les traits RÉELLEMENT DESSINÉS qui passent entre deux noms de pièces, classés du plus
+     *  probant au moins probant. Cette liste sert deux fois : à retenir d'office ce qui se prouve,
+     *  et — c'est le sujet de ce ticket — à PROPOSER ce qui ne se prouve pas tout seul. */
+    const rank = (pair: { a: { point: Coordinate }; b: { point: Coordinate } }, taken: ReadonlySet<number>) => singles
+      .map((line, index) => ({ line, index }))
+      .filter((item) => !taken.has(item.index) && crosses(pair.a.point, pair.b.point, item.line.start, item.line.end))
+      .map((item) => {
+        const axis = snapAxis([item.line.start, item.line.end], walls);
+        const attached = axis.filter((point) => walls.some((wall) => distanceToSegment(point, wall.start, wall.end) <= JOIN_M)).length;
+        const through = walls.filter((wall) => crosses(axis[0], axis[1], wall.start, wall.end)).length;
+        return { ...item, axis, attached, through, length: len(axis[0], axis[1]) };
+      })
+      // AU MOINS UN ABOUT SUR LA STRUCTURE. Retenir d'office exige les DEUX (voir plus haut) ;
+      // pour une question posée à l'utilisateur, un seul suffit — c'est précisément le cas d'une
+      // cloison dont le dessin s'arrête au droit d'un passage, et que personne d'autre que
+      // l'utilisateur ne peut trancher. Un candidat rattaché à RIEN reste écarté : c'est du
+      // mobilier ou un détail local, et le proposer ferait perdre son temps.
+      .filter((item) => item.attached >= 1)
+      // Une séparation entre deux pièces voisines bute sur la structure ; un axe de cotation ou une
+      // ligne de faîtage TRAVERSE le bâtiment. Le moins traversant d'abord, puis le plus court.
+      .sort((first, second) => first.through - second.through || first.length - second.length);
+
     const taken = new Set<number>();
     let open = contradictions.slice();
     let progressed = true;
     while (progressed && open.length > 0) {
       progressed = false;
       for (const pair of open) {
-        const ranked = singles
-          .map((line, index) => ({ line, index }))
-          .filter((item) => !taken.has(item.index) && crosses(pair.a.point, pair.b.point, item.line.start, item.line.end))
-          .map((item) => {
-            const axis = snapAxis([item.line.start, item.line.end], walls);
-            const attached = axis.filter((point) => walls.some((wall) => distanceToSegment(point, wall.start, wall.end) <= JOIN_M)).length;
-            const through = walls.filter((wall) => crosses(axis[0], axis[1], wall.start, wall.end)).length;
-            return { ...item, axis, attached, through, length: len(axis[0], axis[1]) };
-          })
-          .filter((item) => item.attached === 2)
-          .sort((first, second) => first.through - second.through || first.length - second.length);
+        const ranked = rank(pair, taken);
         // LA PREUVE EST DANS LE RÉSULTAT, PAS DANS LA FORME DU TRAIT.
         //
         // Couper la ligne qui joint deux étiquettes ne prouve rien : une ligne de faîtage oblique la
@@ -668,6 +753,32 @@ export function recoverPartitions(input: {
       // Une séparation retenue peut en résoudre plusieurs : on relit les contradictions restantes.
       const settled = [...walls, ...pairedAxes, ...gapPartitions.map((band) => ({ start: band.axis[0], end: band.axis[1] }))];
       open = open.filter((pair) => openBetween(pair.a.point, pair.b.point, settled));
+    }
+
+    // CE QUI RESTE OUVERT DEVIENT UNE QUESTION, PAS UN SILENCE (§1).
+    //
+    // Aucun candidat n'a refermé l'espace à lui seul — mais certains ont réuni de vraies preuves :
+    // un trait présent dans le document, raccordé au gros œuvre par ses deux abouts, à l'épaisseur
+    // d'une cloison, passant entre deux pièces que le dossier nomme séparément. C'est exactement
+    // la situation où il faut DEMANDER plutôt que trancher.
+    //
+    // Une seule suggestion par contradiction, la mieux classée : proposer les six variantes d'un
+    // même mur, c'est rendre la question insoluble.
+    for (const pair of open) {
+      if (suggestions.length >= MAX_SUGGESTIONS) break;
+      const best = rank(pair, taken).find((item) => followsStructuralGrid(item.axis[0], item.axis[1], walls));
+      if (!best) continue;
+      const [start, end] = best.axis;
+      const id = suggestionSignature(start, end);
+      if (suggestions.some((item) => item.id === id)) continue;
+      taken.add(best.index);
+      suggestions.push({
+        id, start, end, thickness: partitionThickness, colour: best.line.inks[0],
+        source: { start: best.line.start, end: best.line.end },
+        separates: [pair.a.text, pair.b.text],
+        status: "USER_CONFIRMATION_REQUIRED",
+        evidence: ["separates_labeled_spaces", "connects_structural_walls", "consistent_partition_thickness"],
+      });
     }
   }
   const rescued = new Set(gapPartitions.map((band) => band.faces[0]));
@@ -825,7 +936,7 @@ export function recoverPartitions(input: {
     }
   }
 
-  return { recovered, rejected, unresolvedLabelPairs, journeys, spaceLabels: labels.map((entry) => ({ text: entry.text, point: entry.point })), stageCounts };
+  return { recovered, rejected, unresolvedLabelPairs, journeys, suggestions, spaceLabels: labels.map((entry) => ({ text: entry.text, point: entry.point })), stageCounts };
 }
 
 /** §9 — CE QUE CHAQUE NOM DE PIÈCE EST DEVENU, ET POURQUOI.
@@ -874,5 +985,34 @@ export function diagnoseDocumentedSpaces(
       ...base, spaceId: entry.spaceId, represented: false,
       reason: candidates.length > 0 ? "ambiguous_partition" as const : "boundary_not_found" as const,
     };
+  });
+}
+
+/** REMET À JOUR LES FICHES D'ESPACES APRÈS UNE CORRECTION.
+ *
+ *  Le diagnostic de l'import ne vaut que pour l'import. Dès qu'une séparation est confirmée ou un
+ *  mur posé, il devient faux : une pièce peut être devenue représentée sans que la fiche le dise.
+ *  Laisser la fiche figée, c'est annoncer un manque qui n'existe plus — exactement le reproche sans
+ *  issue que ce produit s'interdit.
+ *
+ *  Les RAISONS, elles, ne se recalculent pas : elles viennent des traits candidats examinés à
+ *  l'import, et ces candidats ne sont pas conservés dans le plan. Une raison précise déjà établie
+ *  est donc reprise telle quelle tant que l'espace reste fusionné — la remplacer par une raison plus
+ *  vague serait perdre de l'information, pas la rafraîchir. Pure. */
+export function refreshDocumentedSpaces(
+  previous: DocumentedSpace[],
+  rooms: Array<{ id: string; polygon?: Coordinate[] }>,
+  extent?: { minX: number; maxX: number; minY: number; maxY: number },
+): DocumentedSpace[] {
+  const fresh = diagnoseDocumentedSpaces(previous.map((space) => ({ text: space.label, point: space.point })), rooms, [], extent);
+  return fresh.map((space) => {
+    if (space.represented) return space;
+    const before = previous.find((item) => item.label === space.label);
+    // « boundary_not_found » veut dire « aucun trait candidat » : sans les candidats sous la main, on
+    // ne peut pas le PROUVER à nouveau. Si l'import avait vu un trait, il en avait bien vu un.
+    if (space.reason === "boundary_not_found" && before?.reason === "ambiguous_partition") {
+      return { ...space, reason: "ambiguous_partition" as const };
+    }
+    return space;
   });
 }

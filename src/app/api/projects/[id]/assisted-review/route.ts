@@ -2,8 +2,9 @@ import { requireUser } from "@/lib/auth/session";
 import { AuthError } from "@/lib/auth/errors";
 import { projectStore } from "@/lib/projects/project-store";
 import { buildArchitecturalCompleteness } from "@/lib/architecture/completeness";
-import { addUserWall, applyAssistedDecision, assistedQuestions, storedDecisions, undoLastAssistedDecision, type AssistedAnswer } from "@/lib/architecture/assisted-review";
+import { addUserWall, answerSuggestion, applyAssistedDecision, assistedQuestions, pendingSuggestions, storedDecisions, undoLastAssistedDecision, type AssistedAnswer, type SuggestionAnswer } from "@/lib/architecture/assisted-review";
 import { recomputeRoomTopology } from "@/lib/architecture/room-topology";
+import { refreshDocumentedSpaces } from "@/lib/plan-import/partition-recovery";
 import type { ProjectPlan } from "@/types";
 
 // PARCOURS ASSISTÉ — ENREGISTRER UNE DÉCISION, OU ANNULER LA DERNIÈRE.
@@ -16,7 +17,7 @@ import type { ProjectPlan } from "@/types";
 // Le serveur ne fait JAMAIS confiance à la question envoyée par le navigateur : il la recalcule à
 // partir du plan qu'il vient de lire et ne retient que celle dont l'identifiant correspond. Sans
 // cela, une requête forgée pourrait désigner des murs arbitraires à supprimer.
-const ERRORS = ["ANSWER_NOT_ALLOWED_FOR_QUESTION", "ALREADY_DECIDED", "ACTOR_REQUIRED", "WALL_TOO_SHORT", "INVALID_GEOMETRY"];
+const ERRORS = ["ANSWER_NOT_ALLOWED_FOR_QUESTION", "ALREADY_DECIDED", "ACTOR_REQUIRED", "WALL_TOO_SHORT", "INVALID_GEOMETRY", "QUESTION_UNKNOWN"];
 
 /** RECALCUL DES PIÈCES APRÈS MODIFICATION DU GRAPHE — avec la garde qui protège les données.
  *
@@ -30,7 +31,17 @@ const ERRORS = ["ANSWER_NOT_ALLOWED_FOR_QUESTION", "ALREADY_DECIDED", "ACTOR_REQ
 function withRecomputedRooms(plan: ProjectPlan): ProjectPlan {
   const topology = recomputeRoomTopology(plan);
   if (topology.lost > 0) return plan;
-  return { ...plan, rooms: topology.rooms };
+  // LE DIAGNOSTIC SUIT LA CORRECTION. Figé à l'import, il continuait d'annoncer comme manquant un
+  // espace que l'utilisateur venait de séparer : un reproche sans objet, et le contraire de ce que
+  // ce parcours promet.
+  const xs = plan.walls.flatMap((wall) => [wall.start.x, wall.end.x]);
+  const ys = plan.walls.flatMap((wall) => [wall.start.y, wall.end.y]);
+  const extent = xs.length > 0 ? { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) } : undefined;
+  return {
+    ...plan,
+    rooms: topology.rooms,
+    ...(plan.documentedSpaces ? { documentedSpaces: refreshDocumentedSpaces(plan.documentedSpaces, topology.rooms, extent) } : {}),
+  };
 }
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -40,7 +51,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const project = await projectStore.getForUser(id, user.userId);
     if (!project?.plan) return Response.json({ error: "Projet introuvable." }, { status: 404 });
 
-    const body = await request.json() as { action?: string; questionId?: string; answer?: string; start?: { x: number; y: number }; end?: { x: number; y: number } };
+    const body = await request.json() as { action?: string; questionId?: string; answer?: string; suggestionId?: string; start?: { x: number; y: number }; end?: { x: number; y: number } };
     let plan = project.plan;
 
     if (body.action === "add-wall") {
@@ -52,6 +63,14 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       plan = addUserWall(plan, body.start, body.end, user.userId, new Date().toISOString());
 
       plan = withRecomputedRooms(plan);
+    } else if (body.action === "answer-suggestion") {
+      // CONFIRMER UNE SÉPARATION PROPOSÉE. La géométrie n'est PAS lue dans la requête : elle est
+      // reprise de la suggestion que le serveur a lui-même calculée et enregistrée dans le plan.
+      // Une requête forgée ne peut donc pas faire poser un mur arbitraire en se réclamant d'une
+      // confirmation — elle ne choisit que la RÉPONSE.
+      if (!body.suggestionId) return Response.json({ error: "QUESTION_UNKNOWN" }, { status: 409 });
+      plan = answerSuggestion(plan, body.suggestionId, body.answer as SuggestionAnswer, user.userId, new Date().toISOString());
+      if (body.answer === "yes") plan = withRecomputedRooms(plan);
     } else if (body.action === "undo") {
       // Annuler ne peut jamais échouer sur « rien à annuler » : le plan revient tel quel (§5).
       plan = undoLastAssistedDecision(plan);
@@ -69,7 +88,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     // reconstruit ici, jamais laissé dans son état d'avant la décision.
     plan.architecturalCompleteness = buildArchitecturalCompleteness(plan, plan.architecturalCompleteness?.entries ?? [], plan.architecturalCompleteness?.coverage ?? []);
     await projectStore.savePlanIfOwned(id, user.userId, plan);
-    return Response.json({ plan, remaining: assistedQuestions(plan, storedDecisions(plan)).length });
+    return Response.json({ plan, remaining: assistedQuestions(plan, storedDecisions(plan)).length, suggestions: pendingSuggestions(plan).length });
   } catch (error) {
     const known = error instanceof Error && ERRORS.includes(error.message);
     return Response.json(

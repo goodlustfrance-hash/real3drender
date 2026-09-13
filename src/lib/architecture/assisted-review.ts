@@ -331,6 +331,9 @@ export interface AssistedUndo {
    *  existait déjà ; celui-ci retire ce qui n'existait pas — une addition ne s'annule pas en
    *  remettant un état, mais en enlevant ce qu'on a posé. */
   addedWallIds?: string[];
+  /** Suggestions dont la réponse est effacée par cette annulation : sans cela, annuler rendait le
+   *  mur mais la question restait « déjà répondue », donc invisible pour toujours. */
+  suggestionIds?: string[];
   walls?: Wall[];
   doors?: Door[];
   windows?: Window[];
@@ -425,8 +428,10 @@ export function undoLastAssistedDecision(plan: ProjectPlan): ProjectPlan {
     return [...current.filter((item) => !ids.has(item.id)), ...previous];
   };
   const removed = new Set(undo.addedWallIds ?? []);
+  const reopened = new Set(undo.suggestionIds ?? []);
   return {
     ...plan,
+    suggestionDecisions: suggestionDecisions(plan).filter((decision) => !reopened.has(decision.id)),
     walls: restore(plan.walls, undo.walls).filter((wall) => !removed.has(wall.id)),
     doors: restore(plan.doors, undo.doors),
     windows: restore(plan.windows, undo.windows),
@@ -485,7 +490,7 @@ export const MIN_ADDED_WALL_LENGTH_M = 0.3;
  *  — les deux mêmes marques qu'une décision assistée, donc le parcours ne le remettra jamais en
  *  question. Reprend l'épaisseur et la hauteur de la planche plutôt que d'en inventer. PURE : le
  *  recalcul des pièces est fait par l'appelant, avec le moteur qui en a déjà la charge. */
-export function addUserWall(plan: ProjectPlan, start: Coordinate, end: Coordinate, actor: string, at: string): ProjectPlan {
+export function addUserWall(plan: ProjectPlan, start: Coordinate, end: Coordinate, actor: string, at: string, options: { thickness?: number; suggestionId?: string } = {}): ProjectPlan {
   if (!actor) throw new Error("ACTOR_REQUIRED");
   for (const value of [start.x, start.y, end.x, end.y]) if (!Number.isFinite(value)) throw new Error("INVALID_GEOMETRY");
   if (Math.hypot(end.x - start.x, end.y - start.y) < MIN_ADDED_WALL_LENGTH_M) throw new Error("WALL_TOO_SHORT");
@@ -494,7 +499,9 @@ export function addUserWall(plan: ProjectPlan, start: Coordinate, end: Coordinat
     id: `wall-user-${at}-${plan.walls.length}`,
     start: { x: start.x, y: start.y },
     end: { x: end.x, y: end.y },
-    thickness: medianWallThickness(plan),
+    // Épaisseur MESURÉE quand elle l'a été (une séparation confirmée porte la sienne), sinon la
+    // médiane de la planche. Jamais une valeur d'usage.
+    thickness: options.thickness ?? medianWallThickness(plan),
     thicknessStatus: "known",
     height: reference?.height ?? plan.levels[0]?.height ?? 2.5,
     heightStatus: reference?.heightStatus ?? "derived-from-level",
@@ -508,7 +515,47 @@ export function addUserWall(plan: ProjectPlan, start: Coordinate, end: Coordinat
   // porte l'identifiant du mur posé — c'est ce que l'annulation retire.
   const decision: StoredAssistedDecision = {
     questionId: `add-wall:${wall.id}`, kind: "limit", answer: "wall", actor, decidedAt: at,
-    undo: { addedWallIds: [wall.id], rooms: plan.rooms },
+    undo: { addedWallIds: [wall.id], rooms: plan.rooms, ...(options.suggestionId ? { suggestionIds: [options.suggestionId] } : {}) },
   };
   return { ...plan, walls: [...plan.walls, wall], assistedDecisions: [...storedDecisions(plan), decision] };
+}
+
+// --- LES SÉPARATIONS PROPOSÉES À LA CONFIRMATION (ticket « corrections assistées ») --------------
+//
+// Entre « prouvé » et « bruit », il y a le cas fréquent : un trait bien dessiné, raccordé, à
+// l'épaisseur d'une cloison, passant entre deux pièces que le dossier nomme séparément — mais qui
+// ne referme pas l'espace à lui seul. Le moteur ne peut pas trancher ; l'utilisateur, oui. Ce qui
+// suit n'est que la mémoire de ses réponses : la géométrie vient du document, jamais d'ici.
+
+export type SuggestionAnswer = "yes" | "no" | "unknown";
+
+export interface StoredSuggestionDecision { id: string; answer: SuggestionAnswer; actor: string; decidedAt: string }
+
+export function suggestionDecisions(plan: ProjectPlan): StoredSuggestionDecision[] {
+  return Array.isArray(plan.suggestionDecisions) ? plan.suggestionDecisions : [];
+}
+
+/** Les suggestions ENCORE À POSER : celles auxquelles personne n'a répondu. Un refus ne revient
+ *  jamais ; un « je ne sais pas » non plus, sans quoi la même question tournerait en boucle. Le
+ *  rapprochement se fait par SIGNATURE géométrique, donc il survit à une reconstruction du plan. */
+export function pendingSuggestions(plan: ProjectPlan) {
+  const answered = new Set(suggestionDecisions(plan).map((decision) => decision.id));
+  return (plan.partitionSuggestions ?? []).filter((suggestion) => !answered.has(suggestion.id));
+}
+
+/** Enregistre la réponse à UNE suggestion. « Oui » pose le mur — avec l'épaisseur mesurée du trait
+ *  et une provenance utilisateur, comme un mur tracé à la main. « Non » et « Je ne sais pas » ne
+ *  touchent à aucune géométrie : ils ne font que retenir la réponse. PURE : le recalcul des pièces
+ *  appartient à l'appelant. */
+export function answerSuggestion(plan: ProjectPlan, suggestionId: string, answer: SuggestionAnswer, actor: string, at: string): ProjectPlan {
+  if (!actor) throw new Error("ACTOR_REQUIRED");
+  if (!["yes", "no", "unknown"].includes(answer)) throw new Error("ANSWER_NOT_ALLOWED_FOR_QUESTION");
+  const suggestion = (plan.partitionSuggestions ?? []).find((item) => item.id === suggestionId);
+  if (!suggestion) throw new Error("QUESTION_UNKNOWN");
+  if (suggestionDecisions(plan).some((decision) => decision.id === suggestionId)) throw new Error("ALREADY_DECIDED");
+  const decision: StoredSuggestionDecision = { id: suggestionId, answer, actor, decidedAt: at };
+  const remembered = (next: ProjectPlan): ProjectPlan =>
+    ({ ...next, suggestionDecisions: [...suggestionDecisions(plan), decision] });
+  if (answer !== "yes") return remembered(plan);
+  return remembered(addUserWall(plan, suggestion.start, suggestion.end, actor, at, { thickness: suggestion.thickness, suggestionId }));
 }

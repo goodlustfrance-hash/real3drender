@@ -20,6 +20,7 @@ import { ProjectPlanScene } from "@/components/3d/ProjectPlanScene";
 import { documentedRoofFor } from "@/lib/3d/roof";
 import { ArchitecturalResolutionPanel } from "./ArchitecturalResolutionPanel";
 import { AssistedReviewPanel } from "./AssistedReviewPanel";
+import { PartitionSuggestionPanel } from "./PartitionSuggestionPanel";
 import { EntityPropertiesPanel, type BoundaryEditingApi, type ExteriorEditingApi, type FurnitureEditingApi, type OpeningEditingApi, type RoofEditingApi, type WallEditingApi } from "@/components/3d/EntityPropertiesPanel";
 import { StructurePanel } from "@/components/3d/StructurePanel";
 import { TourPanel } from "@/components/3d/TourPanel";
@@ -1199,6 +1200,10 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
           {/* LE PARCOURS ASSISTÉ EST DANS LES DEUX MODES, et c'est voulu : « est-ce un mur ? » est une
              question que tout le monde peut trancher, y compris un professionnel pressé. C'est
              l'AUTRE panneau — surface porteuse, altitude — qui reste réservé au mode Pro. */}
+          {/* LES SÉPARATIONS À CONFIRMER VIENNENT EN PREMIER : ce sont des questions auxquelles le
+              dossier apporte déjà une réponse probable, donc les moins coûteuses à trancher — et
+              chacune peut faire apparaître une pièce entière. */}
+          {activeAction === null && plan && projectId && <PartitionSuggestionPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}
           {activeAction === null && plan && projectId && <AssistedReviewPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}
           {activeAction === null && studioMode === "pro" && plan && projectId && <ArchitecturalResolutionPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}
           {activeAction === null && <EntityPropertiesPanel entity={resolved} onClear={clear} furnitureEditing={furnitureEditing} openingEditing={openingEditing} wallEditing={wallEditing} roofEditing={roofEditing} exteriorEditing={exteriorEditing} boundaryEditing={boundaryEditing} mode={mode} planSummary={resolved ? null : planSummary} />}

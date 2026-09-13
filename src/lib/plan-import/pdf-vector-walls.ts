@@ -94,6 +94,8 @@ export interface VectorPlanGeometry {
   /** Espaces que le DOSSIER nomme séparément et que la reconstruction laisse ensemble
    *  (voir partition-recovery.ts). Renseigné par la passe de récupération, absent sinon. */
   documentedSpaceGaps?: Array<[string, string]>;
+  /** Séparations plausibles à faire confirmer (voir partition-recovery.ts). */
+  partitionSuggestions?: import("./partition-recovery.ts").PartitionSuggestion[];
   /** Une fiche par nom de pièce lu sur la planche : représenté, ou non représenté AVEC SA RAISON
    *  (voir partition-recovery.ts, §9). */
 
