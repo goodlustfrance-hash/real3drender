@@ -80,7 +80,20 @@
 @media (prefers-reduced-motion: reduce) { .furniture-toolbar { animation: none; } }
 @media (max-width: 560px) { .furniture-toolbar { left: 12px; right: 12px; bottom: 12px; transform: none; justify-content: center; flex-wrap: wrap; } .furniture-toolbar-button { flex: 1 1 auto; padding: 0 10px; } }
 
-.studio-inspector { flex: 0 0 348px; overflow: hidden; border-left: 1px solid var(--border-subtle); background: linear-gradient(180deg, var(--background-elevated), #15181e); }
+.studio-inspector { display: flex; flex: 0 0 348px; flex-direction: column; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(244, 241, 236, .14) transparent; border-left: 1px solid var(--border-subtle); background: linear-gradient(180deg, var(--background-elevated), #15181e); }
+/* L'INSPECTEUR EST LE SEUL CONTENEUR DE DÉFILEMENT. Sa hauteur est déjà exacte — celle de
+   .studio-body, entre la barre du haut et le bandeau d'étapes (voir .studio, colonne flex en 100dvh).
+   Il était pourtant en `overflow: hidden` alors qu'il EMPILE, sans outil actif, les séparations à
+   confirmer, les corrections du plan puis PROPRIÉTÉS : chaque section gardait sa hauteur naturelle,
+   `.entity-panel` réclamait en plus `height: 100%` de la colonne, et tout ce qui dépassait était coupé
+   au ras du bandeau — mesuré : 2 515 px de contenu pour 693 px visibles à 1280 × 800, PROPRIÉTÉS à
+   y = 1 896, inatteignable. Les panneaux prennent donc leur hauteur naturelle (sans défilement
+   imbriqué), en remplissant au moins la colonne quand ils sont seuls pour que la note de bas de
+   panneau reste en bas. */
+.studio-inspector > .source-issue { flex: 0 0 auto; }
+.studio-inspector > .entity-panel, .studio-inspector > .inspector-panel { flex: 1 0 auto; height: auto; max-height: none; overflow: visible; }
+/* Décorer garde ses onglets visibles et fait défiler sa liste : il remplit exactement la colonne. */
+.studio-inspector > .decor-stack { flex: 1 1 auto; height: auto; }
 .studio-summary-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1px; margin-top: 18px; border: 1px solid var(--border); background: var(--border); }
 .studio-summary-stats div { display: grid; gap: 4px; padding: 14px; background: var(--surface); }
 .studio-summary-stats strong { font-family: var(--font-mono), monospace; font-size: 22px; color: var(--text-primary); }
