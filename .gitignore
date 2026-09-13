@@ -52,6 +52,8 @@ node_modules/
 /.next
 /.next-build
 /.next-build*
+/.next-preview*
+/.next-verify*
 /.release-*
 /.deploy.lock
 logs/

@@ -94,7 +94,15 @@ export function StructurePanel({ api, onClose }: { api: StructurePanelApi; onClo
     </div>
     <h3 className="entity-panel-title">Niveaux, murs, ouvertures et toiture</h3>
 
-    <p className="edit-hint">Chaque ajout apparaît immédiatement dans la scène et reste modifiable : sélectionnez-le pour ajuster ses dimensions, sa position ou ses extrémités dans l&apos;inspecteur.</p>
+    <p className="edit-hint">Chaque ajout apparaît immédiatement dans la scène et reste modifiable : ses dimensions, sa position et ses extrémités se règlent dans l&apos;inspecteur, qui remplace ce panneau dès qu&apos;on le referme.</p>
+
+    {/* L'inspecteur d'entité et ce panneau occupent la MÊME colonne : tant que Structure est ouvert,
+       l'inspecteur du mur qu'on vient d'ajouter reste invisible (voir Real3DScene, `activeAction ===
+       null`). Le raccourci ci-dessous évite d'avoir à deviner qu'il faut refermer le panneau — c'est
+       exactement le geste qu'il exécute, pas un second chemin d'édition. */}
+    {api.selection !== null && api.selectionLabel !== null && <div className="structure-actions">
+      <button type="button" className="button button-secondary" data-action="inspect-selection" onClick={onClose}>Régler {api.selectionLabel} dans l&apos;inspecteur</button>
+    </div>}
 
     <div className="structure-group" data-section="levels">
       <p className="structure-group-title">Niveaux</p>
