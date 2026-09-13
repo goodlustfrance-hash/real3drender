@@ -33,9 +33,12 @@ export interface CADPoint { x: number; y: number; z?: number }
 export type CADSpace = "model" | "paper";
 
 export interface CADLayer { name: string; visible: boolean; color?: string }
-export interface CADLine { id: string; layer: string; start: CADPoint; end: CADPoint; space?: CADSpace }
-export interface CADPolyline { id: string; layer: string; points: CADPoint[]; closed: boolean; space?: CADSpace }
-export interface CADArc { id: string; layer: string; center: CADPoint; radius: number; startAngle: number; endAngle: number; space?: CADSpace }
+/** `block` : nom du bloc dont le trait provient quand il a été DÉVELOPPÉ depuis une insertion
+ *  (porte, fenêtre, symbole) — absent pour un trait dessiné directement. */
+export interface CADLine { id: string; layer: string; start: CADPoint; end: CADPoint; space?: CADSpace; block?: string }
+export interface CADPolyline { id: string; layer: string; points: CADPoint[]; closed: boolean; space?: CADSpace; block?: string }
+/** Angles en DEGRÉS, sens trigonométrique. */
+export interface CADArc { id: string; layer: string; center: CADPoint; radius: number; startAngle: number; endAngle: number; space?: CADSpace; block?: string }
 /** Insertion d'un bloc/symbole (porte, fenêtre, mobilier…). Le NOM du bloc est conservé tel quel :
  *  c'est souvent la seule sémantique disponible dans un DWG d'agence. */
 export interface CADBlockInstance { id: string; name: string; layer: string; position: CADPoint; rotation: number; scale: { x: number; y: number }; space?: CADSpace }

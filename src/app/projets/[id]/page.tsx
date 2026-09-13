@@ -9,6 +9,7 @@ import { PhotoStudio } from "@/components/projects/PhotoStudio";
 import { getSession } from "@/lib/auth/session";
 import { isAdminUser } from "@/lib/auth/users";
 import { projectStore } from "@/lib/projects/project-store";
+import { hasCurrentReconstruction } from "@/lib/building/reconstruct";
 import { sourceTypeLabel } from "@/lib/projects/project-types";
 import { getAppNavigation } from "@/config/navigation";
 import { getFeatureStatus } from "@/lib/feature-status";
@@ -30,8 +31,12 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
 	// comme un id inconnu (notFound), pour ne jamais révéler l'existence du projet de quelqu'un
 	// d'autre (même principe que ProjectStore.getForUser, voir project-store.ts).
 	const user = await getSession();
-	const saved = user ? await projectStore.getForUser(id, user.userId) : null;
-	if (!user || !saved) notFound();
+	const found = user ? await projectStore.getForUser(id, user.userId) : null;
+	if (!user || !found) notFound();
+	// UN PLAN ENREGISTRÉ AVANT LE MOTEUR DE RECONSTRUCTION (ou avec une version plus ancienne) est
+	// reconstruit une fois, puis enregistré : la scène ne lit jamais un plan non reconstruit, et
+	// les ouvertures suivantes relisent exactement la même reconstruction.
+	const saved = found.plan && !hasCurrentReconstruction(found.plan) ? await projectStore.savePlanIfOwned(found.id, user.userId, found.plan) : found;
 
 	// Un projet "photo" (étape "Photo → Imagine") n'a et n'aura JAMAIS de ProjectPlan — ce
 	// branchement doit précéder `if (saved.plan)` ci-dessous, qui ne le concerne jamais (voir

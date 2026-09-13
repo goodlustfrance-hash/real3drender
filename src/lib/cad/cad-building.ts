@@ -1,0 +1,262 @@
+// UN FICHIER CAD, PLUSIEURS DESSINS, UN BÂTIMENT (ticket « MOTEUR GÉNÉRAL PLAN → ARCHITECTURE → 3D »).
+//
+// Un DWG d'agence porte souvent, sur une ou plusieurs planches : le plan de chaque niveau (parfois
+// en plusieurs copies), la terrasse, les fondations, les façades, les coupes, les détails. Rien de
+// cela ne doit être extrudé ensemble.
+//
+// Ce module décide, en règle générale :
+//   1. les RÉGIONS du document et leur rôle (cad-views.ts : titres, copies, votes) ;
+//   2. les plans qui deviennent des NIVEAUX : pour chaque niveau, la famille de copies la plus
+//      représentée ; façades, coupes, fondations, détails et plans de masse ne sont jamais
+//      extrudés ;
+//   3. si cette décision est SÛRE : niveau 0 présent, niveaux contigus, une famille nettement
+//      majoritaire par niveau, emprises compatibles. Sinon, il ne produit rien et demande à
+//      l'utilisateur de confirmer le rôle des plans — une interprétation incertaine n'est jamais
+//      présentée comme un bâtiment ;
+//   4. l'ORIENTATION du bâtiment, apprise de ses murs : un dessin tourné de quelques degrés sur la
+//      planche est redressé, les mêmes angles pour tous les niveaux ;
+//   5. l'ASSEMBLAGE vertical, par le même assemblage multi-niveaux que les dossiers PDF.
+import type { ProjectPlan } from "../../types";
+import { assembleMultiLevelPlan, levelDisplayName, type LevelSource } from "../projects/multi-level-plan.ts";
+import type { ProjectDocumentLevel } from "../projects/project-document.ts";
+import { canonicalBounds, canonicalSummary, type CADPoint, type CanonicalCADDocument } from "./canonical-cad.ts";
+import { layerFilterOf } from "./cad-layers.ts";
+import { canonicalToProjectPlan } from "./canonical-to-plan.ts";
+import { detectCADViews, extractCADView, type CADView } from "./cad-views.ts";
+
+export interface RegionProposal {
+  viewId: string;
+  name: string;
+  role: CADView["role"];
+  level: CADView["level"];
+  /** Nombre de copies du dessin sur la planche (lui compris). */
+  copies: number;
+  duplicateOf?: string;
+  decision: "level" | "not-extruded" | "duplicate" | "needs-confirmation";
+  reason: string;
+}
+
+export interface RegionDecision {
+  views: CADView[];
+  proposals: RegionProposal[];
+  confident: boolean;
+  /** Pourquoi la décision n'est pas sûre, en clair. Vide quand elle l'est. */
+  ambiguities: string[];
+  chosen: Array<{ view: CADView; level: Exclude<ProjectDocumentLevel, null> }>;
+}
+
+export class RegionConfirmationRequired extends Error {
+  readonly decision: RegionDecision;
+  constructor(decision: RegionDecision) {
+    super("Nous avons détecté plusieurs plans dans ce fichier. Confirmez leur rôle.");
+    this.name = "RegionConfirmationRequired";
+    this.decision = decision;
+  }
+}
+
+const levelRank = (level: Exclude<ProjectDocumentLevel, null>) => (level === "roof_terrace" ? 1000 : level === "roof" ? 1001 : level);
+const sizeOf = (view: CADView) => ({ width: view.bounds.maxX - view.bounds.minX, height: view.bounds.maxY - view.bounds.minY });
+/** Deux emprises de niveaux d'un même bâtiment : chaque dimension à ±40 % l'une de l'autre. */
+const compatible = (first: CADView, second: CADView) => {
+  const a = sizeOf(first), b = sizeOf(second);
+  const close = (x: number, y: number) => Math.min(x, y) / Math.max(x, y, 1e-9) >= 0.6;
+  return (close(a.width, b.width) && close(a.height, b.height)) || (close(a.width, b.height) && close(a.height, b.width));
+};
+
+/** Décide quels dessins deviennent des niveaux. Fonction pure. */
+export function decideRegions(document: CanonicalCADDocument): RegionDecision {
+  const views = detectCADViews(document);
+  const families = views.filter((view) => !view.duplicateOf).map((view) => ({ view, copies: 1 + views.filter((other) => other.duplicateOf === view.id).length }));
+  const ambiguities: string[] = [];
+  const byLevel = new Map<string, Array<{ view: CADView; copies: number; weight: number }>>();
+  for (const family of families) {
+    const { view } = family;
+    if ((view.role !== "floor_plan" && view.role !== "roof_plan") || view.level === null) continue;
+    const key = String(view.level);
+    const list = byLevel.get(key) ?? [];
+    list.push({ ...family, weight: family.copies * view.confidence });
+    byLevel.set(key, list);
+  }
+  const chosen: RegionDecision["chosen"] = [];
+  const runnersUp = new Set<string>();
+  for (const [, candidates] of byLevel) {
+    candidates.sort((first, second) => second.weight - first.weight);
+    const [best, second] = candidates;
+    if (second && best.weight < second.weight * 2) {
+      ambiguities.push(`Deux dessins différents se présentent comme « ${best.view.name} » (${best.copies} et ${second.copies} exemplaire(s)).`);
+      continue;
+    }
+    for (const other of candidates.slice(1)) runnersUp.add(other.view.id);
+    chosen.push({ view: best.view, level: best.view.level as Exclude<ProjectDocumentLevel, null> });
+  }
+  chosen.sort((first, second) => levelRank(first.level) - levelRank(second.level));
+  const numeric = chosen.filter((entry) => typeof entry.level === "number").map((entry) => entry.level as number);
+  if (!numeric.includes(0) && !(numeric.length > 0 && Math.min(...numeric) < 0)) ambiguities.push("Aucun plan de rez-de-chaussée n'a été identifié avec certitude.");
+  for (let level = Math.min(0, ...numeric); level <= Math.max(0, ...numeric); level += 1) {
+    if (numeric.length > 0 && !numeric.includes(level)) ambiguities.push(`Le niveau ${levelDisplayName(level)} manque entre les plans identifiés.`);
+  }
+  const ground = chosen.find((entry) => entry.level === 0) ?? chosen[0];
+  if (ground) for (const entry of chosen) if (entry !== ground && !compatible(entry.view, ground.view)) ambiguities.push(`« ${entry.view.name} » n'a pas l'emprise du rez-de-chaussée : est-ce bien le même bâtiment ?`);
+  // Un dessin sans titre reconnu, de la taille d'un niveau, pourrait en être un.
+  if (ground) {
+    for (const family of families) {
+      if (family.view.role !== "unknown" || !compatible(family.view, ground.view)) continue;
+      const lines = family.view.counts.lines + family.view.counts.polylines;
+      if (lines >= (ground.view.counts.lines + ground.view.counts.polylines) * 0.5) ambiguities.push(`« ${family.view.name} » a la taille d'un plan de niveau mais aucun titre ne dit lequel.`);
+    }
+  }
+
+  const chosenIds = new Set(chosen.map((entry) => entry.view.id));
+  const proposals: RegionProposal[] = views.map((view) => {
+    const copies = view.duplicateOf ? 0 : 1 + views.filter((other) => other.duplicateOf === view.id).length;
+    if (view.duplicateOf) return { viewId: view.id, name: view.name, role: view.role, level: view.level, copies, duplicateOf: view.duplicateOf, decision: "duplicate", reason: "Copie d'un dessin déjà retenu : jamais extrudée une seconde fois." };
+    if (chosenIds.has(view.id)) return { viewId: view.id, name: view.name, role: view.role, level: view.level, copies, decision: "level", reason: `Devient le niveau « ${levelDisplayName(view.level as Exclude<ProjectDocumentLevel, null>)} »${copies > 1 ? ` (${copies} exemplaires identiques sur la planche)` : ""}.` };
+    if (runnersUp.has(view.id)) return { viewId: view.id, name: view.name, role: view.role, level: view.level, copies, decision: ambiguities.length > 0 ? "needs-confirmation" : "not-extruded", reason: "Variante moins représentée d'un plan déjà retenu pour ce niveau." };
+    const label = view.role === "elevation" ? "façade" : view.role === "section" ? "coupe" : view.role === "foundation" ? "plan de fondations" : view.role === "detail" ? "détail" : view.role === "site_plan" ? "plan de masse" : view.role === "floor_plan" ? "plan sans niveau identifié" : "dessin non identifié";
+    return { viewId: view.id, name: view.name, role: view.role, level: view.level, copies, decision: "not-extruded", reason: `Non extrudé : ${label}.` };
+  });
+  return { views, proposals, confident: chosen.length > 0 && ambiguities.length === 0, ambiguities, chosen };
+}
+
+/** Orientation dominante des murs d'un document, en radians dans [-45°, 45°[. */
+export function dominantWallAngle(document: CanonicalCADDocument): number {
+  const filter = layerFilterOf(document);
+  let sin = 0, cos = 0;
+  const add = (a: CADPoint, b: CADPoint, layer: string) => {
+    const role = filter.role(layer);
+    if (role !== "wall" && role !== "low_wall" && !(role === "other" && !filter.prefersNamedLayers)) return;
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    const angle = Math.atan2(b.y - a.y, b.x - a.x) * 4;
+    sin += Math.sin(angle) * length; cos += Math.cos(angle) * length;
+  };
+  for (const line of document.lines) add(line.start, line.end, line.layer);
+  for (const polyline of document.polylines) for (let index = 0; index + 1 < polyline.points.length; index += 1) add(polyline.points[index], polyline.points[index + 1], polyline.layer);
+  if (sin === 0 && cos === 0) return 0;
+  return Math.atan2(sin, cos) / 4;
+}
+
+/** Tourne puis recadre un document : un changement de repère, jamais une déformation. */
+export function orientCanonicalDocument(document: CanonicalCADDocument, angle: number): CanonicalCADDocument {
+  if (Math.abs(angle) < (0.2 * Math.PI) / 180) return document;
+  const cos = Math.cos(-angle), sin = Math.sin(-angle);
+  const turn = <T extends CADPoint>(point: T): T => ({ ...point, x: point.x * cos - point.y * sin, y: point.x * sin + point.y * cos });
+  const degrees = (-angle * 180) / Math.PI;
+  const turned: CanonicalCADDocument = {
+    ...document,
+    lines: document.lines.map((line) => ({ ...line, start: turn(line.start), end: turn(line.end) })),
+    polylines: document.polylines.map((polyline) => ({ ...polyline, points: polyline.points.map(turn) })),
+    arcs: document.arcs.map((arc) => ({ ...arc, center: turn(arc.center), startAngle: arc.startAngle + degrees, endAngle: arc.endAngle + degrees })),
+    blocks: document.blocks.map((block) => ({ ...block, position: turn(block.position), rotation: block.rotation + degrees })),
+    texts: document.texts.map((text) => ({ ...text, position: turn(text.position) })),
+    dimensions: document.dimensions.map((dimension) => ({ ...dimension, ...(dimension.start ? { start: turn(dimension.start) } : {}), ...(dimension.end ? { end: turn(dimension.end) } : {}) })),
+    walls: document.walls.map((wall) => ({ ...wall, start: turn(wall.start), end: turn(wall.end) })),
+    doors: document.doors.map((opening) => ({ ...opening, position: turn(opening.position) })),
+    windows: document.windows.map((opening) => ({ ...opening, position: turn(opening.position) })),
+    spaces: document.spaces.map((space) => ({ ...space, polygon: space.polygon.map(turn), ...(space.position ? { position: turn(space.position) } : {}) })),
+    elements: document.elements.map((element) => ({ ...element, ...(element.polygon ? { polygon: element.polygon.map(turn) } : {}), ...(element.position ? { position: turn(element.position) } : {}) })),
+    warnings: [...document.warnings, `Dessin redressé de ${((angle * 180) / Math.PI).toFixed(2)}° : l'orientation des murs est lue sur le dessin lui-même.`],
+  };
+  return turned;
+}
+
+/** Une vue prête à devenir un niveau : extraite, redressée selon l'orientation du DOCUMENT (la même
+ *  pour tous les niveaux), puis ramenée près de l'origine. */
+export function levelDocumentOf(document: CanonicalCADDocument, view: CADView, angle = dominantWallAngle(document)): CanonicalCADDocument {
+  const oriented = orientCanonicalDocument(extractCADView(document, view), angle);
+  const bounds = canonicalBounds(oriented);
+  if (!bounds) return oriented;
+  const dx = -bounds.minX, dy = -bounds.minY;
+  const move = <T extends CADPoint>(point: T): T => ({ ...point, x: point.x + dx, y: point.y + dy });
+  return {
+    ...oriented,
+    lines: oriented.lines.map((line) => ({ ...line, start: move(line.start), end: move(line.end) })),
+    polylines: oriented.polylines.map((polyline) => ({ ...polyline, points: polyline.points.map(move) })),
+    arcs: oriented.arcs.map((arc) => ({ ...arc, center: move(arc.center) })),
+    blocks: oriented.blocks.map((block) => ({ ...block, position: move(block.position) })),
+    texts: oriented.texts.map((text) => ({ ...text, position: move(text.position) })),
+    dimensions: oriented.dimensions.map((dimension) => ({ ...dimension, ...(dimension.start ? { start: move(dimension.start) } : {}), ...(dimension.end ? { end: move(dimension.end) } : {}) })),
+  };
+}
+
+/** Le bâtiment d'un document CAD. Un document sémantique (IFC) ou d'un seul dessin est converti
+ *  directement ; un document à plusieurs dessins passe par la décision des régions, et lève
+ *  RegionConfirmationRequired quand elle n'est pas sûre. */
+export function buildingFromCadDocument(document: CanonicalCADDocument, source: { filename: string; mimeType: string }): { plan: ProjectPlan; warnings: string[]; decision: RegionDecision | null } {
+  if (canonicalSummary(document).semantic) {
+    const { plan, warnings } = canonicalToProjectPlan(document, source);
+    return { plan, warnings, decision: null };
+  }
+  const decision = decideRegions(document);
+  if (decision.views.length <= 1) {
+    const angle = dominantWallAngle(document);
+    const { plan, warnings } = canonicalToProjectPlan(orientCanonicalDocument(document, angle), source);
+    return { plan, warnings, decision };
+  }
+  if (!decision.confident) throw new RegionConfirmationRequired(decision);
+  const angle = dominantWallAngle(document);
+  const warnings: string[] = [];
+  const sources: LevelSource[] = decision.chosen.map((entry) => {
+    const converted = canonicalToProjectPlan(levelDocumentOf(document, entry.view, angle), source);
+    warnings.push(...converted.warnings.filter((warning) => /mur\(s\) reconstruit|redressé/.test(warning)).map((warning) => `${entry.view.name} : ${warning}`));
+    return { level: entry.level, name: levelDisplayName(entry.level), plan: converted.plan };
+  });
+  const assembled = assembleMultiLevelPlan(sources);
+  const ignored = decision.proposals.filter((proposal) => proposal.decision !== "level");
+  warnings.push(`${decision.views.length} dessin(s) détecté(s) : ${decision.chosen.length} niveau(x) retenu(s) (${decision.chosen.map((entry) => entry.view.name).join(", ")}), ${ignored.filter((proposal) => proposal.decision === "duplicate").length} copie(s) écartée(s), ${ignored.filter((proposal) => proposal.decision === "not-extruded").length} dessin(s) non extrudé(s) (façades, coupes, fondations, détails).`);
+  const datums = levelDatums(document, decision);
+  const plan = datums ? withLevelDatums(assembled.plan, datums) : assembled.plan;
+  if (datums) warnings.push(`Altitudes des planchers lues sur les coupes et façades : ${datums.map((value) => `+${value.toFixed(2)}`).join(", ")} m.`);
+  return { plan: { ...plan, source: { filename: source.filename, mimeType: source.mimeType, page: 1, pdfFirstPageOnly: false } }, warnings, decision };
+}
+
+/** COTES DE NIVEAU écrites sur les coupes et les façades (« NPT +3.20 », « NIV. +2.90 », « FFL
+ *  +3.00 », « Niveau +6.10 »). Les valeurs à moins de 1,80 m l'une de l'autre décrivent un même
+ *  plancher (terrain puis dalle finie) : la plus haute est retenue. Rendues seulement quand leur
+ *  nombre correspond exactement aux planchers retenus — sinon rien n'est appliqué. */
+export function levelDatums(document: CanonicalCADDocument, decision: RegionDecision): number[] | null {
+  const MARK = /(?:N\.?\s?P\.?\s?T\.?|NIV(?:EAU)?\.?|F\.?F\.?L\.?|LEVEL|COTA|N\.?F\.?P\.?)\s*(%%P|±|\+|-)?\s*(\d{1,2}[.,]\d{2})\b/i;
+  const drawings = decision.views.filter((view) => (view.role === "section" || view.role === "elevation") && !view.duplicateOf);
+  if (drawings.length === 0) return null;
+  const values = new Set<number>();
+  for (const text of document.texts) {
+    if (!drawings.some((view) => {
+      const margin = Math.max(view.bounds.maxX - view.bounds.minX, view.bounds.maxY - view.bounds.minY) * 0.12;
+      return text.position.x >= view.bounds.minX - margin && text.position.x <= view.bounds.maxX + margin && text.position.y >= view.bounds.minY - margin && text.position.y <= view.bounds.maxY + margin;
+    })) continue;
+    const match = MARK.exec(text.value.replace(/\\[A-Za-z][^;\\]*;|[{}]/g, " "));
+    if (!match) continue;
+    const value = Number(match[2].replace(",", ".")) * (match[1] === "-" ? -1 : 1);
+    if (Number.isFinite(value) && value > -5 && value < 60) values.add(Math.round(value * 100) / 100);
+  }
+  const sorted = [...values].sort((a, b) => a - b);
+  const floors: number[] = [];
+  for (const value of sorted) {
+    if (floors.length > 0 && value - floors[floors.length - 1] < 1.8) floors[floors.length - 1] = value;
+    else floors.push(value);
+  }
+  return floors.length === decision.chosen.length && floors.length >= 2 ? floors : null;
+}
+
+/** Applique les altitudes lues : chaque plancher à sa cote (le rez-de-chaussée à 0), la hauteur de
+ *  chaque niveau jusqu'au plancher suivant moins la dalle, et les murs sans hauteur lue à cette
+ *  hauteur. Le dernier niveau garde la sienne. */
+function withLevelDatums(plan: ProjectPlan, datums: number[]): ProjectPlan {
+  const SLAB_M = 0.25;
+  const ordered = [...plan.levels].sort((a, b) => a.index - b.index);
+  const levels = plan.levels.map((level) => {
+    const index = ordered.indexOf(level);
+    const elevationZ = Math.round((datums[index] - datums[0]) * 1000) / 1000;
+    const height = index + 1 < datums.length ? Math.round((datums[index + 1] - datums[index] - SLAB_M) * 1000) / 1000 : level.height;
+    return { ...level, elevationZ, height, heightStatus: index + 1 < datums.length ? ("known" as const) : level.heightStatus, slabThickness: SLAB_M };
+  });
+  const heightOf = new Map(levels.map((level) => [level.id, level] as const));
+  return {
+    ...plan,
+    levels,
+    walls: plan.walls.map((wall) => {
+      const level = wall.levelId ? heightOf.get(wall.levelId) : undefined;
+      if (!level || wall.heightStatus === "known" || level.heightStatus !== "known" || wall.height < 1.5) return wall;
+      return { ...wall, height: level.height, heightStatus: "derived-from-level" as const };
+    }),
+  };
+}

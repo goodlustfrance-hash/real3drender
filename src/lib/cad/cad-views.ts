@@ -1,25 +1,32 @@
-// Détection des VUES d'un fichier CAD (ticket « DWG PROFESSIONNEL : DÉTECTION DES VUES / CALQUES »).
+// Détection des VUES et RÉGIONS d'un fichier CAD (tickets « DWG PROFESSIONNEL : DÉTECTION DES VUES »
+// et « MOTEUR GÉNÉRAL PLAN → ARCHITECTURE → 3D »).
 //
 // Le problème réel : une planche d'architecte porte couramment plusieurs dessins côte à côte — le
-// plan du rez-de-chaussée, celui de l'étage, une façade, une coupe, des détails. Les convertir en
-// bloc produit un « bâtiment » où l'étage est posé à dix mètres du RDC et la façade couchée à côté.
+// plan du rez-de-chaussée, celui de l'étage, la terrasse, les fondations, les façades, les coupes,
+// les détails, souvent plusieurs COPIES des mêmes plans sur plusieurs cartouches. Les convertir en
+// bloc produit un « bâtiment » fait de dizaines d'îlots extrudés dans le vide.
 //
 // Ce module est PUR (aucune lecture disque, aucun réseau, aucun appel IA) et ne décide jamais seul :
-// il PROPOSE des vues, avec ce qui a produit la proposition (un titre lu dans le fichier, un
-// layout, des calques), et laisse l'utilisateur corriger. Trois sources, dans cet ordre de
-// confiance :
+// il PROPOSE des régions, avec ce qui a produit la proposition (un titre lu dans le fichier, un
+// layout, des calques), repère les copies d'un même dessin, et laisse l'utilisateur corriger.
 //
 //   1. les LAYOUTS / espaces de présentation quand le fichier en porte (espace papier) ;
-//   2. les GROUPES SPATIAUX distincts : des dessins séparés par du vide sur la planche ;
+//   2. les GROUPES SPATIAUX distincts : des dessins séparés par du vide sur la planche — le vide est
+//      mesuré en MÈTRES quand le fichier déclare son unité, jamais en proportion d'une planche
+//      dont la taille ne dit rien de l'écart entre deux dessins ;
 //   3. rien du tout — un seul dessin, et le parcours reste simple et automatique.
 //
-// Le rôle proposé vient d'abord des TITRES réellement écrits sur la planche (« GROUND FLOOR »,
-// « FRONT ELEVATION », « COUPE A-A »), qui sont la façon dont un dessinateur nomme ses vues. À
-// défaut, le rôle reste inconnu et l'interface demande — jamais une invention silencieuse.
-import { canonicalBounds, type CADBounds, type CADPoint, type CADSpace, type CanonicalCADDocument } from "./canonical-cad.ts";
+// Le rôle proposé vient des TITRES réellement écrits sur la planche, dans la langue du dessinateur
+// (« GROUND FLOOR », « PLANTA BAJA », « COUPE A-A », « FACHADA PRINCIPAL »). Deux règles apprises
+// du DOCUMENT LUI-MÊME, jamais d'un fichier connu :
+//   - où ce dessinateur écrit ses titres (dessous, dessus, à côté) : la position observée sur les
+//     dessins sans ambiguïté départage ceux où deux titres sont à égale distance ;
+//   - les copies d'un même dessin portent le même rôle : un titre mal rattaché sur une copie est
+//     corrigé par le vote de ses copies.
+import { CAD_UNIT_TO_METERS, canonicalBounds, type CADBounds, type CADPoint, type CADSpace, type CanonicalCADDocument } from "./canonical-cad.ts";
 import { layerFilterOf } from "./cad-layers.ts";
 
-export type CADViewRole = "floor_plan" | "roof_plan" | "site_plan" | "elevation" | "section" | "detail" | "unknown";
+export type CADViewRole = "floor_plan" | "roof_plan" | "site_plan" | "elevation" | "section" | "foundation" | "detail" | "unknown";
 
 /** Niveau visé quand le titre le dit (« GROUND FLOOR » -> 0). Volontairement identique aux niveaux
  *  d'un ProjectDocument, pour que la vue puisse en devenir un sans traduction. */
@@ -47,28 +54,34 @@ export interface CADView {
   /** Identifiants des entités de géométrie de cette vue : c'est la PROVENANCE exacte, elle permet
    *  d'extraire la vue sans jamais re-deviner son emprise. */
   entityIds: string[];
+  /** Identifiant de la vue dont celle-ci est une COPIE (même géométrie de bâtiment ailleurs sur la
+   *  planche). Une copie n'est jamais extrudée en plus de l'original. */
+  duplicateOf?: string;
 }
 
 // --- Titres ------------------------------------------------------------------------------------
 
 interface TitleRule { pattern: RegExp; role: CADViewRole; level: CADViewLevel; confidence: number }
 
-// Les titres d'un dessin sont remarquablement stables d'une agence à l'autre, en français comme en
-// anglais. Une correspondance ici vaut une proposition FORTE : c'est le dessinateur lui-même qui a
-// écrit ce que représente le dessin.
+// Les titres d'un dessin sont remarquablement stables d'une agence à l'autre. Une correspondance ici
+// vaut une proposition FORTE : c'est le dessinateur lui-même qui a écrit ce que représente le dessin.
+// L'ordre compte : un plan de STRUCTURE de la dalle de toiture n'est pas le plan de la toiture, et
+// un plan de FONDATIONS n'est pas un niveau habitable.
 const TITLE_RULES: TitleRule[] = [
-  { pattern: /terrasse[\s_-]*(de[\s_-]*)?toit|roof[\s_-]*terrace/i, role: "roof_plan", level: "roof_terrace", confidence: 0.9 },
-  { pattern: /\btoiture\b|roof[\s_-]*plan|\bcouverture\b|\broof\b/i, role: "roof_plan", level: "roof", confidence: 0.88 },
-  { pattern: /plan[\s_-]*(de[\s_-]*)?masse|site[\s_-]*plan|plot[\s_-]*plan|\bcadastre\b|\bsituation\b|\bimplantation\b/i, role: "site_plan", level: null, confidence: 0.88 },
-  { pattern: /fa[cç]ade|elevation|\bpignon\b/i, role: "elevation", level: null, confidence: 0.9 },
-  { pattern: /\bcoupe\b|cross[\s_-]*section|\bsection\b(?!\s*plan)/i, role: "section", level: null, confidence: 0.9 },
-  { pattern: /sous[\s_-]*sol|\bbasement\b|\bcave\b|\bR-1\b/i, role: "floor_plan", level: -1, confidence: 0.88 },
-  { pattern: /ground[\s_-]*floor|rez[\s_-]*de[\s_-]*chauss|\brdc\b|\bR\+?0\b|niveau[\s_-]*0|level[\s_-]*0/i, role: "floor_plan", level: 0, confidence: 0.9 },
-  { pattern: /first[\s_-]*floor|\bR\+?1\b|1(er|re|st)?[\s_-]*[ée]tage|[ée]tage[\s_-]*1\b|niveau[\s_-]*1|level[\s_-]*1/i, role: "floor_plan", level: 1, confidence: 0.9 },
-  { pattern: /second[\s_-]*floor|\bR\+?2\b|2(e|nd|ème|eme)?[\s_-]*[ée]tage|[ée]tage[\s_-]*2\b|niveau[\s_-]*2|level[\s_-]*2/i, role: "floor_plan", level: 2, confidence: 0.9 },
-  { pattern: /third[\s_-]*floor|\bR\+?3\b|3(e|rd|ème|eme)?[\s_-]*[ée]tage|[ée]tage[\s_-]*3\b|niveau[\s_-]*3|level[\s_-]*3/i, role: "floor_plan", level: 3, confidence: 0.9 },
-  { pattern: /\bd[ée]tails?\b|\bdetails?\b|nomenclature|schedule|\bcartouche\b|\bl[ée]gende\b/i, role: "detail", level: null, confidence: 0.7 },
-  { pattern: /\bplan\b|\bfloor\b|\bniveau\b/i, role: "floor_plan", level: null, confidence: 0.5 },
+  { pattern: /cimentaci|fondations?\b|foundation|funda[cç][aã]o|fondazion|fundament/i, role: "foundation", level: null, confidence: 0.88 },
+  { pattern: /estructural|structural|ferraillage|coffrage|\barmado\b|tragwerk/i, role: "detail", level: null, confidence: 0.8 },
+  { pattern: /terrasse[\s_-]*(de[\s_-]*)?toit|roof[\s_-]*terrace|\bazotea\b|terraza[\s_-]*(de[\s_-]*)?techo/i, role: "roof_plan", level: "roof_terrace", confidence: 0.9 },
+  { pattern: /\btoiture\b|roof[\s_-]*plan|\bcouverture\b|\broof\b|planta[\s_-]*de[\s_-]*techos?|\bcubiertas?\b|telhado|\bcobertura\b|\btetto\b|copertura|dachaufsicht|\bdach\b/i, role: "roof_plan", level: "roof", confidence: 0.88 },
+  { pattern: /plan[\s_-]*(de[\s_-]*)?masse|site[\s_-]*plan|plot[\s_-]*plan|\bcadastre\b|\bsituation\b|\bimplantation\b|\bconjunto\b|localizaci[oó]n|ubicaci[oó]n|lotificaci|emplazamiento|\bcroquis\b|implanta[cç][aã]o|planimetr|lageplan/i, role: "site_plan", level: null, confidence: 0.88 },
+  { pattern: /fa[cç]ade|elevation|\bpignon\b|fachada|alzado|elevaci[oó]n|prospetto|ansicht|\bgevel/i, role: "elevation", level: null, confidence: 0.9 },
+  { pattern: /\bcoupe\b|cross[\s_-]*section|\bsection\b(?!\s*plan)|\bcorte\b|secci[oó]n|sezione|schnitt|doorsnede/i, role: "section", level: null, confidence: 0.9 },
+  { pattern: /sous[\s_-]*sol|\bbasement\b|\bcave\b|\bR-1\b|s[oó]tano|subsuelo|keller|seminterrato/i, role: "floor_plan", level: -1, confidence: 0.88 },
+  { pattern: /ground[\s_-]*floor|rez[\s_-]*de[\s_-]*chauss|\brdc\b|\bR\+?0\b|niveau[\s_-]*0|level[\s_-]*0|planta[\s_-]*baja|t[eé]rreo|piano[\s_-]*terra|erdgeschoss|begane[\s_-]*grond/i, role: "floor_plan", level: 0, confidence: 0.9 },
+  { pattern: /first[\s_-]*floor|\bR\+?1\b|1(er|re|st)?[\s_-]*[ée]tage|[ée]tage[\s_-]*1\b|niveau[\s_-]*1|level[\s_-]*1|planta[\s_-]*alta|piso[\s_-]*1\b|primer[\s_-]*(piso|nivel)|1er\.?[\s_-]*(piso|nivel)|primeiro[\s_-]*(andar|pavimento)|primo[\s_-]*piano|obergeschoss|eerste[\s_-]*verdieping/i, role: "floor_plan", level: 1, confidence: 0.9 },
+  { pattern: /second[\s_-]*floor|\bR\+?2\b|2(e|nd|ème|eme)?[\s_-]*[ée]tage|[ée]tage[\s_-]*2\b|niveau[\s_-]*2|level[\s_-]*2|piso[\s_-]*2\b|segundo[\s_-]*(piso|nivel|andar)|2do\.?[\s_-]*(piso|nivel)|secondo[\s_-]*piano/i, role: "floor_plan", level: 2, confidence: 0.9 },
+  { pattern: /third[\s_-]*floor|\bR\+?3\b|3(e|rd|ème|eme)?[\s_-]*[ée]tage|[ée]tage[\s_-]*3\b|niveau[\s_-]*3|level[\s_-]*3|piso[\s_-]*3\b|tercer[\s_-]*(piso|nivel)|terzo[\s_-]*piano/i, role: "floor_plan", level: 3, confidence: 0.9 },
+  { pattern: /\bd[ée]tails?\b|\bdetails?\b|nomenclature|schedule|\bcartouche\b|\bl[ée]gende\b|\bdetalles?\b|dettagli|detalhes?/i, role: "detail", level: null, confidence: 0.7 },
+  { pattern: /\bplan\b|\bfloor\b|\bniveau\b|\bplanta\b|\bplano\b|\bpianta\b|grundriss/i, role: "floor_plan", level: null, confidence: 0.5 },
 ];
 
 /** Nettoie un texte CAD de son formatage MTEXT (« \pxqc;SALON\P3,2 x 4,1 ») : ces codes ne sont pas
@@ -110,13 +123,17 @@ function segmentsOf(document: CanonicalCADDocument, space: CADSpace): Segment[] 
 }
 
 /** Écart, en proportion de la diagonale de la planche, au-delà duquel deux traits n'appartiennent
- *  plus au même dessin. 2 % : mesuré sur des planches réelles — plus fin, une pièce se détache de
- *  son plan ; plus large, deux dessins voisins fusionnent. */
+ *  plus au même dessin, quand l'unité du fichier est inconnue. */
 const GAP_RATIO = 0.02;
-/** Au-delà, le fichier n'est visiblement pas une planche de vues mais un dessin éparpillé : on
- *  préfère UNE vue honnête à quarante fragments ingérables. */
-const MAX_VIEWS = 12;
+/** Le même écart en MÈTRES quand l'unité est connue : deux dessins d'une planche sont séparés d'au
+ *  moins un mètre dans l'espace modèle, et les murs d'un même plan se touchent. */
+const REGION_GAP_M = 1;
+const MAX_VIEWS = 80;
 const MIN_SEGMENTS_PER_VIEW = 6;
+/** Un fragment plus petit (flèche du nord, échelle graphique) n'est pas un dessin. */
+const MIN_VIEW_DIAGONAL_M = 2;
+/** Deux dessins dont la géométrie de bâtiment coïncide à ce point sont deux copies. */
+const DUPLICATE_SIMILARITY = 0.8;
 
 function clusterSegments(segments: Segment[], gap: number): Segment[][] {
   const cells = new Map<string, number[]>();
@@ -164,6 +181,21 @@ function contains(bounds: CADBounds, point: CADPoint, margin: number): boolean {
   return point.x >= bounds.minX - margin && point.x <= bounds.maxX + margin && point.y >= bounds.minY - margin && point.y <= bounds.maxY + margin;
 }
 
+const insideBounds = (inner: CADBounds, outer: CADBounds, margin: number) => inner.minX >= outer.minX - margin && inner.maxX <= outer.maxX + margin && inner.minY >= outer.minY - margin && inner.maxY <= outer.maxY + margin;
+
+const distanceToBounds = (bounds: CADBounds, point: CADPoint) => Math.hypot(Math.max(0, bounds.minX - point.x, point.x - bounds.maxX), Math.max(0, bounds.minY - point.y, point.y - bounds.maxY));
+
+type Side = "inside" | "below" | "above" | "left" | "right";
+
+/** Où un texte se trouve par rapport à un dessin (repère CAD : y vers le haut). */
+function sideOf(bounds: CADBounds, point: CADPoint): Side {
+  const dx = Math.max(bounds.minX - point.x, point.x - bounds.maxX, 0);
+  const dy = Math.max(bounds.minY - point.y, point.y - bounds.maxY, 0);
+  if (dx === 0 && dy === 0) return "inside";
+  if (dy >= dx) return point.y < bounds.minY ? "below" : "above";
+  return point.x < bounds.minX ? "left" : "right";
+}
+
 // --- Détection ---------------------------------------------------------------------------------
 
 function countsFor(document: CanonicalCADDocument, ids: Set<string>, bounds: CADBounds, margin: number): CADViewCounts {
@@ -177,21 +209,58 @@ function countsFor(document: CanonicalCADDocument, ids: Set<string>, bounds: CAD
   };
 }
 
-/** Les textes rattachés à une vue : ceux posés DANS son emprise, ou juste au-dessus/au-dessous —
- *  un titre de dessin est presque toujours écrit sous le dessin, légèrement en dehors. */
-function titlesFor(document: CanonicalCADDocument, bounds: CADBounds, margin: number): string[] {
+interface TitleCandidate { title: string; score: number; side: Side; guess: ReturnType<typeof roleFromTitle> }
+
+/** Les textes rattachés à une vue, du plus probant au moins probant : un titre est grand, et posé
+ *  dans le dessin ou juste à côté — jamais dans l'emprise d'un autre dessin. */
+function titleCandidates(document: CanonicalCADDocument, bounds: CADBounds, margin: number, others: CADBounds[] = []): TitleCandidate[] {
+  const size = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY, Number.EPSILON);
   return document.texts
-    .filter((text) => contains(bounds, text.position, margin))
-    .slice()
-    .sort((first, second) => second.height - first.height)
-    .map((text) => plainCadText(text.value))
-    .filter((value) => value.length > 0);
+    .filter((text) => contains(bounds, text.position, margin) && (contains(bounds, text.position, 0) || !others.some((other) => contains(other, text.position, 0))))
+    .map((text) => {
+      const title = plainCadText(text.value);
+      return { title, score: text.height / (1 + (distanceToBounds(bounds, text.position) / size) * 8), side: sideOf(bounds, text.position), guess: roleFromTitle(title) };
+    })
+    .filter((entry) => entry.title.length > 0)
+    .sort((first, second) => second.score - first.score);
+}
+
+/** Signature de la géométrie de bâtiment d'une vue, indépendante de sa position sur la planche :
+ *  chaque trait réduit à ses extrémités, relatives à l'emprise, quantifiées. */
+interface Signature { segments: Array<[number, number, number, number]>; keys: Set<string> }
+
+function signatureOf(segments: Segment[], bounds: CADBounds, quantum: number): Signature {
+  const q = (value: number) => Math.floor(value / quantum);
+  const result: Signature = { segments: [], keys: new Set() };
+  for (const segment of segments) {
+    const quantized: [number, number, number, number] = [q(segment.x1 - bounds.minX), q(segment.y1 - bounds.minY), q(segment.x2 - bounds.minX), q(segment.y2 - bounds.minY)];
+    result.segments.push(quantized);
+    result.keys.add(quantized.join(":"));
+  }
+  return result;
+}
+
+/** Part des traits d'une signature retrouvés dans l'autre, à UNE MAILLE près sur chaque extrémité et
+ *  dans les deux sens de parcours : une coordonnée qui tombe pile sur une limite d'arrondi n'empêche
+ *  plus de reconnaître le même trait. La similarité est la plus faible des deux parts. */
+function similarityOf(first: Signature, second: Signature): number {
+  const found = (segment: [number, number, number, number], keys: Set<string>) => {
+    const [ax, ay, bx, by] = segment;
+    for (let dax = -1; dax <= 1; dax += 1) for (let day = -1; day <= 1; day += 1) for (let dbx = -1; dbx <= 1; dbx += 1) for (let dby = -1; dby <= 1; dby += 1) {
+      if (keys.has(`${ax + dax}:${ay + day}:${bx + dbx}:${by + dby}`) || keys.has(`${bx + dbx}:${by + dby}:${ax + dax}:${ay + day}`)) return true;
+    }
+    return false;
+  };
+  const share = (from: Signature, into: Signature) => from.segments.length === 0 ? 0 : from.segments.filter((segment) => found(segment, into.keys)).length / from.segments.length;
+  return Math.min(share(first, second), share(second, first));
 }
 
 export interface DetectCADViewsOptions {
   /** Écart relatif de séparation des dessins. Exposé pour les tests, jamais pour deviner. */
   gapRatio?: number;
 }
+
+interface ViewDraft { id: string; space: CADSpace; bounds: CADBounds; segments: Segment[]; candidates: TitleCandidate[]; margin: number }
 
 /** Analyse la planche et propose les vues qu'elle porte RÉELLEMENT. Une seule vue = le fichier ne
  *  contient qu'un dessin : l'appelant garde alors le parcours simple et automatique. */
@@ -205,51 +274,144 @@ export function detectCADViews(document: CanonicalCADDocument, options: DetectCA
 
   const whole = canonicalBounds(document);
   const diagonal = whole ? Math.hypot(whole.maxX - whole.minX, whole.maxY - whole.minY) : 0;
-  const gap = Math.max((options.gapRatio ?? GAP_RATIO) * diagonal, Number.EPSILON);
+  const metre = document.units === "unknown" ? null : CAD_UNIT_TO_METERS[document.units];
+  const ratioGap = (options.gapRatio ?? GAP_RATIO) * diagonal;
+  const gap = Math.max(metre ? Math.min(ratioGap, REGION_GAP_M / metre) : ratioGap, Number.EPSILON);
+  const minDiagonal = metre ? MIN_VIEW_DIAGONAL_M / metre : 0;
 
-  const views: CADView[] = [];
+  // 1. DESSINS : groupes spatiaux de géométrie de bâtiment et de façade.
+  const drafts: ViewDraft[] = [];
   for (const space of spaces) {
-    // La géométrie de BÂTIMENT seule sert à découper la planche : une flèche de cote ou un cadre de
-    // cartouche relie visuellement deux dessins et les ferait fusionner en un seul.
-    const structural = segmentsOf(document, space).filter((segment) => filter.keeps(segment.layer));
-    const segments = structural.length > 0 ? structural : segmentsOf(document, space);
+    // La géométrie de BÂTIMENT — et celle des façades et coupes, qui sont aussi des dessins — sert
+    // à découper la planche : une flèche de cote ou un cadre de cartouche relie visuellement deux
+    // dessins et les ferait fusionner en un seul.
+    const all = segmentsOf(document, space);
+    const structural = all.filter((segment) => filter.keeps(segment.layer) || filter.role(segment.layer) === "elevation");
+    const segments = structural.length > 0 ? structural : all;
     let groups = clusterSegments(segments, gap).filter((group) => group.length >= MIN_SEGMENTS_PER_VIEW);
     if (groups.length === 0) groups = [segments];
-    if (groups.length > MAX_VIEWS) groups = [segments];
     groups.sort((first, second) => second.length - first.length);
-
-    groups.forEach((group, index) => {
+    // Un fragment isolé DANS l'emprise d'un dessin (un poteau, un escalier détaché) lui appartient.
+    const merged: Array<{ segments: Segment[]; bounds: CADBounds }> = [];
+    for (const group of groups) {
       const bounds = boundsOfSegments(group);
-      const margin = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) * 0.12;
-      const ids = new Set(group.map((segment) => segment.id));
-      const titles = titlesFor(document, bounds, margin);
-      // Le titre RETENU est le plus grand texte qui ressemble à un titre de vue : sur une planche,
-      // les noms de pièces sont écrits plus petit que le titre du dessin.
-      const matched = titles.map((title) => ({ title, guess: roleFromTitle(title) })).find((entry) => entry.guess !== null);
-      const layers = [...new Set(group.map((segment) => segment.layer))];
-      const spaceLabel = space === "paper" ? "Présentation" : "Vue";
-      views.push({
-        id: `view-${space}-${index + 1}`,
-        name: matched ? matched.title : `${spaceLabel} ${index + 1}`,
-        origin: space === "paper" ? "layout" : "cluster",
-        space,
-        bounds,
-        role: matched?.guess?.role ?? "unknown",
-        level: matched?.guess?.level ?? null,
-        confidence: matched?.guess?.confidence ?? 0.25,
-        reason: matched
-          ? `Titre lu sur la planche : « ${matched.title} ».`
-          : `Aucun titre reconnu près de ce dessin — calques présents : ${layers.slice(0, 4).join(", ")}${layers.length > 4 ? "…" : ""}.`,
-        titles: titles.slice(0, 6),
-        layers,
-        counts: countsFor(document, ids, bounds, margin),
-        entityIds: [...ids],
-      });
+      const host = merged.find((candidate) => insideBounds(bounds, candidate.bounds, gap));
+      if (host) { host.segments.push(...group); continue; }
+      merged.push({ segments: group, bounds });
+    }
+    // Une bande étroite (un escalier de détail, une échelle graphique) ou un fragment de moins de
+    // quatre mètres n'est pas un dessin de bâtiment.
+    const kept = merged
+      .map((entry) => ({ ...entry, bounds: boundsOfSegments(entry.segments) }))
+      .filter((entry, _, list) => {
+        if (list.length === 1) return true;
+        const width = entry.bounds.maxX - entry.bounds.minX, height = entry.bounds.maxY - entry.bounds.minY;
+        return Math.hypot(width, height) >= minDiagonal * 2 && Math.min(width, height) >= minDiagonal * 0.75;
+      })
+      .slice(0, MAX_VIEWS);
+    kept.forEach((group, index) => {
+      const size = Math.max(group.bounds.maxX - group.bounds.minX, group.bounds.maxY - group.bounds.minY);
+      // Le titre d'un dessin est écrit à côté de lui, souvent au-delà de ses cotes : il est cherché
+      // plus loin que l'emprise, mais jamais dans l'emprise d'un autre dessin.
+      const titleMargin = Math.max(size * 0.35, metre ? 3 / metre : 0);
+      const others = kept.filter((other) => other !== group).map((other) => other.bounds);
+      drafts.push({ id: `view-${space}-${index + 1}`, space, bounds: group.bounds, segments: group.segments, candidates: titleCandidates(document, group.bounds, titleMargin, others), margin: size * 0.12 });
     });
   }
 
+  // 2. OÙ CE DOCUMENT ÉCRIT SES TITRES : appris sur les dessins qui n'ont qu'un seul titre possible.
+  const sides = new Map<Side, number>();
+  for (const draft of drafts) {
+    const specific = draft.candidates.filter((entry) => entry.guess && entry.guess.confidence >= 0.85);
+    if (specific.length === 1 && specific[0].side !== "inside") sides.set(specific[0].side, (sides.get(specific[0].side) ?? 0) + 1);
+  }
+  const observed = [...sides.entries()].sort((first, second) => second[1] - first[1]);
+  const total = observed.reduce((sum, [, count]) => sum + count, 0);
+  const dominant = observed.length > 0 && observed[0][1] >= 3 && observed[0][1] / total >= 0.6 ? observed[0][0] : null;
+  const placement = (side: Side) => (dominant === null || side === "inside" ? 1 : side === dominant ? 1.5 : 0.4);
+
+  const views: CADView[] = drafts.map((draft) => {
+    const matched = draft.candidates
+      .filter((entry) => entry.guess !== null)
+      .sort((first, second) => second.score * second.guess!.confidence * placement(second.side) - first.score * first.guess!.confidence * placement(first.side))[0];
+    const layers = [...new Set(draft.segments.map((segment) => segment.layer))];
+    const ids = new Set(draft.segments.map((segment) => segment.id));
+    const spaceLabel = draft.space === "paper" ? "Présentation" : "Vue";
+    const index = Number(draft.id.split("-").pop());
+    return {
+      id: draft.id,
+      name: matched ? matched.title : `${spaceLabel} ${index}`,
+      origin: draft.space === "paper" ? "layout" : "cluster",
+      space: draft.space,
+      bounds: draft.bounds,
+      role: matched?.guess?.role ?? "unknown",
+      level: matched?.guess?.level ?? null,
+      confidence: matched?.guess?.confidence ?? 0.25,
+      reason: matched
+        ? `Titre lu sur la planche : « ${matched.title} ».`
+        : `Aucun titre reconnu près de ce dessin — calques présents : ${layers.slice(0, 4).join(", ")}${layers.length > 4 ? "…" : ""}.`,
+      titles: draft.candidates.slice(0, 6).map((entry) => entry.title),
+      layers,
+      counts: countsFor(document, ids, draft.bounds, draft.margin),
+      entityIds: [...ids],
+    };
+  });
+
   if (views.length === 1) {
     return [{ ...views[0], id: "view-1", origin: "document", name: views[0].name.startsWith("Vue ") || views[0].name.startsWith("Présentation ") ? "Dessin unique" : views[0].name }];
+  }
+
+  // 3. COPIES : la même géométrie de bâtiment ailleurs sur la planche. L'original est la vue la plus
+  //    documentée (le plus de textes et de cotes) ; les autres le désignent.
+  const quantum = metre ? 0.05 / metre : Math.max(diagonal * 1e-4, Number.EPSILON);
+  const signatures = new Map(drafts.map((draft) => [draft.id, signatureOf(draft.segments.filter((segment) => filter.keeps(segment.layer)), draft.bounds, quantum)] as const));
+  const ordered = [...views].sort((first, second) => (second.counts.texts + second.counts.dimensions) - (first.counts.texts + first.counts.dimensions));
+  for (const view of ordered) {
+    if (view.duplicateOf) continue;
+    const own = signatures.get(view.id) as Signature;
+    if (own.segments.length < MIN_SEGMENTS_PER_VIEW) continue;
+    for (const other of ordered) {
+      if (other === view || other.duplicateOf || views.some((candidate) => candidate.duplicateOf === other.id)) continue;
+      const width = view.bounds.maxX - view.bounds.minX, height = view.bounds.maxY - view.bounds.minY;
+      const otherWidth = other.bounds.maxX - other.bounds.minX, otherHeight = other.bounds.maxY - other.bounds.minY;
+      if (Math.abs(width - otherWidth) > Math.max(width, otherWidth) * 0.05 || Math.abs(height - otherHeight) > Math.max(height, otherHeight) * 0.05) continue;
+      // Deux niveaux IDENTIQUES existent (étages courants) : deux dessins que leurs titres désignent
+      // avec certitude comme deux niveaux différents ne sont jamais des copies l'un de l'autre.
+      const titledLevel = (candidate: CADView) => (candidate.role === "floor_plan" || candidate.role === "roof_plan") && candidate.level !== null && candidate.confidence >= 0.85;
+      if (titledLevel(view) && titledLevel(other) && view.level !== other.level) continue;
+      const similarity = similarityOf(own, signatures.get(other.id) as Signature);
+      if (similarity < DUPLICATE_SIMILARITY) continue;
+      other.duplicateOf = view.id;
+      other.reason = `Copie de « ${view.name} » : même géométrie ailleurs sur la planche (${Math.round(similarity * 100)} %). ${other.reason}`;
+    }
+  }
+
+  // 4. LES COPIES D'UN MÊME DESSIN ONT LE MÊME RÔLE. Chaque titre vote avec sa confiance ; un rôle
+  //    majoritaire s'impose aux copies qui en portent un autre, et le dit.
+  for (const original of views.filter((view) => !view.duplicateOf)) {
+    const family = views.filter((view) => view === original || view.duplicateOf === original.id);
+    if (family.length < 2) continue;
+    const votes = new Map<string, { weight: number; role: CADViewRole; level: CADViewLevel; name: string }>();
+    for (const member of family) {
+      if (member.role === "unknown") continue;
+      const key = `${member.role}|${String(member.level)}`;
+      const entry = votes.get(key) ?? { weight: 0, role: member.role, level: member.level, name: member.name };
+      entry.weight += member.confidence;
+      votes.set(key, entry);
+    }
+    const tally = [...votes.values()].sort((first, second) => second.weight - first.weight);
+    const weight = tally.reduce((sum, entry) => sum + entry.weight, 0);
+    const winner = tally[0];
+    if (!winner || winner.weight <= weight / 2) continue;
+    for (const member of family) {
+      if (member.role === winner.role && member.level === winner.level) continue;
+      const previous = member.role === "unknown" ? "sans titre reconnu" : `« ${member.name} »`;
+      member.reason = `Rôle harmonisé avec ses ${family.length - 1} copie(s) : « ${winner.name} » (ce dessin était ${previous}). ${member.reason}`;
+      member.role = winner.role;
+      member.level = winner.level;
+      member.name = winner.name;
+      member.confidence = Math.min(0.8, winner.weight / Math.max(weight, 1e-9));
+    }
   }
   return views;
 }
@@ -262,9 +424,14 @@ export function extractCADView(document: CanonicalCADDocument, view: CADView): C
   const ids = new Set(view.entityIds);
   const margin = Math.max(view.bounds.maxX - view.bounds.minX, view.bounds.maxY - view.bounds.minY) * 0.12;
   const inside = (point: CADPoint | undefined) => point !== undefined && contains(view.bounds, point, margin);
-  const lines = document.lines.filter((line) => ids.has(line.id));
-  const polylines = document.polylines.filter((polyline) => ids.has(polyline.id));
-  const arcs = document.arcs.filter((arc) => ids.has(arc.id));
+  // Les traits de menuiserie, de structure et de muret posés DANS l'emprise d'un dessin lui
+  // appartiennent, même s'ils n'ont pas servi à le découper : c'est eux qui prouvent les portes.
+  const tight = (point: CADPoint) => contains(view.bounds, point, 0);
+  const filter = layerFilterOf(document);
+  const belongs = (id: string, layer: string, points: CADPoint[]) => ids.has(id) || (filter.keeps(layer) && points.every(tight));
+  const lines = document.lines.filter((line) => belongs(line.id, line.layer, [line.start, line.end]));
+  const polylines = document.polylines.filter((polyline) => belongs(polyline.id, polyline.layer, polyline.points));
+  const arcs = document.arcs.filter((arc) => belongs(arc.id, arc.layer, [arc.center]));
   const usedLayers = new Set([...lines.map((line) => line.layer), ...polylines.map((polyline) => polyline.layer), ...arcs.map((arc) => arc.layer)]);
   return {
     ...document,

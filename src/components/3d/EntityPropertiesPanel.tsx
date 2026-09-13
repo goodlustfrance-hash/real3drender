@@ -1,5 +1,6 @@
 "use client";
 import { ArchitecturalCompletenessPanel, SimpleCompletenessSummary } from "./ArchitecturalCompletenessPanel";
+import { BuildingReconstructionPanel } from "./BuildingReconstructionPanel";
 import type { BoundaryOverride, ExteriorTransformOverride, FurnitureTransformOverride, OpeningTransformOverride, ResolvedEntity, RoofDefinition, WallTransformOverride } from "@/lib/3d/types";
 import type { Coordinate, PlanReliability, PlanUnit, StairMeasureStatus } from "@/types";
 import { ReconstructionAlert } from "@/components/projects/ReconstructionAlert";
@@ -458,7 +459,7 @@ function rows(entity: ResolvedEntity): Array<[string, string]> {
   return candidates.filter((row): row is [string, string] => row[1] !== null && row[1] !== undefined);
 }
 
-export interface ProjectPlanSummary { projectId?: string; completeness?: import("@/lib/architecture/completeness").ArchitecturalCompleteness; rooms: Array<{ id: string; name: string; estimatedArea?: number }>; wallsCount: number; openingsCount: number; certainty: PlanCertainty; reliability?: PlanReliability | null }
+export interface ProjectPlanSummary { projectId?: string; completeness?: import("@/lib/architecture/completeness").ArchitecturalCompleteness; rooms: Array<{ id: string; name: string; estimatedArea?: number }>; wallsCount: number; openingsCount: number; certainty: PlanCertainty; reliability?: PlanReliability | null; building?: import("@/lib/building/building-model").BuildingReconstruction | null }
 
 // Résumé + aide courte affichés quand rien n'est sélectionné (workspace plein écran, Phase 3) :
 // remplace la liste "Pièces détectées" qui vivait auparavant sous la scène (voir
@@ -471,6 +472,8 @@ function ProjectSummary({ summary, mode }: { summary: ProjectPlanSummary; mode: 
     {/* C'est ICI que « 0 ouverture · 85 % de confiance » était affiché sur un dossier faux : le
         constat mesuré passe donc avant les chiffres, jamais après. */}
     <ReconstructionAlert reliability={summary.reliability} projectId={summary.projectId} />
+    {/* LE BÂTIMENT : ce qui vient du plan, ce qui a été déduit, et les contrôles géométriques. */}
+    <BuildingReconstructionPanel building={summary.building} pro={mode !== "simple"} />
     {/* LE MÊME CONSTAT, DANS LA LANGUE DU MODE. En SIMPLE, une phrase qui dit ce qui est reconnu et
         ce qui reste à confirmer ; en PRO, l'instrument de contrôle complet avec ses sources et ses
         catégories. C'est la règle du mode Simple (« ni diagnostics, ni métriques, ni vocabulaire

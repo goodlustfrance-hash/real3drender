@@ -48,14 +48,16 @@ export interface AnalyzeRouteDependencies {
   projects?: ProjectPlanSaver;
 }
 
-async function trySavePlan(projects: ProjectPlanSaver, projectId: string, userId: string, plan: ProjectPlan): Promise<boolean> {
+/** Le plan tel qu'il a été ENREGISTRÉ — c'est-à-dire reconstruit en bâtiment par le store — ou
+ *  `null` quand la sauvegarde a échoué. L'interface affiche ainsi exactement ce qui sera relu. */
+async function trySavePlan(projects: ProjectPlanSaver, projectId: string, userId: string, plan: ProjectPlan): Promise<ProjectPlan | null> {
   try {
-    await projects.savePlanIfOwned(projectId, userId, plan);
-    return true;
+    const saved = await projects.savePlanIfOwned(projectId, userId, plan);
+    return saved?.plan ?? plan;
   } catch {
     // Projet introuvable, plus le vôtre, ou écriture disque en échec : jamais remonté au client
     // comme une erreur d'analyse (voir le commentaire d'appel ci-dessus).
-    return false;
+    return null;
   }
 }
 
@@ -92,8 +94,8 @@ export function createAnalyzeHandler(deps: AnalyzeRouteDependencies): (request: 
           // indisponible) ne fait jamais échouer la réponse d'analyse elle-même : `saved` porte ce
           // statut séparément, pour que l'UI distingue "analyse échouée" de "analyse réussie mais
           // non conservée".
-          const saved = projectId !== null && deps.projects !== undefined ? await trySavePlan(deps.projects, projectId, user.userId, plan) : false;
-          return Response.json({ plan, saved }, { headers: rateLimitHeaders(decision) });
+          const savedPlan = projectId !== null && deps.projects !== undefined ? await trySavePlan(deps.projects, projectId, user.userId, plan) : null;
+          return Response.json({ plan: savedPlan ?? plan, saved: savedPlan !== null }, { headers: rateLimitHeaders(decision) });
         } catch (error) {
           const errorCode = error instanceof PlanAnalysisError ? error.code : "UNKNOWN_ERROR";
           if (!CLIENT_VALIDATION_CODES.has(errorCode)) deps.log({ capability: AI_CAPABILITY, provider: provider?.providerName, model: provider?.model, durationMs: Date.now() - startedAt, success: false, errorCode });

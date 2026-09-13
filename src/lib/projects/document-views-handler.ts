@@ -40,7 +40,7 @@ export interface DocumentViewsDeps {
  *  le faire passer pour un étage. */
 const TYPE_BY_ROLE: Record<CADView["role"], ProjectDocumentType> = {
   floor_plan: "floor_plan", roof_plan: "roof_plan", site_plan: "site_plan",
-  elevation: "elevation", section: "section", detail: "other", unknown: "other",
+  elevation: "elevation", section: "section", foundation: "other", detail: "other", unknown: "other",
 };
 
 export interface CADViewCard {
@@ -83,7 +83,9 @@ function toCard(document: CanonicalCADDocument, view: CADView): CADViewCard {
     level: view.level, confidence: view.confidence, reason: view.reason,
     origin: view.origin, space: view.space, layers: view.layers, counts: view.counts, titles: view.titles,
     preview: viewPreviewDataUri(extractCADView(document, view)),
-    selected: type !== "other",
+    // Une copie d'un dessin déjà proposé n'est jamais cochée d'office : elle deviendrait un second
+    // étage au même niveau.
+    selected: type !== "other" && !view.duplicateOf,
   };
 }
 

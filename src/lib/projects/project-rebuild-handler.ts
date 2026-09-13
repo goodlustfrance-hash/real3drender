@@ -17,7 +17,8 @@ import { canonicalizeArchitecture } from "../architecture/canonical-architecture
 import { AuthError } from "../auth/errors.ts";
 import type { AuthenticatedUser } from "../auth/users.ts";
 import type { ProjectPlan, SitePlan } from "../../types";
-import { documentSetReadiness, orderedFloorDocuments, type ProjectDocument } from "./project-document.ts";
+import { analysableDocuments, documentSetReadiness, orderedFloorDocuments, type ProjectDocument } from "./project-document.ts";
+import { RegionConfirmationRequired } from "../cad/cad-building.ts";
 import { assembleMultiLevelPlan, levelDisplayName, planLevelContexts, type LevelSource } from "./multi-level-plan.ts";
 import { openingsAgainstElevationsFindings, withReliability } from "./plan-plausibility.ts";
 import { pageNumberOf } from "./pdf-pages.ts";
@@ -161,7 +162,9 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       // Un IFC porte déjà ses étages, ses murs, ses ouvertures et ses pièces, avec leurs altitudes
       // réelles. Il n'y a donc rien à empiler ni à recaler : le plan lu EST le bâtiment. Le faire
       // passer par l'assemblage multi-niveaux l'écraserait sur un seul étage.
-      const bimDocument = project.documents.find((document) => document.type === "bim_model");
+      // Un fichier dont les vues ont été confirmées une à une n'est plus lu d'un bloc : ce sont ses
+      // vues, documents de niveau à part entière, qui passent par le parcours multi-plans.
+      const bimDocument = analysableDocuments(project.documents).find((document) => document.type === "bim_model");
       if (bimDocument && deps.readCad) {
         const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: bimDocument.sourceDocumentId ?? bimDocument.id });
         if (!bytes) return Response.json({ error: "Fichier de la maquette introuvable.", code: "DOCUMENT_FILE_MISSING" }, { status: 404 });
@@ -169,6 +172,11 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         try {
           plan = await deps.readCad({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, filename: bimDocument.filename, mimeType: bimDocument.mimeType });
         } catch (error) {
+          // PLUSIEURS PLANS, RÔLES INCERTAINS : ce n'est pas un échec de lecture, c'est une étape de
+          // l'import. Rien n'est construit ; l'utilisateur confirme le rôle de chaque dessin.
+          if (error instanceof RegionConfirmationRequired) {
+            return Response.json({ error: error.message, code: "REGIONS_NEED_CONFIRMATION", documentId: bimDocument.id, ambiguities: error.decision.ambiguities, regions: error.decision.proposals }, { status: 409 });
+          }
           await deps.saveDocuments(id, user.userId, project.documents.map((document) => (document.id === bimDocument.id ? { ...document, analysisStatus: "failed" as const } : document)));
           return Response.json({ error: `Lecture de la maquette impossible : ${error instanceof Error ? error.message : "fichier illisible"}`, code: "BIM_READ_FAILED" }, { status: 422 });
         }

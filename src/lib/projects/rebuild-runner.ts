@@ -6,7 +6,8 @@ import { PlanAnalysisService } from "../plan-analysis-service.ts";
 import { getDocumentReadingProvider } from "../architecture/section-reading-provider.ts";
 import { isCADFile, readCADDocument } from "../cad/cad-registry.ts";
 import { canonicalToProjectPlan } from "../cad/canonical-to-plan.ts";
-import { detectCADViews, extractCADView } from "../cad/cad-views.ts";
+import { detectCADViews } from "../cad/cad-views.ts";
+import { buildingFromCadDocument, levelDocumentOf } from "../cad/cad-building.ts";
 import { rasterizeCanonicalDocument } from "../cad/cad-raster.ts";
 import type { DocumentReadingInput } from "../architecture/section-reading-provider.ts";
 import { readVectorPlanPage } from "../plan-import/pdf-vector-plan.ts";
@@ -64,12 +65,21 @@ const canonicalFor = async (input: { bytes: ArrayBuffer; filename: string; mimeT
   const view = detectCADViews(document).find((candidate) => candidate.id === input.viewId);
   // Vue introuvable (fichier remplacé depuis la sélection) : on préfère la planche entière à un
   // échec silencieux, et l'avertissement de conversion dira ce qui a été lu.
-  return view ? extractCADView(document, view) : document;
+  // Une vue retenue est redressée selon l'orientation des murs du DOCUMENT — la même pour tous les
+  // niveaux d'une planche — puis ramenée près de l'origine avant l'empilement.
+  return view ? levelDocumentOf(document, view) : document;
 };
 
 const readCad = async (input: { bytes: ArrayBuffer; filename: string; mimeType: string; viewId?: string }) => {
-  const document = await canonicalFor(input);
-  return canonicalToProjectPlan(document, { filename: input.filename, mimeType: input.mimeType }).plan;
+  if (input.viewId) {
+    const document = await canonicalFor(input);
+    return canonicalToProjectPlan(document, { filename: input.filename, mimeType: input.mimeType }).plan;
+  }
+  // LE FICHIER ENTIER : ses dessins sont identifiés, ses copies écartées, ses niveaux empilés — ou,
+  // si le rôle des plans n'est pas sûr, RegionConfirmationRequired est levée et l'utilisateur
+  // confirme. Jamais toutes les lignes du fichier extrudées ensemble.
+  const document = await readCADDocument(input);
+  return buildingFromCadDocument(document, { filename: input.filename, mimeType: input.mimeType }).plan;
 };
 
 const rasterizeCad = async (input: { bytes: ArrayBuffer; filename: string; mimeType: string; viewId?: string }) => {

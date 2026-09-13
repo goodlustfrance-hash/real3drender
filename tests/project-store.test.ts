@@ -5,6 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFileProjectStore, MAX_PHOTO_PROPOSALS, ProjectNotFoundError, toProjectSummary } from "../src/lib/projects/project-store.ts";
 import { validateAndNormalizePlan } from "../src/lib/plan-analysis.ts";
+import { reconstructBuilding } from "../src/lib/building/reconstruct.ts";
+import type { ProjectPlan } from "../src/types/index.ts";
+
+/** Ce que le store ENREGISTRE : tout plan y est reconstruit en bâtiment (lib/building). */
+const stored = (plan: ProjectPlan) => reconstructBuilding(plan);
 import { createSceneEdits } from "../src/lib/3d/scene-edits.ts";
 import type { SceneEdits } from "../src/lib/3d/types.ts";
 import type { PhotoRedesignProposal } from "../src/lib/projects/project-types.ts";
@@ -56,13 +61,13 @@ test("savePlanIfOwned() met à jour le plan et updatedAt, sans jamais changer id
   const created = await store.create({ userId: "user-1", name: "Collection Living", sourceType: "plan-analysis" });
   const plan = validateAndNormalizePlan(VALID_RAW_PLAN);
   const updated = await store.savePlanIfOwned(created.id, "user-1", plan);
-  assert.deepEqual(updated.plan, plan);
+  assert.deepEqual(updated.plan, stored(plan));
   assert.equal(updated.id, created.id);
   assert.equal(updated.createdAt, created.createdAt);
   assert.equal(updated.userId, created.userId);
   assert.equal(updated.name, created.name);
   const reloaded = await store.getForUser(created.id, "user-1");
-  assert.deepEqual(reloaded?.plan, plan);
+  assert.deepEqual(reloaded?.plan, stored(plan));
 });
 
 test("savePlanIfOwned() : mise à jour atomique après une nouvelle analyse valide — le fichier ne contient jamais un état intermédiaire", async () => {
@@ -72,11 +77,11 @@ test("savePlanIfOwned() : mise à jour atomique après une nouvelle analyse vali
   await store.savePlanIfOwned(created.id, "user-1", planA);
   const planB = validateAndNormalizePlan({ ...VALID_RAW_PLAN, confidence: 0.42 });
   const secondUpdate = await store.savePlanIfOwned(created.id, "user-1", planB);
-  assert.deepEqual(secondUpdate.plan, planB);
+  assert.deepEqual(secondUpdate.plan, stored(planB));
   assert.notEqual(secondUpdate.updatedAt, created.updatedAt);
   const reloaded = await store.getForUser(created.id, "user-1");
   // Le second appel a complètement remplacé le plan : jamais un mélange planA/planB.
-  assert.deepEqual(reloaded?.plan, planB);
+  assert.deepEqual(reloaded?.plan, stored(planB));
 });
 
 test("savePlanIfOwned() lève ProjectNotFoundError pour un projet inexistant, sans jamais écrire de fichier", async () => {
@@ -93,7 +98,7 @@ test("savePlanIfOwned() lève ProjectNotFoundError pour un projet qui appartient
   const intruderPlan = validateAndNormalizePlan({ ...VALID_RAW_PLAN, confidence: 0.1 });
   await assert.rejects(() => store.savePlanIfOwned(created.id, "attacker", intruderPlan), ProjectNotFoundError);
   const reloaded = await store.getForUser(created.id, "owner");
-  assert.deepEqual(reloaded?.plan, originalPlan);
+  assert.deepEqual(reloaded?.plan, stored(originalPlan));
 });
 
 test("un fichier de projet corrompu (JSON invalide) est traité comme un projet introuvable, jamais comme une exception", async () => {
@@ -164,7 +169,7 @@ test("saveEditsIfOwned() sauvegarde les modifications et met à jour updatedAt, 
   const edits = editsWithWallOverride(2.7);
   const updated = await store.saveEditsIfOwned(created.id, "user-1", edits);
   assert.deepEqual(updated.edits?.edits, edits);
-  assert.deepEqual(updated.plan, plan);
+  assert.deepEqual(updated.plan, stored(plan));
   assert.notEqual(updated.updatedAt, beforeEdits!.updatedAt);
 });
 

@@ -345,7 +345,7 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
       <div className="views-head">
         <strong>{group.pdf
           ? <>{group.pages ?? group.cards.length} pages détectées dans 1 PDF — ce n&apos;est pas un plan, c&apos;est un dossier.</>
-          : <>Ce fichier {group.filename.toLowerCase().endsWith(".dwg") ? "DWG" : "CAD"} contient plusieurs vues.</>}</strong>
+          : <>Nous avons détecté plusieurs plans dans ce fichier {group.filename.toLowerCase().endsWith(".dwg") ? "DWG" : "CAD"}. Confirmez leur rôle.</>}</strong>
         <span>{group.filename} — {group.cards.length} {group.pdf ? "pages à vérifier" : "dessins détectés sur la même planche"}. Vérifiez le rôle et le niveau de chacune : chaque page devient un document de CE projet, sans jamais recopier le fichier.{group.pdf ? " Une page non exploitée reste attachée au dossier comme référence — elle n\u2019alimente simplement pas la géométrie." : ""}</span>
         {group.pdf && (group.ignored?.length ?? 0) > 0 && (
           <span className="views-ignored">Écartées&nbsp;: {group.ignored!.map((entry) => `p.${entry.page} ${entry.label}`).join(" · ")}.</span>

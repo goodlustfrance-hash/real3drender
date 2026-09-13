@@ -2,6 +2,7 @@ import { createProjectAssetDuplicator } from "./duplicate-project-assets.ts";
 import { projectDocumentFileStore } from "./project-document-store.ts";
 import { createLocalMediaStorage } from "../media/media-storage.ts";
 import { preserveArchitecturalLayers } from '../architecture/persistence.ts';
+import { reconstructBuilding } from "../building/reconstruct.ts";
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -307,7 +308,11 @@ export function createFileProjectStore(dataDir: string, duplicateAssets?: (sourc
     async savePlanIfOwned(id, userId, plan) {
       const existing = await readProject(id);
       if (!existing || existing.userId !== userId) throw new ProjectNotFoundError();
-      const updated: SavedProject = { ...existing, plan: preserveArchitecturalLayers(existing.plan,plan), updatedAt: new Date().toISOString() };
+      // TOUT PLAN ENREGISTRÉ EST UN BÂTIMENT RECONSTRUIT. PDF vectoriel, scan, image, DWG, IFC,
+      // revue assistée : toutes les sources passent ici, et convergent donc vers la même
+      // reconstruction (lib/building/reconstruct.ts) avant que la scène 3D ne les lise. Elle est
+      // idempotente : réenregistrer un plan déjà reconstruit le laisse intact.
+      const updated: SavedProject = { ...existing, plan: reconstructBuilding(preserveArchitecturalLayers(existing.plan, plan)), updatedAt: new Date().toISOString() };
       await writeProject(updated);
       return updated;
     },

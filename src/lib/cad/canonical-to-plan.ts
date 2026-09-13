@@ -20,6 +20,10 @@ import { roomsFromWalls } from "../plan-import/rooms-from-walls.ts";
 import { buildImportedPlan, segmentsToWalls, type LineSegment2D } from "../plan-import/geometry-to-plan.ts";
 import { CAD_UNIT_TO_METERS, canonicalBounds, canonicalSummary, translateCanonicalDocument, type CADOpening, type CanonicalCADDocument } from "./canonical-cad.ts";
 import { keepBuildingGeometry } from "./cad-layers.ts";
+import { extractCadWalls } from "./cad-walls.ts";
+
+/** Hauteur d'aperçu d'un muret ou garde-corps dessiné sur un calque de murs bas. */
+const LOW_WALL_HEIGHT = 1;
 
 /** Libellés des calques ÉCARTÉS, pour dire à l'utilisateur ce qui n'est pas devenu un mur. */
 /** Provenance d'un objet issu d'un fichier BIM : elle EMPORTE le GlobalId, le type IFC, l'étage,
@@ -273,6 +277,40 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
   }
 
   // --- Chemin GÉOMÉTRIQUE -----------------------------------------------------------------------
+  // Un dessin d'architecte dessine ses murs par leurs deux faces : ils sont reconstruits par
+  // appariement (cad-walls.ts), avec leur épaisseur mesurée et les ouvertures que le dessin prouve.
+  // Le repli trait par trait ne sert qu'aux dessins sans aucun mur double (croquis, schéma).
+  const extraction = extractCadWalls(document, filtered.filter);
+  if (extraction.walls.length >= 3) {
+    const toCoordinate = (point: { x: number; y: number }): Coordinate => ({ x: point.x * scale, y: point.y * scale, space: "plan" });
+    const provenance: Provenance = { source: "imported", provider: "cad-walls" };
+    const walls: ProjectPlan["walls"] = extraction.walls.map((wall) => ({
+      id: wall.id, start: toCoordinate(wall.start), end: toCoordinate(wall.end),
+      thickness: wall.thickness * scale, thicknessStatus: "known" as const,
+      height: wall.low ? LOW_WALL_HEIGHT : DEFAULT_WALL_HEIGHT, heightStatus: "preview-default" as const,
+      baseElevationZ: 0, confidence: wall.glazed ? 0.7 : 0.85, provenance,
+      ...(wall.low ? { reconstructionNote: "muret ou garde-corps, hauteur estimée" } : wall.glazed ? { reconstructionNote: "mur vitré : menuiserie dessinée sans maçonnerie" } : {}),
+    }));
+    const wallById = new Map(walls.map((wall) => [wall.id, wall] as const));
+    const toOpening = (item: (typeof extraction.openings)[number]): Opening => {
+      const host = wallById.get(item.hostWallId) as ProjectPlan["walls"][number];
+      const position = { x: host.start.x + (host.end.x - host.start.x) * item.positionOnWall, y: host.start.y + (host.end.y - host.start.y) * item.positionOnWall, space: "plan" as const };
+      return { id: item.id, type: item.kind, hostWallId: item.hostWallId, position, positionStatus: "known", positionOnWall: item.positionOnWall, width: item.width * scale, confidence: item.kind === "opening" ? 0.6 : 0.8, provenance, reconstructionNote: item.evidence } as Opening;
+    };
+    const report = extraction.report;
+    warnings.push(`${report.walls} mur(s) reconstruit(s) par appariement des faces (${report.lowWalls} muret(s), ${report.glazedWalls} mur(s) vitré(s)) ; ${report.doors} porte(s), ${report.windows} fenêtre(s) et ${report.passages} passage(s) prouvés par le dessin ; ${report.unpairedFaces} trait(s) de mur isolé(s) non promus en murs.`);
+    const raw = {
+      unit: "m", rooms: [], walls,
+      doors: extraction.openings.filter((item) => item.kind === "door").map(toOpening),
+      windows: extraction.openings.filter((item) => item.kind === "window").map(toOpening),
+      openings: extraction.openings.filter((item) => item.kind === "opening").map(toOpening),
+      stairs: [], detectedElements: [], confidence: 0.8, provenance: { source: "imported" },
+      source: { filename: source.filename, mimeType: source.mimeType, page: 1, pdfFirstPageOnly: false },
+    };
+    const plan = normalizeProjectPlan(raw);
+    if (plan) return { plan, warnings };
+    warnings.push("La reconstruction par appariement n'a pas produit un plan valide : repli sur la conversion trait par trait.");
+  }
   const segments = canonicalSegments(document);
   if (segments.length === 0) return { plan: buildImportedPlan([], source), warnings };
   const walls = segmentsToWalls(segments, scale);

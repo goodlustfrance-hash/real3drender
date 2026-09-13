@@ -11,6 +11,7 @@ import { ArchitecturalResolutionHighlight } from "./ArchitecturalResolutionHighl
 import { CanonicalElements } from "./CanonicalElements";
 import { DocumentedSurfaces } from "./DocumentedSurfaces";
 import { RoofMesh } from "@/components/3d/RoofMesh";
+import { BuildingSurfaces } from "@/components/3d/BuildingSurfaces";
 import { ExteriorMesh } from "@/components/3d/ExteriorMesh";
 import { SiteGroup } from "@/components/3d/SiteGroup";
 import { buildSceneModel, withFurniture, withOpeningEdits, withStructureEdits, withWallEdits } from "@/lib/3d/scene-model";
@@ -40,6 +41,7 @@ export function ProjectPlanScene({ plan, furniture, catalog, selection, activeLe
   // Deux filtres cumulés : le niveau sur lequel on travaille (vue) et les niveaux explicitement
   // masqués (décision persistée).
   const visible = useMemo(() => visibleLevelViews(model, activeLevelId).filter((view) => isLevelShown(view.level.id, hidden)), [model, activeLevelId, hidden]);
+  const visibleLevelIds = useMemo(() => new Set(visible.map((view) => view.level.id)), [visible]);
   const selectedWallId = useMemo(() => selectionWallId(plan, selection), [plan, selection]);
   // Toit et extérieur vivent hors des niveaux : le toit suit la visibilité de SON niveau, tandis que
   // les objets extérieurs (terrain, piscine, végétation) sont au sol et restent visibles quel que
@@ -55,6 +57,10 @@ export function ProjectPlanScene({ plan, furniture, catalog, selection, activeLe
     <ArchitecturalResolutionHighlight />
     <CanonicalElements elements={resolvedPlanElements(plan).filter(e => !e.levelId || (isLevelVisible(e.levelId, activeLevelId) && isLevelShown(e.levelId, hidden)))} />
     <DocumentedSurfaces surfaces={(plan.documentedSurfaces ?? []).filter(s => !s.levelId || (isLevelVisible(s.levelId, activeLevelId) && isLevelShown(s.levelId, hidden)))} unit={plan.unit} />
+    {/* Dalles et couvertures du bâtiment reconstruit. Une toiture posée ou retirée par
+        l'utilisateur remplace la couverture déduite : ce qui a été décidé prime sur ce qui a été
+        supposé. */}
+    <BuildingSurfaces plan={plan} visibleLevelIds={visibleLevelIds} showCovers={!edits.roof && !edits.roofDismissed} />
     {edits.roof && roofVisible && <RoofMesh roof={edits.roof} unit={plan.unit} isSelected={selection?.entityType === "roof"} onSelect={onSelect} />}
     {/* L'aménagement extérieur LU SUR LE PLAN DE MASSE (ticket « PLAN DE MASSE / AMÉNAGEMENT ») :
         au sol, hors des niveaux, visible depuis n'importe quel étage — comme le jardin l'est

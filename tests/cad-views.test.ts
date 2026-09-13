@@ -60,7 +60,10 @@ test("cotations, hachures, textes, axes et mobilier ne deviennent JAMAIS des mur
   const document = await readPlanche();
   const { filter, removed } = keepBuildingGeometry(document);
   assert.ok(removed > 0, "la planche réelle porte bien des traits d'annotation et de mobilier");
-  assert.deepEqual(filter.excluded.map((entry) => entry.layer).sort(), ["12.DIMENSIONS", "8.TEXT", "9.FURNITURE"]);
+  // Les blocs étant désormais DÉVELOPPÉS, les calques qui ne portaient de géométrie qu'à l'intérieur
+  // de blocs apparaissent aussi : le mobilier des blocs (FURNITURE) reste écarté, et le calque non
+  // reconnu 4.CHAJJA l'est aussi puisque le fichier nomme ses calques de murs.
+  assert.deepEqual(filter.excluded.map((entry) => entry.layer).sort(), ["12.DIMENSIONS", "4.CHAJJA", "8.TEXT", "9.FURNITURE", "FURNITURE"]);
   assert.ok(filter.kept.some((entry) => entry.layer === "1.WALL" && entry.role === "wall"));
 });
 

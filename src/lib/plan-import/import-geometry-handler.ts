@@ -22,9 +22,11 @@ export interface ImportGeometryRouteDependencies {
   projects?: ProjectPlanSaver;
 }
 
-async function trySavePlan(projects: ProjectPlanSaver, projectId: string, userId: string, plan: ProjectPlan): Promise<boolean> {
-  try { await projects.savePlanIfOwned(projectId, userId, plan); return true; }
-  catch { return false; }
+/** Le plan tel qu'ENREGISTRÉ (reconstruit en bâtiment par le store), ou `null` si la sauvegarde a
+ *  échoué : la réponse montre exactement ce qui sera relu. */
+async function trySavePlan(projects: ProjectPlanSaver, projectId: string, userId: string, plan: ProjectPlan): Promise<ProjectPlan | null> {
+  try { const saved = await projects.savePlanIfOwned(projectId, userId, plan); return saved?.plan ?? plan; }
+  catch { return null; }
 }
 
 export function createImportGeometryHandler(deps: ImportGeometryRouteDependencies): (request: Request) => Promise<Response> {
@@ -42,8 +44,8 @@ export function createImportGeometryHandler(deps: ImportGeometryRouteDependencie
       try {
         const bytes = await file.arrayBuffer();
         const result = await adapter.convert({ bytes, filename: file.name });
-        const saved = projectId !== null && deps.projects !== undefined ? await trySavePlan(deps.projects, projectId, user.userId, result.plan) : false;
-        return Response.json({ plan: result.plan, warnings: result.warnings, saved });
+        const savedPlan = projectId !== null && deps.projects !== undefined ? await trySavePlan(deps.projects, projectId, user.userId, result.plan) : null;
+        return Response.json({ plan: savedPlan ?? result.plan, warnings: result.warnings, saved: savedPlan !== null });
       } catch (error) {
         if (error instanceof ArchitectureImportError) return Response.json({ error: error.message, code: error.code }, { status: statuses[error.code] });
         return Response.json({ error: "L'import a échoué.", code: "PARSE_FAILED" }, { status: 422 });

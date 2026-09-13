@@ -245,6 +245,8 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     // Les constats de vraisemblance voyagent avec le plan enregistré : le Studio les affiche au-
     // dessus des chiffres plutôt que de laisser croire à une reconstruction fidèle.
     reliability: plan.reliability ?? null,
+    // Le bâtiment reconstruit : statuts (lu / déduit / à confirmer) et contrôles géométriques.
+    building: plan.building ?? null,
   } : null, [plan, projectId]);
 
   // Étendue de la toiture et des objets extérieurs (étape "AUTHORING 3D") : ni l'une ni les autres
@@ -256,7 +258,10 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // sans toit alors que la couverture était documentée. Elle est dérivée des murs du PLAN, jamais
   // des éditions : c'est une donnée lue sur la planche, au même titre qu'un mur.
   const documentedRoof = useMemo(() => {
-    const level = plan?.levels[0];
+    // Le niveau qui PORTE la toiture cotée est désigné par la reconstruction (le plus haut niveau
+    // habitable) ; à défaut de reconstruction, le premier niveau, comme avant.
+    const roofLevelId = plan?.building?.roof.find((entry) => entry.kind === "documented")?.levelId;
+    const level = plan?.levels.find((candidate) => candidate.id === roofLevelId) ?? plan?.levels[0];
     if (!plan || !level) return null;
     return documentedRoofFor(
       plan.walls.filter((wall) => !wall.levelId || wall.levelId === level.id),

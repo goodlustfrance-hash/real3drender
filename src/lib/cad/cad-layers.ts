@@ -7,17 +7,20 @@
 //
 // Ce module est PUR et ne décide rien tout seul : il DIT ce qu'un nom de calque désigne, d'après
 // les conventions réellement observées (AIA/ISO : A-WALL, A-DOOR, A-GLAZ, A-ANNO-DIMS… ; et les
-// nommages français : MURS, COTATION, MOBILIER…). Un calque qu'il ne reconnaît pas reste "other" —
+// nommages d'agence dans les langues où les plans sont dessinés : français, anglais, espagnol,
+// portugais, italien, allemand, néerlandais). Un calque qu'il ne reconnaît pas reste "other" —
 // jamais rangé au hasard dans « mur ».
 import type { CanonicalCADDocument } from "./canonical-cad.ts";
 
 export type CADLayerRole =
   | "wall"       // murs, cloisons
+  | "low_wall"   // murets, garde-corps, acrotères, parapets : des murs bas
   | "opening"    // portes, fenêtres, baies
   | "structure"  // poteaux, dalles, escaliers, balcons — de la géométrie de bâtiment
-  | "annotation" // cotes, textes, repères, cartouche
-  | "hatch"      // hachures et remplissages
-  | "furniture"  // mobilier, sanitaires, équipements, végétation
+  | "elevation"  // traits de façade ou de coupe : un autre dessin, jamais un mur en plan
+  | "annotation" // cotes, textes, repères, cartouche, niveaux, projections
+  | "hatch"      // hachures, remplissages, calepinages
+  | "furniture"  // mobilier, sanitaires, équipements, installations, végétation, véhicules
   | "axis"       // axes, trames, points de construction
   | "other";     // non reconnu : ni exclu, ni promu
 
@@ -26,13 +29,15 @@ interface LayerRule { pattern: RegExp; role: CADLayerRole }
 // L'ordre compte : les règles d'EXCLUSION passent avant les règles de bâtiment, parce qu'un calque
 // « A-WALL-PATT » (hachure de mur) ou « MUR-COTES » contient bien le mot « mur » sans être un mur.
 const RULES: LayerRule[] = [
-  { pattern: /patt|hatch|hachur|remplissage|\bfill\b|solid[\s_-]*fill/i, role: "hatch" },
-  { pattern: /anno|\bdim|cotation|\bcotes?\b|\btext[e]?s?\b|\btxt\b|label|legend|l[ée]gende|titre|title|cartouche|leader|rep[eè]re|nota|note|hachur/i, role: "annotation" },
-  { pattern: /\baxe?s?\b|\baxis\b|center[\s_-]*line|centre[\s_-]*ligne|\bgrid\b|trame|defpoints|\bpoints?[\s_-]*de[\s_-]*construction\b/i, role: "axis" },
-  { pattern: /furn|mobilier|meuble|\bequip|sanitaire|fitting|appliance|\bplant|v[ée]g[ée]tation|landscape|paysage|\bfurniture\b|\bWC\b|kitchen[\s_-]*equip/i, role: "furniture" },
-  { pattern: /door|porte|window|fen[eê]tre|\bglaz\b|\bbaie\b|menuiserie|ouvertur|opening/i, role: "opening" },
-  { pattern: /wall|\bmur/i, role: "wall" },
-  { pattern: /column|poteau|colonne|\bslab\b|dalle|beam|poutre|stair|escalier|porch|balcon|balcony|terrass|\bstru(ct)?\b|\bflor\b|\bfloor\b/i, role: "structure" },
+  { pattern: /patt|hatch|hachur|remplissage|\bfill\b|solid[\s_-]*fill|achur|sombra|shad(e|ow)|\bpiso\b|pavimento|solado|carrelage|calepin|revestimiento/i, role: "hatch" },
+  { pattern: /anno|\bdim|cotation|\bcotes?\b|\bcotas?\b|\btext[eo]?s?\b|\btxt\b|\btexo\b|label|legend|l[ée]gende|leyenda|simbolog|titre|title|cartouche|cajet[ií]n|r[oó]tulo|solapa|\bmarco\b|border|frame|leader|rep[eè]re|nota|note|niveles|\bnpt\b|ejesnom|proyecci|projection|plaf[oó]n|faux[\s_-]*plafond|ceiling|lotifica|parcel|cadastr/i, role: "annotation" },
+  { pattern: /fa[cç]ade|fachada|alzado|elevation|ansicht|gevel|prospetto|\bcoupe\b|\bcorte\b|secci[oó]n|schnitt|doorsnede/i, role: "elevation" },
+  { pattern: /\baxe?s?\b|\baxis\b|\bejes?\b|\beixos?\b|\bassi\b|achsen?|center[\s_-]*line|centre[\s_-]*ligne|\bgrid\b|trame|defpoints|\bpoints?[\s_-]*de[\s_-]*construction\b|origin/i, role: "axis" },
+  { pattern: /furn|mobilier|meuble|mueble|mobiliario|m[oó]veis|mobili\b|m[oö]bel|meubilair|\bequip|sanitari|fitting|appliance|\bplant(?!a)|v[ée]g[ée]ta|landscape|paysage|jard[ií]n|[aá]rbol|arbre|\bWC\b|kitchen[\s_-]*equip|inst[\s._-]|instala|install|hidr[aá]ul|el[eé]ctric|plomer|\bgas\b|simb|symbol|\bautos?\b|coches?|voiture|veh[ií]cul|parking/i, role: "furniture" },
+  { pattern: /door|porte|puerta|\bportas?\b|t[uü]r(en)?\b|\bdeur|window|fen[eê]tre|ventana|janela|finestr|fenster|\braam|\bglaz\b|\bbaie\b|menuiserie|carpinter|cancel|ouvertur|opening|abertura|vano/i, role: "opening" },
+  { pattern: /muro[\s_-]*bajo|muret|garde[\s_-]*corps|acrot[eè]re|parapet|pretil|antepecho|barandal|baranda|railing|brüstung|borstwering/i, role: "low_wall" },
+  { pattern: /wall|\bmur|muro|pared|tabique|parede|parete|mauer|\bwand|\bmuur|alvenar|mamposter/i, role: "wall" },
+  { pattern: /column|poteau|colonne|columna|castillo|pilar|pilier|st[uü]tze|\bslab\b|dalle|losa|laje|beam|poutre|viga|stair|escalier|escalera|escada|treppe|porch|balcon|balcony|terrass|\bstru(ct)?\b|\bflor\b|\bfloor\b/i, role: "structure" },
 ];
 
 /** Rôle d'un calque d'après son nom. Les préfixes numériques d'agence (« 1.WALL », « 03-MURS »)
@@ -44,10 +49,9 @@ export function classifyLayerName(name: string): CADLayerRole {
   return "other";
 }
 
-/** Ce qui peut légitimement devenir de la GÉOMÉTRIE de bâtiment. Les quatre exclusions sont
- *  exactement celles du ticket : cotations, hachures, textes et axes ne sont pas des murs, le
- *  mobilier CAD non plus. */
-const BUILDING_ROLES: CADLayerRole[] = ["wall", "opening", "structure", "other"];
+/** Ce qui peut légitimement devenir de la GÉOMÉTRIE de bâtiment. Cotations, hachures, textes, axes,
+ *  mobilier et traits de façade ne sont jamais des murs en plan. */
+const BUILDING_ROLES: CADLayerRole[] = ["wall", "low_wall", "opening", "structure", "other"];
 
 export interface LayerFilter {
   /** Le calque porte-t-il de la géométrie de bâtiment exploitable ? */
@@ -65,7 +69,7 @@ export interface LayerFilter {
 /** Construit le filtre de calques d'un document RÉEL — il ne connaît que les calques présents. */
 export function layerFilterFor(layers: string[]): LayerFilter {
   const roles = new Map(layers.map((layer) => [layer, classifyLayerName(layer)] as const));
-  const named = [...roles.values()].filter((role) => role === "wall" || role === "opening");
+  const named = [...roles.values()].filter((role) => role === "wall" || role === "low_wall" || role === "opening");
   const prefersNamedLayers = named.length > 0;
   const allowed = prefersNamedLayers ? BUILDING_ROLES.filter((role) => role !== "other") : BUILDING_ROLES;
   const role = (layer: string): CADLayerRole => roles.get(layer) ?? classifyLayerName(layer);
@@ -89,8 +93,8 @@ export function layerFilterOf(document: CanonicalCADDocument): LayerFilter {
 
 /** Retire du document tout ce qui n'est pas de la géométrie de bâtiment. Les textes, les cotes et
  *  les blocs sont CONSERVÉS dans le document (ils servent aux titres de vues et à la provenance) —
- *  ce sont les LIGNES, POLYLIGNES et ARCS des calques d'annotation, de hachure, d'axe et de
- *  mobilier qui disparaissent, parce que ce sont eux, et eux seuls, qui deviendraient des murs. */
+ *  ce sont les LIGNES, POLYLIGNES et ARCS des calques d'annotation, de hachure, d'axe, de façade et
+ *  de mobilier qui disparaissent, parce que ce sont eux, et eux seuls, qui deviendraient des murs. */
 export function keepBuildingGeometry(document: CanonicalCADDocument): { document: CanonicalCADDocument; filter: LayerFilter; removed: number } {
   const filter = layerFilterOf(document);
   const lines = document.lines.filter((line) => filter.keeps(line.layer));

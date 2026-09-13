@@ -1,7 +1,9 @@
 "use client";
-import { memo } from "react";
+import { memo, useEffect, useMemo } from "react";
+import * as THREE from "three";
 import type { ThreeEvent } from "@react-three/fiber";
 import { roofGeometry } from "@/lib/3d/roof";
+import { toMeters } from "@/lib/3d/coordinates";
 import { customMaterial, sceneMaterial } from "@/components/3d/materials";
 import { findMaterialDefinition } from "@/lib/3d/material-catalog";
 import type { RoofDefinition, SceneSelection } from "@/lib/3d/types";
@@ -12,8 +14,30 @@ import type { PlanUnit } from "@/types";
 // alimente les tests, il ne peut donc pas exister deux vérités sur la forme du toit.
 // Un materialId inconnu retombe sur le matériau de mur par défaut, exactement comme WallMesh /
 // RoomSurface : jamais un plantage parce qu'un catalogue a changé.
+//
+// LES PIGNONS. Un toit à deux pans posé sur des murs de hauteur constante laisse, à chaque bout,
+// un triangle vide entre le haut des murs et le faîtage : le bâtiment était ouvert au vent. Les
+// deux pignons sont fermés dans le plan des façades d'extrémité, du haut des murs au faîtage.
+const GABLE_MATERIAL = new THREE.MeshStandardMaterial({ color: "#d9d3c7", roughness: 0.9, side: THREE.DoubleSide });
+
+function gableGeometry(roof: RoofDefinition, unit: PlanUnit): THREE.BufferGeometry | null {
+  if (roof.kind !== "gable" || roof.ridgeHeight <= 0) return null;
+  const minX = toMeters(roof.footprint.minX, unit), maxX = toMeters(roof.footprint.maxX, unit);
+  const minZ = toMeters(roof.footprint.minY, unit), maxZ = toMeters(roof.footprint.maxY, unit);
+  const base = roof.baseElevationZ, ridge = roof.baseElevationZ + roof.ridgeHeight;
+  const vertices = roof.ridgeAxis === "x"
+    ? [minX, base, minZ, minX, base, maxZ, minX, ridge, (minZ + maxZ) / 2, maxX, base, minZ, maxX, ridge, (minZ + maxZ) / 2, maxX, base, maxZ]
+    : [minX, base, minZ, maxX, base, minZ, (minX + maxX) / 2, ridge, minZ, minX, base, maxZ, (minX + maxX) / 2, ridge, maxZ, maxX, base, maxZ];
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 function RoofMeshComponent({ roof, unit, isSelected, onSelect }: { roof: RoofDefinition; unit: PlanUnit; isSelected: boolean; onSelect: (selection: SceneSelection) => void }) {
   const geometry = roofGeometry(roof, unit);
+  const gables = useMemo(() => gableGeometry(roof, unit), [roof, unit]);
+  useEffect(() => () => gables?.dispose(), [gables]);
   const definition = roof.materialId ? findMaterialDefinition(roof.materialId) : undefined;
   const material = isSelected ? sceneMaterial("wall-selected") : definition ? customMaterial(definition) : sceneMaterial("wall");
   return <group name="roof" userData={{ entityId: "roof", entityType: "roof" }} onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); onSelect({ entityId: "roof", entityType: "roof", levelId: roof.levelId }); }}>
@@ -22,6 +46,7 @@ function RoofMeshComponent({ roof, unit, isSelected, onSelect }: { roof: RoofDef
         <boxGeometry args={[panel.size.x, panel.size.y, panel.size.z]} />
       </mesh>
     ))}
+    {gables && <mesh name="roof-gables" geometry={gables} material={GABLE_MATERIAL} castShadow receiveShadow />}
   </group>;
 }
 
