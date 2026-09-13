@@ -34,6 +34,9 @@ export function WorkflowBar({ activeId, onSelect, videoDisabledReason }: { activ
         className={`workflow-step${activeId === step.id ? " is-active" : ""}`}
         aria-current={activeId === step.id ? "step" : undefined}
         disabled={Boolean(disabledReason)}
+        // Sous 560 px, .workflow-step-label est masqué : il ne reste que le numéro. Sans nom
+        // accessible, l'étape devenait « bouton 3 » — pour un lecteur d'écran comme pour un test.
+        aria-label={step.label}
         title={disabledReason ?? step.label}
         onClick={() => onSelect(step.id)}
       >

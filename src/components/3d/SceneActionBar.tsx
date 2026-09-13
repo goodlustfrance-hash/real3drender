@@ -30,7 +30,11 @@ export function SceneActionBar({ activeAction, onAction, mode, onModeChange }: {
     <div role="toolbar" aria-label="Outils de la scène" className="scene-toolbar">
       {STUDIO_TOOLS.map((action) => {
         const isActive = isToolActive(action.id, activeAction);
-        return <button key={action.id} type="button" data-tool={action.id} className={`scene-tool${isActive ? " is-active" : ""}`} aria-pressed={isActive} title={action.hint} onClick={() => onAction(action.id)}>
+        // SOUS 900 px, LE LIBELLÉ VISUEL EST MASQUÉ (.scene-tool-label). Sans aria-label, le bouton
+        // n'avait alors PLUS AUCUN NOM : un lecteur d'écran annonçait « bouton », et le nom de
+        // l'outil ne vivait plus que dans un `title` — invisible au doigt. Le nom est donc porté par
+        // le bouton lui-même, quel que soit l'écran ; `title` garde son rôle, l'explication.
+        return <button key={action.id} type="button" data-tool={action.id} className={`scene-tool${isActive ? " is-active" : ""}`} aria-pressed={isActive} aria-label={action.label} title={action.hint} onClick={() => onAction(action.id)}>
           <span className="scene-tool-icon" aria-hidden="true"><Icon name={action.icon} size={19} /></span>
           <span className="scene-tool-label">{action.label}</span>
         </button>;
