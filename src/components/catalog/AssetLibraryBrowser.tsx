@@ -73,7 +73,14 @@ export function AssetLibraryBrowser({ assets, categories }: { assets: ResolvedCo
       <div className="asset-grid" style={{ marginBottom: 40 }}>
         {shown.map((asset) => (
           <div className="asset-card" key={asset.id}>
-            <div className="asset-card-visual">
+            {/* LA FICHE PRODUIT EXISTAIT, MAIS RIEN N'Y MENAIT.
+                /catalogue/[id] rend la fiche complète — vue 360° du modèle, photos, encombrement,
+                attribution — et elle était injoignable : les 55 cartes de la collection étaient des
+                <div> sans lien, et le seul appel à l'action renvoyait à la création de projet. Un
+                visiteur ne pouvait donc jamais REGARDER un produit avant de s'en servir.
+                La vignette et le nom deviennent le lien vers la fiche ; « Utiliser dans un projet »
+                reste ce qu'il était. Deux liens distincts, jamais imbriqués. */}
+            <Link href={`/catalogue/${asset.id}`} className="asset-card-visual" aria-label={`Voir la fiche de ${asset.name}`}>
               {asset.thumbnailRef
                 ? <Image src={asset.thumbnailRef} alt={asset.name} fill sizes="220px" style={{ objectFit: "contain" }} unoptimized={asset.thumbnailRef.startsWith("/api/")} />
                 : <span className="asset-card-icon" aria-hidden="true">{CATEGORY_ICON[asset.category as AssetCategory] ?? "◇"}</span>}
@@ -81,9 +88,9 @@ export function AssetLibraryBrowser({ assets, categories }: { assets: ResolvedCo
               {asset.thumbnailRef
                 ? <span className="asset-card-badge">Modèle 3D</span>
                 : <span className="asset-card-badge asset-card-badge-soon">En préparation</span>}
-            </div>
+            </Link>
             <div className="asset-card-body">
-              <strong>{asset.name}</strong>
+              <strong><Link href={`/catalogue/${asset.id}`} className="asset-card-title-link">{asset.name}</Link></strong>
               <span className="asset-card-meta">{asset.categoryLabel}{asset.style ? ` · ${STYLE_LABEL[asset.style] ?? asset.style}` : ""}</span>
               {asset.defaultDimensions
                 ? <span className="asset-card-dims">{asset.defaultDimensions.width.toFixed(2)} × {asset.defaultDimensions.depth.toFixed(2)} × {asset.defaultDimensions.height.toFixed(2)} m</span>

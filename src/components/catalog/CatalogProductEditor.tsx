@@ -1,12 +1,13 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { CATALOG_MATERIAL_CATEGORIES, CATALOG_PRODUCT_CATEGORIES, CATALOG_PRODUCT_CATEGORY_LABELS, type CatalogProductCategory, type PublicCatalogProduct } from "@/lib/catalog/catalog-product-types";
 import type { CatalogProductField, CatalogProductFieldError } from "@/lib/catalog/catalog-product-validation";
+import { validateCatalogModel } from "@/lib/catalog/catalog-model-validation";
 import { dimensionsFromInputs, errorsByField, validateCatalogProductDraft } from "@/lib/catalog/catalog-product-validation";
 import { ProductViewer } from "@/components/catalog/ProductViewer";
 
@@ -69,6 +70,24 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
   // commencer par « déposez vos photos » au lieu d'obliger à créer une fiche vide d'abord.
   const [pending, setPending] = useState<PendingFile[]>([]);
   const [pendingModel, setPendingModel] = useState<PendingFile | null>(null);
+  /** Pourquoi le modèle choisi est inutilisable, dit AU MOMENT DU CHOIX. */
+  const [modelRefusal, setModelRefusal] = useState<string | null>(null);
+
+  /** CONTRÔLER LE MODÈLE QUAND ON LE CHOISIT, PAS QUAND ON ENREGISTRE.
+   *
+   *  Le serveur refusait déjà correctement un glTF qui dépend d'un .bin voisin — mais il le
+   *  refusait APRÈS que la fiche ait été créée. Entre les deux, l'aperçu affichait « Modèle 3D »
+   *  pour un fichier inexploitable, et l'utilisateur ne l'apprenait qu'une fois le produit né.
+   *
+   *  La règle appliquée ici est EXACTEMENT celle du serveur (validateCatalogModel, module pur) :
+   *  aucune seconde vérité, aucun risque de divergence. Elle accepte ou refuse le même fichier, au
+   *  même motif — simplement plus tôt. */
+  const chooseModel = useCallback(async (file: File) => {
+    const verdict = validateCatalogModel(file.name, new Uint8Array(await file.arrayBuffer()));
+    if ("error" in verdict) { setModelRefusal(verdict.error); setPendingModel(null); return; }
+    setModelRefusal(null);
+    setPendingModel({ id: file.name, file, url: "" });
+  }, []);
   const [dragging, setDragging] = useState(false);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState("");
@@ -298,9 +317,10 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
           <div className="product-model-slot">
             <div><strong>Modèle 3D — facultatif</strong><small>{pendingModel ? pendingModel.file.name : "GLB ou glTF autonome, géométrie et textures intégrées."}</small></div>
             <label className="button button-secondary product-upload-label">{pendingModel ? "Remplacer" : "Ajouter un modèle"}
-              <input type="file" accept=".glb,.gltf" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) setPendingModel({ id: file.name, file, url: "" }); }} />
+              <input type="file" accept=".glb,.gltf" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void chooseModel(file); }} />
             </label>
           </div>
+          {modelRefusal && <p className="upload-error" role="alert" data-field="model-refusal">{modelRefusal}</p>}
         </>}
 
         {product && <p className="edit-hint">Les photos et le modèle 3D de ce produit se gèrent dans le bloc « Photos et modèle 3D » ci-dessous.</p>}
@@ -369,7 +389,7 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
           <div className="product-preview-body">
             <strong>{name.trim() || "Nom du produit"}</strong>
             <small>{category ? CATALOG_PRODUCT_CATEGORY_LABELS[category] : "Catégorie"}{manufacturer.trim() ? ` · ${manufacturer.trim()}` : ""}</small>
-            <span className="product-preview-tag">{pendingModel || (product?.files.model && product.files.model.format !== "obj") ? "Modèle 3D" : "Sans modèle 3D"}{pending.length > 0 || product?.files.thumbnail ? " · Photo disponible" : " · Ajoutez une photo pour Photo Studio"}</span>
+            <span className="product-preview-tag">{!modelRefusal && (pendingModel || (product?.files.model && product.files.model.format !== "obj")) ? "Modèle 3D" : "Sans modèle 3D"}{pending.length > 0 || product?.files.thumbnail ? " · Photo disponible" : " · Ajoutez une photo pour Photo Studio"}</span>
           </div>
         </div>
         <p className="form-required-note">Les champs marqués <span className="required-mark">*</span> sont obligatoires. Un modèle 3D n&apos;est <strong>pas</strong> requis : un produit avec une photo est déjà utilisable comme référence dans Photo Studio.</p>

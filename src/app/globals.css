@@ -785,6 +785,12 @@ a.side-item:hover { background: rgba(244, 241, 236, 0.05); color: var(--text-pri
 .asset-card { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface); overflow: hidden; transition: border-color 0.2s, transform 0.2s, box-shadow 0.2s; }
 .asset-card:hover { border-color: var(--accent-soft); transform: translateY(-3px); box-shadow: var(--shadow-md); }
 .asset-card-visual { position: relative; height: 148px; display: grid; place-items: center; background: var(--background-elevated); padding: 14px; }
+
+/* La vignette et le nom d'une carte mènent à la fiche produit : ils doivent se comporter comme des
+   liens (curseur, couleur héritée) sans changer l'aspect de la carte, qui reste la même. */
+.asset-card-visual { cursor: pointer; }
+.asset-card-title-link { color: inherit; text-decoration: none; }
+.asset-card-title-link:hover { text-decoration: underline; }
 .asset-card-visual img { transition: transform 0.35s ease; }
 .asset-card:hover .asset-card-visual img { transform: scale(1.06); }
 .asset-card-icon { color: var(--text-muted); font-size: 34px; line-height: 1; opacity: 0.7; }

@@ -34,7 +34,7 @@ export default async function ForgotPasswordPage({ searchParams }: { searchParam
             <p>Recevez un lien pour choisir un nouveau mot de passe.</p>
             <div className="field"><label htmlFor="reset-email">ADRESSE EMAIL</label><input id="reset-email" name="email" type="email" required placeholder="vous@entreprise.fr" /></div>
             <Button type="submit">Envoyer le lien ↗</Button>
-            {!emailConfigured && <p className="upload-error" style={{ color: "var(--text-muted)" }}>L&apos;envoi d&apos;emails n&apos;est pas encore configuré en production : cette fonctionnalité sera pleinement active dès qu&apos;un fournisseur d&apos;email sera connecté.</p>}
+            {!emailConfigured && <p className="upload-error" role="status" style={{ color: "var(--text-muted)" }}>L&apos;envoi d&apos;emails n&apos;est pas encore configuré en production : cette fonctionnalité sera pleinement active dès qu&apos;un fournisseur d&apos;email sera connecté.</p>}
             <p className="auth-footer">Vous vous souvenez ? <Link href="/connexion">Se connecter</Link></p>
           </form>
         )}
