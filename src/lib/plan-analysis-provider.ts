@@ -1,7 +1,9 @@
 import type { Point, ProjectPlan } from "../types";
 import { validateAndNormalizePlan, hasSelfIntersection, polygonArea } from "./plan-analysis.ts";
 import { geometryFindings, withReliability } from "./projects/plan-plausibility.ts";
-import { prepareDocumentPage } from "./document-renderer.ts";
+import { prepareDocumentPage, type VisionDocument } from "./document-renderer.ts";
+import { NORMALIZABLE_RASTER_TYPES, normalizeRasterForAnalysis } from "./plan-import/raster-normalization.ts";
+import { PlanAnalysisCallError, performPlanAnalysisCall, type AnalysisImageInfo, type PlanAnalysisCallContext, type PlanAnalysisStrategy } from "./plan-analysis-call.ts";
 import { platformCapabilityOverride, resolveConfiguredApiKey } from "./ai-guard/provider-config-store.ts";
 import { isOpenAICompatibleProvider, resolveBaseUrl } from "./ai-guard/openai-compatible.ts";
 import { assertPublicHost } from "./ai-guard/openai-compatible-net.ts";
@@ -155,7 +157,7 @@ export const planAnalysisJsonSchema = {
   },
 } as const;
 
-interface OpenRouterChatResult { choices?: Array<{ message?: { content?: string }; finish_reason?: string }>; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }; }
+interface OpenRouterChatResult { choices?: Array<{ message?: { content?: string }; finish_reason?: string }>; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; /** Coût réel en crédits (USD), renvoyé quand `usage.include` est demandé. */ cost?: number }; }
 
 // Diagnostic TEMPORAIRE (audit de stabilité de la détection architecturale, PLAN_VALIDATION_DEBUG=1
 // uniquement) : journalise, séparément par phase du pipeline OpenRouter en deux phases (voir plus
@@ -324,6 +326,32 @@ export function describeConfiguredProvider(env: NodeJS.ProcessEnv = process.env)
 function resolveOpenAIApiKey(): string { const stored = resolveConfiguredApiKey("plan-analysis"); return (stored?.provider === "openai" ? stored.apiKey : undefined) ?? process.env.OPENAI_API_KEY as string; }
 function resolveOpenRouterApiKey(): string { const stored = resolveConfiguredApiKey("plan-analysis"); return (stored?.provider === "openrouter" ? stored.apiKey : undefined) ?? process.env.OPENROUTER_API_KEY as string; }
 
+/** L'IMAGE RÉELLEMENT ENVOYÉE À L'ANALYSE DE PLAN. Une image déposée (PNG/JPEG/WEBP) part en copie
+ *  normalisée (voir raster-normalization.ts) ; une page PDF part exactement comme avant, seulement
+ *  mesurée. Une image que le décodeur ne sait pas lire part telle quelle : c'est alors au
+ *  fournisseur de la refuser, et ce refus sera journalisé avec son code. */
+export async function prepareAnalysisDocument(input: PlanAnalysisInput): Promise<{ document: VisionDocument; image: AnalysisImageInfo }> {
+  const document = await prepareDocumentPage(input);
+  const bytes = new Uint8Array(document.bytes);
+  if (document.sourceMimeType !== "application/pdf" && NORMALIZABLE_RASTER_TYPES.has(document.mimeType)) {
+    try {
+      const normalized = await normalizeRasterForAnalysis(bytes);
+      return {
+        document: { ...document, bytes: normalized.bytes.buffer.slice(normalized.bytes.byteOffset, normalized.bytes.byteOffset + normalized.bytes.byteLength) as ArrayBuffer, mimeType: normalized.mimeType },
+        image: { width: normalized.width, height: normalized.height, bytes: normalized.bytes.byteLength, originalWidth: normalized.originalWidth, originalHeight: normalized.originalHeight, normalized: true },
+      };
+    } catch {
+      return { document, image: { bytes: bytes.byteLength, normalized: false } };
+    }
+  }
+  return { document, image: { bytes: bytes.byteLength, normalized: false } };
+}
+
+const analysisTimeout = (fallback: number) => {
+  const configured = Number(process.env.PLAN_ANALYSIS_TIMEOUT_MS || fallback);
+  return Number.isFinite(configured) && configured > 0 ? configured : fallback;
+};
+
 export class OpenAIPlanAnalysisProvider implements PlanAnalysisProvider {
   readonly providerName = "openai";
   // Résolu une fois à la construction : getPlanAnalysisProvider() ne construit cette classe que
@@ -331,26 +359,29 @@ export class OpenAIPlanAnalysisProvider implements PlanAnalysisProvider {
   readonly model = describeOpenAI()?.model;
 
   async analyze(input: PlanAnalysisInput): Promise<ProjectPlan> {
-    const document = await prepareDocumentPage(input);
+    const { document, image } = await prepareAnalysisDocument(input);
     const configured = describeOpenAI();
     if (!configured) throw new Error("ANALYSIS_PROVIDER_NOT_CONFIGURED");
     const apiKey = resolveOpenAIApiKey();
     const encoded = Buffer.from(document.bytes).toString("base64");
     const content = { type: "input_image", image_url: `data:${document.mimeType};base64,${encoded}`, detail: "high" };
-    const configuredTimeout = Number(process.env.PLAN_ANALYSIS_TIMEOUT_MS || 45_000);
-    const timeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 45_000;
-    const response = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(timeout), body: JSON.stringify({ model: configured.model, input: [{ role: "user", content: [content, { type: "input_text", text: instruction }] }], text: { format: { type: "json_object" } } }) });
-    if (!response.ok) throw new Error(`ANALYSIS_PROVIDER_FAILED_${response.status}`);
-    const result = await response.json() as { output_text?: string };
-    if (!result.output_text) throw new Error("ANALYSIS_PROVIDER_EMPTY_RESULT");
+    const timeout = analysisTimeout(45_000);
+    const context: PlanAnalysisCallContext = { phase: "single", strategy: "initial", provider: this.providerName, model: configured.model, timeoutMs: timeout, image };
     // Le JSON est parsé dans un bloc dédié : SyntaxError inclut par défaut un extrait du texte
     // invalide dans son message (comportement natif de JSON.parse), qui pourrait provenir d'une
     // réponse contenant des données du plan. On le remplace par une erreur générique avant
     // qu'elle ne remonte plus haut, même si PlanAnalysisService masque déjà tout message de
     // fournisseur derrière un message fixe.
-    let rawPlan: unknown;
-    try { rawPlan = JSON.parse(result.output_text); }
-    catch { throw new Error("ANALYSIS_PROVIDER_INVALID_JSON"); }
+    const rawPlan = await performPlanAnalysisCall(context,
+      () => fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(timeout), body: JSON.stringify({ model: configured.model, input: [{ role: "user", content: [content, { type: "input_text", text: instruction }] }], text: { format: { type: "json_object" } } }) }),
+      async (response) => {
+        const result = await response.json() as { output_text?: string; usage?: { input_tokens?: number; output_tokens?: number } };
+        if (!result.output_text) throw new Error("ANALYSIS_PROVIDER_EMPTY_RESULT");
+        let value: unknown;
+        try { value = JSON.parse(result.output_text); }
+        catch { throw new Error("ANALYSIS_PROVIDER_INVALID_JSON"); }
+        return { value, usage: { promptTokens: result.usage?.input_tokens, completionTokens: result.usage?.output_tokens } };
+      });
     // Même contrôle de vraisemblance que le pipeline en deux phases : le fournisseur change, pas
     // la question de savoir si la géométrie décrit réellement le dessin.
     const validated = validateAndNormalizePlan(rawPlan);
@@ -754,14 +785,36 @@ export class OpenRouterPlanAnalysisProvider implements PlanAnalysisProvider {
     this.model = endpoint?.model ?? describeOpenRouter()?.model;
   }
 
-  private async callStructured(params: { apiKey: string; model: string; timeout: number; encoded: string; mimeType: string; instructionText: string; schemaName: string; schema: Record<string, unknown>; phase: "geometry" | "semantic"; attempt?: number }): Promise<unknown> {
-    const { apiKey, model, timeout, encoded, mimeType, instructionText, schemaName, schema, phase, attempt } = params;
+  private async callStructured(params: { apiKey: string; model: string; timeout: number; encoded: string; mimeType: string; instructionText: string; schemaName: string; schema: Record<string, unknown>; phase: "geometry" | "semantic"; attempt?: number; strategy?: PlanAnalysisStrategy; image: AnalysisImageInfo }): Promise<unknown> {
+    const { apiKey, model, timeout, encoded, mimeType, instructionText, schemaName, schema, phase, attempt, image } = params;
     const startedAt = Date.now();
     const url = this.endpoint ? `${this.endpoint.baseUrl}/chat/completions` : "https://openrouter.ai/api/v1/chat/completions";
     // Protection SSRF : l'adresse réellement résolue est vérifiée à CHAQUE appel, pas seulement à
     // l'enregistrement de la base URL (un nom public peut pointer vers une IP interne).
     if (this.endpoint) await assertPublicHost(this.endpoint.baseUrl);
-    const response = await this.post(url, apiKey, timeout, {
+    // Le coût réel de la requête est demandé à OpenRouter (usage.cost) — propre à OpenRouter : un
+    // autre fournisseur compatible refuserait ce paramètre.
+    const accounting = this.endpoint ? {} : { usage: { include: true } };
+    const send = (payload: Record<string, unknown>) => () => fetch(url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(timeout),
+      body: JSON.stringify({ ...payload, ...accounting }),
+    });
+    const read = async (response: Response) => {
+      const result = await response.json() as OpenRouterChatResult;
+      logOpenRouterPhaseDiagnostic(phase, this.providerName, model, Date.now() - startedAt, result, attempt);
+      const text = result.choices?.[0]?.message?.content;
+      if (!text) throw new Error("ANALYSIS_PROVIDER_EMPTY_RESULT");
+      // Voir le commentaire équivalent dans OpenAIPlanAnalysisProvider : erreur générique plutôt que
+      // le SyntaxError natif, qui embarquerait un extrait du texte reçu dans son message.
+      let value: unknown;
+      try { value = JSON.parse(text); }
+      catch { throw new Error("ANALYSIS_PROVIDER_INVALID_JSON"); }
+      return { value, usage: { finishReason: result.choices?.[0]?.finish_reason, promptTokens: result.usage?.prompt_tokens, completionTokens: result.usage?.completion_tokens, costUsd: result.usage?.cost } };
+    };
+    const context: PlanAnalysisCallContext = { phase, ...(attempt !== undefined ? { attempt } : {}), strategy: params.strategy ?? "initial", provider: this.providerName, model, timeoutMs: timeout, image };
+    const primary = {
         model,
         // temperature: 0 (audit de stabilité de la détection architecturale) : réduit la variance
         // d'échantillonnage entre deux appels sur le même plan, pour les deux phases.
@@ -777,7 +830,8 @@ export class OpenRouterPlanAnalysisProvider implements PlanAnalysisProvider {
           { type: "text", text: instructionText },
           { type: "image_url", image_url: { url: `data:${mimeType};base64,${encoded}` } },
         ] }],
-      }, {
+      };
+    const fallback = {
         // Repli JSON : tous les fournisseurs compatibles n'implémentent pas `json_schema`. Quand
         // l'endpoint le refuse (400/422), on retente UNE fois en `json_object`. La réponse reste
         // ensuite validée exactement comme les autres (validateAndNormalizePlan + porte de
@@ -788,31 +842,16 @@ export class OpenRouterPlanAnalysisProvider implements PlanAnalysisProvider {
           { type: "text", text: `${instructionText}\n\nRéponds UNIQUEMENT avec un objet JSON valide respectant ce schéma : ${JSON.stringify(schema)}` },
           { type: "image_url", image_url: { url: `data:${mimeType};base64,${encoded}` } },
         ] }],
-      });
-    if (!response.ok) throw new Error(`ANALYSIS_PROVIDER_FAILED_${response.status}`);
-    const result = await response.json() as OpenRouterChatResult;
-    logOpenRouterPhaseDiagnostic(phase, this.providerName, model, Date.now() - startedAt, result, attempt);
-    const text = result.choices?.[0]?.message?.content;
-    if (!text) throw new Error("ANALYSIS_PROVIDER_EMPTY_RESULT");
-    // Voir le commentaire équivalent dans OpenAIPlanAnalysisProvider : erreur générique plutôt que
-    // le SyntaxError natif, qui embarquerait un extrait du texte reçu dans son message.
-    try { return JSON.parse(text); }
-    catch { throw new Error("ANALYSIS_PROVIDER_INVALID_JSON"); }
-  }
-
-  /** Envoi avec repli de format. Le second corps n'est tenté QUE sur un refus explicite du schéma
-   *  structuré (400/422) — jamais sur une erreur d'authentification ou de quota, qui doit remonter
-   *  telle quelle. */
-  private async post(url: string, apiKey: string, timeout: number, body: Record<string, unknown>, fallbackBody: Record<string, unknown>): Promise<Response> {
-    const send = (payload: Record<string, unknown>) => fetch(url, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(timeout),
-      body: JSON.stringify(payload),
-    });
-    const first = await send(body);
-    if (first.ok || (first.status !== 400 && first.status !== 422)) return first;
-    return send(fallbackBody);
+      };
+    // Envoi avec repli de format. Le second corps n'est tenté QUE sur un refus explicite du schéma
+    // structuré (400/422) — jamais sur une erreur d'authentification, de quota ou un délai dépassé,
+    // qui remontent tels quels. Chaque requête, repli compris, a sa propre ligne de journal.
+    try { return await performPlanAnalysisCall(context, send(primary), read); }
+    catch (error) {
+      const refusedSchema = error instanceof PlanAnalysisCallError && error.outcome === "http_error" && (error.details.httpStatus === 400 || error.details.httpStatus === 422);
+      if (!refusedSchema) throw error;
+      return performPlanAnalysisCall({ ...context, strategy: "format-fallback" }, send(fallback), read);
+    }
   }
 
   private static readonly MAX_PHASE_A_ATTEMPTS = 2;
@@ -835,13 +874,25 @@ export class OpenRouterPlanAnalysisProvider implements PlanAnalysisProvider {
   // les deux conditions soient réunies. Si les 2 tentatives échouent (structurellement ou via la
   // porte de qualité), l'erreur existante est levée telle quelle (PLAN_SCHEMA_INVALID), sans
   // inventer un nouveau code d'erreur ni retourner un résultat partiel.
-  private async obtainGeometryPlan(ctx: { apiKey: string; model: string; timeout: number; encoded: string; mimeType: string }): Promise<ProjectPlan> {
+  /** REPRISE CONTRÔLÉE (ticket « IMPORT IMAGE RASTER FIABLE ») : la seconde lecture n'est plus la
+   *  même demande répétée à l'aveugle. Elle dit au modèle POURQUOI la première a été rejetée — des
+   *  raisons produites par nos propres contrôles, jamais un contenu utilisateur — et lui demande de
+   *  relire le dessin depuis son contour. */
+  static repairInstruction(rejections: string[]): string {
+    const reasons = [...new Set(rejections)].slice(0, 8).map((reason) => `- ${reason}`).join("\n");
+    return `${instructionPhaseA}\n\nREPRISE CONTRÔLÉE — la lecture précédente de ce même plan a été rejetée par la validation :\n${reasons || "- résultat inexploitable"}\nRelis le dessin depuis le début, sans reprendre la lecture précédente : trace d'abord le contour extérieur continu du bâtiment (murs épais), puis les refends, en mètres cohérents avec les cotes écrites ; chaque ouverture référence un mur existant par hostWallId.`;
+  }
+
+  private async obtainGeometryPlan(ctx: { apiKey: string; model: string; timeout: number; encoded: string; mimeType: string; image: AnalysisImageInfo }): Promise<ProjectPlan> {
     /** Meilleure tentative structurellement valide mais architecturalement invraisemblable, gardée
      *  au cas où AUCUNE tentative ne serait vraisemblable (voir plus bas). */
     let fallback: { plan: ProjectPlan; blocking: number } | null = null;
+    /** Pourquoi la tentative précédente a été rejetée : c'est ce qui rend la reprise différente. */
+    const rejections: string[] = [];
     for (let attempt = 1; attempt <= OpenRouterPlanAnalysisProvider.MAX_PHASE_A_ATTEMPTS; attempt++) {
+      const repair = attempt > 1;
       const rawResult = await this.callStructured({
-        ...ctx, instructionText: instructionPhaseA, schemaName: "project_plan_geometry", schema: planGeometryJsonSchema, phase: "geometry", attempt,
+        ...ctx, instructionText: repair ? OpenRouterPlanAnalysisProvider.repairInstruction(rejections) : instructionPhaseA, schemaName: "project_plan_geometry", schema: planGeometryJsonSchema, phase: "geometry", attempt, strategy: repair ? "repair" : "initial",
       });
       // Chaque étape est encadrée individuellement, uniquement pour savoir laquelle lève (voir
       // logPhaseAStageFailure) — jamais pour changer ce qui se passe ensuite : une étape qui
@@ -863,13 +914,17 @@ export class OpenRouterPlanAnalysisProvider implements PlanAnalysisProvider {
       let plan: ProjectPlan | null = null;
       try { plan = validateAndNormalizePlan(toValidatableGeometry(sanitizedRaw)); }
       catch (error) { logPhaseAStageFailure(attempt, "validate_normalize", error); plan = null; }
-      if (!plan) { logPhaseAAttemptDiagnostic(attempt, false, false, []); continue; }
+      if (!plan) {
+        logPhaseAAttemptDiagnostic(attempt, false, false, []);
+        rejections.push("le JSON ne respectait pas le schéma ou ses références (murs, ouvertures, niveaux, pièces)");
+        continue;
+      }
 
       let gate: GeometryQualityGateResult;
       try { gate = assessGeometryQualityGate(plan); }
       catch (error) { logPhaseAStageFailure(attempt, "quality_gate", error); throw error; }
       logPhaseAAttemptDiagnostic(attempt, true, gate.ready, gate.reasons);
-      if (!gate.ready) continue;
+      if (!gate.ready) { rejections.push(...gate.reasons.map(String)); continue; }
 
       // E — VRAISEMBLANCE ARCHITECTURALE, distincte des deux portes précédentes.
       // La structure et les références peuvent être parfaites alors que la géométrie est
@@ -886,6 +941,7 @@ export class OpenRouterPlanAnalysisProvider implements PlanAnalysisProvider {
       // le plan est rendu AVEC ses constats, et c'est l'interface qui refusera de le présenter
       // comme fidèle. Perdre le document entier serait pire : l'utilisateur n'aurait ni scène ni
       // explication.
+      rejections.push(...blocking.map((finding) => `${finding.code} (${finding.measured})`));
       if (fallback === null || blocking.length < fallback.blocking) fallback = { plan: withReliability(plan, findings), blocking: blocking.length };
     }
     if (fallback) return fallback.plan;
@@ -893,17 +949,16 @@ export class OpenRouterPlanAnalysisProvider implements PlanAnalysisProvider {
   }
 
   async analyze(input: PlanAnalysisInput): Promise<ProjectPlan> {
-    const document = await prepareDocumentPage(input);
+    const { document, image } = await prepareAnalysisDocument(input);
     const configured = this.endpoint ?? describeOpenRouter();
     if (!configured) throw new Error("ANALYSIS_PROVIDER_NOT_CONFIGURED");
     const apiKey = this.endpoint ? this.endpoint.apiKey : resolveOpenRouterApiKey();
     const encoded = Buffer.from(document.bytes).toString("base64");
-    const configuredTimeout = Number(process.env.PLAN_ANALYSIS_TIMEOUT_MS || 45_000);
-    const timeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 45_000;
+    const timeout = analysisTimeout(45_000);
 
     // Phase A — géométrie uniquement, jusqu'à 2 tentatives (C), retenue seulement si elle passe
     // aussi la porte de qualité (D). Aucun résultat partiel n'est jamais retourné comme fonctionnel.
-    const geometryPlan = await this.obtainGeometryPlan({ apiKey, model: configured.model, timeout, encoded, mimeType: document.mimeType });
+    const geometryPlan = await this.obtainGeometryPlan({ apiKey, model: configured.model, timeout, encoded, mimeType: document.mimeType, image });
 
     // Phase B — enrichissement sémantique par id uniquement (rooms + classification des
     // ouvertures). Ne reçoit que la géométrie déjà validée, jamais les placeholders internes de la
@@ -911,7 +966,7 @@ export class OpenRouterPlanAnalysisProvider implements PlanAnalysisProvider {
     const roomsContext: GeometryRoomContext[] = geometryPlan.rooms.map((room) => ({ id: room.id, position: room.position, polygon: room.polygon, dimensions: room.dimensions }));
     const openingsContext: GeometryOpeningContext[] = geometryPlan.openings.map((opening) => ({ id: opening.id, hostWallId: opening.hostWallId, positionOnWall: opening.positionOnWall, width: opening.width, height: opening.height, elevationZ: opening.elevationZ }));
     const rawSemantic = await this.callStructured({
-      apiKey, model: configured.model, timeout, encoded, mimeType: document.mimeType,
+      apiKey, model: configured.model, timeout, encoded, mimeType: document.mimeType, image,
       instructionText: buildSemanticInstruction(roomsContext, openingsContext), schemaName: "project_plan_semantic_enrichment", schema: planSemanticJsonSchema, phase: "semantic",
     });
     if (!isValidSemanticEnrichment(rawSemantic)) throw new Error("ANALYSIS_PROVIDER_INVALID_JSON");

@@ -21,6 +21,29 @@ export interface RebuildJobPayload {
   detail?: string;
   /** Résumé du résultat, tel que la reconstruction l'a renvoyé — jamais reconstitué. */
   result?: { levels: number; walls: number; openings: number; failed: number; failedDocuments?: string[] };
+  /** CAUSE INTERNE d'un échec (ticket « IMPORT IMAGE RASTER FIABLE ») : le message et `errorCode`
+   *  restent fonctionnels (« REBUILD_LEVELS_UNREADABLE »), la raison mesurée de chaque document
+   *  illisible — PROVIDER_TIMEOUT, INVALID_RESULT, PROVIDER_FAILED… — reste inspectable ici. */
+  cause?: { code: string; documents: RebuildDocumentFailure[] };
+}
+
+/** Pourquoi UN document n'a pas pu être lu. Codes et mesures seulement, jamais de contenu. */
+export interface RebuildDocumentFailure {
+  documentId: string;
+  filename?: string;
+  code: string;
+  phase?: string;
+  attempt?: number;
+  strategy?: string;
+  provider?: string;
+  model?: string;
+  durationMs?: number;
+  timeoutMs?: number;
+  httpStatus?: number;
+  providerCode?: string;
+  imageWidth?: number;
+  imageHeight?: number;
+  imageBytes?: number;
 }
 
 export type RebuildJob = Job<RebuildJobPayload>;
@@ -88,9 +111,18 @@ export async function startRebuildJob(params: {
         onProgress: (step, detail) => { void enqueue(() => store.update(key, { payload: { step, ...(detail ? { detail } : {}) } })); },
         allowAi,
       });
-      const body = await response.json().catch(() => null) as { error?: string; code?: string; levels?: unknown[]; failed?: unknown[]; walls?: number; openings?: number; failedDocuments?: Array<{ name?: string }> } | null;
+      const body = await response.json().catch(() => null) as { error?: string; code?: string; levels?: unknown[]; failed?: unknown[]; walls?: number; openings?: number; failedDocuments?: Array<{ name?: string }>; causes?: RebuildDocumentFailure[] } | null;
       if (!response.ok) {
-        await enqueue(() => store.update(key, { status: "failed", error: body?.error ?? `La reconstruction a échoué (HTTP ${response.status}).`, ...(body?.code ? { errorCode: body.code } : {}) }));
+        const causes = Array.isArray(body?.causes) ? body.causes : [];
+        await enqueue(async () => {
+          const current = await store.get(key);
+          return store.update(key, {
+            status: "failed",
+            error: body?.error ?? `La reconstruction a échoué (HTTP ${response.status}).`,
+            ...(body?.code ? { errorCode: body.code } : {}),
+            ...(causes.length > 0 ? { payload: { ...(current?.payload ?? { step: null }), cause: { code: causes[0].code, documents: causes } } } : {}),
+          });
+        });
         return;
       }
       await enqueue(() => store.update(key, {

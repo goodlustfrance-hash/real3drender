@@ -1,5 +1,5 @@
 import type { AuthenticatedUser } from "../auth/users.ts";
-import { describeRebuildJob, startRebuildJob, type RebuildJob, type RebuildJobRunner, type RebuildJobStore } from "./rebuild-job.ts";
+import { describeRebuildJob, startRebuildJob, type RebuildJob, type RebuildJobPayload, type RebuildJobRunner, type RebuildJobStore } from "./rebuild-job.ts";
 
 // Suivi HTTP de la reconstruction (ticket « CRÉER MON BÂTIMENT 3D NE FAIT RIEN »). La logique vit
 // ici ; les fichiers de route ne font qu'assembler l'implémentation réelle, comme pour les vidéos.
@@ -19,6 +19,7 @@ export interface RebuildJobView {
   result?: { levels: number; walls: number; openings: number; failed: number; failedDocuments?: string[] };
   error?: string;
   errorCode?: string;
+  cause?: RebuildJobPayload["cause"];
 }
 
 const view = (job: RebuildJob): RebuildJobView => {
@@ -30,6 +31,7 @@ const view = (job: RebuildJob): RebuildJobView => {
     ...(job.payload.result ? { result: job.payload.result } : {}),
     ...(job.error ? { error: job.error } : {}),
     ...(job.errorCode ? { errorCode: job.errorCode } : {}),
+    ...(job.payload.cause ? { cause: job.payload.cause } : {}),
   };
 };
 

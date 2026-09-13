@@ -109,7 +109,9 @@ test("réponse JSON malformée : le provider lève une erreur générique sans e
   ));
 });
 
-test("réponse JSON malformée : le service la mappe aussi vers PROVIDER_FAILED, sans fuite", async () => {
+// Ticket « IMPORT IMAGE RASTER FIABLE » : une réponse reçue mais inexploitable est un RÉSULTAT
+// INVALIDE, pas une panne du fournisseur — la cause interne doit permettre de les distinguer.
+test("réponse JSON malformée : le service la mappe vers INVALID_RESULT, sans fuite", async () => {
   await withEnv({ OPENAI_API_KEY: FAKE_API_KEY }, () => withMockedFetch(
     (async () => jsonResponse(200, { output_text: "SENSITIVE_PLAN_DATA_SNIPPET not valid json" })) as typeof fetch,
     async () => {
@@ -117,7 +119,7 @@ test("réponse JSON malformée : le service la mappe aussi vers PROVIDER_FAILED,
       const file = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1])], "plan.png", { type: "image/png" });
       await assert.rejects(
         () => service.analyze({ file }),
-        (error: unknown) => { assert.ok(error instanceof PlanAnalysisError); assert.equal(error.code, "PROVIDER_FAILED"); assert.equal(error.message.includes("SENSITIVE_PLAN_DATA_SNIPPET"), false); return true; },
+        (error: unknown) => { assert.ok(error instanceof PlanAnalysisError); assert.equal(error.code, "INVALID_RESULT"); assert.equal(error.message.includes("SENSITIVE_PLAN_DATA_SNIPPET"), false); return true; },
       );
     },
   ));

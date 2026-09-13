@@ -1,10 +1,27 @@
 import type { ProjectPlan } from "../types";
 import { validateAndNormalizePlan } from "./plan-analysis.ts";
 import { getPlanAnalysisProvider, type PlanAnalysisProvider } from "./plan-analysis-provider.ts";
+import { PlanAnalysisCallError, type PlanAnalysisFailureDetails } from "./plan-analysis-call.ts";
 
 export const PLAN_MAX_BYTES = 20 * 1024 * 1024;
 export type PlanAnalysisErrorCode = "MISSING_FILE" | "UNSUPPORTED_TYPE" | "FILE_TOO_LARGE" | "INVALID_SIGNATURE" | "PROVIDER_NOT_CONFIGURED" | "INVALID_RESULT" | "PROVIDER_TIMEOUT" | "PROVIDER_FAILED";
-export class PlanAnalysisError extends Error { readonly code: PlanAnalysisErrorCode; constructor(code: PlanAnalysisErrorCode, message: string) { super(message); this.name = "PlanAnalysisError"; this.code = code; } }
+/** `details` porte la cause mesurée (phase, tentative, statut HTTP, code fournisseur, durée) : le
+ *  message reste fixe pour l'utilisateur, la cause reste inspectable pour le diagnostic. */
+export class PlanAnalysisError extends Error { readonly code: PlanAnalysisErrorCode; readonly details?: PlanAnalysisFailureDetails; constructor(code: PlanAnalysisErrorCode, message: string, details?: PlanAnalysisFailureDetails) { super(message); this.name = "PlanAnalysisError"; this.code = code; if (details) this.details = details; } }
+
+/** Traduction d'une erreur de fournisseur en code métier, SANS perdre sa cause. */
+export function toPlanAnalysisError(error: unknown): PlanAnalysisError {
+	if (error instanceof PlanAnalysisError) return error;
+	if (error instanceof PlanAnalysisCallError) {
+		if (error.outcome === "timeout") return new PlanAnalysisError("PROVIDER_TIMEOUT", "Le fournisseur a dépassé le délai autorisé.", error.details);
+		if (error.outcome === "empty_result" || error.outcome === "invalid_json") return new PlanAnalysisError("INVALID_RESULT", "Le résultat du fournisseur est incomplet ou invalide.", error.details);
+		return new PlanAnalysisError("PROVIDER_FAILED", "Le fournisseur d'analyse a échoué.", error.details);
+	}
+	if (error instanceof Error && error.message === "PLAN_SCHEMA_INVALID") return new PlanAnalysisError("INVALID_RESULT", "Le résultat du fournisseur est incomplet ou invalide.", { phase: "geometry" });
+	if (error instanceof Error && (error.message === "ANALYSIS_PROVIDER_INVALID_JSON" || error.message === "ANALYSIS_PROVIDER_EMPTY_RESULT")) return new PlanAnalysisError("INVALID_RESULT", "Le résultat du fournisseur est incomplet ou invalide.");
+	if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) return new PlanAnalysisError("PROVIDER_TIMEOUT", "Le fournisseur a dépassé le délai autorisé.");
+	return new PlanAnalysisError("PROVIDER_FAILED", "Le fournisseur d'analyse a échoué.");
+}
 // WEBP activé (étape "LAST FUNCTIONAL GAP", point 4) : le pipeline transmet mimeType tel quel dans
 // un data URL au fournisseur vision (voir plan-analysis-provider.ts, `data:${mimeType};base64,...`)
 // — OpenAI et OpenRouter acceptent tous deux image/webp nativement au même titre que PNG/JPEG,
@@ -36,6 +53,6 @@ export class PlanAnalysisService {
 		const provider = this.providerFactory();
 		if (!provider) throw new PlanAnalysisError("PROVIDER_NOT_CONFIGURED", "Analyse IA non configurée.");
 		try { return validateAndNormalizePlan(await provider.analyze({ bytes: bytes.buffer, mimeType: file.type, filename: "plan-upload", ...(request.page ? { page: request.page } : {}) })); }
-		catch (error) { if (error instanceof PlanAnalysisError) throw error; if (error instanceof Error && error.message === "PLAN_SCHEMA_INVALID") throw new PlanAnalysisError("INVALID_RESULT", "Le résultat du fournisseur est incomplet ou invalide."); if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) throw new PlanAnalysisError("PROVIDER_TIMEOUT", "Le fournisseur a dépassé le délai autorisé."); throw new PlanAnalysisError("PROVIDER_FAILED", "Le fournisseur d'analyse a échoué."); }
+		catch (error) { throw toPlanAnalysisError(error); }
 	}
 }

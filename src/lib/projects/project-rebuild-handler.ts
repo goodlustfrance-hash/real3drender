@@ -38,8 +38,26 @@ import { randomUUID } from "node:crypto";
 import { reconcilePdfPages, type ReconcilablePage } from "./pdf-page-reconciliation.ts";
 import type { Coordinate } from "../../types";
 import type { RebuildStep } from "./rebuild-steps.ts";
+import type { RebuildDocumentFailure } from "./rebuild-job.ts";
 import { countCutOpenings } from "../3d/opening-cut-count.ts";
 export type { RebuildStep } from "./rebuild-steps.ts";
+
+/** Champs d'une cause d'échec qui peuvent quitter le serveur : des codes et des mesures. */
+const FAILURE_DETAIL_KEYS = ["phase", "attempt", "strategy", "provider", "model", "durationMs", "timeoutMs", "httpStatus", "providerCode", "imageWidth", "imageHeight", "imageBytes"] as const;
+
+/** La cause RÉELLE d'une lecture de plan échouée. Une PlanAnalysisError porte son code métier et
+ *  le détail de la requête ; une autre erreur ne donne que son code technique s'il en a la forme
+ *  (« ANALYSIS_PROVIDER_FAILED_502 »), jamais un message libre qui pourrait citer le document. */
+export function levelFailureCause(error: unknown): Omit<RebuildDocumentFailure, "documentId" | "filename"> {
+  const coded = error && typeof error === "object" && typeof (error as { code?: unknown }).code === "string" ? error as { code: string; details?: Record<string, unknown> } : null;
+  const code = coded?.code ?? (error instanceof Error && /^[A-Z0-9_]{3,60}$/.test(error.message) ? error.message : "READ_FAILED");
+  const details: Record<string, unknown> = {};
+  for (const key of FAILURE_DETAIL_KEYS) {
+    const value = coded?.details?.[key];
+    if (typeof value === "number" || typeof value === "string") details[key] = value;
+  }
+  return { code, ...details };
+}
 
 const planOpeningCount = (plan: ProjectPlan) => plan.doors.length + plan.windows.length + plan.openings.length;
 
@@ -231,6 +249,15 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       /** Ce que la PAGE du plan portait en plus de sa géométrie, par index de niveau. */
       const planPages = new Map<number, { documentId: string; page: number; marks: PlanMark[]; voids: PageEnrichmentRead["voids"] }>();
       const statuses = new Map<string, ProjectDocument["analysisStatus"]>();
+      /** POURQUOI un plan de niveau n'a pas pu être lu (ticket « IMPORT IMAGE RASTER FIABLE ») :
+       *  l'erreur réelle n'est plus avalée, elle est gardée par document et renvoyée avec l'échec. */
+      const failures = new Map<string, RebuildDocumentFailure>();
+      const fail = (document: ProjectDocument, cause: Omit<RebuildDocumentFailure, "documentId" | "filename">) => {
+        statuses.set(document.id, "failed");
+        const failure: RebuildDocumentFailure = { documentId: document.id, filename: document.filename, ...cause };
+        failures.set(document.id, failure);
+        console.log(JSON.stringify({ type: "rebuild_level_failed", projectId: id, ...failure, filename: undefined }));
+      };
       for (const document of floors) {
         // L'étape annoncée est celle EN COURS, et elle nomme le plan qu'on est en train de lire :
         // c'est la phase la plus longue de la reconstruction, et la seule qui puisse durer une
@@ -240,7 +267,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         // Une VUE extraite d'une planche n'a pas de fichier à elle : elle pointe vers le fichier
         // d'origine et n'en lit que sa partie (voir cad-views.ts). Aucune duplication d'octets.
         const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.sourceDocumentId ?? document.id });
-        if (!bytes) { statuses.set(document.id, "failed"); continue; }
+        if (!bytes) { fail(document, { code: "FILE_MISSING" }); continue; }
         try {
           // Un plan CAD est lu par le registre (géométrie exacte, gratuit, local) ; tout le reste
           // par le pipeline vision. Le résultat est un ProjectPlan dans les deux cas : la suite du
@@ -275,7 +302,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
               : allowAi
                 ? await deps.analyze(new File([new Uint8Array(bytes)], document.filename, { type: document.mimeType }), pageNumber ?? undefined)
                 : null;
-          if (!plan) { statuses.set(document.id, "failed"); continue; }
+          if (!plan) { fail(document, { code: cad ? "CAD_UNREADABLE" : !allowAi ? "AI_NOT_ALLOWED" : "NO_PLAN" }); continue; }
           // UN POINT DE RÉSOLUTION DOIT SAVOIR SUR QUOI IL PORTE. La lecture d'une page ne connaît
           // pas le dossier : elle relève qu'une échelle est contredite, sans pouvoir dire QUEL
           // document la porte. C'est ici, et seulement ici, que les deux se rencontrent — sans ce
@@ -294,10 +321,12 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
             if (marks) architecturalEvidence.push(...(marks.architecturalEvidence ?? []));
             if (marks) planPages.set(sources.length - 1, { documentId: document.id, page: pageNumber, marks: marks.planMarks, voids: marks.voids });
           }
-        } catch {
+        } catch (error) {
           // Un plan illisible n'annule pas le dossier : les autres niveaux restent exploitables, et
           // l'état du document dit lequel a échoué plutôt que de laisser un trou inexpliqué.
-          statuses.set(document.id, "failed");
+          // Sa CAUSE est gardée : code métier de l'analyse (PROVIDER_TIMEOUT, INVALID_RESULT…) et
+          // mesures de la requête — liste blanche, jamais un message de fournisseur.
+          fail(document, levelFailureCause(error));
         }
       }
       // --- Coupes et façades : le Z ---------------------------------------------------------
@@ -503,6 +532,9 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           error: `${floors.length === 1 ? "Le plan de niveau du dossier n'a pas pu être lu" : `Les ${floors.length} plans de niveau du dossier n'ont pas pu être lus`} : ${floors.map((document) => document.filename).join(", ")}.`,
           code: "REBUILD_LEVELS_UNREADABLE",
           failed: floors.map((document) => document.id),
+          // La cause interne de chaque plan illisible : le message reste fonctionnel, la raison
+          // (PROVIDER_TIMEOUT, INVALID_RESULT…) reste inspectable jusque dans le job.
+          causes: floors.map((document) => failures.get(document.id) ?? { documentId: document.id, filename: document.filename, code: "READ_FAILED" }),
         }, { status: 502 });
       }
       // --- RAPPROCHEMENT PLAN ↔ REPÉRAGE MENUISERIE (point 3) -----------------------------------
@@ -885,7 +917,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           .filter(([, status]) => status === "failed")
           .map(([documentId]) => project.documents.find((document) => document.id === documentId))
           .filter((document): document is ProjectDocument => document !== undefined)
-          .map((document) => ({ id: document.id, name: document.filename })),
+          .map((document) => ({ id: document.id, name: document.filename, ...(failures.has(document.id) ? { cause: failures.get(document.id)!.code } : {}) })),
       }, { status: 201 });
     } catch (error) {
       if (error instanceof AuthError) return Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 });
