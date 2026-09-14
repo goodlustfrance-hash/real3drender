@@ -1,0 +1,38 @@
+import type { ProjectPlan, Door, Window } from '../../types/index.ts';
+import type { SceneEdits } from './types.ts';
+import { applyWallEdits, applyOpeningEdits } from './scene-edits.ts';
+import { resolveLevels } from './levels.ts';
+import { reconstructBuilding } from '../building/reconstruct.ts';
+
+/** Same local geometry for the review, Studio surfaces and capture. No source mutation or paid analysis. */
+const cache = new WeakMap<ProjectPlan, { dependencies: unknown[]; plan: ProjectPlan }>();
+export function effectivePlan(source: ProjectPlan, edits: SceneEdits): ProjectPlan {
+  const dependencies = [edits.walls, edits.openings, edits.buildingReview, edits.addedWalls, edits.deletedWalls, edits.addedOpenings, edits.deletedOpenings, edits.levels, edits.addedLevels, edits.deletedLevels];
+  const previous = cache.get(source);
+  if (previous && dependencies.every((d, i) => d === previous.dependencies[i])) return previous.plan;
+  const plan = buildEffectivePlan(source, edits);
+  cache.set(source, { dependencies, plan });
+  return plan;
+}
+function buildEffectivePlan(source: ProjectPlan, edits: SceneEdits): ProjectPlan {
+  const changed = Object.keys(edits.walls).length || Object.keys(edits.openings).length || Object.keys(edits.buildingReview ?? {}).length
+    || edits.addedWalls.length || edits.deletedWalls.length || edits.addedOpenings.length || edits.deletedOpenings.length
+    || Object.keys(edits.levels).length || edits.addedLevels.length || edits.deletedLevels.length;
+  if (!changed) return source;
+  const levels = resolveLevels(source.levels, edits);
+  const ids = new Set(levels.map(l => l.id));
+  const openings = applyOpeningEdits([...source.doors, ...source.windows, ...source.openings], edits).map(o => {
+    const hostId = edits.openings[o.id]?.hostWallId;
+    if (!hostId) return o;
+    const wall = [...source.walls, ...edits.addedWalls].find(w => w.id === hostId);
+    return { ...o, levelId: wall?.levelId, hostBindings: undefined };
+  });
+  const result = reconstructBuilding({ ...source, building: undefined, levels,
+    walls: applyWallEdits(source.walls, edits).filter(w => !w.levelId || ids.has(w.levelId)),
+    doors: openings.filter((o): o is Door => o.type === 'door'), windows: openings.filter((o): o is Window => o.type === 'window'), openings: openings.filter(o => o.type === 'opening'),
+    detectedElements: source.detectedElements.map(e => edits.buildingReview?.[e.id]?.action === 'ignore' ? { ...e, metadata: { ...e.metadata, cadStatus: 'ignored-by-user', reviewReason: edits.buildingReview[e.id].reason ?? '' } } : e),
+  });
+  // Ignoring a classified cell is an explicit, reversible decision. Its source polygon remains in the original plan.
+  if (result.building) result.building.unresolved = result.building.unresolved.filter(e => edits.buildingReview?.[e.id]?.action !== 'ignore');
+  return result;
+}

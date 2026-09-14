@@ -327,7 +327,7 @@
 
 @media (max-width: 900px) {
   .workflow-bar { bottom: 8px; max-width: calc(100% - 16px); }
-  .workflow-step-label { display: none; }
+  .workflow-step-label { display: block; font-size: 11px; white-space: normal; }
   .workflow-step { padding: 6px 8px; }
 }
 
@@ -572,3 +572,9 @@
 .import-device-choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .import-device-choices .button { flex: 1 1 130px; min-width: 0; min-height: 44px; }
 @media (max-width: 600px) { .import-device-dimension-fields { grid-template-columns: 1fr; } }
+
+.building-review-panel label { display: grid; gap: 4px; margin-block: 8px; }
+.building-review-panel input, .building-review-panel select { width: 100%; min-height: 36px; }
+.building-review-panel li { margin-block: 8px; overflow-wrap: anywhere; }
+.building-review-panel button { min-height: 36px; white-space: normal; }
+@media (max-width: 560px) { .workflow-bar { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); } .workflow-step { padding: 6px 3px; min-width: 0; flex-direction: column; } }

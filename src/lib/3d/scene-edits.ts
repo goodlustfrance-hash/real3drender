@@ -1,3 +1,4 @@
+import { reviewOpening, reviewWall, isBuildingReviewDecision } from "./building-review.ts";
 import type { Level, Opening, Wall } from "../../types";
 import type { TourPoint, CameraPreset, DesignVariant, LevelOverride, ExteriorEditValidation, ExteriorObject, ExteriorTransformOverride, FurniturePlacement, FurnitureEditValidation, FurnitureTransform, FurnitureTransformOverride, OpeningCreationValidation, OpeningEditValidation, OpeningTransformOverride, RoofDefinition, SceneEditContext, SceneEditOperation, SceneEditResult, SceneEdits, SceneEditsVersion, WallCreationValidation, WallEditValidation, WallTransformOverride } from "./types";
 import { describeTourPointProblem, moveTourPoint, nextTourOrder, renumberTourPoints, TOUR_LIMITS, clampPitch, normalizeYaw } from "./tour.ts";
@@ -25,14 +26,14 @@ export const MIN_WALL_LENGTH = 0.2;
 
 export function createSceneEdits(): SceneEdits { return { version: SCENE_EDITS_VERSION, furniture: {}, walls: {}, openings: {}, addedFurniture: [], deletedFurniture: [], addedWalls: [], deletedWalls: [], addedOpenings: [], deletedOpenings: [], roof: null, exterior: [], wallMaterials: {}, roomMaterials: {}, furnitureVariants: {}, furnitureAssets: {}, environmentId: null, lightingId: null, seasonId: null, cameraViews: [], activeCameraViewId: null, levels: {}, addedLevels: [], deletedLevels: [], tour: [] }; }
 
-export function hasOpeningEdits(edits: SceneEdits): boolean { return Object.keys(edits.openings).length > 0; }
+export function hasOpeningEdits(edits: SceneEdits): boolean { return Object.keys(edits.openings).length > 0 || Object.values(edits.buildingReview ?? {}).some(d => d.kind === "opening"); }
 
-export function hasWallEdits(edits: SceneEdits): boolean { return Object.keys(edits.walls).length > 0; }
+export function hasWallEdits(edits: SceneEdits): boolean { return Object.keys(edits.walls).length > 0 || Object.values(edits.buildingReview ?? {}).some(d => d.kind === "wall"); }
 
 // wallMaterials/roomMaterials sont volontairement à part de hasWallEdits : ils ne passent jamais par
 // applyWallEdits/mergeWallTransform (ni Wall ni Room n'ont de champ matériau) et ne doivent donc pas
 // faire perdre la stabilité de référence qu'applyWallEdits garantit pour les murs non touchés.
-export function hasSceneEdits(edits: SceneEdits): boolean { return Object.keys(edits.furniture).length > 0 || hasOpeningEdits(edits) || hasWallEdits(edits) || edits.addedFurniture.length > 0 || edits.deletedFurniture.length > 0 || edits.addedWalls.length > 0 || edits.deletedWalls.length > 0 || edits.addedOpenings.length > 0 || edits.deletedOpenings.length > 0 || edits.roof !== null || edits.exterior.length > 0 || Object.keys(edits.wallMaterials).length > 0 || Object.keys(edits.roomMaterials).length > 0 || Object.keys(edits.furnitureVariants).length > 0 || Object.keys(edits.furnitureAssets).length > 0 || edits.environmentId !== null || edits.lightingId !== null || edits.cameraViews.length > 0 || edits.activeCameraViewId !== null || Object.keys(edits.levels).length > 0 || edits.addedLevels.length > 0 || edits.deletedLevels.length > 0; }
+export function hasSceneEdits(edits: SceneEdits): boolean { return Object.keys(edits.buildingReview ?? {}).length > 0 || Object.keys(edits.furniture).length > 0 || hasOpeningEdits(edits) || hasWallEdits(edits) || edits.addedFurniture.length > 0 || edits.deletedFurniture.length > 0 || edits.addedWalls.length > 0 || edits.deletedWalls.length > 0 || edits.addedOpenings.length > 0 || edits.deletedOpenings.length > 0 || edits.roof !== null || edits.exterior.length > 0 || Object.keys(edits.wallMaterials).length > 0 || Object.keys(edits.roomMaterials).length > 0 || Object.keys(edits.furnitureVariants).length > 0 || Object.keys(edits.furnitureAssets).length > 0 || edits.environmentId !== null || edits.lightingId !== null || edits.cameraViews.length > 0 || edits.activeCameraViewId !== null || Object.keys(edits.levels).length > 0 || edits.addedLevels.length > 0 || edits.deletedLevels.length > 0; }
 
 export function editedEntityIds(edits: SceneEdits): string[] {
   const ids = new Set<string>([...Object.keys(edits.furniture), ...Object.keys(edits.openings), ...Object.keys(edits.walls), ...edits.addedFurniture.map((item) => item.entityId), ...edits.deletedFurniture, ...edits.addedWalls.map((wall) => wall.id), ...edits.deletedWalls, ...edits.addedOpenings.map((opening) => opening.id), ...edits.deletedOpenings, ...edits.exterior.map((object) => object.entityId), ...Object.keys(edits.wallMaterials), ...Object.keys(edits.roomMaterials), ...Object.keys(edits.furnitureVariants), ...Object.keys(edits.furnitureAssets), ...edits.cameraViews.map((view) => view.id), ...Object.keys(edits.levels), ...edits.addedLevels.map((level) => level.id), ...edits.deletedLevels]);
@@ -66,7 +67,7 @@ export function applyFurnitureEdits(furniture: FurniturePlacement[], edits: Scen
   });
 }
 
-export function mergeOpeningTransform(opening: Opening, override: OpeningTransformOverride | undefined): Opening { if (!override) return opening; return { ...opening, positionOnWall: override.positionOnWall ?? opening.positionOnWall, width: override.width ?? opening.width, height: override.height ?? opening.height, elevationZ: override.elevationZ ?? opening.elevationZ }; }
+export function mergeOpeningTransform(opening: Opening, override: OpeningTransformOverride | undefined): Opening { if (!override) return opening; return { ...opening, hostWallId: override.hostWallId ?? opening.hostWallId, type: override.type ?? opening.type, positionOnWall: override.positionOnWall ?? opening.positionOnWall, width: override.width ?? opening.width, height: override.height ?? opening.height, elevationZ: override.elevationZ ?? opening.elevationZ }; }
 
 /** Combine les ouvertures d'origine avec celles ajoutées par l'utilisateur, retire celles supprimées
  *  (quelle que soit leur origine) ainsi que celles dont le mur hôte a été supprimé — une porte sans
@@ -80,7 +81,7 @@ export function applyOpeningEdits(openings: Opening[], edits: SceneEdits): Openi
     : combined;
   if (!hasOpeningEdits(edits)) return visible;
   let changed = false;
-  const next = visible.map((opening) => { const override = edits.openings[opening.id]; if (!override) return opening; changed = true; return mergeOpeningTransform(opening, override); });
+  const next = visible.map((opening) => { const override = edits.openings[opening.id]; if (!override && !edits.buildingReview?.[opening.id]) return opening; changed = true; return reviewOpening(mergeOpeningTransform(opening, override), edits.buildingReview?.[opening.id]); });
   return changed ? next : visible;
 }
 
@@ -111,7 +112,7 @@ export function applyWallEdits(walls: Wall[], edits: SceneEdits): Wall[] {
   const visible = edits.deletedWalls.length > 0 ? combined.filter((wall) => !edits.deletedWalls.includes(wall.id)) : combined;
   if (!hasWallEdits(edits)) return visible;
   let changed = false;
-  const next = visible.map((wall) => { const override = edits.walls[wall.id]; if (!override) return wall; changed = true; return mergeWallTransform(wall, override); });
+  const next = visible.map((wall) => { const override = edits.walls[wall.id]; if (!override && !edits.buildingReview?.[wall.id]) return wall; changed = true; return reviewWall(mergeWallTransform(wall, override), edits.buildingReview?.[wall.id]); });
   return changed ? next : visible;
 }
 
@@ -143,7 +144,7 @@ export function validateFurnitureEdit(context: SceneEditContext, entityId: strin
   return { ok: true, transform, override: merged };
 }
 
-const EDITABLE_OPENING_TYPES = new Set<Opening["type"]>(["door", "window"]);
+const EDITABLE_OPENING_TYPES = new Set<Opening["type"]>(["door", "window", "opening"]);
 
 /** La segmentation reste l'unique source de vérité géométrique : on lui soumet le mur avec
  *  l'ouverture candidate substituée parmi ses ouvertures, et on lit son verdict (bornes,
@@ -156,7 +157,7 @@ export function validateOpeningEdit(context: SceneEditContext, entityId: string,
   const opening = context.openings.find((candidate) => candidate.id === entityId);
   if (!opening) return { ok: false, reason: "ouverture inconnue" };
   if (!EDITABLE_OPENING_TYPES.has(opening.type)) return { ok: false, reason: "seules les portes et fenêtres sont éditables" };
-  const wall = context.walls.find((candidate) => candidate.id === opening.hostWallId);
+  const wall = context.walls.find((candidate) => candidate.id === (override.hostWallId ?? opening.hostWallId));
   if (!wall) return { ok: false, reason: "mur hôte introuvable" };
   const merged = defined(override);
   const candidate = mergeOpeningTransform(opening, merged);
@@ -314,6 +315,40 @@ function suggestedFurniturePlacements(variant: DesignVariant, context: SceneEdit
 }
 
 export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditOperation, context: SceneEditContext): SceneEditResult {
+  if (operation.kind === "building-review") {
+    if (!operation.changes.length) return { ok: false, reason: "Aucun élément sélectionné" };
+    let next = edits;
+    let current = context;
+    for (const change of operation.changes) {
+      const { id, decision } = change;
+      if (!isBuildingReviewDecision(decision)) return { ok: false, reason: "Décision incomplète" };
+      const opening = current.openings.find(o => o.id === id);
+      const wall = current.walls.find(w => w.id === id);
+      if ((decision.kind === "opening" && !opening) || (decision.kind === "wall" && !wall) || ((decision.kind === "element" || decision.kind === "room") && !context.reviewIds?.includes(id))) return { ok: false, reason: "Élément inconnu" };
+      if (decision.action === "confirm") {
+        if (decision.kind === "element" || decision.kind === "room") return { ok: false, reason: "Tracez ou corrigez la limite avant de classer cet élément" };
+        if (opening) {
+          const patch = { ...next.openings[id], ...change.opening };
+          const candidate = reviewOpening(mergeOpeningTransform(opening, patch), decision);
+          const validation = validateOpeningEdit({ ...current, openings: current.openings.map(o => o.id === id ? candidate : o) }, id, patch);
+          if (!validation.ok) return validation;
+          next = { ...next, openings: { ...next.openings, [id]: patch } };
+          current = { ...current, openings: current.openings.map(o => o.id === id ? candidate : o) };
+        } else if (wall) {
+          const patch = { ...next.walls[id], ...change.wall };
+          const validation = validateWallEdit(current, id, patch);
+          if (!validation.ok) return validation;
+          next = { ...next, walls: { ...next.walls, [id]: patch } };
+          current = { ...current, walls: current.walls.map(w => w.id === id ? reviewWall(validation.wall, decision) : w) };
+        }
+      } else {
+        if (opening) next = { ...next, deletedOpenings: [...new Set([...next.deletedOpenings, id])] };
+        if (wall) next = { ...next, deletedWalls: [...new Set([...next.deletedWalls, id])] };
+      }
+      next = { ...next, buildingReview: { ...next.buildingReview, [id]: decision } };
+    }
+    return { ok: true, edits: next };
+  }
   // Aucune validation catalogue ici (environnement/lumière/vue), volontairement : même principe
   // que "wall-material" ci-dessous — un id inconnu est accepté au commit et retombe sur le rendu
   // par défaut au moment de l'affichage (voir environment-catalog.ts/lighting-catalog.ts,
@@ -726,6 +761,7 @@ export function isSceneEdits(value: unknown): value is SceneEdits {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
   if (candidate.version !== SCENE_EDITS_VERSION) return false;
+  if (candidate.buildingReview !== undefined && (!candidate.buildingReview || typeof candidate.buildingReview !== "object" || Array.isArray(candidate.buildingReview) || !Object.values(candidate.buildingReview).every(isBuildingReviewDecision))) return false;
   if (!candidate.furniture || typeof candidate.furniture !== "object") return false;
   if (!candidate.walls || typeof candidate.walls !== "object") return false;
   if (!candidate.openings || typeof candidate.openings !== "object") return false;
@@ -742,6 +778,8 @@ export function isSceneEdits(value: unknown): value is SceneEdits {
   const validOpenings = Object.values(candidate.openings as Record<string, unknown>).every((override) => {
     if (!override || typeof override !== "object") return false;
     const item = override as OpeningTransformOverride;
+    if (item.hostWallId !== undefined && (typeof item.hostWallId !== "string" || !item.hostWallId)) return false;
+    if (item.type !== undefined && !["door", "window", "opening"].includes(item.type)) return false;
     if (item.positionOnWall !== undefined && (!isFiniteNumber(item.positionOnWall) || item.positionOnWall < 0 || item.positionOnWall > 1)) return false;
     if (item.width !== undefined && (!isFiniteNumber(item.width) || item.width <= 0)) return false;
     if (item.height !== undefined && (!isFiniteNumber(item.height) || item.height <= 0)) return false;

@@ -46,3 +46,9 @@ visuelle desktop/laptop/mobile. Les validations payantes ne sont pas autorisées
 
 Aucun déploiement de production, aucune nouvelle dépense fournisseur. Le premier
 lot ne constitue pas la livraison finale ; le preview n'est pas encore mis à jour.
+
+## Résolutions locales et parcours Studio (candidat intégré)
+
+Les décisions sur les ouvertures/murs et les exclusions motivées utilisent désormais SceneEdits : même historique, même sauvegarde, provenance source conservée. Le modèle effectif reconstruit les diagnostics et surfaces après édition locale ; les ouvertures changent réellement de mur hôte. Le panneau de vérification pagine toutes les réserves, permet les dimensions/rattachements et propose une prévisualisation des hauteurs de fenêtres homogènes avant confirmation groupée. Les quatre étapes principales sont visibles, avec les outils avancés conservés.
+
+Validation locale : 25 tests des contrats/résolutions puis 40 tests ciblés de l’édition, migration, sauvegarde et navigation réussis ; TypeScript et ESLint des fichiers modifiés réussis. Ces contrôles ne prouvent pas encore la validation navigateur, la superposition au CAD brut ni la qualité d’une image finale. La vue 2D actuelle compare l’interprétation importée aux corrections ; elle l’indique explicitement. Preview toujours sur le candidat antérieur à ce lot à ce stade.

@@ -10,6 +10,8 @@ import { Icon } from "@/components/ui/Icon";
 import { BrandTile } from "@/components/ui/Brand";
 import { SceneCamera } from "@/components/3d/SceneCamera";
 import { SceneControls, type SceneControlsHandle } from "@/components/3d/SceneControls";
+import { BuildingReviewPanel } from "./BuildingReviewPanel";
+import { effectivePlan } from "@/lib/3d/effective-plan";
 import { SceneGrid } from "@/components/3d/SceneGrid";
 import { SceneRendererConfig } from "@/components/3d/SceneRendererConfig";
 import { SceneCapture, type SceneCaptureHandle } from "@/components/3d/SceneCapture";
@@ -121,6 +123,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     const propIds = new Set(catalogProp.map((asset) => asset.id));
     return [...catalogProp, ...dynamicRefs.filter((asset) => !propIds.has(asset.id))];
   }, [catalogProp, dynamicRefs]);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [selection, setSelection] = useState<SceneSelection | null>(null);
   const [activeLevelId, setActiveLevelId] = useState<LevelVisibility>(ALL_LEVELS);
   // Mode Simple par défaut (étape "UX d'édition 3D intuitive") : un particulier ou un vendeur
@@ -233,21 +236,22 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // Résumé affiché par l'inspecteur quand rien n'est sélectionné (workspace plein écran, Phase 3) :
   // exactement les chiffres déjà montrés par PlanAnalysisResult (analysis-summary), jamais un
   // second calcul — juste une lecture directe du même ProjectPlan.
-  const planSummary = useMemo(() => plan ? {
+  const reviewedPlan = useMemo(() => plan ? effectivePlan(plan, history.present) : undefined, [plan, history.present]);
+  const planSummary = useMemo(() => reviewedPlan ? {
     projectId,
-    rooms: plan.rooms.map((room) => ({ id: room.id, name: room.name, estimatedArea: room.estimatedArea })),
-    wallsCount: plan.walls.length,
-    openingsCount: countCutOpenings(plan),
-    // La confiance affichée est celle des éléments RÉELLEMENT reconstruits, pas `plan.confidence`
+    rooms: reviewedPlan.rooms.map((room) => ({ id: room.id, name: room.name, estimatedArea: room.estimatedArea })),
+    wallsCount: reviewedPlan.walls.length,
+    openingsCount: countCutOpenings(reviewedPlan),
+    // La confiance affichée est celle des éléments RÉELLEMENT reconstruits, pas `reviewedPlan.confidence`
     // qui vaut 1 quoi qu'il arrive — voir plan-certainty.ts.
-    certainty: planCertainty(plan),
-    completeness: buildArchitecturalCompleteness(plan, plan.architecturalCompleteness?.entries ?? [], plan.architecturalCompleteness?.coverage ?? []),
+    certainty: planCertainty(reviewedPlan),
+    completeness: buildArchitecturalCompleteness(reviewedPlan, reviewedPlan.architecturalCompleteness?.entries ?? [], reviewedPlan.architecturalCompleteness?.coverage ?? []),
     // Les constats de vraisemblance voyagent avec le plan enregistré : le Studio les affiche au-
     // dessus des chiffres plutôt que de laisser croire à une reconstruction fidèle.
-    reliability: plan.reliability ?? null,
+    reliability: reviewedPlan.reliability ?? null,
     // Le bâtiment reconstruit : statuts (lu / déduit / à confirmer) et contrôles géométriques.
-    building: plan.building ?? null,
-  } : null, [plan, projectId]);
+    building: reviewedPlan.building ?? null,
+  } : null, [reviewedPlan, projectId]);
 
   // Étendue de la toiture et des objets extérieurs (étape "AUTHORING 3D") : ni l'une ni les autres
   // n'existent dans `plan.walls`, le cadrage automatique les ignorerait donc — un arbre ou une
@@ -328,7 +332,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // déplacés ou supprimés par l'utilisateur. C'est cette liste — jamais plan.levels — qui pilote la
   // scène, le sélecteur de niveaux, les validations et le rendu.
   const levels = useMemo(() => resolveLevels(plan?.levels ?? [], history.present), [plan, history.present]);
-  const editContext = useMemo(() => ({ placements: [...furniture, ...history.present.addedFurniture], levelIds: levels.map((level) => level.id), levels, catalog, walls: committedWalls, openings: committedOpenings, rooms: plan?.rooms ?? [], unit: plan?.unit ?? "m" as const }), [furniture, history.present.addedFurniture, levels, plan, catalog, committedWalls, committedOpenings]);
+  const editContext = useMemo(() => ({ reviewIds: reviewedPlan?.building?.unresolved.map(e => e.id), placements: [...furniture, ...history.present.addedFurniture], levelIds: levels.map((level) => level.id), levels, catalog, walls: committedWalls, openings: committedOpenings, rooms: plan?.rooms ?? [], unit: plan?.unit ?? "m" as const }), [furniture, history.present.addedFurniture, levels, plan, reviewedPlan, catalog, committedWalls, committedOpenings]);
 
   // Prévisualisation Imagine (V1) : `applySceneEditOperation` est la MÊME fonction pure que
   // celle utilisée par un commit réel (voir commit() plus bas), appelée ici SANS jamais passer par
@@ -909,9 +913,11 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // Bandeau de workflow (étape "AUTHORING 3D", point 7) : chaque étape ouvre simplement l'outil
   // correspondant — la même action que la barre latérale, jamais un second chemin d'édition.
   // "Mesures" est le seul cas particulier : il n'a pas de panneau, il bascule l'affichage des cotes.
-  const WORKFLOW_ACTION: Record<Exclude<WorkflowStepId, "mesures" | "video">, SceneActionId> = useMemo(() => ({ structure: "structure", decorer: "decor", rendu: "render", visite: "tour" }), []);
+  const WORKFLOW_ACTION: Record<Exclude<WorkflowStepId, "mesures" | "video" | "importer">, SceneActionId> = useMemo(() => ({ structure: "structure", decorer: "decor", rendu: "render", visite: "tour" }), []);
   const onWorkflowStep = useCallback((step: WorkflowStepId) => {
-    if (step === "mesures") { setActiveAction(null); setDimensionsVisible(true); return; }
+    if (step === "importer") { window.location.assign("/projets/nouveau"); return; }
+    if (step === "mesures") { setActiveAction(null); setReviewOpen(true); setDimensionsVisible(true); return; }
+    setReviewOpen(false);
     if (step === "video") { if (projectId && renderId) setVideoSourceRenderId(renderId); return; }
     onSceneAction(WORKFLOW_ACTION[step]);
   }, [onSceneAction, WORKFLOW_ACTION, projectId, renderId]);
@@ -1208,10 +1214,18 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
           {/* LES SÉPARATIONS À CONFIRMER VIENNENT EN PREMIER : ce sont des questions auxquelles le
               dossier apporte déjà une réponse probable, donc les moins coûteuses à trancher — et
               chacune peut faire apparaître une pièce entière. */}
-          {activeAction === null && plan && projectId && <PartitionSuggestionPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}
-          {activeAction === null && plan && projectId && <AssistedReviewPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}
-          {activeAction === null && studioMode === "pro" && plan && projectId && <ArchitecturalResolutionPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}
-          {activeAction === null && <EntityPropertiesPanel entity={resolved} onClear={clear} furnitureEditing={furnitureEditing} openingEditing={openingEditing} wallEditing={wallEditing} roofEditing={roofEditing} exteriorEditing={exteriorEditing} boundaryEditing={boundaryEditing} mode={mode} planSummary={resolved ? null : planSummary} />}
+          {activeAction === null && !reviewOpen && plan && projectId && <PartitionSuggestionPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}
+          {activeAction === null && !reviewOpen && plan && projectId && <AssistedReviewPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}
+          {activeAction === null && !reviewOpen && studioMode === "pro" && plan && projectId && <ArchitecturalResolutionPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}
+          {activeAction === null && reviewOpen && plan && reviewedPlan && <BuildingReviewPanel source={plan} plan={reviewedPlan} edits={history.present} onCommit={commit} pro={studioMode === "pro"} {...historyControls} error={rejected} onClose={() => setReviewOpen(false)} onStructure={() => { setReviewOpen(false); setActiveAction("structure"); }} onLocate={entry => {
+            if (entry.levelId) setActiveLevelId(entry.levelId);
+            const opening = committedOpenings.find(o => o.id === entry.id);
+            const wall = committedWalls.find(w => w.id === (opening?.hostWallId ?? entry.id));
+            if (wall) setSelection({ entityType: "wall", entityId: wall.id });
+            const point = wall ? { x: (wall.start.x + wall.end.x)/2, y: (wall.start.y + wall.end.y)/2 } : entry.position;
+            if (point) { const factor = plan.unit === "mm" ? .001 : plan.unit === "cm" ? .01 : 1; const z = (levels.find(l => l.id === entry.levelId)?.elevationZ ?? 0)*factor; setTourPreview({id:"review-location",name:"Point à vérifier",position:{x:point.x*factor+5,y:z+6,z:point.y*factor+5},target:{x:point.x*factor,y:z+1,z:point.y*factor},fov:FIELD_OF_VIEW}); }
+          }} />}
+          {activeAction === null && !reviewOpen && <EntityPropertiesPanel entity={resolved} onClear={clear} furnitureEditing={furnitureEditing} openingEditing={openingEditing} wallEditing={wallEditing} roofEditing={roofEditing} exteriorEditing={exteriorEditing} boundaryEditing={boundaryEditing} mode={mode} planSummary={resolved ? null : planSummary} />}
         </>}
       </div>
     </div>
@@ -1220,7 +1234,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
         dans les captures. Il occupe maintenant sa propre rangée sous le Studio, où il reste la
         seule navigation d'étapes réellement exploitable. */}
     <WorkflowBar
-      activeId={activeAction === "structure" ? "structure" : activeAction === "decor" ? "decorer" : activeAction === "render" ? "rendu" : activeAction === "tour" ? "visite" : videoSourceRenderId ? "video" : dimensionsVisible ? "mesures" : null}
+      activeId={reviewOpen && activeAction === null ? "mesures" : activeAction === "structure" ? "structure" : activeAction === "decor" ? "decorer" : activeAction === "render" ? "rendu" : activeAction === "tour" ? "visite" : videoSourceRenderId ? "video" : dimensionsVisible ? "mesures" : null}
       onSelect={onWorkflowStep}
       videoDisabledReason={!projectId ? "Enregistrez d'abord le projet." : !renderId ? "Générez d'abord un rendu : la vidéo part d'une image rendue." : undefined}
     />

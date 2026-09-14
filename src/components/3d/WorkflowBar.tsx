@@ -9,15 +9,11 @@
 // (Mobilier, Matériaux, Extérieur, Ambiance, Imagine) qui sont désormais des sous-sections de
 // DÉCORER. Les garder ici aurait rouvert, juste sous la barre d'outils, exactement les cinq entrées
 // que le ticket demande de regrouper — et donné deux chemins concurrents pour la même intention.
-export type WorkflowStepId = "structure" | "mesures" | "decorer" | "rendu" | "visite" | "video";
+export type WorkflowStepId = "importer" | "structure" | "mesures" | "decorer" | "rendu" | "visite" | "video";
 
 const STEPS: Array<{ id: WorkflowStepId; label: string }> = [
-  { id: "structure", label: "Structure" },
-  { id: "mesures", label: "Mesures" },
-  { id: "decorer", label: "Décorer" },
-  { id: "rendu", label: "Rendu" },
-  { id: "visite", label: "Visite 360°" },
-  { id: "video", label: "Vidéo" },
+  { id: "importer", label: "Importer" }, { id: "mesures", label: "Vérifier" },
+  { id: "decorer", label: "Aménager" }, { id: "rendu", label: "Rendre et exporter" },
 ];
 
 // UN BOUTON INACTIF DIT POURQUOI, À L'ÉCRAN. « Vidéo » est désactivée tant qu'aucun rendu n'existe
@@ -44,6 +40,6 @@ export function WorkflowBar({ activeId, onSelect, videoDisabledReason }: { activ
         <span className="workflow-step-label">{step.label}</span>
       </button>;
     })}
-    {videoDisabledReason && <span className="workflow-step-reason" data-field="video-disabled-reason">Vidéo : {videoDisabledReason}</span>}
+    {false && videoDisabledReason && <span className="workflow-step-reason" data-field="video-disabled-reason">Vidéo : {videoDisabledReason}</span>}
   </nav>;
 }

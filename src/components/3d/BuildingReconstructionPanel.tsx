@@ -23,7 +23,7 @@ const roofLabel = (building: BuildingReconstruction): string => {
   return "aucune couverture";
 };
 
-export function BuildingReconstructionPanel({ building, pro = false }: { building?: BuildingReconstruction | null; pro?: boolean }) {
+export function BuildingReconstructionPanel({ building, pro = false, hideEntries = false }: { building?: BuildingReconstruction | null; pro?: boolean; hideEntries?: boolean }) {
   if (!building) return <p className="panel-hint" data-section="building-reconstruction">Ce plan n’a pas encore été reconstruit en bâtiment : relancez « Créer mon bâtiment 3D ».</p>;
   const totals = sum([building.statuses.walls, building.statuses.openings, building.statuses.slabs, building.statuses.roof]);
   const problems = building.validation.checks.filter((check) => check.status !== "pass");
@@ -49,9 +49,9 @@ export function BuildingReconstructionPanel({ building, pro = false }: { buildin
       <strong>{check.status === "fail" ? "À corriger" : "À vérifier"} — {check.label}</strong>
       <p>{check.measured}</p>
     </div>)}
-    {building.unresolved.length > 0 && <details>
+    {!hideEntries && building.unresolved.length > 0 && <details>
       <summary>Éléments à confirmer ou non intégrés ({building.unresolved.length})</summary>
-      <ul>{building.unresolved.slice(0, 40).map((entry) => <li key={`${entry.kind}:${entry.id}`} data-unresolved={entry.kind}>{ELEMENT_STATUS_LABELS[entry.status]} — {entry.reason}</li>)}</ul>
+      <ul>{building.unresolved.map((entry) => <li key={`${entry.kind}:${entry.id}`} data-unresolved={entry.kind}>{ELEMENT_STATUS_LABELS[entry.status]} — {entry.reason}</li>)}</ul>
     </details>}
     {pro && <details>
       <summary>Étapes de la reconstruction</summary>
