@@ -52,7 +52,11 @@ function heightOf(plan: ProjectPlan): { height: number; known: boolean } {
   if (known) return { height: known.height, known: true };
   const wall = plan.walls.find((item) => item.heightStatus === "known" && item.height > 0);
   if (wall) return { height: wall.height, known: true };
-  return { height: DEFAULT_LEVEL_HEIGHT_M, known: false };
+  // A CAD reader already supplies a provisional storey height. Keep the same
+  // hypothesis for stacking as for its walls, without promoting it to a measurement.
+  // Otherwise 2.5 m preview walls were stacked as 2.7 m storeys, leaving a false gap.
+  const preview = plan.sourceDrawings?.length ? plan.levels.find(level => level.heightStatus === "preview-default" && Number.isFinite(level.height) && level.height > 0) : undefined;
+  return { height: preview?.height ?? DEFAULT_LEVEL_HEIGHT_M, known: false };
 }
 
 /** Hauteur RÉELLEMENT retenue pour un niveau : la cote d'une coupe quand elle a été retenue par le

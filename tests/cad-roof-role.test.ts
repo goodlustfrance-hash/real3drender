@@ -24,3 +24,11 @@ test('interactive multi-level assembly applies the same CAD roof contract before
  assert.ok(result.building!.unresolved.some(e=>e.kind==='roof'&&e.levelId===result.levels[1].id));
  assert.equal(result.building!.slabs.filter(s=>s.levelId===result.levels[1].id).length,0);
 });
+
+test('CAD stacking reuses the reader preview height and never labels it as measured',async()=>{
+ const {assembleMultiLevelPlan}=await import('../src/lib/projects/multi-level-plan.ts');
+ const plan=normalizeProjectPlan({unit:'m',levels:[{id:'source',name:'Source',index:0,elevationZ:0,height:2.5,heightStatus:'preview-default',unit:'m'}],walls:[{id:'w',start:{x:0,y:0},end:{x:5,y:0},height:2.5,heightStatus:'preview-default',thickness:.2,baseElevationZ:0,levelId:'source',confidence:.5}],doors:[],windows:[],openings:[],rooms:[],stairs:[],detectedElements:[],confidence:1})!;
+ plan.sourceDrawings=[{levelId:'source',paths:[],unitStatus:'inferred',metresPerSourceUnit:.001,unitLabel:'mm'}];
+ const result=assembleMultiLevelPlan([{plan,level:0,name:'RDC'},{plan,level:1,name:'Étage'}]);
+ assert.equal(result.levels[0].height,2.5);assert.equal(result.levels[0].heightStatus,'preview-default');assert.equal(result.levels[1].elevationZ,2.75);assert.equal(result.plan.walls[0].height,2.5);assert.equal(result.verticalSources[0].heightFrom,'default');
+});

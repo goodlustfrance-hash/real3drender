@@ -27,7 +27,7 @@ function OpeningDecision({ opening, walls, unit, onApply }: {opening:Opening; wa
 function WallDecision({wall,unit,onApply}:{wall:Wall;unit:string;onApply:(c:Change)=>boolean}) {
   const [height,setHeight]=useState(String(wall.height)); const [thickness,setThickness]=useState(String(wall.thickness ?? wall.estimatedThickness ?? ''));
   return <form onSubmit={e=>{e.preventDefault();onApply({id:wall.id,decision:{kind:'wall',action:'confirm',fields:['role','dimensions'],confirmedAt:new Date().toISOString()},wall:{height:Number(height),thickness:Number(thickness)}});}}>
-    <p className="panel-hint">Confirmez qu’il s’agit d’un mur architectural et vérifiez ses dimensions.</p>
+    <p className="panel-hint">Confirmez la nature de cet élément {wall.provenance?.provider==='cad-solid'?'(poteau dessiné)':'(mur architectural)'} et vérifiez ses dimensions.</p>
     <label>Hauteur ({unit})<input type="number" step="any" min="0.001" required value={height} onChange={e=>setHeight(e.target.value)}/></label>
     <label>Épaisseur ({unit})<input type="number" step="any" min="0.001" required value={thickness} onChange={e=>setThickness(e.target.value)}/></label>
     <button type="submit">Confirmer le rôle et les dimensions</button>
@@ -49,6 +49,7 @@ export function BuildingReviewPanel({source,plan,edits,onCommit,onLocate,onStruc
   const [unitChoice,setUnitChoice]=useState("mm");
   const [page,setPage]=useState(0);const [selected,setSelected]=useState<string|null>(null);const [reason,setReason]=useState('');
   const [bulkHeight,setBulkHeight]=useState('');const [bulkLevel,setBulkLevel]=useState(plan.levels[0]?.id ?? '');const [bulkPreview,setBulkPreview]=useState(false);
+  const columns=plan.walls.filter(w=>w.provenance?.provider==='cad-solid').length;
   const entries=plan.building?.unresolved ?? [];const pages=Math.max(1,Math.ceil(entries.length/20));const currentPage=Math.min(page,pages-1);
   const entry=entries.find(e=>e.id===selected);const opening=allOpenings(plan).find(o=>o.id===selected);const wall=plan.walls.find(w=>w.id===selected);
   const sourceElement=source.detectedElements.find(e=>e.id===selected);
@@ -62,7 +63,7 @@ export function BuildingReviewPanel({source,plan,edits,onCommit,onLocate,onStruc
   return <section className="building-review-panel" aria-label="Vérifier ma maison">
     <div className="panel-actions"><button onClick={onClose}>Fermer</button><button onClick={onUndo} disabled={!canUndo}>Annuler</button><button onClick={onRedo} disabled={!canRedo}>Refaire</button></div>
     <h2>Vérifier ma maison</h2>
-    <p className="panel-hint">{plan.walls.length} murs · {plan.building?.openings.cut ?? 0} ouvertures percées · {entries.length} points à examiner. Correspondance au document : {plan.building?.validation.sourceCorrespondence === "supported" ? "preuves géométriques présentes, complétude à vérifier" : "à vérifier"}.</p>
+    <p className="panel-hint">{plan.walls.length-columns} murs{columns?` · ${columns} poteaux`:""} · {plan.building?.openings.cut ?? 0} ouvertures percées · {entries.length} points à examiner. Correspondance au document : {plan.building?.validation.sourceCorrespondence === "supported" ? "preuves géométriques présentes, complétude à vérifier" : "à vérifier"}.</p>
     <details><summary>Diagnostic du bâtiment</summary><BuildingReconstructionPanel building={plan.building} pro={pro} hideEntries/></details>
     <label>Niveau du plan<select value={levelId} onChange={e=>{setSelected(null);setBulkLevel(e.target.value);setBulkPreview(false);}}>{plan.levels.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
     <svg role="img" aria-label="Comparaison des murs importés et corrigés" viewBox={`${minX-pad} ${minY-pad} ${width+2*pad} ${height+2*pad}`} style={{width:'100%',maxHeight:300,background:'#f8fafc'}}>
