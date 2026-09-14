@@ -96,7 +96,7 @@ async function resolveVideoSource(projectId: string, userId: string, rawSource: 
 
   if (raw.kind === "render" && typeof raw.renderId === "string") {
     const render = await deps.renders.get({ userId, projectId, renderId: raw.renderId });
-    if (!render) return null;
+    if (!render || render.metadata.architectureValidation?.potentialVerdict === "REJECTED" || render.metadata.architectureValidation?.status === "unavailable") return null;
     return { source: { kind: "render", projectId, renderId: raw.renderId }, referenceImage: render.image };
   }
 

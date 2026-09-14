@@ -16,6 +16,7 @@
 //   4. l'ORIENTATION du bâtiment, apprise de ses murs : un dessin tourné de quelques degrés sur la
 //      planche est redressé, les mêmes angles pour tous les niveaux ;
 //   5. l'ASSEMBLAGE vertical, par le même assemblage multi-niveaux que les dossiers PDF.
+import { separateCadRoofRole } from "./cad-roof-role.ts";
 import type { ProjectPlan } from "../../types";
 import { assembleMultiLevelPlan, levelDisplayName, type LevelSource } from "../projects/multi-level-plan.ts";
 import type { ProjectDocumentLevel } from "../projects/project-document.ts";
@@ -206,7 +207,7 @@ export function buildingFromCadDocument(document: CanonicalCADDocument, source: 
   const ignored = decision.proposals.filter((proposal) => proposal.decision !== "level");
   warnings.push(`${decision.views.length} dessin(s) détecté(s) : ${decision.chosen.length} niveau(x) retenu(s) (${decision.chosen.map((entry) => entry.view.name).join(", ")}), ${ignored.filter((proposal) => proposal.decision === "duplicate").length} copie(s) écartée(s), ${ignored.filter((proposal) => proposal.decision === "not-extruded").length} dessin(s) non extrudé(s) (façades, coupes, fondations, détails).`);
   const datums = levelDatums(document, decision);
-  const plan = datums ? withLevelDatums(assembled.plan, datums) : assembled.plan;
+  const plan = separateCadRoofRole(datums ? withLevelDatums(assembled.plan, datums) : assembled.plan, new Set(decision.chosen.flatMap((entry,index) => entry.level === "roof" ? [`level-${index}`] : [])));
   if (datums) warnings.push(`Altitudes des planchers lues sur les coupes et façades : ${datums.map((value) => `+${value.toFixed(2)}`).join(", ")} m.`);
   return { plan: { ...plan, source: { filename: source.filename, mimeType: source.mimeType, page: 1, pdfFirstPageOnly: false } }, warnings, decision };
 }

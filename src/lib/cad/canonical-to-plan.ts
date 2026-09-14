@@ -125,13 +125,21 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
   // la supposer « mètres » traitait un dessin millimétré comme un bâtiment de 15 000 mètres.
   const inferred = document.units === "unknown" ? inferredCadUnit(document) : null;
   const scale = document.units !== "unknown" ? CAD_UNIT_TO_METERS[document.units] : inferred ? CAD_UNIT_TO_METERS[inferred] : 1;
+  const withSourceDrawing = (plan:ProjectPlan):ProjectPlan => {
+    if(summary.semantic)return plan;
+    const original=translateCanonicalDocument(input,offset);
+    const point=(p:{x:number;y:number}):Coordinate=>({x:p.x*scale,y:p.y*scale});
+    const paths=canonicalSegments(original).map(segment=>[point(segment.start),point(segment.end)]);
+    for(const fill of original.fills??[])if(fill.points.length)paths.push([...fill.points,fill.points[0]].map(point));
+    return {...plan,sourceDrawings:[{levelId:plan.levels[0]?.id??'level-0',paths,labels:original.texts.map(text=>({text:text.value,position:point(text.position),height:Math.max(.08,(text.height??1)*scale)})),unitStatus:document.units==='unknown'?'inferred':'declared',metresPerSourceUnit:scale,unitLabel:inferred??document.units}]};
+  };
   const warnings = [...document.warnings];
   if (filtered.removed > 0) {
     warnings.push(`${filtered.removed} trait(s) écarté(s) : ${filtered.filter.excluded.map((entry) => `${entry.layer} (${EXCLUDED_LABELS[entry.role] ?? entry.role})`).join(", ")} — ce ne sont pas des murs. Les calques retenus sont : ${filtered.filter.kept.map((entry) => entry.layer).join(", ")}.`);
   }
   if (offset.x !== 0 || offset.y !== 0) warnings.push(`Dessin recadré dans le quadrant positif (translation de ${offset.x.toFixed(2)} ; ${offset.y.toFixed(2)} ${document.units === "unknown" ? "unités" : document.units}) : aucune dimension modifiée.`);
   if (document.units === "unknown") warnings.push(inferred
-    ? `Aucune unité physique déclarée dans le fichier : lue sur la hauteur médiane de ses textes — dessin en ${inferred === "m" ? "mètres" : inferred === "mm" ? "millimètres" : inferred === "cm" ? "centimètres" : inferred === "in" ? "pouces" : "pieds"}.`
+    ? `Aucune unité physique déclarée dans le fichier : estimée à partir de la hauteur médiane des textes, à vérifier sur une cote — dessin supposé en ${inferred === "m" ? "mètres" : inferred === "mm" ? "millimètres" : inferred === "cm" ? "centimètres" : inferred === "in" ? "pouces" : "pieds"}.`
     : "Aucune unité physique déclarée dans le fichier et aucun texte pour la mesurer : échelle supposée en mètres (facteur 1).");
   if (document.layers.length > 0) warnings.push(`Calques détectés : ${document.layers.map((layer) => layer.name).join(", ")}.`);
   if (summary.arcs > 0) warnings.push(`${summary.arcs} arc(s) approximé(s) par ${ARC_SEGMENTS} segments droits chacun (pas une courbe exacte).`);
@@ -278,7 +286,7 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
     };
     const plan = normalizeProjectPlan(raw);
     if (!plan) throw new Error("CANONICAL_TO_PLAN_FAILED");
-    return { plan, warnings };
+    return { plan:withSourceDrawing(plan), warnings };
   }
 
   // --- Chemin GÉOMÉTRIQUE -----------------------------------------------------------------------
@@ -313,16 +321,16 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
       doors: [...extraction.openings.filter((item) => item.kind === "door").map(toOpening), ...extraction.unresolvedSymbols.map((symbol, index) => ({ id: `cad-unresolved-door-${index}`, type: "door", reconstructionConcerns: ["host"], position: toCoordinate(symbol.position), positionStatus: "known", width: symbol.width * scale, reconstructionStatus: "unresolved", confidence: 0.6, provenance, reconstructionNote: `arc et vantail reconnus ; mur hôte non résolu ; sources ${symbol.sourceIds.join(", ")}` }))],
       windows: extraction.openings.filter((item) => item.kind === "window").map(toOpening),
       openings: extraction.openings.filter((item) => item.kind === "opening").map(toOpening),
-      stairs: [], detectedElements: extraction.unresolvedGeometry.map((item, index) => ({ id: `cad-unresolved-geometry-${index}`, type: "other", name: item.reason, position: toCoordinate(item.position), confidence: 0.4, provenance, metadata: { cadStatus: "needs_confirmation", sourceId: item.sourceId, reason: item.reason } })), confidence: 0.8, provenance: { source: "imported" },
+      stairs: [], detectedElements: extraction.unresolvedGeometry.map((item, index) => ({ id: `cad-unresolved-geometry-${index}`, type: "other", name: item.reason, position: toCoordinate(item.position), confidence: 0.4, provenance, metadata: { cadStatus: "needs_confirmation", sourceId: item.sourceId, reason: item.reason, ...(document.arcs.find(arc=>arc.id===item.sourceId) ? {sourceGeometry:JSON.stringify((()=>{const arc=document.arcs.find(arc=>arc.id===item.sourceId)!;return {kind:'arc',center:toCoordinate(arc.center),radius:arc.radius*scale,startAngle:arc.startAngle,endAngle:arc.endAngle,unit:'m'};})())}: {}) } })), confidence: 0.8, provenance: { source: "imported" },
       source: { filename: source.filename, mimeType: source.mimeType, page: 1, pdfFirstPageOnly: false },
     };
     const plan = normalizeProjectPlan(raw);
-    if (plan) return { plan, warnings };
+    if (plan) return { plan:withSourceDrawing(plan), warnings };
     warnings.push("La reconstruction par appariement n'a pas produit un plan valide : repli sur la conversion trait par trait.");
   }
   const segments = canonicalSegments(document);
-  if (segments.length === 0) return { plan: buildImportedPlan([], source), warnings };
+  if (segments.length === 0) return { plan: withSourceDrawing(buildImportedPlan([], source)), warnings };
   const walls = segmentsToWalls(segments, scale).map(wall => ({ ...wall, architecturalRole: "unconfirmed" as const, reconstructionStatus: "needs_confirmation" as const, provenance: { source: "imported" as const, provider: "cad-linework" }, reconstructionNote: "Trait de dessin : rôle architectural, épaisseur et hauteur à confirmer" }));
   warnings.push(`${walls.length} mur(s) déduit(s) de traits de dessin : ce fichier ne porte aucune sémantique de bâtiment (épaisseurs et hauteurs restent estimées).`);
-  return { plan: buildImportedPlan(walls, source), warnings };
+  return { plan: withSourceDrawing(buildImportedPlan(walls, source)), warnings };
 }

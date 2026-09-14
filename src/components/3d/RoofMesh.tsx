@@ -1,4 +1,5 @@
 "use client";
+import { MetricBox } from "./MetricBox";
 import { memo, useEffect, useMemo } from "react";
 import * as THREE from "three";
 import type { ThreeEvent } from "@react-three/fiber";
@@ -42,8 +43,8 @@ function RoofMeshComponent({ roof, unit, isSelected, onSelect }: { roof: RoofDef
   const material = isSelected ? sceneMaterial("wall-selected") : definition ? customMaterial(definition) : sceneMaterial("wall");
   return <group name="roof" userData={{ entityId: "roof", entityType: "roof" }} onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); onSelect({ entityId: "roof", entityType: "roof", levelId: roof.levelId }); }}>
     {geometry.panels.map((panel) => (
-      <mesh key={panel.id} name={panel.id} position={[panel.center.x, panel.center.y, panel.center.z]} rotation={[panel.rotation.x, panel.rotation.y, panel.rotation.z]} material={material}>
-        <boxGeometry args={[panel.size.x, panel.size.y, panel.size.z]} />
+      <mesh castShadow receiveShadow key={panel.id} name={panel.id} position={[panel.center.x, panel.center.y, panel.center.z]} rotation={[panel.rotation.x, panel.rotation.y, panel.rotation.z]} material={material}>
+        <MetricBox width={panel.size.x} height={panel.size.y} depth={panel.size.z} />
       </mesh>
     ))}
     {gables && <mesh name="roof-gables" geometry={gables} material={GABLE_MATERIAL} castShadow receiveShadow />}

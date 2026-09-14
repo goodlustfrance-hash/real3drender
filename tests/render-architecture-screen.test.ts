@@ -40,6 +40,7 @@ const png = (svg: string) => sharp(Buffer.from(svg)).png().toBuffer();
 async function source(): Promise<ImageRenderInput> {
   const rgb = uri(await png(house({}, STUDIO))), segmentation = uri(await png(house({}, "labels")));
   const camera = new PerspectiveCamera(38, W / H, 0.1, 200);
+ camera.position.set(36,12,32);camera.lookAt(15,2,9);camera.updateMatrixWorld(true);
   return {
     referenceImage: rgb, quality: "preview", width: W, height: H, stagingId: "garden-contemporary",
     snapshot: { projectId: "p", camera: { id: "axonometric", name: "Vue actuelle du Studio", position: { x: 36, y: 12, z: 32 }, target: { x: 15, y: 2, z: 9 }, fov: 38 }, levels: [], environment: null, lighting: null, season: null, visibleWalls: [], materials: {}, roomMaterials: {}, furnitureAssets: [], roof: null, exterior: [] },

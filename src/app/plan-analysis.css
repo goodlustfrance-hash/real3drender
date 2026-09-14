@@ -578,3 +578,11 @@
 .building-review-panel li { margin-block: 8px; overflow-wrap: anywhere; }
 .building-review-panel button { min-height: 36px; white-space: normal; }
 @media (max-width: 560px) { .workflow-bar { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); } .workflow-step { padding: 6px 3px; min-width: 0; flex-direction: column; } }
+
+.studio-presentation-actions { display:flex; flex-wrap:wrap; gap:6px; padding:8px; align-items:center; }
+.studio-presentation-actions button, .studio-presentation-actions a { padding:6px 9px; font-size:12px; }
+.studio-history .studio-icon-button { width:auto; padding:6px; gap:4px; }
+
+.presentation-result { width:min(96vw,1400px); max-height:96vh; overflow:auto; padding:18px; border:0; border-radius:12px; }
+.presentation-result::backdrop { background:#0b122acc; }
+.presentation-result img { display:block; width:auto; max-width:100%; height:auto; max-height:72vh; margin:auto; object-fit:contain; }

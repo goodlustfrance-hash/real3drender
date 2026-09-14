@@ -277,7 +277,15 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
     openings,
     stairs: resolvedStairs.stairs,
     facadeSpans,
-    detectedElements: sources.flatMap((source, index) => source.plan.detectedElements.map((element) => ({ ...element, id: `level-${index}:${element.id}` }))),
+    sourceDrawings: sources.flatMap((source,index)=>(source.plan.sourceDrawings??[]).map(drawing=>({...drawing,levelId:`level-${index}`,paths:drawing.paths.map(path=>path.map(point=>shift(point,alignment[index]?.offset??{x:0,y:0}))),labels:drawing.labels?.map(label=>({...label,position:shift(label.position,alignment[index]?.offset??{x:0,y:0})}))}))),
+    detectedElements: sources.flatMap((source, index) => source.plan.detectedElements.map((element) => (() => {
+      const offset=alignment[index]?.offset ?? {x:0,y:0};
+      let metadata=element.metadata;
+      if(typeof metadata?.sourceGeometry==='string') {
+        try {const geometry=JSON.parse(metadata.sourceGeometry);if(geometry.kind==='arc'&&geometry.center) metadata={...metadata,sourceGeometry:JSON.stringify({...geometry,center:shift(geometry.center,offset)})};}catch { /* Invalid source payload remains explicit and cannot be traced automatically. */ }
+      }
+      return {...element,metadata,position:shift(element.position,offset),id:`level-${index}:${element.id}`};
+    })())),
     // La confiance de l'ensemble ne peut pas dépasser celle du plan le moins sûr : recoller des
     // analyses n'ajoute aucune certitude.
     confidence: Math.min(...sources.map((source) => source.plan.confidence)),

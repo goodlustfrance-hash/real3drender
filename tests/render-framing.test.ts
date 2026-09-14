@@ -32,6 +32,7 @@ async function frame(width: number, height: number, options: { labels?: boolean;
 async function source(width: number, height: number): Promise<ImageRenderInput> {
   const rgb = await frame(width, height), labels = await frame(width, height, { labels: true });
   const camera = new PerspectiveCamera(45, width / height, 0.1, 100);
+ camera.position.set(4,3,5);camera.lookAt(0,0,0);camera.updateMatrixWorld(true);
   return {
     referenceImage: rgb, quality: "preview", width, height, stagingId: "garden-mediterranean",
     snapshot: { projectId: "p", camera: { id: "current", name: "Actual frame", position: { x: 4, y: 3, z: 5 }, target: { x: 0, y: 0, z: 0 }, fov: 45 }, levels: [], environment: null, lighting: null, season: null, visibleWalls: [], furnitureAssets: [], materials: {}, roomMaterials: {}, roof: null, exterior: [] },

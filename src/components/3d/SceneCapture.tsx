@@ -3,10 +3,12 @@ import { forwardRef, useImperativeHandle } from "react";
 import { capturePanorama } from "@/lib/3d/capture-panorama";
 import { captureGeometryGuides } from "@/lib/3d/capture-guides";
 import type { GeometryGuides, GUIDE_CLASSES } from "@/lib/render/geometry-lock";
+import { useProgress } from "@react-three/drei";
+import { capturePresentation } from "@/lib/3d/capture-presentation";
 import { useStore } from "@react-three/fiber";
 
 export interface CapturedFrame { dataUrl: string; width: number; height: number; geometryGuides?: GeometryGuides; }
-export interface SceneCaptureHandle { capturePanorama(position: { x: number; y: number; z: number }, signal: AbortSignal): string; captureFrame(named?: Record<string, keyof typeof GUIDE_CLASSES>): CapturedFrame | null; }
+export interface SceneCaptureHandle { capturePanorama(position: { x: number; y: number; z: number }, signal: AbortSignal): string; captureFrame(named?: Record<string, keyof typeof GUIDE_CLASSES>, longEdge?: number): Promise<CapturedFrame | null>; }
 
 // Capture de référence pour le rendu photoréaliste (étape "ImageRenderProvider", point 6) :
 // gl.domElement.toDataURL() ne lit QUE les pixels déjà composités dans le framebuffer WebGL —
@@ -22,16 +24,17 @@ export const SceneCapture = forwardRef<SceneCaptureHandle, object>(function Scen
   const store = useStore();
   useImperativeHandle(ref, () => ({
     capturePanorama(position, signal) { const { gl, scene } = store.getState(); return capturePanorama(gl, scene, position, signal); },
-    captureFrame(named) {
+    async captureFrame(named, longEdge = 2048) {
+      const deadline=Date.now()+15_000;
+      while(useProgress.getState().active && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,50));
+      if(useProgress.getState().active) throw new Error("Les matériaux sont encore en chargement");
       const { gl, scene, camera, size } = store.getState();
       if (size.width === 0 || size.height === 0) return null;
-      gl.render(scene, camera);
-      const dataUrl = gl.domElement.toDataURL("image/jpeg", 0.85);
-      if (!dataUrl.startsWith("data:image/jpeg")) return null;
-      let geometryGuides: GeometryGuides | undefined;
-      try { geometryGuides = captureGeometryGuides(gl, scene, camera, named); }
-      catch { /* Shadow collection cannot hide a valid RGB capture. */ }
-      return { dataUrl, width: gl.domElement.width, height: gl.domElement.height, ...(geometryGuides ? { geometryGuides } : {}) };
+      await gl.compileAsync(scene,camera);
+      const capture=capturePresentation(gl,scene,camera,longEdge);
+      // Both passes run synchronously on this same scene and camera after assets are loaded.
+      const geometryGuides = captureGeometryGuides(gl, scene, camera, named);
+      return {...capture,geometryGuides};
     },
   }), [store]);
   return null;

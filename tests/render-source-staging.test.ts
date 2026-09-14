@@ -1,3 +1,4 @@
+import { renderSourceFixture } from "./fixtures/render-source.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp } from "node:fs/promises";
@@ -159,7 +160,7 @@ test("les 13 mises en situation demandées existent toutes", () => {
 test("chaque mise en situation a une vignette RÉELLEMENT présente sur le disque", () => {
   for (const preset of STAGING_PRESETS) {
     assert.match(preset.thumbnail, /^\/media\/paysages\/[a-z-]+\.webp$/, `${preset.id} : chemin de vignette inattendu`);
-    assert.ok(existsSync(join(process.cwd(), "public", preset.thumbnail)), `${preset.id} : vignette absente (${preset.thumbnail})`);
+    assert.ok(existsSync(join(process.env.R3D_REVIEW_PUBLIC ?? join(process.cwd(), "public"), preset.thumbnail)), `${preset.id} : vignette absente (${preset.thumbnail})`);
   }
   // Toutes les vignettes montrent LA MÊME villa : c'est le message du point 16.
   assert.equal(new Set(STAGING_PRESETS.map((preset) => preset.thumbnail)).size, STAGING_PRESETS.length, "une vignette distincte par preset");
@@ -209,7 +210,8 @@ const authenticated = async (): Promise<AuthenticatedUser> => ({ userId: "alice"
 const alwaysAllow = () => ({ allowed: true as const, remaining: 9, limit: 10, resetAt: Date.now() + 60_000, release: () => {} });
 const projects = { getForUser: async () => ({ plan: PLAN }) };
 const fakeRenders = { save: async () => ({ id: "r-1", createdAt: new Date().toISOString(), quality: "preview" as const, mimeType: "image/png", bytes: 10, providerName: "openrouter", model: "m" }) };
-const VALID_BODY = { referenceImage: "data:image/png;base64,AAAA", snapshot: SNAPSHOT, quality: "preview", width: 1024, height: 683 };
+const renderFixture = await renderSourceFixture();
+const VALID_BODY = {...renderFixture, snapshot:{...renderFixture.snapshot, projectId:SNAPSHOT.projectId}};
 const request = (body: unknown) => new Request("http://localhost/api/projects/p-1/renders", { method: "POST", body: JSON.stringify(body) });
 const context = { params: Promise.resolve({ id: "p-1" }) };
 
@@ -227,7 +229,7 @@ function handlerWith(resolution: RenderProviderResolution, options: { onQuota?: 
   });
 }
 
-const okResolution = (source: "personal" | "platform"): RenderProviderResolution => ({ provider: { providerName: "openrouter", model: "google/gemini-3.1-flash-image", async render() { return { image: "data:image/png;base64,ZZZZ", providerName: "openrouter", model: "google/gemini-3.1-flash-image" }; } }, source });
+const okResolution = (source: "personal" | "platform"): RenderProviderResolution => ({ provider: { providerName: "openrouter", model: "google/gemini-3.1-flash-image", async render() { return { image: renderFixture.referenceImage, providerName: "openrouter", model: "google/gemini-3.1-flash-image" }; } }, source });
 
 test("« Ma clé API » sans clé enregistrée : 400 explicite, aucun crédit plateforme consommé", async () => {
   let quotaConsumed = false;
@@ -278,8 +280,8 @@ test("un fournisseur non implémenté est refusé avant tout appel", async () =>
 
 test("une mise en situation sans guides est refusée avant le provider", async () => {
   let received: { stagingId?: string } | null = null;
-  const handler = handlerWith({ provider: { async render(input) { received = input; return { image: "data:image/png;base64,ZZZZ" }; } }, source: "platform" });
-  const response = await handler(request({ ...VALID_BODY, stagingId: "pool-resort" }), context);
+  const handler = handlerWith({ provider: { async render(input) { received = input; return { image: renderFixture.referenceImage }; } }, source: "platform" });
+  const response = await handler(request({ ...VALID_BODY, geometryGuides:undefined, stagingId: "pool-resort" }), context);
   assert.equal(response.status, 422);
   assert.equal((await response.json()).code, "RENDER_GEOMETRY_UNVERIFIED");
   assert.equal(received, null);

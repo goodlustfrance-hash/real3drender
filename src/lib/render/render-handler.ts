@@ -280,7 +280,7 @@ export function createRenderListHandler(deps: { requireUser: () => Promise<Authe
       const user = await deps.requireUser();
       const { id } = await context.params;
       const renders = await deps.renders.list({ userId: user.userId, projectId: id });
-      return Response.json({ renders });
+      return Response.json({ renders: renders.filter(render => render.architectureValidation?.potentialVerdict !== "REJECTED" && render.architectureValidation?.status !== "unavailable") });
     } catch (error) {
       if (error instanceof AuthError) return Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 });
       return Response.json({ error: "Impossible de lister les rendus.", code: "RENDER_LIST_FAILED" }, { status: 500 });

@@ -1280,7 +1280,7 @@ function buildWithStroke(
  *  41 cm) — et faisait retomber la lecture de 14 régions fermées à 4. Ne restent donc que les
  *  règles d'HYGIÈNE GÉOMÉTRIQUE, qui ne présument rien du rôle d'un mur : les retraces de scan,
  *  les ruptures artificielles, et la restauration par continuité. */
-export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25, options: { semanticallyClassified?: boolean; provenIds?: ReadonlySet<string> } = {}): { kept: ExtractedWall[]; droppedFurniture: ExtractedWall[]; droppedParallel: ExtractedWall[] } {
+export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25, options: { semanticallyClassified?: boolean; provenIds?: ReadonlySet<string> } = {}): { kept: ExtractedWall[]; droppedFurniture: ExtractedWall[]; droppedParallel: ExtractedWall[]; unresolvedShort: ExtractedWall[] } {
   /** MURS DÉJÀ PROUVÉS AILLEURS. La chasse topologique conclut au mobilier quand une composante ne
    *  compte que des traits de même direction. C'est un bon indice — un plan de travail, un placard,
    *  une trame de terrasse s'y reconnaissent —, mais c'est un indice de FORME, et il se trompe sur
@@ -1407,9 +1407,17 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25, option
     components.set(root, [...(components.get(root) ?? []), wall]);
   }
   const kept: ExtractedWall[] = [];
+  const unresolvedShort: ExtractedWall[] = [];
   for (const component of components.values()) {
     const allSameAxis = component.every((wall) => wall.axis === component[0].axis);
-    if (!classified && allSameAxis && component.length > 0 && !component.some((wall) => proven.has(wall.id))) droppedParallel.push(...component);
+    // Classification of individual ink strokes is not proof of an architectural wall.
+    // Detached short parallel stubs cannot enclose a room or carry a continuous support;
+    // preserve them as localized questions (glyph, furniture or pier), not building extent.
+    const shortDetached = classified && allSameAxis && component.every(w => Math.hypot(w.end.x-w.start.x,w.end.y-w.start.y) < .6)
+      && component.reduce((n,w)=>n+Math.hypot(w.end.x-w.start.x,w.end.y-w.start.y),0)<1.5
+      && !component.some(w=>proven.has(w.id));
+    if (shortDetached) { unresolvedShort.push(...component); droppedParallel.push(...component); }
+    else if (!classified && allSameAxis && component.length > 0 && !component.some((wall) => proven.has(wall.id))) droppedParallel.push(...component);
     else kept.push(...component);
   }
   // 3. AUCUNE LIGNE LONGUE HORS DU BÂTIMENT : le cœur porteur du plan est l'emprise de ses murs
@@ -1729,7 +1737,7 @@ export function structuralWalls(walls: ExtractedWall[], tolerance = 0.25, option
   const keptIds = new Set(kept.map((wall) => wall.id));
   const parallelIds = new Set(droppedParallel.map((wall) => wall.id));
   const droppedFurnitureFinal = walls.filter((wall) => !keptIds.has(wall.id) && !parallelIds.has(wall.id));
-  return { kept, droppedFurniture: droppedFurnitureFinal, droppedParallel };
+  return { kept, droppedFurniture: droppedFurnitureFinal, droppedParallel, unresolvedShort };
 }
 
 // --- Échelle ------------------------------------------------------------------------------------

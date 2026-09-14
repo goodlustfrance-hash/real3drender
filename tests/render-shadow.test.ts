@@ -176,3 +176,10 @@ test("an unreadable staging output cannot bypass validation or enter usable hist
     assert.deepEqual(counters, { calls: 1, commits: 1, releases: 0 });
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+for (const field of ['position','target','fov'] as const) test(`camera ${field} must match the captured guides before any provider call`,async()=>{
+ const source=await fixture();let calls=0;
+ if(field==='fov')source.snapshot.camera.fov=75;else source.snapshot.camera[field].x+=3;
+ await assert.rejects(()=>new ImageRenderService(()=>({render:async()=>{calls++;return {image:source.referenceImage};}})).render(source),{code:'RENDER_GEOMETRY_UNVERIFIED'});
+ assert.equal(calls,0);
+});

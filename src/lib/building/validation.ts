@@ -122,7 +122,7 @@ export function validateBuilding(input: ValidationInput): BuildingValidation {
   add("duplicates", "Aucun mur en double", duplicates === 0 ? "pass" : "fail", duplicates === 0 ? `${plan.walls.length} mur(s) distincts` : `${duplicates} mur(s) superposé(s)`);
 
   // 11. Pièces.
-  const withoutRooms = levelsWithWalls.filter((level) => !isOpenTerrace(level) && !plan.rooms.some((room) => !room.levelId || room.levelId === level.id));
+  const withoutRooms = levelsWithWalls.filter((level) => level.role !== "roof" && !isOpenTerrace(level) && !plan.rooms.some((room) => !room.levelId || room.levelId === level.id));
   add("rooms", "Pièces reconstruites", withoutRooms.length === 0 ? "pass" : "warn", withoutRooms.length === 0 ? `${plan.rooms.length} pièce(s)` : `aucune pièce fermée sur : ${withoutRooms.map((level) => level.name).join(", ")}`);
 
   const geometryConstructible = !checks.some(check => check.status === "fail");
@@ -136,8 +136,10 @@ export function validateBuilding(input: ValidationInput): BuildingValidation {
     const perimeter = cadPerimeter(walls.map(w => ({ ...w, start: { x: w.start.x * metre, y: w.start.y * metre }, end: { x: w.end.x * metre, y: w.end.y * metre }, thickness: (w.thickness ?? w.estimatedThickness ?? 0.15 / metre) * metre })));
     add(`cad-perimeter:${level.id}`, `${level.name} : enveloppe CAD`, perimeter.status === "resolved" ? "pass" : "fail", perimeter.reason);
   }
-  const cadPending = plan.detectedElements.filter(element => element.metadata?.cadStatus === "needs_confirmation").length;
-  if (cadPending) add("cad-source-evidence", "Preuves CAD restant à interpréter", "fail", `${cadPending} preuve(s) conservée(s) à confirmer, sans promotion automatique en murs`);
+  const scalePending=plan.sourceCalibration?0:(plan.sourceDrawings??[]).filter(d=>d.unitStatus==='inferred').length;
+  if(scalePending)add('cad-unit-scale','Unité du dessin confirmée','warn',`${scalePending} dessin(s) avec unité estimée : comparez une cote et confirmez l’unité dans Vérifier`);
+  const cadPending = plan.detectedElements.filter(element => element.metadata?.cadStatus === "needs_confirmation" || element.metadata?.geometryStatus === "needs_confirmation").length;
+  if (cadPending) add("cad-source-evidence", "Traits source restant à interpréter", "fail", `${cadPending} preuve(s) conservée(s) à confirmer, sans promotion automatique en murs`);
 
   // 12. Fidélité au plan source. Un bâtiment topologiquement parfait peut ne pas être celui du
   //     dessin : quand la source est une image, la reconstruction a été reprojetée sur ses preuves.
@@ -151,8 +153,8 @@ export function validateBuilding(input: ValidationInput): BuildingValidation {
 
   const elements = [...plan.walls, ...plan.doors, ...plan.windows, ...plan.openings, ...plan.rooms];
   const incomplete = elements.filter(e => e.reconstructionStatus === "needs_confirmation" || e.reconstructionStatus === "unresolved").length
-    + cadPending + plan.levels.filter(l => l.heightStatus === "preview-default").length;
-  const supported = !rolePending.length && !cadPending && !checks.some(c => c.id.startsWith("cad-perimeter") && c.status === "fail")
+    + cadPending + scalePending + plan.levels.filter(l => l.role !== "roof" && l.heightStatus === "preview-default").length;
+  const supported = !scalePending && !rolePending.length && !cadPending && !checks.some(c => c.id.startsWith("cad-perimeter") && c.status === "fail")
     && (fidelity?.status === "faithful" || plan.walls.some(w => ["cad-walls", "ifc"].includes(w.provenance?.provider ?? "")));
   const userConfirmed = !rolePending.length && plan.walls.length > 0 && plan.walls.every(w => w.architecturalRole === "wall" && w.userConfirmation?.source === "user");
   const sourceCorrespondence = fidelity && fidelity.status !== "faithful" ? "mismatch" : supported ? "supported" : userConfirmed ? "user_confirmed" : "unverified";

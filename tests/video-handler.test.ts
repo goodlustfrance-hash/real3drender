@@ -424,3 +424,10 @@ test("la clé d'idempotence est bornée et isolée par utilisateur : jamais la v
   await handler2(request("project-1", { ...BODY_PRODUIT_MODE, requestId: "x".repeat(300) }), context("project-1"));
   assert.equal(jobs2.createCalls[0].requestId, undefined);
 });
+
+test('an old rejected architectural render cannot become a video source',async()=>{
+ const normal=fakeRenders();
+ const handler=createVideoGenerationHandler(baseDeps({renders:{get:async(params)=>{const r=await normal.get(params);return r?{...r,metadata:{...r.metadata,architectureValidation:{mode:'shadow',calibrated:false,status:'measured',potentialVerdict:'REJECTED',archiveErrors:[]}}}:null;}}}));
+ const response=await handler(request('project-1',{...BODY_PRODUIT_MODE,source:{kind:'render',renderId:'render-1'}}),context('project-1'));
+ assert.equal(response.status,404);
+});

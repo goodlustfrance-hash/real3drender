@@ -21,7 +21,7 @@ import { hiddenLevelIds, isLevelShown, resolveLevels } from "@/lib/3d/levels";
 import { selectionWallId } from "@/lib/3d/selection";
 import { findSeasonPreset } from "@/lib/3d/season-catalog";
 
-export function ProjectPlanScene({ plan: sourcePlan, furniture, catalog, selection, activeLevelId, onSelect, edits, showOpeningMarkers = false, siteDebug = false }: { plan: ProjectPlan; furniture: FurniturePlacement[]; catalog: FurnitureAssetRef[]; selection: SceneSelection | null; activeLevelId: LevelVisibility; onSelect: (selection: SceneSelection) => void; edits: SceneEdits; showOpeningMarkers?: boolean; siteDebug?: boolean }) {
+export function ProjectPlanScene({ plan: sourcePlan, furniture, catalog, selection, activeLevelId, onSelect, edits, showOpeningMarkers = false, siteDebug = false, presentation = false }: { plan: ProjectPlan; furniture: FurniturePlacement[]; catalog: FurnitureAssetRef[]; selection: SceneSelection | null; activeLevelId: LevelVisibility; onSelect: (selection: SceneSelection) => void; edits: SceneEdits; showOpeningMarkers?: boolean; siteDebug?: boolean; presentation?: boolean }) {
   const plan = useMemo(() => effectivePlan(sourcePlan, edits), [sourcePlan, edits]);
   // Le bâtiment est mémoïsé indépendamment du mobilier : éditer un meuble conserve les
   // références des murs et des pièces, dont les composants mémoïsés ne se re-rendent pas.
@@ -49,7 +49,7 @@ export function ProjectPlanScene({ plan: sourcePlan, furniture, catalog, selecti
     {visible.map((view) => <LevelGroup key={view.level.id} view={view} unit={plan.unit} catalog={catalog} selection={selection} selectedWallId={selectedWallId} onSelect={onSelect} wallMaterials={edits.wallMaterials} roomMaterials={edits.roomMaterials} furnitureVariants={edits.furnitureVariants} showOpeningMarkers={showOpeningMarkers} materialOverrides={edits.materialOverrides} />)}
     <DocumentedFacadeElements elements={resolvedFacadeElements(plan).filter(e => !e.levelId || (isLevelVisible(e.levelId, activeLevelId) && isLevelShown(e.levelId, hidden)))} finishes={plan.surfaceFinishes ?? []} unit={plan.unit} />
     <ReconciledOpeningJoinery plan={openingPlan} visibleLevelIds={visible.map(v => v.level.id)} onSelect={onSelect} />
-    <ArchitecturalResolutionHighlight />
+    {!presentation && <ArchitecturalResolutionHighlight />}
     <CanonicalElements elements={resolvedPlanElements(plan).filter(e => !e.levelId || (isLevelVisible(e.levelId, activeLevelId) && isLevelShown(e.levelId, hidden)))} />
     <DocumentedSurfaces surfaces={(plan.documentedSurfaces ?? []).filter(s => !s.levelId || (isLevelVisible(s.levelId, activeLevelId) && isLevelShown(s.levelId, hidden)))} unit={plan.unit} />
     {/* Dalles et couvertures du bâtiment reconstruit. Une toiture posée ou retirée par

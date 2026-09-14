@@ -26,6 +26,14 @@ export async function validateGeometrySource(input: ImageRenderInput): Promise<v
   const camera = input.snapshot?.camera;
   if (!camera || !Number.isFinite(camera.fov) || camera.fov <= 0 || camera.fov >= 180
     || ![camera.position, camera.target].every(p => p && [p.x, p.y, p.z].every(Number.isFinite))) throw new Error("RENDER_INVALID_INPUT");
+  const world=g.camera.world, projection=g.camera.projection;
+  const position=[camera.position.x,camera.position.y,camera.position.z];
+  const direction=[camera.target.x-camera.position.x,camera.target.y-camera.position.y,camera.target.z-camera.position.z];
+  const distance=Math.hypot(...direction), basis=Math.hypot(world[8],world[9],world[10]);
+  const alignment=distance>0&&basis>0?direction.reduce((sum,v,i)=>sum-v*world[8+i],0)/(distance*basis):0;
+  const effectiveFov=2*Math.atan(1/projection[5])*180/Math.PI;
+  if(position.some((v,i)=>Math.abs(v-world[12+i])>1e-4) || alignment<.9999 || Math.abs(effectiveFov-camera.fov)>.01
+    || Math.abs(projection[5]/projection[0]-g.width/g.height)>.01) throw new Error("RENDER_INVALID_INPUT");
   const source = await sharp(imageBytes(input.referenceImage), { limitInputPixels: 20_000_000 }).metadata();
   if (!source.width || !source.height || Math.abs(source.width / source.height - g.width / g.height) > 0.01) throw new Error("RENDER_INVALID_INPUT");
   for (const image of [g.depth, g.normal, g.segmentation]) {

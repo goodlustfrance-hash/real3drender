@@ -182,6 +182,7 @@ export function buildSlabs(plan: ProjectPlan, footprints: Footprints | null): Bu
   const perMetre = 1 / toMeters(1, plan.unit);
   const slabs: BuildingSlab[] = [];
   for (const level of plan.levels) {
+    if (level.role === "roof") continue;
     const footprint = footprints.byLevel.get(level.id);
     if (!footprint) continue;
     const thickness = level.slabThickness ?? DEFAULT_SLAB_THICKNESS_M;

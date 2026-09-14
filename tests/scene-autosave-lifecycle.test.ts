@@ -4,20 +4,22 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 
+type EventCallback=(event?:{preventDefault:()=>void})=>void;
+type Callback=(...args:unknown[])=>unknown;
 function harness() {
- const events=new Map<string,Function>();
- const timers=new Map<number,Function>();let serial=0,state='idle';
+ const events=new Map<string,EventCallback>();
+ const timers=new Map<number,()=>void>();let serial=0,state='idle';
  const requests:Array<{resolve:(response:{ok:boolean})=>void;body:string}>=[];
- const cleanup:Function[]=[];
- const module={exports:{} as any};
+ const cleanup:Array<()=>void>=[];
+ const compiled={exports:{} as {useSceneEditsAutosave:(id:string)=>{notify:(edits:{version:number})=>void;retry:()=>void}}};
  runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/projects/use-scene-edits-autosave.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{
-  exports:module.exports,require:()=>({useState:()=>[state,(value:string)=>{state=value;}],useRef:(current:unknown)=>({current}),useCallback:(fn:Function)=>fn,useEffect:(fn:Function)=>{cleanup.push(fn());}}),
-  setTimeout:(fn:Function)=>{timers.set(++serial,fn);return serial;},clearTimeout:(id:number)=>timers.delete(id),
-  window:{addEventListener:(name:string,fn:Function)=>events.set(name,fn),removeEventListener:(name:string)=>events.delete(name)},
-  document:{visibilityState:'hidden',addEventListener:(name:string,fn:Function)=>events.set(name,fn),removeEventListener:(name:string)=>events.delete(name)},
+  AbortSignal, exports:compiled.exports,require:()=>({useState:()=>[state,(value:string)=>{state=value;}],useRef:(current:unknown)=>({current}),useCallback:(fn:Callback)=>fn,useEffect:(fn:()=>()=>void)=>{cleanup.push(fn());}}),
+  setTimeout:(fn:()=>void)=>{timers.set(++serial,fn);return serial;},clearTimeout:(id:number)=>timers.delete(id),
+  window:{addEventListener:(name:string,fn:EventCallback)=>events.set(name,fn),removeEventListener:(name:string)=>events.delete(name)},
+  document:{visibilityState:'hidden',addEventListener:(name:string,fn:EventCallback)=>events.set(name,fn),removeEventListener:(name:string)=>events.delete(name)},
   fetch:(_url:string,options:{body:string})=>new Promise(resolve=>requests.push({resolve,body:options.body})),
  });
- const hook=module.exports.useSceneEditsAutosave('generic-project');
+ const hook=compiled.exports.useSceneEditsAutosave('generic-project');
  return {hook,requests,events,cleanup,get state(){return state;},tick(){const batch=[...timers.values()];timers.clear();batch.forEach(fn=>fn());}};
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve));

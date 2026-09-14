@@ -165,10 +165,10 @@ test("refuse une ouverture sans mur hôte, hors bornes, ou qui chevaucherait une
   }
 });
 
-test("refuse d'ajouter une ouverture générique : seules les portes et fenêtres sont créables", () => {
+test("un passage sans menuiserie est créable sur un support valide", () => {
   const result = validateOpeningCreation(context(), newDoor({ id: "generic", type: "opening" }));
-  assert.equal(result.ok, false);
-  if (!result.ok) assert.equal(result.reason, "seules les portes et fenêtres peuvent être ajoutées");
+  assert.equal(result.ok, true);
+
 });
 
 test("supprime une ouverture du plan importé", () => {

@@ -34,7 +34,10 @@ const metrics = [];
 for (const entry of built.decision?.chosen ?? []) {
   const d = levelDocumentOf(document, entry.view);
   const converted = canonicalToProjectPlan(d, source);
-  const p = reconstructBuilding(converted.plan);
+  const levelIndex = built.decision!.chosen.indexOf(entry);
+  const actualLevel = plan.levels[levelIndex];
+  const belongs = (e: {levelId?: string}) => !e.levelId || e.levelId === actualLevel.id;
+  const p = reconstructBuilding({...plan, building: undefined, levels: [actualLevel], walls:plan.walls.filter(belongs), rooms:plan.rooms.filter(belongs), doors:plan.doors.filter(belongs), windows:plan.windows.filter(belongs), openings:plan.openings.filter(belongs), detectedElements:plan.detectedElements.filter(e=>e.id.startsWith(`${actualLevel.id}:`))});
   const prefix = `level-${entry.level}`;
   write(`${prefix}-source.json`, d);
   writeFileSync(join(output, `${prefix}-source.html`), page(viewPreviewSvg({ ...d, polylines: [...d.polylines, ...(d.fills ?? []).map(fill => ({ ...fill, closed: true }))] }, { width: 1200, height: 1000 }) ?? ''));

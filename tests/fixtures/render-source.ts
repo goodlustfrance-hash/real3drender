@@ -7,5 +7,6 @@ export async function renderSourceFixture(shift = 0, hiddenIds: number[] = []): 
   return `data:image/png;base64,${(await sharp(Buffer.from(`<svg width="192" height="192"><rect width="192" height="192" fill="${labels?"black":"white"}"/>${rects}</svg>`)).png().toBuffer()).toString("base64")}`;
  };
  const rgb=await encode(false),labels=await encode(true),camera=new PerspectiveCamera(45,1,.1,100);
+ camera.position.set(4,3,5);camera.lookAt(0,0,0);camera.updateMatrixWorld(true);
  return {referenceImage:rgb,quality:"preview",width:192,height:192,snapshot:{projectId:"p",camera:{id:"current",name:"Actual frame",position:{x:4,y:3,z:5},target:{x:0,y:0,z:0},fov:45},levels:[],environment:null,lighting:null,season:null,visibleWalls:[],furnitureAssets:[],materials:{},roomMaterials:{},roof:null,exterior:[]},geometryGuides:{version:1,width:192,height:192,depth:rgb,normal:rgb,segmentation:labels,camera:{projection:camera.projectionMatrix.toArray(),world:camera.matrixWorld.toArray(),near:.1,far:100}}};
 }

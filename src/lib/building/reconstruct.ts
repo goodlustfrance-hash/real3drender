@@ -45,7 +45,7 @@ export function hasCurrentReconstruction(plan: ProjectPlan): boolean {
 
 export function reconstructBuilding(input: ProjectPlan): ProjectPlan {
   const stages: StageReport[] = [];
-  const unresolved: UnresolvedElement[] = input.detectedElements.filter(element => element.metadata?.cadStatus === "needs_confirmation").map(element => ({ id: element.id, kind: "wall", levelId: input.levels.find(level => element.id.startsWith(`${level.id}:`))?.id ?? (input.levels.length === 1 ? input.levels[0].id : undefined), status: "needs_confirmation", reason: `${element.metadata?.reason} ; source ${element.metadata?.sourceId}` }));
+  const unresolved: UnresolvedElement[] = input.detectedElements.filter(element => (element.metadata?.cadStatus === "needs_confirmation" || element.metadata?.geometryStatus === "needs_confirmation")).map(element => ({ id: element.id, kind: element.metadata?.reviewKind === "roof" ? "roof" : "wall", position: element.position, levelId: typeof element.metadata?.levelId === "string" ? element.metadata.levelId : input.levels.find(level => element.id.startsWith(`${level.id}:`))?.id ?? (input.levels.length === 1 ? input.levels[0].id : undefined), status: "needs_confirmation", reason: `${element.metadata?.reason} ; source ${element.metadata?.sourceId}` }));
   const metre = toMeters(1, input.unit);
 
   // 1. NORMALISATION : aucune géométrie non finie ou nulle ne passe.
@@ -87,7 +87,7 @@ export function reconstructBuilding(input: ProjectPlan): ProjectPlan {
   const rooms: Room[] = plan.rooms.filter(room => !(room.provenance?.source === "computed" && (room.levelId ? cadLevels.has(room.levelId) : cadLevels.size === 1))).map((room) => ({ ...room, reconstructionStatus: room.reconstructionStatus ?? (room.provenance?.source === "computed" ? "inferred" : "documented") }));
   let roomsAdded = 0;
   for (const level of plan.levels) {
-    if (isOpenTerrace(level) || rooms.some((room) => !room.levelId || room.levelId === level.id)) continue;
+    if (level.role === "roof" || isOpenTerrace(level) || rooms.some((room) => !room.levelId || room.levelId === level.id)) continue;
     const levelWalls = plan.walls.filter((wall) => !wall.levelId || wall.levelId === level.id);
     if (levelWalls.length < 3) continue;
     const exact = roomsFromWalls(levelWalls, level.id);
@@ -119,7 +119,7 @@ export function reconstructBuilding(input: ProjectPlan): ProjectPlan {
 
   // 5. DALLES.
   const slabs = buildSlabs(plan, footprints);
-  for (const slab of slabs) if (slab.status === "needs_confirmation") unresolved.push({ id: slab.id, kind: "slab", levelId: slab.levelId, status: "needs_confirmation", reason: slab.reason });
+  for (const slab of slabs) if (slab.status === "needs_confirmation") unresolved.push({ id: slab.id, kind: "slab", levelId: slab.levelId, status: "needs_confirmation", polygon: slab.outer, position: { x: slab.outer.reduce((n,p)=>n+p.x,0)/slab.outer.length, y: slab.outer.reduce((n,p)=>n+p.y,0)/slab.outer.length }, reason: slab.reason });
   stages.push({ stage: "slabs", label: "Dalles", summary: `${slabs.length} dalle(s) pour ${new Set(slabs.map((slab) => slab.levelId)).size} niveau(x), ${slabs.reduce((total, slab) => total + slab.area, 0).toFixed(1)} m².`, data: { slabs: slabs.length, area: Math.round(slabs.reduce((total, slab) => total + slab.area, 0) * 10) / 10 } });
 
   // 6. TOITURE COTÉE : les murs montent jusqu'à la sablière qu'elle porte, sinon le toit flotte.

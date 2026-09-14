@@ -56,3 +56,15 @@ Validation locale : 25 tests des contrats/résolutions puis 40 tests ciblés de 
 ## Rendu fidèle sans décor
 
 Le service et la route imposent les guides géométriques également sans mise en situation. Une architecture rejetée ou une comparaison indisponible ne rejoint plus l’historique des rendus utilisables. Les preuves et le coût réel d’un appel terminé restent conservés ; la politique de débit n’est pas changée. Tests simulés : 40 réussis, 1 ignoré (fixture externe) ; aucun appel fournisseur réel. TypeScript réussi, ESLint sans erreur (un avertissement préexistant de variable non utilisée dans la route). Le contrôle de contours reste une mesure partielle, sans certification exhaustive.
+
+## Intégration pour contrôle navigateur
+
+Le candidat comprend maintenant : tracés CAD source recalés et calibration explicite annulable ; conversion manuelle des arcs ambigus avec un écart géométrique plafonné à 1 cm ; rôle de toiture séparé des niveaux habitables ; export PNG WebGL à résolution finale (2560 px desktop, 1600 px mobile, limite 8 Mpx) ; matériaux métriques, éclairage et ombres en présentation ; repères de travail retirés de la capture. Le panneau de résultat permet le téléchargement et le retour à la scène.
+
+La caméra des guides doit correspondre à celle de la capture (position, direction, FOV, ratio). Les anciens rendus explicitement rejetés ou non comparables ne sont plus proposés pour une vidéo. Les contrôles restent partiels : aucune certification de fidélité photoréaliste n'est revendiquée.
+
+Un défaut raster préexistant a été reproduit : des fragments compacts de texte augmentaient l'emprise mesurée. Ils deviennent des réserves localisées ; un plan géométriquement mesurable sans ouverture reste importable avec son diagnostic NO_OPENING, sans création d'ouvertures.
+
+La commande `npm run test:review` couvre les suites pertinentes disponibles. Les fixtures privées absentes sont explicitement ignorées. TypeScript ciblé et ESLint sans erreur ; six avertissements de variables inutilisées restent documentés. Le build et le parcours navigateur sont en cours et seront rapportés après exécution. Aucun appel payant.
+
+Démarrage isolé prévu : dans le preview autorisé, `NEXT_DIST_DIR=.next-integrated-review node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3002`, après copie du build distinct et arrêt du seul processus vérifié sur 3002. Préserver les fichiers de configuration et les données du preview. Cette procédure n'utilise pas le déploiement de production.

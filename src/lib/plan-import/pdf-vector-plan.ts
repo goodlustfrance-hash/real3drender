@@ -370,7 +370,9 @@ export async function readRasterImagePlan(input: {
   plan.provenance = { source: "imported", provider: "image-raster" };
 
   const findings = geometryFindings(plan, { levelId: input.levelId, habitable: true });
-  if (!reliabilityOf(findings).trustworthy) {
+  // Missing joinery is an incompleteness question, not proof that measured walls are invalid.
+  // Return the blocking finding intact so the review can add/confirm openings locally.
+  if (!reliabilityOf(findings.filter(f => f.code !== "NO_OPENING")).trustworthy) {
     throw new VectorPlanError("IMPLAUSIBLE", findings.map((finding) => `${finding.message} (${finding.measured})`).join(" "), "raster");
   }
   // LA RECONSTRUCTION EST REPROJETÉE SUR L'IMAGE : même repère, aucun recalage.
@@ -555,6 +557,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   const sortedByPen = sourceKind !== "raster" && geometry.strokeWidth !== null;
   /** La classification sémantique des primitives, quand elle a eu lieu — conservée en preuve. */
   let classification: PrimitiveClassification | null = null;
+  let unresolvedShort: ExtractedWall[] = [];
   if (!sortedByPen) {
     // LA CLASSIFICATION DES PRIMITIVES REMPLACE UNE PLUME ABSENTE, elle ne corrige pas une plume
     // présente. Sur une planche VECTORIELLE, même lue en plusieurs encres, chaque trait porte
@@ -598,6 +601,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
       // elles ne repassent pas devant un juge qui ne regarde que leur direction.
       provenIds: new Set(geometry.walls.filter((wall) => wall.recoveryReasons && wall.recoveryReasons.length > 0).map((wall) => wall.id)),
     });
+    unresolvedShort = structural.unresolvedShort;
     const keptIds = new Set(structural.kept.map((wall) => wall.id));
     let walls = structural.kept;
     if (walls.length === 0) {
@@ -776,7 +780,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     // l'emprise reste un refus, elle n'est jamais ignorée.
     ...(sourceKind === "raster" ? { minimumChecks: 1 } : {}),
   });
-  if (!scale.ok) throw new VectorPlanError("SCALE_UNVERIFIED", scale.reason ?? "Échelle non confirmée.", sourceKind);
+  if (!scale.ok) throw new VectorPlanError("SCALE_UNVERIFIED", `${scale.reason ?? "Échelle non confirmée."} ${scale.checks.filter(check => !check.ok).map(check => `${check.label} : ${check.measured} mesuré, ${check.expected} attendu`).join(" ; ")}`, sourceKind);
 
   // L'ÉCHELLE ANNONCÉE EST-ELLE SEULEMENT POSSIBLE ? Une planche ne contient pas un plancher plus
   // grand qu'elle. Ce contrôle ne mesure aucun mur : il compare la surface de niveau IMPRIMÉE par
@@ -810,6 +814,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     plan.documentedSpaces = diagnoseDocumentedSpaces(recovery.spaceLabels, plan.rooms, recovery.journeys,
       xs.length > 0 ? { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) } : undefined);
   }
+  plan.detectedElements.push(...unresolvedShort.map(w => ({id:`${w.id}:short-source`,type:'other' as const,name:'Tracé isolé court à interpréter',position:{x:(w.start.x+w.end.x)/2,y:(w.start.y+w.end.y)/2},confidence:.4,provenance:{source:'imported' as const,provider:sourceKind},metadata:{geometryStatus:'needs_confirmation',levelId:input.levelId,sourceId:w.id,reason:'Petit tracé détaché sans continuité de mur : annotation, mobilier ou poteau à préciser',sourceGeometry:JSON.stringify({start:w.start,end:w.end,thickness:w.thickness,unit:'m'})}})));
   if (contradiction) {
     plan.detectedElements.push({
       id: `${input.levelId}-scale-unresolved-p${input.pageNumber}`,
@@ -875,7 +880,9 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   // HABITABLE ? Une planche de TOITURE ne porte ni portes ni fenêtres : ses espaces sont des
   // terrasses. Le rôle de page LU par la compréhension décide — jamais le nom du projet.
   const findings = geometryFindings(plan, { levelId: input.levelId, habitable: understanding?.pageRole !== "plan_toiture" });
-  if (!reliabilityOf(findings).trustworthy) {
+  // Missing joinery is an incompleteness question, not proof that measured walls are invalid.
+  // Return the blocking finding intact so the review can add/confirm openings locally.
+  if (!reliabilityOf(findings.filter(f => f.code !== "NO_OPENING")).trustworthy) {
     throw new VectorPlanError("IMPLAUSIBLE", findings.map((finding) => `${finding.message} (${finding.measured})`).join(" "), sourceKind);
   }
 

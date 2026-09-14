@@ -230,10 +230,10 @@ const BASE_SNAPSHOT: RenderSnapshot = {
   visibleWalls: ["wall-1"], materials: {}, roomMaterials: {}, furnitureAssets: [], roof: null, exterior: [], levels: [],
 };
 
-test("l'instruction de rendu dit explicitement qu'il n'y a ni toit ni extérieur quand la scène n'en a pas", () => {
+test("les inventaires manuels vides ne nient pas la toiture et le site visibles dans la capture", () => {
   const instruction = buildRenderInstruction(BASE_SNAPSHOT);
-  assert.match(instruction, /Aucune toiture n'a été modélisée/);
-  assert.match(instruction, /Aucun aménagement extérieur/);
+  assert.match(instruction, /Aucune toiture ajoutée manuellement.*capture RGB reste prioritaire/);
+  assert.match(instruction, /liste des objets ajoutés manuellement est vide.*Conserve tous les éléments extérieurs/);
 });
 
 test("l'instruction de rendu décrit RÉELLEMENT la toiture, l'extérieur, la saison et le point de vue", () => {

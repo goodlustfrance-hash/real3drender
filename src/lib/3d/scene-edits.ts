@@ -1,3 +1,4 @@
+import { validDrawingCalibration } from "./drawing-calibration.ts";
 import { reviewOpening, reviewWall, isBuildingReviewDecision } from "./building-review.ts";
 import type { Level, Opening, Wall } from "../../types";
 import type { TourPoint, CameraPreset, DesignVariant, LevelOverride, ExteriorEditValidation, ExteriorObject, ExteriorTransformOverride, FurniturePlacement, FurnitureEditValidation, FurnitureTransform, FurnitureTransformOverride, OpeningCreationValidation, OpeningEditValidation, OpeningTransformOverride, RoofDefinition, SceneEditContext, SceneEditOperation, SceneEditResult, SceneEdits, SceneEditsVersion, WallCreationValidation, WallEditValidation, WallTransformOverride } from "./types";
@@ -33,7 +34,7 @@ export function hasWallEdits(edits: SceneEdits): boolean { return Object.keys(ed
 // wallMaterials/roomMaterials sont volontairement à part de hasWallEdits : ils ne passent jamais par
 // applyWallEdits/mergeWallTransform (ni Wall ni Room n'ont de champ matériau) et ne doivent donc pas
 // faire perdre la stabilité de référence qu'applyWallEdits garantit pour les murs non touchés.
-export function hasSceneEdits(edits: SceneEdits): boolean { return Object.keys(edits.buildingReview ?? {}).length > 0 || Object.keys(edits.furniture).length > 0 || hasOpeningEdits(edits) || hasWallEdits(edits) || edits.addedFurniture.length > 0 || edits.deletedFurniture.length > 0 || edits.addedWalls.length > 0 || edits.deletedWalls.length > 0 || edits.addedOpenings.length > 0 || edits.deletedOpenings.length > 0 || edits.roof !== null || edits.exterior.length > 0 || Object.keys(edits.wallMaterials).length > 0 || Object.keys(edits.roomMaterials).length > 0 || Object.keys(edits.furnitureVariants).length > 0 || Object.keys(edits.furnitureAssets).length > 0 || edits.environmentId !== null || edits.lightingId !== null || edits.cameraViews.length > 0 || edits.activeCameraViewId !== null || Object.keys(edits.levels).length > 0 || edits.addedLevels.length > 0 || edits.deletedLevels.length > 0; }
+export function hasSceneEdits(edits: SceneEdits): boolean { return !!edits.drawingCalibration || Object.keys(edits.buildingReview ?? {}).length > 0 || Object.keys(edits.furniture).length > 0 || hasOpeningEdits(edits) || hasWallEdits(edits) || edits.addedFurniture.length > 0 || edits.deletedFurniture.length > 0 || edits.addedWalls.length > 0 || edits.deletedWalls.length > 0 || edits.addedOpenings.length > 0 || edits.deletedOpenings.length > 0 || edits.roof !== null || edits.exterior.length > 0 || Object.keys(edits.wallMaterials).length > 0 || Object.keys(edits.roomMaterials).length > 0 || Object.keys(edits.furnitureVariants).length > 0 || Object.keys(edits.furnitureAssets).length > 0 || edits.environmentId !== null || edits.lightingId !== null || edits.cameraViews.length > 0 || edits.activeCameraViewId !== null || Object.keys(edits.levels).length > 0 || edits.addedLevels.length > 0 || edits.deletedLevels.length > 0; }
 
 export function editedEntityIds(edits: SceneEdits): string[] {
   const ids = new Set<string>([...Object.keys(edits.furniture), ...Object.keys(edits.openings), ...Object.keys(edits.walls), ...edits.addedFurniture.map((item) => item.entityId), ...edits.deletedFurniture, ...edits.addedWalls.map((wall) => wall.id), ...edits.deletedWalls, ...edits.addedOpenings.map((opening) => opening.id), ...edits.deletedOpenings, ...edits.exterior.map((object) => object.entityId), ...Object.keys(edits.wallMaterials), ...Object.keys(edits.roomMaterials), ...Object.keys(edits.furnitureVariants), ...Object.keys(edits.furnitureAssets), ...edits.cameraViews.map((view) => view.id), ...Object.keys(edits.levels), ...edits.addedLevels.map((level) => level.id), ...edits.deletedLevels]);
@@ -315,6 +316,11 @@ function suggestedFurniturePlacements(variant: DesignVariant, context: SceneEdit
 }
 
 export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditOperation, context: SceneEditContext): SceneEditResult {
+  if (operation.kind === "drawing-calibrate") {
+    if(!validDrawingCalibration(operation.calibration))return {ok:false,reason:"Unité de calibration invalide"};
+    if(edits.addedFurniture.length||Object.keys(edits.furniture).length||edits.addedOpenings.length||edits.deletedOpenings.length||edits.roof||edits.roofDismissed||edits.exterior.length||edits.addedWalls.length||edits.deletedWalls.length||Object.keys(edits.walls).length||Object.keys(edits.openings).length||Object.keys(edits.buildingReview??{}).length) return {ok:false,reason:"Calibrez avant les corrections et l’aménagement ; annulez ces modifications pour changer l’unité"};
+    return {ok:true,edits:{...edits,drawingCalibration:operation.calibration}};
+  }
   if (operation.kind === "building-review") {
     if (!operation.changes.length) return { ok: false, reason: "Aucun élément sélectionné" };
     let next = edits;
@@ -326,7 +332,14 @@ export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditO
       const wall = current.walls.find(w => w.id === id);
       if ((decision.kind === "opening" && !opening) || (decision.kind === "wall" && !wall) || ((decision.kind === "element" || decision.kind === "room") && !context.reviewIds?.includes(id))) return { ok: false, reason: "Élément inconnu" };
       if (decision.action === "confirm") {
-        if (decision.kind === "element" || decision.kind === "room") return { ok: false, reason: "Tracez ou corrigez la limite avant de classer cet élément" };
+        if (decision.kind === "element" && change.createdWalls?.length) {
+          for (const created of change.createdWalls) {
+            const validation=validateWallCreation(current,created);
+            if(!validation.ok) return validation;
+            current={...current,walls:[...current.walls,created]};
+          }
+          next={...next,addedWalls:[...next.addedWalls,...change.createdWalls]};
+        } else if (decision.kind === "element" || decision.kind === "room") return { ok: false, reason: "Tracez ou corrigez la limite avant de classer cet élément" };
         if (opening) {
           const patch = { ...next.openings[id], ...change.opening };
           const candidate = reviewOpening(mergeOpeningTransform(opening, patch), decision);
@@ -760,6 +773,7 @@ export function isCameraPreset(value: unknown): value is CameraPreset {
 export function isSceneEdits(value: unknown): value is SceneEdits {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
+  if (candidate.drawingCalibration!==undefined&&!validDrawingCalibration(candidate.drawingCalibration))return false;
   if (candidate.version !== SCENE_EDITS_VERSION) return false;
   if (candidate.buildingReview !== undefined && (!candidate.buildingReview || typeof candidate.buildingReview !== "object" || Array.isArray(candidate.buildingReview) || !Object.values(candidate.buildingReview).every(isBuildingReviewDecision))) return false;
   if (!candidate.furniture || typeof candidate.furniture !== "object") return false;
