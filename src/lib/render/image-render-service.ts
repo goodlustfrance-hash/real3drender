@@ -20,11 +20,11 @@ export class ImageRenderService {
     if (!provider) throw new RenderError("RENDER_PROVIDER_NOT_CONFIGURED", "Le rendu photoréaliste n'est pas encore configuré.");
     try {
       const source = structuredClone(input);
-      if (source.stagingId) {
+      {
         try { await validateGeometrySource(source); }
         catch { throw new RenderError("RENDER_GEOMETRY_UNVERIFIED", "Guides Studio absents ou invalides — génération annulée avant appel IA."); }
       }
-      const mode = source.stagingId ? "enforced" : "shadow";
+      const mode = "enforced";
       const provided = await provider.render(structuredClone(source));
       const validationAt = Date.now();
       let validation = shadowValidation(undefined, mode);

@@ -1,9 +1,10 @@
+import sharp from "sharp";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, readFile, chmod, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import sharp from "sharp";
+import { renderSourceFixture as fixture } from "./fixtures/render-source.ts";
 import { PerspectiveCamera, Scene, Mesh, BoxGeometry, MeshBasicMaterial, Group, Color, Vector2, type WebGLRenderer } from "three";
 import { createRenderEvidenceStore, inputFromEvidence, type RenderEvidenceStore } from "../src/lib/render/render-evidence-store.ts";
 import { createFileRenderStore } from "../src/lib/render/render-store.ts";
@@ -17,22 +18,14 @@ import { messageForRenderResponse } from "../src/lib/render/render-messages.ts";
 import type { ImageRenderInput } from "../src/lib/render/types.ts";
 import type { ProjectPlan } from "../src/types/index.ts";
 
-async function fixture(shift = 0, hiddenIds: number[] = []): Promise<ImageRenderInput> {
- const encode=async(labels:boolean)=>{
-  const rects=Array.from({length:9},(_,i)=>!labels && hiddenIds.includes(i+1) ? "" : `<rect x="${10+i%3*60+shift}" y="${10+Math.floor(i/3)*60}" width="28" height="28" fill="${labels?`#${(i+1).toString(16).padStart(2,"0")}0000`:"#777777"}"/>`).join("");
-  return `data:image/png;base64,${(await sharp(Buffer.from(`<svg width="192" height="192"><rect width="192" height="192" fill="${labels?"black":"white"}"/>${rects}</svg>`)).png().toBuffer()).toString("base64")}`;
- };
- const rgb=await encode(false),labels=await encode(true),camera=new PerspectiveCamera(45,1,.1,100);
- return {referenceImage:rgb,quality:"preview",width:192,height:192,snapshot:{projectId:"p",camera:{id:"current",name:"Actual frame",position:{x:4,y:3,z:5},target:{x:0,y:0,z:0},fov:45},levels:[],environment:null,lighting:null,season:null,visibleWalls:[],furnitureAssets:[],materials:{},roomMaterials:{},roof:null,exterior:[]},geometryGuides:{version:1,width:192,height:192,depth:rgb,normal:rgb,segmentation:labels,camera:{projection:camera.projectionMatrix.toArray(),world:camera.matrixWorld.toArray(),near:.1,far:100}}};
-}
 
 function handlerFor(evidence:RenderEvidenceStore|undefined, renders:ReturnType<typeof createFileRenderStore>, image:string, counters:{calls:number;commits:number;releases:number}, providerFails=false) {
- return createRenderHandler({evidence,requireUser:async()=>({userId:"u",email:"test@example.com"}),rateLimit:createRateLimiter().rateLimit,consumeQuota:async()=>({allowed:true,used:1,limit:10,remaining:9,period:"2026-09"}),getStorageBytes:async()=>0,projects:{getForUser:async()=>({plan:{} as ProjectPlan})},renders,log:entry=>{if(entry.success)assert.equal(entry.architectureValidation?.mode,"shadow");},credits:{reserve:async()=>({status:"reserved",reservationId:"r",credits:1}),commit:async()=>{counters.commits++;},release:async()=>{counters.releases++;}},providerFactory:()=>({source:"platform",provider:{render:async input=>{counters.calls++;if(providerFails)throw new Error("provider failure");input.referenceImage="provider mutated its copy";return{image,providerName:"mock"};}}})});
+ return createRenderHandler({evidence,requireUser:async()=>({userId:"u",email:"test@example.com"}),rateLimit:createRateLimiter().rateLimit,consumeQuota:async()=>({allowed:true,used:1,limit:10,remaining:9,period:"2026-09"}),getStorageBytes:async()=>0,projects:{getForUser:async()=>({plan:{} as ProjectPlan})},renders,log:entry=>{if(entry.success)assert.equal(entry.architectureValidation?.mode,"enforced");},credits:{reserve:async()=>({status:"reserved",reservationId:"r",credits:1}),commit:async()=>{counters.commits++;},release:async()=>{counters.releases++;}},providerFactory:()=>({source:"platform",provider:{render:async input=>{counters.calls++;if(providerFails)throw new Error("provider failure");input.referenceImage="provider mutated its copy";return{image,providerName:"mock"};}}})});
 }
 const request=(input:ImageRenderInput,id:string)=>new Request("http://local/render",{method:"POST",body:JSON.stringify({...input,source:"credits",provider:"openrouter",requestId:id})});
 const context={params:Promise.resolve({id:"p"})};
 
-test("shadow unverified and REJECTED both return/succeed/charge normally and archive the exact immutable pair",async()=>{
+test("faithful rendering without staging rejects altered architecture and preserves the immutable pair and real charge",async()=>{
  const dir=await mkdtemp(join(tmpdir(),"r3d-shadow-"));
  try{
   const evidence=createRenderEvidenceStore(dir),renders=createFileRenderStore(dir),source=await fixture();
@@ -40,19 +33,21 @@ test("shadow unverified and REJECTED both return/succeed/charge normally and arc
    const output=await fixture(shift),counters={calls:0,commits:0,releases:0};
    const handler=handlerFor(evidence,renders,output.referenceImage,counters);
    const response=await handler(request(source,`click-${shift}`),context);const body=await response.json();
-   assert.equal(response.status,200);assert.equal(body.render.image,output.referenceImage);assert.equal(body.render.saved,true);
-   assert.equal(body.render.architectureValidation.mode,"shadow");assert.equal(body.render.architectureValidation.potentialVerdict,shift?"REJECTED":null);assert.equal(body.render.architectureValidation.calibrated,false);
+   assert.equal(response.status,shift?422:200);
+   if(shift){assert.equal(body.code,"RENDER_GEOMETRY_REJECTED");assert.equal(body.render,undefined);body.render=body;}
+   else {assert.equal(body.render.image,output.referenceImage);assert.equal(body.render.saved,true);}
+   assert.equal(body.render.architectureValidation.mode,"enforced");assert.equal(body.render.architectureValidation.potentialVerdict,shift?"REJECTED":null);assert.equal(body.render.architectureValidation.calibrated,false);
    assert.deepEqual(counters,{calls:1,commits:1,releases:0});
    const stored=await evidence.read({userId:"u",projectId:"p",jobId:body.render.renderJobId});
-   assert.deepEqual(inputFromEvidence(stored),source);assert.equal(stored.sourceHash,body.render.sourceHash);assert.equal(stored.output!.image,output.referenceImage);assert.equal(stored.comparison!.mode,"shadow");assert.equal(stored.comparison!.potentialVerdict,body.render.architectureValidation.potentialVerdict);
+   assert.deepEqual(inputFromEvidence(stored),source);assert.equal(stored.sourceHash,body.render.sourceHash);assert.equal(stored.output!.image,output.referenceImage);assert.equal(stored.comparison!.mode,"enforced");assert.equal(stored.comparison!.potentialVerdict,body.render.architectureValidation.potentialVerdict);
    for(const name of ["silhouette","building","upper","opening","pool","terrace","fence"])assert.ok(stored.comparison!.comparison!.groups.some(g=>g.name===name));
    assert.equal((await handler(request(source,`click-${shift}`),context)).status,409);assert.equal(counters.calls,1);
   }
-  const history=await renders.list({userId:"u",projectId:"p"});assert.equal(history.length,2);assert.ok(history.every(m=>m.renderJobId&&m.sourceHash&&m.architectureValidation?.mode==="shadow"));
+  const history=await renders.list({userId:"u",projectId:"p"});assert.equal(history.length,1);assert.ok(history.every(m=>m.renderJobId&&m.sourceHash&&m.architectureValidation?.mode==="enforced"));
  }finally{await rm(dir,{recursive:true,force:true});}
 });
 
-test("missing guides and source/output/metrics collection failures never hide an image or change credits; provider errors remain errors",async()=>{
+test("missing guides prevent any paid call; archive failures stay explicit; provider errors retain their credit handling",async()=>{
  const dir=await mkdtemp(join(tmpdir(),"r3d-shadow-fault-"));
  try{
   const source=await fixture(),renders=createFileRenderStore(dir);
@@ -63,17 +58,17 @@ test("missing guides and source/output/metrics collection failures never hide an
    if(failure==="metrics")faulty.comparison=async()=>{throw new Error("disk unavailable");};
    const counters={calls:0,commits:0,releases:0};const handler=handlerFor(faulty,renders,source.referenceImage,counters,failure==="provider");
    const response=await handler(request(failure==="guides"?{...source,geometryGuides:undefined}:source,failure),context);const body=await response.json();
-   assert.equal(response.status,failure==="provider"?502:200);
+   assert.equal(response.status,failure==="provider"?502:failure==="guides"?422:200);
+   if(failure==="guides"){assert.deepEqual(counters,{calls:0,commits:0,releases:0});continue;}
    assert.deepEqual(counters,{calls:1,commits:failure==="provider"?0:1,releases:failure==="provider"?1:0});
    if(failure!=="provider"){
-    assert.equal(body.render.image,source.referenceImage);assert.equal(body.render.architectureValidation.mode,"shadow");
+    assert.equal(body.render.image,source.referenceImage);assert.equal(body.render.architectureValidation.mode,"enforced");
     if(failure==="guides")assert.equal(body.render.architectureValidation.status,"unavailable");
     else assert.ok(body.render.architectureValidation.archiveErrors.includes(failure));
    }
   }
   const invalid={...source,geometryGuides:{...source.geometryGuides!,width:99}};
-  const result=await new ImageRenderService(()=>({render:async()=>({image:source.referenceImage})})).render(invalid);
-  assert.equal(result.architectureValidation!.potentialVerdict,null);
+  await assert.rejects(()=>new ImageRenderService(()=>({render:async()=>({image:source.referenceImage})})).render(invalid),{code:"RENDER_GEOMETRY_UNVERIFIED"});
  }finally{await rm(dir,{recursive:true,force:true});}
 });
 

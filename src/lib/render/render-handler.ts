@@ -150,7 +150,7 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
         }
         let input = { ...(typeof body.timeoutMs === "number" && Number.isFinite(body.timeoutMs) && body.timeoutMs > 0 ? { timeoutMs: Math.min(body.timeoutMs, 110_000) } : {}), ...(typeof body.finalPrompt === "string" ? {finalPrompt:body.finalPrompt} : {}), geometryGuides: body.geometryGuides as import("./geometry-lock.ts").GeometryGuides, referenceImage, snapshot: body.snapshot as RenderSnapshot, quality, width: body.width as number, height: body.height as number, ...(instruction ? { instruction } : {}), ...(staging ? { stagingId: staging.id } : {}) };
 
-        if (input.stagingId) {
+        {
           try { await validateGeometrySource(input); }
           catch { throw new RenderError("RENDER_GEOMETRY_UNVERIFIED", "Guides Studio absents ou invalides — génération annulée avant appel IA."); }
         }
@@ -225,7 +225,7 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
           }
           // Provider completed exactly once. Archive rejected proposals as evidence only,
           // never as usable renders (history, edits or video). Record the paid call's real cost.
-          if (result.architectureValidation?.mode === "enforced" &&
+          if (result.architectureValidation &&
               (result.architectureValidation.potentialVerdict === "REJECTED" || result.architectureValidation.status === "unavailable")) {
             const code = result.architectureValidation.potentialVerdict === "REJECTED" ? "RENDER_GEOMETRY_REJECTED" : "RENDER_GEOMETRY_UNVERIFIED";
             const timings = { ...result.timings, preparation: startedAt - requestAt, total: Date.now() - requestAt };

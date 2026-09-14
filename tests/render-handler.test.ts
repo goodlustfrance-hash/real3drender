@@ -1,3 +1,4 @@
+import { renderSourceFixture } from "./fixtures/render-source.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRenderHandler, IMAGE_RENDER_LIMIT, type RenderProviderResolution } from "../src/lib/render/render-handler.ts";
@@ -19,8 +20,10 @@ const zeroStorage = async () => 0;
 
 const PLAN = { schemaVersion: "1.0", unit: "m", coordinateSystem: { unit: "m", origin: { x: 0, y: 0 }, axisX: { x: 1, y: 0 }, axisY: { x: 0, y: 1 }, positiveX: "right", positiveY: "up", documentOrientation: "landscape" }, levels: [], rooms: [], walls: [], doors: [], windows: [], openings: [], stairs: [], detectedElements: [], confidence: 0.9 } as unknown as ProjectPlan;
 
-const SNAPSHOT: RenderSnapshot = { projectId: "project-1", camera: { id: "current", name: "Vue actuelle", position: { x: 8, y: 7, z: 9 }, target: { x: 0, y: 0, z: 0 }, fov: 45 }, environment: null, lighting: null, season: null, visibleWalls: [], materials: {}, roomMaterials: {}, furnitureAssets: [], roof: null, exterior: [], levels: [] };
-const VALID_BODY = { referenceImage: "data:image/jpeg;base64,/9j/aaaa", snapshot: SNAPSHOT, quality: "preview", width: 1024, height: 683 };
+const fixture = await renderSourceFixture();
+const SNAPSHOT: RenderSnapshot = {...fixture.snapshot, projectId:"project-1"};
+const VALID_BODY = {...fixture, snapshot: SNAPSHOT};
+
 
 function fakeProjects(behavior: "owned-with-plan" | "owned-without-plan" | "not-found") {
   const calls: Array<{ id: string; userId: string }> = [];
@@ -58,7 +61,7 @@ const alwaysAllow = createRateLimiter().rateLimit;
 
 test("utilisateur non authentifié : 401, aucun projet ni provider sollicité", async () => {
   const projects = fakeProjects("owned-with-plan");
-  const handler = createRenderHandler({ requireUser: unauthenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: "data:image/png;base64,x" }), log: NOOP_LOG, projects, renders: fakeRenders() });
+  const handler = createRenderHandler({ requireUser: unauthenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: fixture.referenceImage }), log: NOOP_LOG, projects, renders: fakeRenders() });
   const response = await handler(request("project-1", VALID_BODY), context("project-1"));
   assert.equal(response.status, 401);
   assert.equal(projects.calls.length, 0);
@@ -66,7 +69,7 @@ test("utilisateur non authentifié : 401, aucun projet ni provider sollicité", 
 
 test("utilisateur authentifié mais email non vérifié : 403 EMAIL_NOT_VERIFIED, aucun projet ni provider sollicité", async () => {
   const projects = fakeProjects("owned-with-plan");
-  const handler = createRenderHandler({ requireUser: unverified, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: "data:image/png;base64,x" }), log: NOOP_LOG, projects, renders: fakeRenders() });
+  const handler = createRenderHandler({ requireUser: unverified, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: fixture.referenceImage }), log: NOOP_LOG, projects, renders: fakeRenders() });
   const response = await handler(request("project-1", VALID_BODY), context("project-1"));
   assert.equal(response.status, 403);
   assert.equal((await response.json()).code, "EMAIL_NOT_VERIFIED");
@@ -75,7 +78,7 @@ test("utilisateur authentifié mais email non vérifié : 403 EMAIL_NOT_VERIFIED
 
 test("projet inexistant ou appartenant à un autre utilisateur : 404 identique dans les deux cas (isolation utilisateur, jamais de révélation d'existence)", async () => {
   const projects = fakeProjects("not-found");
-  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: "data:image/png;base64,x" }), log: NOOP_LOG, projects, renders: fakeRenders() });
+  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: fixture.referenceImage }), log: NOOP_LOG, projects, renders: fakeRenders() });
   const response = await handler(request("project-of-someone-else", VALID_BODY), context("project-of-someone-else"));
   assert.equal(response.status, 404);
   assert.equal((await response.json()).code, "PROJECT_NOT_FOUND");
@@ -84,7 +87,7 @@ test("projet inexistant ou appartenant à un autre utilisateur : 404 identique d
 
 test("projet possédé mais sans plan analysé : 400 PROJECT_HAS_NO_PLAN, aucun appel provider", async () => {
   let providerCalled = false;
-  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: () => { providerCalled = true; return providerReturning({ image: "x" })(); }, log: NOOP_LOG, projects: fakeProjects("owned-without-plan"), renders: fakeRenders() });
+  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: () => { providerCalled = true; return providerReturning({ image: fixture.referenceImage })(); }, log: NOOP_LOG, projects: fakeProjects("owned-without-plan"), renders: fakeRenders() });
   const response = await handler(request("project-1", VALID_BODY), context("project-1"));
   assert.equal(response.status, 400);
   assert.equal((await response.json()).code, "PROJECT_HAS_NO_PLAN");
@@ -93,7 +96,7 @@ test("projet possédé mais sans plan analysé : 400 PROJECT_HAS_NO_PLAN, aucun 
 
 test("journalisation d'un rendu réussi : provider/modèle/durée/résolution/succès/coût, jamais l'image, le snapshot, le prompt ou une clé", async () => {
   const logCalls: Record<string, unknown>[] = [];
-  const result: ImageRenderResult = { image: "data:image/png;base64,generated", providerName: "openrouter", model: "google/gemini-3.1-flash-image", costUsd: 0.000123 };
+  const result: ImageRenderResult = { image: fixture.referenceImage, providerName: "openrouter", model: "google/gemini-3.1-flash-image", costUsd: 0.000123 };
   const handler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning(result), log: (entry) => logCalls.push(entry as unknown as Record<string, unknown>), projects: fakeProjects("owned-with-plan"), renders: fakeRenders() });
   await handler(request("project-1", VALID_BODY), context("project-1"));
   assert.equal(logCalls.length, 1);
@@ -102,7 +105,7 @@ test("journalisation d'un rendu réussi : provider/modèle/durée/résolution/su
   assert.equal(entry.provider, "openrouter");
   assert.equal(entry.model, "google/gemini-3.1-flash-image");
   assert.equal(entry.success, true);
-  assert.equal(entry.resolution, "1024x683");
+  assert.equal(entry.resolution, "192x192");
   assert.equal(entry.costUsd, 0.000123);
   // `keySource` ("platform"/"personal") fait partie de la liste blanche depuis l'étape "FINITION
   // RENDU + CLÉS API UTILISATEURS" : il dit QUELLE clé a servi, jamais la clé ni un fragment.
@@ -138,7 +141,7 @@ test("journalisation d'un échec : jamais de coût inventé, jamais de détail i
 });
 
 test("rendu réussi : image renvoyée, sauvegardée via le render store avec le bon userId/projectId", async () => {
-  const result: ImageRenderResult = { image: "data:image/png;base64,generated", providerName: "openrouter", model: "google/gemini-3.1-flash-image" };
+  const result: ImageRenderResult = { image: fixture.referenceImage, providerName: "openrouter", model: "google/gemini-3.1-flash-image" };
   const renders = fakeRenders();
   const handler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning(result), log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders });
   const response = await handler(request("project-1", VALID_BODY), context("project-1"));
@@ -150,7 +153,7 @@ test("rendu réussi : image renvoyée, sauvegardée via le render store avec le 
 });
 
 test("un échec de PERSISTANCE du rendu n'empêche pas de renvoyer l'image générée (saved=false, jamais un échec affiché)", async () => {
-  const result: ImageRenderResult = { image: "data:image/png;base64,generated" };
+  const result: ImageRenderResult = { image: fixture.referenceImage };
   const handler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning(result), log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders: fakeRenders("fail") });
   const response = await handler(request("project-1", VALID_BODY), context("project-1"));
   assert.equal(response.status, 200);
@@ -192,7 +195,7 @@ test("résultat invalide du provider : 502 RENDER_INVALID_RESULT", async () => {
 test("image de référence trop volumineuse : 400 RENDER_INVALID_INPUT, aucun appel provider", async () => {
   let providerCalled = false;
   const oversized = `data:image/jpeg;base64,${"A".repeat(12 * 1024 * 1024)}`;
-  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: () => { providerCalled = true; return providerReturning({ image: "x" })(); }, log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders: fakeRenders() });
+  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: () => { providerCalled = true; return providerReturning({ image: fixture.referenceImage })(); }, log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders: fakeRenders() });
   const response = await handler(request("project-1", { ...VALID_BODY, referenceImage: oversized }), context("project-1"));
   assert.equal(response.status, 400);
   assert.equal((await response.json()).code, "RENDER_INVALID_INPUT");
@@ -204,7 +207,7 @@ test("quota dépassé : 429, jamais d'appel provider", async () => {
   const params = { userId: "user-1", key: "image-render", limit: IMAGE_RENDER_LIMIT, window: 1000, maxConcurrent: 1 };
   let providerCalled = false;
   const rateLimit = () => limiter.rateLimit(params);
-  const handler = createRenderHandler({ requireUser: authenticated, rateLimit, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: () => { providerCalled = true; return providerReturning({ image: "x" })(); }, log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders: fakeRenders() });
+  const handler = createRenderHandler({ requireUser: authenticated, rateLimit, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: () => { providerCalled = true; return providerReturning({ image: fixture.referenceImage })(); }, log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders: fakeRenders() });
   for (let i = 0; i < IMAGE_RENDER_LIMIT; i += 1) { const decision = limiter.rateLimit(params); if (decision.allowed) decision.release(); }
   const response = await handler(request("project-1", VALID_BODY), context("project-1"));
   assert.equal(response.status, 429);
@@ -214,7 +217,7 @@ test("quota dépassé : 429, jamais d'appel provider", async () => {
 test("un rendu réussi ou échoué ne modifie jamais le ProjectPlan lu (identité et contenu préservés)", async () => {
   const projects = fakeProjects("owned-with-plan");
   const planSnapshot = structuredClone(PLAN);
-  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: "data:image/png;base64,x" }), log: NOOP_LOG, projects, renders: fakeRenders() });
+  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: fixture.referenceImage }), log: NOOP_LOG, projects, renders: fakeRenders() });
   await handler(request("project-1", VALID_BODY), context("project-1"));
   const failingHandler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerThrowing(new Error("boom")), log: NOOP_LOG, projects, renders: fakeRenders() });
   await failingHandler(request("project-1", VALID_BODY), context("project-1"));
@@ -224,7 +227,7 @@ test("un rendu réussi ou échoué ne modifie jamais le ProjectPlan lu (identit�
 test("un rendu réussi ou échoué ne modifie jamais le RenderSnapshot transmis (donc jamais les SceneEdits dont il est dérivé côté client) : le handler ne fait que le lire", async () => {
   const snapshotBefore = structuredClone(SNAPSHOT);
   const body = { ...VALID_BODY, snapshot: SNAPSHOT };
-  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: "data:image/png;base64,x" }), log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders: fakeRenders() });
+  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: fixture.referenceImage }), log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders: fakeRenders() });
   await handler(request("project-1", body), context("project-1"));
   const failingHandler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerThrowing(new Error("boom")), log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders: fakeRenders() });
   await failingHandler(request("project-1", body), context("project-1"));
@@ -233,7 +236,7 @@ test("un rendu réussi ou échoué ne modifie jamais le RenderSnapshot transmis 
 
 test("une exception non catégorisée (erreur inattendue en dehors de RenderError/AuthError) renvoie 500 générique, jamais de détail interne", async () => {
   const projects = { async getForUser() { throw new Error("panne disque inattendue avec des détails internes"); } };
-  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: "x" }), log: NOOP_LOG, projects, renders: fakeRenders() });
+  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: alwaysAllow, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: fixture.referenceImage }), log: NOOP_LOG, projects, renders: fakeRenders() });
   const response = await handler(request("project-1", VALID_BODY), context("project-1"));
   assert.equal(response.status, 500);
   const payload = await response.json();
@@ -261,7 +264,7 @@ test("quota de stockage atteint : 429 STORAGE_QUOTA_EXCEEDED, ni quota d'appel n
   let providerCalled = false;
   let quotaCalled = false;
   const STORAGE_QUOTA_BYTES = 2 * 1024 * 1024 * 1024;
-  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: createRateLimiter().rateLimit, consumeQuota: async () => { quotaCalled = true; return alwaysAllowQuota(); }, getStorageBytes: async () => STORAGE_QUOTA_BYTES, providerFactory: () => { providerCalled = true; return providerReturning({ image: "x" })(); }, log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders: fakeRenders() });
+  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: createRateLimiter().rateLimit, consumeQuota: async () => { quotaCalled = true; return alwaysAllowQuota(); }, getStorageBytes: async () => STORAGE_QUOTA_BYTES, providerFactory: () => { providerCalled = true; return providerReturning({ image: fixture.referenceImage })(); }, log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders: fakeRenders() });
   const response = await handler(request("project-1", VALID_BODY), context("project-1"));
   assert.equal(response.status, 429);
   const body = await response.json();
@@ -273,15 +276,15 @@ test("quota de stockage atteint : 429 STORAGE_QUOTA_EXCEEDED, ni quota d'appel n
 test("quota consommé une seule fois, seulement quand le rendu est réellement déclenché (jamais pour un projet introuvable/sans plan)", async () => {
   let quotaCalls = 0;
   const countingQuota = async (...args: Parameters<typeof alwaysAllowQuota>) => { quotaCalls += 1; return alwaysAllowQuota(...args); };
-  const notFoundHandler = createRenderHandler({ requireUser: authenticated, rateLimit: createRateLimiter().rateLimit, consumeQuota: countingQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: "x" }), log: NOOP_LOG, projects: fakeProjects("not-found"), renders: fakeRenders() });
+  const notFoundHandler = createRenderHandler({ requireUser: authenticated, rateLimit: createRateLimiter().rateLimit, consumeQuota: countingQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: fixture.referenceImage }), log: NOOP_LOG, projects: fakeProjects("not-found"), renders: fakeRenders() });
   await notFoundHandler(request("project-1", VALID_BODY), context("project-1"));
   assert.equal(quotaCalls, 0);
 
-  const noPlanHandler = createRenderHandler({ requireUser: authenticated, rateLimit: createRateLimiter().rateLimit, consumeQuota: countingQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: "x" }), log: NOOP_LOG, projects: fakeProjects("owned-without-plan"), renders: fakeRenders() });
+  const noPlanHandler = createRenderHandler({ requireUser: authenticated, rateLimit: createRateLimiter().rateLimit, consumeQuota: countingQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: fixture.referenceImage }), log: NOOP_LOG, projects: fakeProjects("owned-without-plan"), renders: fakeRenders() });
   await noPlanHandler(request("project-1", VALID_BODY), context("project-1"));
   assert.equal(quotaCalls, 0);
 
-  const realHandler = createRenderHandler({ requireUser: authenticated, rateLimit: createRateLimiter().rateLimit, consumeQuota: countingQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: "x" }), log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders: fakeRenders() });
+  const realHandler = createRenderHandler({ requireUser: authenticated, rateLimit: createRateLimiter().rateLimit, consumeQuota: countingQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: fixture.referenceImage }), log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders: fakeRenders() });
   const response = await realHandler(request("project-1", VALID_BODY), context("project-1"));
   assert.equal(response.status, 200);
   assert.equal(quotaCalls, 1);
@@ -316,7 +319,7 @@ function fakeCredits(behaviour: "ok" | "insufficient" | "personal" = "ok") {
 
 test("rendu réussi : les crédits sont réservés AVANT l'appel puis débités, avec le modèle qui a répondu", async () => {
   const credits = fakeCredits();
-  const result: ImageRenderResult = { image: "data:image/png;base64,generated", providerName: "openrouter", model: "google/nano-banana" };
+  const result: ImageRenderResult = { image: fixture.referenceImage, providerName: "openrouter", model: "google/nano-banana" };
   const handler = createRenderHandler({ requireUser: authenticated, rateLimit: freshLimiter(), consumeQuota: alwaysAllowQuota, credits: credits.gate, getStorageBytes: zeroStorage, providerFactory: providerReturning(result), log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders: fakeRenders() });
   const response = await handler(request("project-1", { ...VALID_BODY, requestId: "clic-1" }), context("project-1"));
   assert.equal(response.status, 200);
@@ -338,7 +341,7 @@ test("rendu échoué : les crédits retenus sont RESTITUÉS, jamais débités", 
 
 test("clé personnelle : aucune retenue, aucun débit — et la génération part quand même", async () => {
   const credits = fakeCredits();
-  const personalProvider = () => ({ provider: { providerName: "openrouter", model: "m", async render(): Promise<ImageRenderResult> { return { image: "data:image/png;base64,x" }; } } satisfies ImageRenderProvider, source: "personal" as const });
+  const personalProvider = () => ({ provider: { providerName: "openrouter", model: "m", async render(): Promise<ImageRenderResult> { return { image: fixture.referenceImage }; } } satisfies ImageRenderProvider, source: "personal" as const });
   const handler = createRenderHandler({ requireUser: authenticated, rateLimit: freshLimiter(), consumeQuota: alwaysAllowQuota, credits: credits.gate, getStorageBytes: zeroStorage, providerFactory: personalProvider, log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders: fakeRenders() });
   const response = await handler(request("project-1", { ...VALID_BODY, source: "personal" }), context("project-1"));
   assert.equal(response.status, 200);
@@ -360,7 +363,7 @@ test("solde insuffisant : 402, et AUCUNE génération lancée — distinct d'un 
 });
 
 test("sans portail de crédits, la route se comporte exactement comme avant ce ticket", async () => {
-  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: freshLimiter(), consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: "data:image/png;base64,x" }), log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders: fakeRenders() });
+  const handler = createRenderHandler({ requireUser: authenticated, rateLimit: freshLimiter(), consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: fixture.referenceImage }), log: NOOP_LOG, projects: fakeProjects("owned-with-plan"), renders: fakeRenders() });
   const response = await handler(request("project-1", VALID_BODY), context("project-1"));
   assert.equal(response.status, 200);
 });
