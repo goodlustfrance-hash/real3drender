@@ -101,8 +101,8 @@ export function validateBuilding(input: ValidationInput): BuildingValidation {
   // 8. Ouvertures réellement percées.
   add("openings-cut", "Chaque ouverture retenue est percée dans son mur", openings.notCut.length === 0 ? "pass" : "fail",
     openings.notCut.length === 0 ? `${openings.cut} / ${openings.retained} ouverture(s) retenue(s) percée(s)` : `${openings.notCut.length} ouverture(s) retenue(s) non percée(s) : ${openings.notCut.slice(0, 3).map((entry) => entry.reason).join(" ; ")}`);
-  add("openings-resolved", "Ouvertures toutes intégrées", openings.unresolved.length === 0 ? "pass" : "warn",
-    openings.unresolved.length === 0 ? `${openings.declared} ouverture(s) déclarée(s)` : `${openings.unresolved.length} ouverture(s) non intégrée(s) sur ${openings.declared}, signalée(s)`);
+  add("openings-resolved", "Ouvertures entièrement confirmées", openings.unresolved.length === 0 ? "pass" : "warn",
+    openings.unresolved.length === 0 ? `${openings.declared} ouverture(s) déclarée(s)` : `${openings.unresolved.length} ouverture(s) sur ${openings.declared} restent à confirmer ; leur découpe est contrôlée séparément`);
 
   // 9. Toiture raccordée.
   const needsRoof = levelsWithWalls.some((level) => !isOpenTerrace(level));

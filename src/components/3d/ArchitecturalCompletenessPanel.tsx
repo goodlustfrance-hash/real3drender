@@ -30,10 +30,10 @@ export function SimpleCompletenessSummary({ report, rooms }: { report?: Architec
   if (missing > 0) sentences.push(`${missing} élément${missing > 1 ? "s" : ""} du dossier n’${missing > 1 ? "ont" : "a"} pas pu être reconstruit${missing > 1 ? "s" : ""}.`);
   if (toConfirm > 0) sentences.push(`${toConfirm} élément${toConfirm > 1 ? "s" : ""} ${toConfirm > 1 ? "attendent" : "attend"} votre confirmation.`);
   if (outstanding.length > missing + toConfirm) sentences.push("Certaines cloisons ou pièces restent à confirmer.");
-  if (outstanding.length === 0) sentences.push("Tout ce que le dossier documente a été reconstruit.");
+  if (outstanding.length === 0) sentences.push(report.ready ? "Les éléments contrôlés de ce relevé sont reconstruits." : "La couverture du dossier reste à vérifier dans les vues source.");
   // Où aller voir : le bouton « Pro » de l'en-tête, déjà à l'écran. On le NOMME plutôt que de
   // poser un second chemin vers le même panneau.
-  if (outstanding.length > 0) sentences.push("Le mode Pro en donne le détail, source par source.");
+  if (outstanding.length > 0) sentences.push("Ouvrez Vérifier pour localiser les points à traiter et consulter leur source.");
   return <p className="panel-hint" data-field="simple-completeness">{sentences.join(" ")}</p>;
 }
 
