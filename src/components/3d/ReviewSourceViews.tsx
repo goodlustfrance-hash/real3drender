@@ -12,7 +12,7 @@ export function ReviewSourceViews({projectId}:{projectId:string}){
    const data=await response.json() as {documents:Array<{id:string;isViewSource?:boolean;filename:string;sourceDocumentId?:string}>};
    const sources=data.documents.filter(d=>d.isViewSource || (!d.sourceDocumentId&&/\.(dwg|dxf)$/i.test(d.filename)));
    const collected:View[]=[];
-   for(const doc of sources){const r=await fetch(`/api/projects/${projectId}/documents/${doc.id}/vues`);if(!r.ok)throw new Error('Vues source indisponibles');const p=await r.json();collected.push(...(p.views??[]));}
+   for(const doc of sources){const r=await fetch(`/api/projects/${projectId}/documents/${doc.id}/vues?annotations=1`);if(!r.ok)throw new Error('Vues source indisponibles');const p=await r.json();collected.push(...(p.views??[]));}
    setViews(collected);setSelected(collected.find(v=>v.role==='section')?.id??collected[0]?.id??'');setMessage(collected.length?'':'Aucune vue CAD disponible. Consultez le dossier Sources.');
   }catch(e){setMessage(e instanceof Error?e.message:'Lecture impossible');}
  }

@@ -8,13 +8,13 @@
 // tracée en foncé, ce qui est écarté (cotes, hachures, mobilier, axes) en clair. La carte montre
 // donc, littéralement, ce qui sera importé et ce qui ne le sera pas.
 //
-// Ce module est PUR : il ne produit qu'une chaîne. Il ne contient AUCUN texte venant du fichier —
-// pas de titre, pas de nom de calque — pour qu'un aperçu ne puisse jamais transporter le contenu
-// d'un fichier client dans le balisage de la page.
+// Par défaut, les cartes de sélection omettent les textes. La revue authentifiée peut demander
+// les annotations source, échappées en XML et transportées uniquement dans une image SVG.
 import type { CanonicalCADDocument } from "./canonical-cad.ts";
+import { plainCadText } from "./cad-views.ts";
 import { layerFilterOf } from "./cad-layers.ts";
 
-export interface ViewPreviewOptions { width?: number; height?: number; padding?: number }
+export interface ViewPreviewOptions { width?: number; height?: number; padding?: number; annotations?: boolean }
 
 interface Polyline { points: Array<{ x: number; y: number }>; building: boolean }
 
@@ -50,8 +50,9 @@ export function viewPreviewSvg(document: CanonicalCADDocument, options: ViewPrev
   const shapes = polylinesOf(document).filter((shape) => shape.points.length >= 2);
   if (shapes.length === 0) return null;
 
-  const xs = shapes.flatMap((shape) => shape.points.map((point) => point.x));
-  const ys = shapes.flatMap((shape) => shape.points.map((point) => point.y));
+  const labels = options.annotations ? document.texts.filter(t => Number.isFinite(t.position.x) && Number.isFinite(t.position.y) && t.value.trim()) : [];
+  const xs = [...shapes.flatMap((shape) => shape.points.map((point) => point.x)), ...labels.map(t=>t.position.x)];
+  const ys = [...shapes.flatMap((shape) => shape.points.map((point) => point.y)), ...labels.map(t=>t.position.y)];
   const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
   const spanX = maxX - minX || 1;
   const spanY = maxY - minY || 1;
@@ -71,11 +72,14 @@ export function viewPreviewSvg(document: CanonicalCADDocument, options: ViewPrev
 
   const secondary = draw(false);
   const primary = draw(true);
+  const escape = (s:string) => s.replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&apos;"})[c]!);
+  const annotations = labels.map(t=>{const [x,y]=project(t.position).split(",");const size=Number.isFinite(t.height)?Math.max(3,Math.min(24,t.height*scale)):8;return `<text x="${x}" y="${y}" font-size="${size.toFixed(1)}">${escape(plainCadText(t.value))}</text>`;}).join("");
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">`,
     `<rect width="${width}" height="${height}" fill="#f6f5f2"/>`,
     secondary ? `<g fill="none" stroke="#c9c6bd" stroke-width="0.7" stroke-linejoin="round">${secondary}</g>` : "",
     primary ? `<g fill="none" stroke="#2f2d29" stroke-width="1.1" stroke-linejoin="round">${primary}</g>` : "",
+    annotations ? `<g fill="#171717" font-family="sans-serif">${annotations}</g>` : "",
     `</svg>`,
   ].join("");
 }

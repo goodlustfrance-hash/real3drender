@@ -280,3 +280,18 @@ test("RDC + coupe + façade d'un même DWG alimentent le workflow validé : XY, 
   assert.equal(savedPlan!.levels[0].heightStatus, "known");
   assert.ok(savedArchitecture, "la traçabilité de l'analyse croisée est enregistrée");
 });
+
+test('source review exposes located annotations only when requested, without executable markup', () => {
+  const document = createCanonicalDocument();
+  document.lines.push({ id: 'wall', layer: '0', start: { x: 0, y: 0 }, end: { x: 4000, y: 0 } });
+  document.texts.push({ id: 'datum', layer: 'notes', position: { x: 1000, y: 200 }, height: 120, value: '3.200' },
+    { id: 'untrusted', layer: 'notes', position: { x: 2000, y: 200 }, height: 120, value: '</text><script>alert(1)</script>&' });
+  const ordinary = viewPreviewSvg(document)!;
+  assert.ok(!ordinary.includes('<text'));
+  const reviewed = viewPreviewSvg(document, { annotations: true, width: 1400, height: 1000 })!;
+  assert.match(reviewed, /<text x="[\d.]+" y="[\d.]+" font-size="[\d.]+">3\.200<\/text>/);
+  assert.ok(!reviewed.includes('<script>'));
+  assert.match(reviewed, /&lt;script&gt;/);
+  assert.match(reviewed, /&amp;/);
+  assert.equal(document.texts[0].value, '3.200');
+});

@@ -76,13 +76,13 @@ export interface CADViewCard {
   selected: boolean;
 }
 
-function toCard(document: CanonicalCADDocument, view: CADView): CADViewCard {
+function toCard(document: CanonicalCADDocument, view: CADView, annotations = false): CADViewCard {
   const type = TYPE_BY_ROLE[view.role];
   return {
     id: view.id, name: view.name, role: view.role, type,
     level: view.level, confidence: view.confidence, reason: view.reason,
     origin: view.origin, space: view.space, layers: view.layers, counts: view.counts, titles: view.titles,
-    preview: viewPreviewDataUri(extractCADView(document, view)),
+    preview: viewPreviewDataUri(extractCADView(document, view), annotations ? {annotations:true,width:1400,height:1000,padding:35} : undefined),
     // Une copie d'un dessin déjà proposé n'est jamais cochée d'office : elle deviendrait un second
     // étage au même niveau.
     selected: type !== "other" && !view.duplicateOf,
@@ -180,7 +180,7 @@ export function createListDocumentViewsHandler(deps: DocumentViewsDeps) {
       return Response.json({
         cad: true,
         multiple: views.length > 1,
-        views: views.map((view) => toCard(canonical, view)),
+        views: views.map((view) => toCard(canonical, view, new URL(_request.url).searchParams.get("annotations") === "1")),
         layers: { kept: filter.kept, excluded: filter.excluded, prefersNamedLayers: filter.prefersNamedLayers },
         // Résumé BIM : ce que la maquette contient RÉELLEMENT, compté sur le modèle lu — affiché
         // avant la création du projet 3D (ticket IFC). Absent pour un dessin sans sémantique.
