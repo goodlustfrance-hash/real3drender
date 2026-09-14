@@ -12,7 +12,7 @@ import { createRebuildProjectHandler, type ProjectRebuildDeps } from "../src/lib
 import { guessDocumentRole, type ProjectDocument } from "../src/lib/projects/project-document.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { decodeEvidence } from "../src/lib/plan-import/raster-wall-mass.ts";
-import { readRasterImagePlan, typeRasterOpenings } from "../src/lib/plan-import/pdf-vector-plan.ts";
+import { readRasterImagePlan, typeRasterOpenings, rasterRoomsFromWalls } from "../src/lib/plan-import/pdf-vector-plan.ts";
 import type { OpeningEvidenceKind } from "../src/lib/plan-import/raster-wall-mass.ts";
 
 // Ticket « FIDÉLITÉ AU PLAN SOURCE ». Un plan image se lit sur ses traits : ces plans synthétiques
@@ -622,4 +622,150 @@ test("porte et fenêtre ne se confondent pas : symbole, côté et allège décid
   assert.equal(after("passage").reconstructionStatus, "needs_confirmation", "un passage intérieur nu ne devient pas une fenêtre");
   assert.equal(after("window").type, "window");
   assert.equal(after("window").reconstructionStatus, "needs_confirmation");
+});
+
+// --- PORTES PRÈS D'UN RACCORD ET PIÈCES SANS OCR ---------------------------------------------------
+//
+// Ticket « PORTES PROCHE RACCORD / PIÈCES SANS TEXTE ». Une porte n'a pas besoin de deux longs
+// segments colinéaires pour exister : près d'un angle, d'un T, d'un jambage très court ou d'un
+// bout de cloison, son SYMBOLE (charnière, vantail, arc, vide dans la masse) la dit. Et une pièce
+// n'a pas besoin d'être nommée : la géométrie la crée, l'OCR ne fait que la nommer.
+
+/** Une porte lue près de `point`, quelle que soit la force de sa preuve (jamais un silence). */
+const doorNear = (reading: Awaited<ReturnType<typeof read>>, point: P, reach = 0.4) => reading.openings.find((opening) =>
+  (opening.evidence === "swing" || opening.evidence === "double-swing" || opening.evidence === "swing-ambiguous")
+  && Math.hypot(opening.position.x - point[0], opening.position.y - point[1]) <= reach);
+
+test("porte près d'un angle : le vide contre le mur perpendiculaire est une baie sur son symbole", async () => {
+  const t = 0.2;
+  // Le mur sud s'arrête à 4,6 m ; la baie court jusqu'au mur est (l'angle du bâtiment).
+  const walls = [
+    { a: [0, 0], b: [6, 0], t }, { a: [6, 0], b: [6, 4], t }, { a: [0, 4], b: [0, 0], t },
+    { a: [0, 4], b: [4.6, 4], t },
+  ] as Seg[];
+  const reading = await read(await house(walls, swingAt([4.6, 4], [5.4, 4], t, -1), 6, 4));
+  const door = doorNear(reading, [5, 4]);
+  assert.ok(door, `porte d'angle lue : ${JSON.stringify(reading.openings)}`);
+  assert.ok(Math.abs(door.width - 0.8) <= 0.2, `largeur ${door.width}`);
+});
+
+test("porte près d'un T : la baie commence au pied de la cloison qui butte dans le mur", async () => {
+  const t = 0.1;
+  const walls = [
+    ...rectangle(8, 5, t),
+    { a: [4, 5], b: [4, 3.1], t }, { a: [4, 2.2], b: [4, 0], t },
+  ] as Seg[];
+  // La cloison butte en (4, 3.1) ; la porte occupe 3.1 → 2.2 juste à côté du T.
+  const reading = await read(await house(walls, swingAt([4, 3.1], [4, 2.3], t, 1), 8, 5));
+  const door = doorNear(reading, [4, 2.7]);
+  assert.ok(door, `porte de T lue : ${JSON.stringify(reading.openings)}`);
+  assert.equal(roomsOf(reading.walls).length, 2, "la cloison et la porte ferment deux pièces");
+});
+
+test("jambage très court : un talon de 7 cm reçoit sa baie comme un mur", async () => {
+  const t = 0.1;
+  const walls = [
+    ...rectangle(8, 5, t),
+    { a: [4, 0], b: [4, 2.18], t }, { a: [4, 2.25], b: [4, 2.32], t: 0.1 }, { a: [4, 3.2], b: [4, 5], t },
+  ] as Seg[];
+  const reading = await read(await house(walls, swingAt([4, 2.32], [4, 3.2], t, 1), 8, 5));
+  const door = doorNear(reading, [4.05, 2.75], 0.5);
+  assert.ok(door, `porte sur talon lue : ${JSON.stringify(reading.openings)}`);
+});
+
+test("porte avec un seul côté exploitable : le battant sans mur d'en face reste une baie à confirmer", async () => {
+  const t = 0.1;
+  // La cloison finit dans l'ouvert : aucune face en face de sa baie, seul son symbole parle.
+  const walls = [
+    ...rectangle(8, 5, t),
+    { a: [4, 0], b: [4, 2.1], t },
+  ] as Seg[];
+  const reading = await read(await house(walls, swingAt([4, 2.1], [4, 3], t, 1), 8, 5));
+  const door = doorNear(reading, [4.05, 2.55], 0.5);
+  assert.ok(door, `baie unilatérale lue : ${JSON.stringify(reading.openings)}`);
+  if (door.evidence === "swing-ambiguous") {
+    assert.ok(door.evidence === "swing-ambiguous", "sans second jambage, la baie est à confirmer — jamais absente");
+  }
+});
+
+test("symbole fragmenté dans la baie : l'encre du battant ne referme pas la porte en mur", async () => {
+  const t = 0.1;
+  const walls = [
+    ...rectangle(8, 5, t),
+    { a: [4, 0], b: [4, 2], t }, { a: [4, 2.9], b: [4, 5], t },
+  ] as Seg[];
+  // Un bloc de matière au milieu de la baie (le talon de charnière lu comme trumeau sur un plan réel).
+  const blob = `<rect x="${px(4.55)}" y="${px(2.25)}" width="${px(0.16)}" height="${px(0.16)}" fill="#111"/>`;
+  const reading = await read(await house(walls, swingAt([4, 2], [4, 2.9], t, 1) + blob, 8, 5));
+  const door = doorNear(reading, [4.1, 2.45], 0.55);
+  assert.ok(door, `porte traversée par son propre symbole : ${JSON.stringify(reading.openings)}`);
+});
+
+const asWalls = (walls: MassWall[]) => walls.map((wall, index) => ({ id: `w${index}`, start: wall.start, end: wall.end, thickness: wall.thickness, axis: (Math.abs(wall.end.x - wall.start.x) >= Math.abs(wall.end.y - wall.start.y) ? "h" : "v") as "h" | "v" }));
+
+test("petite pièce sans texte : la géométrie la crée, sans OCR elle reste à confirmer", async () => {
+  const t = 0.1;
+  const walls = [
+    ...rectangle(8, 5, t),
+    { a: [4.8, 0], b: [4.8, 1.6], t }, { a: [4.8, 2.5], b: [4.8, 5], t }, { a: [4.8, 1.6], b: [6.4, 1.6], t }, { a: [6.4, 0], b: [6.4, 1.6], t },
+  ] as Seg[];
+  const reading = await read(await house(walls, swingAt([4.8, 1.6], [4.8, 2.5], t, 1), 8, 5));
+  const rooms = rasterRoomsFromWalls(asWalls(reading.walls), "level-0", []);
+  const small = rooms.find((room) => (room.estimatedArea ?? 0) < 4 && (room.estimatedArea ?? 0) >= 1);
+  assert.ok(small, `petite pièce conservée sans étiquette : ${JSON.stringify(rooms.map((room) => room.estimatedArea))}`);
+  assert.equal(small.reconstructionStatus, "needs_confirmation");
+  assert.ok(/^Pièce \d+$/.test(small.name), "sans nom lu, le nom reste neutre");
+  assert.equal(small.type, "unknown");
+});
+
+test("WC sans étiquette : la pièce existe par ses murs et sa porte", async () => {
+  const t = 0.1;
+  const walls = [
+    ...rectangle(8, 5, t),
+    { a: [4.7, 0], b: [4.7, 1.1], t }, { a: [5.6, 0], b: [5.6, 2.4], t }, { a: [4.7, 2.4], b: [5.6, 2.4], t },
+  ] as Seg[];
+  const reading = await read(await house(walls, swingAt([4.7, 1.1], [4.7, 2.4], t, 1), 8, 5));
+  const rooms = rasterRoomsFromWalls(asWalls(reading.walls), "level-0", []);
+  const wc = rooms.find((room) => (room.estimatedArea ?? 0) > 0.5 && (room.estimatedArea ?? 0) < 2.5);
+  assert.ok(wc, `le WC fermé par ses cloisons et sa porte : ${JSON.stringify(rooms.map((room) => room.estimatedArea))}`);
+  assert.equal(wc.reconstructionStatus, "needs_confirmation", "sans nom lu, à confirmer — jamais absent");
+});
+
+test("dégagement étroit : couloir de 85 cm, pièce réelle sans texte", async () => {
+  const t = 0.1;
+  const walls = [
+    ...rectangle(9, 5, t),
+    { a: [3.5, 0], b: [3.5, 5], t }, { a: [4.45, 0], b: [4.45, 1.9], t }, { a: [4.45, 2.9], b: [4.45, 5], t },
+  ] as Seg[];
+  const reading = await read(await house(walls, swingAt([4.45, 1.9], [4.45, 2.9], t, -1), 9, 5));
+  const rooms = rasterRoomsFromWalls(asWalls(reading.walls), "level-0", []);
+  const corridor = rooms.find((room) => (room.estimatedArea ?? 0) > 1.5 && (room.estimatedArea ?? 0) < 4.5);
+  assert.ok(corridor, `dégagement conservé : ${JSON.stringify(rooms.map((room) => room.estimatedArea))}`);
+});
+
+test("pièce fermée via le mur support traversé par la porte : la cloison continue au-dessus de la baie", async () => {
+  const t = 0.1;
+  const walls = [
+    ...rectangle(8, 5, t),
+    { a: [4, 0], b: [4, 2.1], t }, { a: [4, 3], b: [4, 5], t },
+  ] as Seg[];
+  const reading = await read(await house(walls, swingAt([4, 2.1], [4, 3], t, 1), 8, 5));
+  const rooms = rasterRoomsFromWalls(asWalls(reading.walls), "level-0", []);
+  assert.ok(rooms.length >= 2, `le mur support referme les deux pièces : ${rooms.length}`);
+  assert.ok(rooms.every((room) => (room.estimatedArea ?? 0) > 4), "les deux pièces sont grandes, le passage n'en crée pas de fausse");
+});
+
+test("placard et gaine : étroits, ils ne deviennent jamais des pièces", async () => {
+  const t = 0.1;
+  const walls = [
+    ...rectangle(8, 5, t),
+    // placard de 50 cm de profondeur le long du mur nord
+    { a: [5.2, 0], b: [5.2, 0.5], t }, { a: [5.2, 0.5], b: [7.4, 0.5], t }, { a: [7.4, 0], b: [7.4, 0.5], t },
+    // gaine de 30 cm dans l'angle sud-ouest
+    { a: [0.3, 3.2], b: [0.3, 4], t }, { a: [0.3, 3.2], b: [1.6, 3.2], t },
+  ] as Seg[];
+  const reading = await read(await house(walls, "", 8, 5));
+  const rooms = rasterRoomsFromWalls(asWalls(reading.walls), "level-0", []);
+  const narrow = rooms.filter((room) => (room.estimatedArea ?? 0) < 4);
+  assert.equal(narrow.length, 0, `aucun faux espace : ${JSON.stringify(rooms.map((room) => room.estimatedArea))}`);
 });

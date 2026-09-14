@@ -208,6 +208,7 @@ const OPENING_EVIDENCE_NOTE: Record<OpeningEvidenceKind, string> = {
   "double-swing": "double battant de porte dessiné",
   glazing: "vitrage dessiné dans la baie",
   gap: "passage sans menuiserie dessinée",
+  "swing-ambiguous": "symbole de battant réel, rattachement au mur à confirmer",
 };
 
 /** Plus large qu'une fenêtre courante, une baie vitrée sans allège écrite descend au sol. */
@@ -253,6 +254,7 @@ export function typeRasterOpenings(openings: ProjectPlan["openings"], evidenceBy
     const opening = { ...source, drawnSymbol: evidence, exposure, reconstructionStatus: "documented" as const, reconstructionNote: OPENING_EVIDENCE_NOTE[evidence] };
     const sill = opening.elevationZ, floorLevel = sill !== undefined && sill <= 0.05;
     if (evidence === "swing" || evidence === "double-swing") doors.push({ ...opening, type: "door", ...(evidence === "double-swing" ? { swing: "double" as const } : {}) });
+    else if (evidence === "swing-ambiguous") doors.push({ ...opening, type: "door", reconstructionStatus: "needs_confirmation", reconstructionNote: "battant dessiné dont le rattachement aux murs n'est pas prouvé : porte à confirmer" });
     else if (evidence === "glazing" && exposure === "interior") windows.push({ ...opening, type: "window", reconstructionStatus: "needs_confirmation", reconstructionNote: "vitrage dessiné dans un mur intérieur : fenêtre ou passage à confirmer" });
     else if (evidence === "glazing" && (floorLevel || (sill === undefined && (opening.width ?? 0) >= LARGE_OPENING_M))) doors.push({ ...opening, type: "door", reconstructionNote: `${floorLevel ? "baie vitrée à allège nulle" : "grande baie vitrée"} : porte-fenêtre, baie coulissante ou porte de garage` });
     else if (evidence === "glazing") windows.push({ ...opening, type: "window" });
@@ -357,20 +359,7 @@ export async function readRasterImagePlan(input: {
   // LE NOM D'UNE PIÈCE EST CELUI QUI EST ÉCRIT DEDANS. Deux noms dans le même espace clos (un séjour
   // ouvert sur sa cuisine) restent tous deux, rien n'est choisi à la place du dessin.
   const labels = spaceLabelLines(page.texts).map((label) => ({ text: label.text, point: { x: label.x * perPoint, y: label.y * perPoint } }));
-  // UNE PETITE PIÈCE NOMMÉE EST UNE PIÈCE. Sous 4 m², une enclave n'est d'ordinaire qu'un placard ou
-  // un jour entre deux murs ; un WC, un hall, un dégagement que le plan NOMME, et que ses murs et
-  // ses portes ferment, est un espace du bâtiment. Le texte seul ne crée rien : il faut l'enclave.
-  // Les cloisons fines et les portes sont mesurées : la grille d'inondation est assez fine pour
-  // qu'un WC ou un dégagement ne disparaisse pas sous l'épaisseur de ses propres cloisons.
-  plan.rooms = (enclosedRoomsFromWalls(walls, input.levelId, "m", { ...VECTOR_CLOSURE, cell: RASTER_ROOM_CELL_M }, NAMED_ROOM_MIN_M2) as unknown as ProjectPlan["rooms"])
-    .filter((room) => (room.estimatedArea ?? 0) >= ENCLOSED_ROOM_MIN_M2 || (!!room.polygon && labels.some((label) => pointInPolygon(label.point, room.polygon!))));
-  plan.rooms = plan.rooms.map((room) => {
-    const inside = room.polygon && room.polygon.length >= 3 ? labels.filter((label) => pointInPolygon(label.point, room.polygon!)) : [];
-    if (inside.length === 0) return room;
-    const names = [...new Set(inside.map((label) => label.text.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, "").trim()))].filter((name) => /\p{L}{3,}/u.test(name));
-    if (names.length === 0) return room;
-    return { ...room, name: names.join(" / "), reconstructionStatus: "documented" as const, reconstructionNote: "nom écrit sur le plan", provenance: { source: "imported" as const, provider: "image-raster:label" } };
-  });
+  plan.rooms = rasterRoomsFromWalls(walls, input.levelId, labels);
   // CHAQUE NOM ÉCRIT A SA FICHE. Un WC, un dégagement que les murs lus ne referment pas n'est pas
   // tu : sa fiche dit qu'il n'a pas d'espace à lui, et pourquoi — c'est une question posée.
   // Seuls les noms écrits DANS l'emprise des murs sont des pièces : le cartouche, le filigrane et
@@ -403,6 +392,62 @@ function pointInPolygon(point: { x: number; y: number }, polygon: Array<{ x: num
     if ((b.y > point.y) !== (a.y > point.y) && point.x < ((a.x - b.x) * (point.y - b.y)) / (a.y - b.y) + b.x) inside = !inside;
   }
   return inside;
+}
+
+/** Largeur d'une enclave : le DIAMÈTRE du plus grand cercle qui y tient — la vraie question
+ *  (« peut-on y tenir ? »), pas un rapport d'aire qui confond un couloir de 90 cm avec un
+ *  placard de 50. Échantillonné sur grille, au demi-décimètre près : c'est un seuil, pas une
+ *  cote. */
+function narrowWidthOf(polygon: Array<{ x: number; y: number }> | undefined): number {
+  if (!polygon || polygon.length < 3) return 0;
+  const xs = polygon.map((point) => point.x), ys = polygon.map((point) => point.y);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const step = 0.05;
+  const distanceToBoundary = (point: { x: number; y: number }) => Math.min(...polygon.map((vertex, index) => {
+    const other = polygon[(index + 1) % polygon.length];
+    const dx = other.x - vertex.x, dy = other.y - vertex.y, lengthSq = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((point.x - vertex.x) * dx + (point.y - vertex.y) * dy) / lengthSq));
+    return Math.hypot(point.x - (vertex.x + dx * t), point.y - (vertex.y + dy * t));
+  }));
+  let widest = 0;
+  for (let x = minX + step / 2; x < maxX; x += step) for (let y = minY + step / 2; y < maxY; y += step) {
+    const point = { x, y };
+    if (!pointInPolygon(point, polygon)) continue;
+    widest = Math.max(widest, distanceToBoundary(point));
+  }
+  return 2 * widest;
+}
+
+/** LA GÉOMÉTRIE CRÉE LA PIÈCE, L'OCR NE LA NOMME. Les pièces d'un plan image viennent de ses
+ *  enclaves fermées — murs et murs supports recousus à travers leurs portes — jamais de leurs
+ *  textes : un WC ou un dégagement dont l'OCR n'a pas lu le nom existe quand même, sous
+ *  `needs_confirmation` tant que rien n'est écrit. Sous 4 m², l'enclave doit encore mériter ce
+ *  nom d'espace du bâtiment : assez LARGE pour y tenir. Le seuil porte sur la largeur du CONTOUR
+ *  D'INONDATION, qui rogne l'épaisseur de murs et le rayon de rasterisation (~10 cm) : 65 cm y
+ *  décrivent un dégagement de 75-80 cm au nu des murs, et rejettent un placard de 50. Une gaine,
+ *  un jour d'épaisseur de mur sont étroits et restent ce qu'ils sont : pas des pièces. */
+const SMALL_ROOM_MIN_WIDTH_M = 0.6;
+
+/** Les pièces d'un plan image, depuis ses murs lus et ses étiquettes écrites. Testable hors
+ *  ligne : c'est la géométrie qui décide de l'existence, le texte qui porte le nom. */
+export function rasterRoomsFromWalls(walls: ExtractedWall[], levelId: string, labels: Array<{ text: string; point: { x: number; y: number } }>): ProjectPlan["rooms"] {
+  const enclaves = enclosedRoomsFromWalls(walls, levelId, "m", { ...VECTOR_CLOSURE, cell: RASTER_ROOM_CELL_M }, NAMED_ROOM_MIN_M2) as unknown as Array<{ id: string; name: string; type: string; estimatedArea: number; position: { x: number; y: number }; polygon: Array<{ x: number; y: number }>; levelId: string; confidence: number }>;
+  return enclaves.flatMap((room) => {
+    const area = room.estimatedArea ?? 0;
+    const named = labels.filter((label) => room.polygon && room.polygon.length >= 3 && pointInPolygon(label.point, room.polygon));
+    if (area < ENCLOSED_ROOM_MIN_M2 && named.length === 0) {
+      if (area < NAMED_ROOM_MIN_M2 || narrowWidthOf(room.polygon) < SMALL_ROOM_MIN_WIDTH_M) return [];
+      return [{ ...room, reconstructionStatus: "needs_confirmation" as const, reconstructionNote: "petite pièce fermée par la géométrie, sans nom lu sur le plan" }];
+    }
+    return [room];
+  }).map((room) => {
+    if (!room.polygon || room.polygon.length < 3) return room;
+    const inside = labels.filter((label) => pointInPolygon(label.point, room.polygon!));
+    if (inside.length === 0) return room;
+    const names = [...new Set(inside.map((label) => label.text.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, "").trim()))].filter((name) => /\p{L}{3,}/u.test(name));
+    if (names.length === 0) return room;
+    return { ...room, name: names.join(" / "), reconstructionStatus: "documented" as const, reconstructionNote: "nom écrit sur le plan", provenance: { source: "imported" as const, provider: "image-raster:label" } };
+  }) as ProjectPlan["rooms"];
 }
 
 /** Le pipeline canonique lui-même, IDENTIQUE pour une page vectorielle et une page raster : seul le
