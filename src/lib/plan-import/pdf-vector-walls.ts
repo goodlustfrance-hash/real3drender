@@ -2268,7 +2268,13 @@ export function roomRegionCount(walls: Array<{ start: { x: number; y: number }; 
  *   · `inkGap`   — fermeture morphologique des jours de plume laissés par la compression d'un scan ;
  *   · `skeleton` — bande posée autour de la plus grande composante de maçonnerie, que l'extérieur
  *                  ne franchit pas là où un pan entier manque. */
-export interface EnclosureClosure { stitch: number; inkGap: number; skeleton: number }
+export interface EnclosureClosure {
+  stitch: number; inkGap: number; skeleton: number;
+  /** Pas de la grille d'inondation (15 cm par défaut). Chaque cloison y occupe au moins trois
+   *  cellules : à 15 cm, un WC de 90 cm ou un dégagement se réduisent à un jour. Une lecture dont
+   *  les cloisons fines et les portes sont mesurées peut demander une grille plus fine. */
+  cell?: number;
+}
 
 /** UN SCAN : le trait est de l'encre compressée, interrompue, parfois absente. Valeurs mesurées sur
  *  le dossier Oasis raster — sans elles, l'extérieur s'infiltre et vide toutes les pièces. */
@@ -2289,14 +2295,17 @@ export const VECTOR_CLOSURE: EnclosureClosure = { stitch: 0.7, inkGap: 0, skelet
  *  le mur continue au-dessus), l'extérieur inondé depuis les bords : chaque enclave atteignable
  *  est une pièce, son contour tracé cellule par cellule. Déterministe, générique, sans nommage
  *  inventé — « Pièce 1, 2, 3… », l'usage réel n'est écrit nulle part. */
-export function enclosedRoomsFromWalls(walls: Array<{ id?: string; start: { x: number; y: number }; end: { x: number; y: number }; thickness?: number }>, levelId: string, unit: "m" | "cm" | "mm" = "m", closure: EnclosureClosure = SCAN_CLOSURE): Array<{ id: string; name: string; type: string; estimatedArea: number; position: { x: number; y: number }; polygon: Array<{ x: number; y: number }>; levelId: string; confidence: number }> {
+/** Sous cette surface, une enclave n'est pas une pièce — sauf à l'appelant de dire mieux (un nom écrit). */
+export const ENCLOSED_ROOM_MIN_M2 = 4;
+
+export function enclosedRoomsFromWalls(walls: Array<{ id?: string; start: { x: number; y: number }; end: { x: number; y: number }; thickness?: number }>, levelId: string, unit: "m" | "cm" | "mm" = "m", closure: EnclosureClosure = SCAN_CLOSURE, minArea = ENCLOSED_ROOM_MIN_M2): Array<{ id: string; name: string; type: string; estimatedArea: number; position: { x: number; y: number }; polygon: Array<{ x: number; y: number }>; levelId: string; confidence: number }> {
   if (walls.length === 0) return [];
   const scale = unit === "m" ? 1 : unit === "cm" ? 0.01 : 0.001;
   const scaled = walls.map((wall) => ({ start: { x: wall.start.x * scale, y: wall.start.y * scale }, end: { x: wall.end.x * scale, y: wall.end.y * scale }, thickness: (wall.thickness ?? 0.2) * scale }));
   const xs = scaled.flatMap((wall) => [wall.start.x, wall.end.x]);
   const ys = scaled.flatMap((wall) => [wall.start.y, wall.end.y]);
   const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-  const CELL = 0.15;
+  const CELL = closure.cell ?? 0.15;
   const cols = Math.max(3, Math.ceil((maxX - minX) / CELL) + 1);
   const rows = Math.max(3, Math.ceil((maxY - minY) / CELL) + 1);
   const marked = new Uint8Array(cols * rows);
@@ -2451,7 +2460,7 @@ export function enclosedRoomsFromWalls(walls: Array<{ id?: string; start: { x: n
         if (!marked[next] && !reached[next] && !seen[next]) { seen[next] = 1; cells.push(next); }
       }
     }
-    if (members.length * CELL * CELL < 4) continue;
+    if (members.length * CELL * CELL < minArea) continue;
     const member = new Set(members);
     // Contour : arêtes entre une cellule de la pièce et une cellule extérieure à la pièce.
     const edges: Array<[[number, number], [number, number]]> = [];

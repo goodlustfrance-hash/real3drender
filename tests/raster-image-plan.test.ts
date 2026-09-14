@@ -4,7 +4,7 @@ import sharp from "sharp";
 import type { ProjectPlan } from "../src/types/index.ts";
 import { readWallMass, type MassWall } from "../src/lib/plan-import/raster-wall-mass.ts";
 import { loadPlanImage } from "../src/lib/plan-import/pdf-raster-extract.ts";
-import { scaleFromDimensionChains, metresPerPoint } from "../src/lib/plan-import/pdf-vector-walls.ts";
+import { scaleFromDimensionChains, metresPerPoint, enclosedRoomsFromWalls, VECTOR_CLOSURE, type ExtractedWall } from "../src/lib/plan-import/pdf-vector-walls.ts";
 import { assessSourceFidelity, FIDELITY_MISMATCH_MESSAGE, withSourceFidelity } from "../src/lib/plan-import/source-fidelity.ts";
 import { reconstructBuilding } from "../src/lib/building/reconstruct.ts";
 import { mergeEnrichmentKeepingEvidence } from "../src/lib/plan-analysis-provider.ts";
@@ -12,7 +12,8 @@ import { createRebuildProjectHandler, type ProjectRebuildDeps } from "../src/lib
 import { guessDocumentRole, type ProjectDocument } from "../src/lib/projects/project-document.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { decodeEvidence } from "../src/lib/plan-import/raster-wall-mass.ts";
-import { readRasterImagePlan } from "../src/lib/plan-import/pdf-vector-plan.ts";
+import { readRasterImagePlan, typeRasterOpenings } from "../src/lib/plan-import/pdf-vector-plan.ts";
+import type { OpeningEvidenceKind } from "../src/lib/plan-import/raster-wall-mass.ts";
 
 // Ticket « FIDÉLITÉ AU PLAN SOURCE ». Un plan image se lit sur ses traits : ces plans synthétiques
 // sont DESSINÉS ici, en mètres, puis rendus en pixels — la vérité est connue, et aucune règle ne
@@ -386,8 +387,239 @@ test("Nighty PNG réel : les murs, l'enveloppe et les baies de façade viennent 
   assert.ok(reading.measuredScale && reading.measuredScale.cotes.length >= 4);
   // Des baies de FAÇADE, retrouvées sur l'enveloppe dessinée.
   assert.ok((plan.sourceFidelity?.metrics.facadeOpenings.matched ?? 0) >= 6);
-  // Les chambres portent le nom écrit dans leur espace.
-  for (const name of ["Chambre 1", "Chambre 2", "Chambre 3"]) assert.ok(plan.rooms.some((room) => room.name.includes(name)), name);
+  // La topologie intérieure : garage et buanderie fermés par leurs portes, chambres et salle de bains
+  // nommées dans leur espace.
+  for (const name of ["Chambre 1", "Chambre 2", "Chambre 3", "Garage", "Buanderie", "Sdb"]) assert.ok(plan.rooms.some((room) => room.name.includes(name)), name);
+  // Les portes battantes sont des portes, les grandes baies à allège nulle ne sont pas des fenêtres.
+  assert.ok(plan.doors.filter((door) => door.drawnSymbol === "swing").length >= 5, `portes battantes : ${plan.doors.filter((door) => door.drawnSymbol === "swing").length}`);
+  assert.ok(plan.doors.some((door) => door.drawnSymbol === "glazing" && (door.width ?? 0) >= 2.4), "porte de garage / grande baie");
+  assert.ok(!plan.windows.some((window) => (window.width ?? 0) >= 1.8), "aucune grande baie typée fenêtre");
+  // Les pièces nommées sans espace fermé ont leur fiche, au lieu d'être tues.
+  assert.ok((plan.documentedSpaces ?? []).length > 0);
   // Et la maison inventée reste refusée sur les preuves de CETTE lecture.
   assert.equal(assessSourceFidelity(fixture("nighty-png-ai-plan.json") as ProjectPlan, reading.evidence, { registration: "fit", scaleKnown: true }).status, "mismatch");
+});
+
+// --- Topologie intérieure : murs supports, portes, fenêtres, grandes baies ---------------------------
+//
+// Ticket « TOPOLOGIE INTÉRIEURE ET OUVERTURES ». Un passage n'est pas un mur manquant : chaque plan
+// ci-dessous est dessiné en mètres, avec ses symboles, puis lu sur ses pixels. On vérifie que le mur
+// support reste continu, que l'ouverture est lue sur son symbole et réellement percée dans la 3D,
+// que porte et fenêtre ne sont pas confondues, et que les pièces se ferment.
+
+const vec = (a: P, b: P): P => [b[0] - a[0], b[1] - a[1]];
+const along = (a: P, u: P, k: number): P => [a[0] + u[0] * k, a[1] + u[1] * k];
+
+/** Un battant tel qu'un plan le dessine : vantail ouvert depuis la charnière, au nu du mur côté
+ *  `side`, et quart de cercle jusqu'au nu du jambage d'en face. */
+function swingAt(hinge: P, closed: P, t: number, side: 1 | -1): string {
+  const d = vec(hinge, closed), w = Math.hypot(d[0], d[1]), u: P = [d[0] / w, d[1] / w], n: P = [-u[1] * side, u[0] * side];
+  const face = along(hinge, n, t / 2), tip = along(face, n, w);
+  const arc = Array.from({ length: 25 }, (_, k) => {
+    const phi = (k / 24) * (Math.PI / 2);
+    return [face[0] + (u[0] * Math.cos(phi) + n[0] * Math.sin(phi)) * w, face[1] + (u[1] * Math.cos(phi) + n[1] * Math.sin(phi)) * w] as P;
+  });
+  return `<line x1="${px(face[0])}" y1="${px(face[1])}" x2="${px(tip[0])}" y2="${px(tip[1])}" stroke="#111" stroke-width="2"/>`
+    + `<polyline points="${arc.map(([x, y]) => `${px(x)},${px(y)}`).join(" ")}" fill="none" stroke="#111" stroke-width="1.5"/>`;
+}
+
+/** Deux traits de vitrage tendus dans l'épaisseur du mur, entre deux points de son axe. */
+function glazingAlong(a: P, b: P, t: number): string {
+  const d = vec(a, b), w = Math.hypot(d[0], d[1]), n: P = [-d[1] / w, d[0] / w];
+  return [-t / 4, t / 4].map((o) => `<line x1="${px(a[0] + n[0] * o)}" y1="${px(a[1] + n[1] * o)}" x2="${px(b[0] + n[0] * o)}" y2="${px(b[1] + n[1] * o)}" stroke="#111" stroke-width="1.5"/>`).join("");
+}
+
+const house = (walls: Seg[], symbols: string, widthM: number, heightM: number) => render(walls.map((wall) => wallShape(wall, "#111")).join("") + symbols, widthM, heightM);
+const rectangle = (w: number, h: number, t = 0.3): Seg[] => [{ a: [0, 0], b: [w, 0], t }, { a: [w, 0], b: [w, h], t }, { a: [w, h], b: [0, h], t }, { a: [0, h], b: [0, 0], t }];
+const roomsOf = (walls: MassWall[]) => enclosedRoomsFromWalls(walls, "level-0", "m", { ...VECTOR_CLOSURE, cell: 0.075 }, 1);
+const openingNear = (reading: Awaited<ReturnType<typeof read>>, point: P, reach = 0.35) => reading.openings.find((opening) => Math.hypot(opening.position.x - point[0], opening.position.y - point[1]) <= reach);
+/** Le mur support passe par ce point : l'ouverture est portée par un mur continu, pas par un vide. */
+const supported = (reading: Awaited<ReturnType<typeof read>>, point: P) => reading.walls.some((wall) => distanceToSegment(point, wall) <= wall.thickness / 2 + 0.08);
+
+/** La lecture traduite en plan de projet, reconstruite comme à l'enregistrement : les ouvertures sont
+ *  percées par le moteur de découpe de la scène, ou déclarées non percées. */
+function rebuiltFrom(reading: Awaited<ReturnType<typeof read>>) {
+  const walls = reading.walls.map((wall, index) => ({ id: `w${index}`, start: wall.start, end: wall.end, thickness: wall.thickness, thicknessStatus: "known", height: 2.5, baseElevationZ: 0, levelId: "level-0", confidence: 1 }));
+  const typed = reading.openings.map((opening, index) => {
+    const host = walls[opening.hostIndex];
+    const dx = host.end.x - host.start.x, dy = host.end.y - host.start.y, lengthSq = dx * dx + dy * dy;
+    const t = ((opening.position.x - host.start.x) * dx + (opening.position.y - host.start.y) * dy) / lengthSq;
+    const type = opening.evidence === "swing" || opening.evidence === "double-swing" ? "door" : opening.evidence === "glazing" ? "window" : "opening";
+    return { id: `o${index}`, type, hostWallId: host.id, positionOnWall: t, position: opening.position, width: opening.width, levelId: "level-0", confidence: 1 };
+  });
+  const plan = {
+    ...planOf([], [], [0, 0]),
+    walls,
+    rooms: roomsOf(reading.walls),
+    doors: typed.filter((entry) => entry.type === "door"), windows: typed.filter((entry) => entry.type === "window"), openings: typed.filter((entry) => entry.type === "opening"),
+  } as unknown as ProjectPlan;
+  const rebuilt = reconstructBuilding(plan);
+  return { plan, rebuilt, openingStage: rebuilt.building!.stages.find((stage) => stage.stage === "openings")! };
+}
+
+test("porte battante intérieure : le mur support reste continu, la porte est percée, deux pièces se ferment", async () => {
+  const t = 0.1;
+  const walls = [...rectangle(8, 5), { a: [4, 0], b: [4, 2] as P, t }, { a: [4, 2.9], b: [4, 5] as P, t }] as Seg[];
+  const reading = await read(await house(walls, swingAt([4, 2], [4, 2.9], t, 1), 8, 5));
+  const door = openingNear(reading, [4, 2.45]);
+  assert.ok(door, `porte lue : ${JSON.stringify(reading.openings)}`);
+  assert.equal(door.evidence, "swing");
+  assert.ok(Math.abs(door.width - 0.9) <= 0.15, `largeur ${door.width}`);
+  assert.ok(supported(reading, [4, 2.45]), "la cloison porte la porte d'un seul tenant");
+  assert.equal(roomsOf(reading.walls).length, 2, "deux pièces de part et d'autre de la porte");
+  const { openingStage } = rebuiltFrom(reading);
+  assert.equal(openingStage.data?.notCut, 0, JSON.stringify(openingStage));
+  assert.ok(Number(openingStage.data?.cut) >= 1, "la porte est réellement percée");
+});
+
+test("porte sans arc : un passage nu au bout d'une cloison est une ouverture, pas un mur qui s'arrête", async () => {
+  const t = 0.1;
+  const walls = [...rectangle(6, 5), { a: [0, 2.5], b: [4.9, 2.5] as P, t }] as Seg[];
+  const reading = await read(await house(walls, "", 6, 5));
+  const passage = openingNear(reading, [5.35, 2.5], 0.3);
+  assert.ok(passage, `passage lu : ${JSON.stringify(reading.openings)}`);
+  assert.equal(passage.evidence, "gap");
+  assert.ok(supported(reading, [5.35, 2.5]), "le mur support traverse le passage jusqu'à la façade");
+  assert.equal(roomsOf(reading.walls).length, 2);
+  // Une cloison courte arrêtée face à un mur n'ouvre aucun passage : c'est un meuble, un placard.
+  const short = await read(await house([...rectangle(6, 5), { a: [3.5, 2.5], b: [4.9, 2.5], t }], "", 6, 5));
+  assert.equal(short.openings.filter((opening) => opening.evidence === "gap").length, 0, JSON.stringify(short.openings));
+});
+
+test("double porte : deux vantaux lus ensemble, une seule ouverture de toute la largeur", async () => {
+  const t = 0.1;
+  const walls = [...rectangle(10, 6), { a: [5, 0], b: [5, 2] as P, t }, { a: [5, 3.6], b: [5, 6] as P, t }] as Seg[];
+  const reading = await read(await house(walls, swingAt([5, 2], [5, 2.8], t, 1) + swingAt([5, 3.6], [5, 2.8], t, -1), 10, 6));
+  const door = openingNear(reading, [5, 2.8]);
+  assert.ok(door, `double porte lue : ${JSON.stringify(reading.openings)}`);
+  assert.equal(door.evidence, "double-swing");
+  assert.ok(Math.abs(door.width - 1.6) <= 0.25, `largeur ${door.width}`);
+  assert.equal(reading.openings.filter((opening) => Math.abs(opening.position.x - 5) < 0.3).length, 1, "une seule ouverture");
+  assert.ok(supported(reading, [5, 2.8]));
+  assert.equal(roomsOf(reading.walls).length, 2);
+});
+
+test("baie coulissante : une grande baie vitrée en façade ferme sa pièce, et n'est pas une fenêtre ordinaire", async () => {
+  const t = 0.3;
+  const walls: Seg[] = [{ a: [0, 0], b: [10, 0], t }, { a: [10, 0], b: [10, 6], t }, { a: [10, 6], b: [6.5, 6], t }, { a: [3.5, 6], b: [0, 6], t }, { a: [0, 6], b: [0, 0], t }];
+  const reading = await read(await house(walls, glazingAlong([3.5, 6], [6.5, 6], t), 10, 6));
+  const bay = openingNear(reading, [5, 6], 0.4);
+  assert.ok(bay, `baie lue : ${JSON.stringify(reading.openings)}`);
+  assert.equal(bay.evidence, "glazing");
+  // Les murs dessinés débordent de leur demi-épaisseur : le vide entre leurs nus fait 2,70 m.
+  assert.ok(Math.abs(bay.width - 2.7) <= 0.2, `largeur ${bay.width}`);
+  assert.ok(supported(reading, [5, 6]), "le mur de façade continue au-dessus de la baie");
+  assert.equal(roomsOf(reading.walls).length, 1, "la pièce se ferme sur la baie");
+  const { openingStage } = rebuiltFrom(reading);
+  assert.equal(openingStage.data?.notCut, 0);
+});
+
+test("porte de garage : une grande ouverture entre l'angle et un trumeau garde son mur, et le garage se ferme", async () => {
+  const t = 0.2;
+  const walls: Seg[] = [...rectangle(9, 6, t).slice(1), { a: [3.4, 0], b: [9, 0], t }, { a: [4, 0], b: [4, 6], t: 0.2 }];
+  const reading = await read(await house(walls, glazingAlong([0.1, 0], [3.3, 0], t), 9, 6));
+  const garage = openingNear(reading, [1.7, 0], 0.45);
+  assert.ok(garage, `porte de garage lue : ${JSON.stringify(reading.openings)}`);
+  assert.equal(garage.evidence, "glazing");
+  assert.ok(garage.width >= 2.8 && garage.width <= 3.6, `largeur ${garage.width}`);
+  assert.ok(supported(reading, [1.7, 0]), "le mur de façade porte la porte de garage");
+  const rooms = roomsOf(reading.walls);
+  assert.equal(rooms.length, 2, "garage et maison fermés");
+  assert.ok(rooms.some((room) => room.estimatedArea >= 18 && room.estimatedArea <= 24), JSON.stringify(rooms.map((room) => room.estimatedArea)));
+});
+
+test("plusieurs portes intérieures le long d'un dégagement : chacune lue, chaque pièce fermée", async () => {
+  const t = 0.1;
+  const walls = [
+    ...rectangle(10, 6),
+    { a: [0, 2], b: [1.5, 2], t }, { a: [2.4, 2], b: [6.5, 2], t }, { a: [7.4, 2], b: [10, 2], t },
+    { a: [0, 3.4], b: [1.5, 3.4], t }, { a: [2.4, 3.4], b: [5, 3.4], t }, { a: [5.9, 3.4], b: [8, 3.4], t }, { a: [8.9, 3.4], b: [10, 3.4], t },
+    { a: [5, 0], b: [5, 2], t }, { a: [4, 3.4], b: [4, 6], t }, { a: [7, 3.4], b: [7, 6], t },
+  ] as Seg[];
+  const doors: Array<[P, P, 1 | -1]> = [[[1.5, 2], [2.4, 2], -1], [[6.5, 2], [7.4, 2], -1], [[1.5, 3.4], [2.4, 3.4], 1], [[5, 3.4], [5.9, 3.4], 1], [[8, 3.4], [8.9, 3.4], 1]];
+  const reading = await read(await house(walls, doors.map(([hinge, closed, side]) => swingAt(hinge, closed, t, side)).join(""), 10, 6));
+  for (const [hinge, closed] of doors) {
+    const centre: P = [(hinge[0] + closed[0]) / 2, hinge[1]];
+    const door = openingNear(reading, centre);
+    assert.ok(door && door.evidence === "swing", `porte en ${centre} : ${JSON.stringify(reading.openings)}`);
+    assert.ok(supported(reading, centre));
+  }
+  assert.equal(reading.openings.filter((opening) => opening.evidence === "swing").length, doors.length, "aucune porte inventée");
+  assert.equal(roomsOf(reading.walls).length, 6, "cinq pièces et le dégagement");
+});
+
+test("mur interrompu par le bruit du scan : un seul mur, aucune ouverture", async () => {
+  const t = 0.2;
+  const walls: Seg[] = [...rectangle(8, 5, t).slice(1), { a: [0, 0], b: [3.85, 0], t }, { a: [4.15, 0], b: [8, 0], t }];
+  const reading = await read(await house(walls, "", 8, 5));
+  assert.equal(reading.openings.length, 0, JSON.stringify(reading.openings));
+  assert.ok(supported(reading, [4, 0]));
+  assert.equal(roomsOf(reading.walls).length, 1);
+});
+
+test("mur oblique avec porte : la porte est lue dans l'axe du mur biais, et le mur la porte", async () => {
+  const t = 0.12;
+  const s = Math.SQRT1_2, start: P = [4, 0], gapFrom: P = [4 + 2.6 * s, 2.6 * s], gapTo: P = [4 + 3.5 * s, 3.5 * s], end: P = [10, 6];
+  const walls = [...rectangle(10, 8), { a: start, b: gapFrom, t }, { a: gapTo, b: end, t }] as Seg[];
+  const reading = await read(await house(walls, swingAt(gapFrom, gapTo, t, -1), 10, 8));
+  const centre: P = [(gapFrom[0] + gapTo[0]) / 2, (gapFrom[1] + gapTo[1]) / 2];
+  const door = openingNear(reading, centre, 0.4);
+  assert.ok(door, `porte biaise lue : ${JSON.stringify(reading.openings)}`);
+  assert.equal(door.evidence, "swing");
+  assert.ok(supported(reading, centre));
+  assert.equal(roomsOf(reading.walls).length, 2);
+});
+
+test("bloc sanitaire : WC, salle d'eau et dégagement, petites pièces fermées par leurs portes", async () => {
+  const t = 0.08;
+  const walls = [
+    ...rectangle(6, 4, 0.25),
+    { a: [2.2, 0], b: [2.2, 2.6], t }, { a: [3.4, 0], b: [3.4, 2.6], t },
+    { a: [2.2, 2.6], b: [2.3, 2.6], t }, { a: [3.1, 2.6], b: [3.4, 2.6], t },
+    { a: [3.4, 2.6], b: [3.7, 2.6], t }, { a: [4.5, 2.6], b: [6, 2.6], t },
+    { a: [0, 2.6], b: [1.0, 2.6], t }, { a: [1.8, 2.6], b: [2.2, 2.6], t },
+  ] as Seg[];
+  const symbols = swingAt([2.3, 2.6], [3.1, 2.6], t, -1) + swingAt([3.7, 2.6], [4.5, 2.6], t, -1) + swingAt([1.0, 2.6], [1.8, 2.6], t, -1);
+  const reading = await read(await house(walls, symbols, 6, 4));
+  assert.equal(reading.openings.filter((opening) => opening.evidence === "swing").length, 3, JSON.stringify(reading.openings));
+  const small = roomsOf(reading.walls).filter((room) => room.estimatedArea < 4);
+  assert.ok(small.length >= 1, `petite pièce (WC) fermée : ${JSON.stringify(roomsOf(reading.walls).map((room) => room.estimatedArea))}`);
+  assert.ok(roomsOf(reading.walls).length >= 4, "WC, salle d'eau, chambre et dégagement");
+});
+
+test("porte et fenêtre ne se confondent pas : symbole, côté et allège décident, l'IA ne les contredit pas en silence", () => {
+  const wall = (id: string, a: P, b: P, thickness: number): ExtractedWall => ({ id, start: { x: a[0], y: a[1] }, end: { x: b[0], y: b[1] }, thickness, axis: a[1] === b[1] ? "h" : "v" });
+  const walls = [wall("top", [0, 0], [10, 0], 0.3), wall("right", [10, 0], [10, 6], 0.3), wall("bottom", [10, 6], [0, 6], 0.3), wall("left", [0, 6], [0, 0], 0.3), wall("partition", [5, 0], [5, 6], 0.1)];
+  const opening = (id: string, hostWallId: string, x: number, y: number, width: number, elevationZ?: number) => ({ id, type: "opening" as const, hostWallId, position: { x, y }, width, levelId: "level-0", confidence: 0.85, ...(elevationZ !== undefined ? { elevationZ } : {}) });
+  const evidence = new Map<string, OpeningEvidenceKind>([["bay", "glazing"], ["window", "glazing"], ["door", "swing"], ["passage", "gap"], ["odd", "glazing"], ["wide", "glazing"], ["double", "double-swing"]]);
+  const typed = typeRasterOpenings([
+    opening("bay", "top", 2, 0, 2.4, 0), opening("window", "bottom", 7, 6, 1.2), opening("door", "partition", 5, 3, 0.9), opening("passage", "partition", 5, 1, 0.9),
+    opening("odd", "partition", 5, 5, 1), opening("wide", "top", 8, 0, 2.6), opening("double", "partition", 5, 4.2, 1.5),
+  ], evidence, walls);
+  const byId = (id: string) => [...typed.doors, ...typed.windows, ...typed.openings].find((entry) => entry.id === id)!;
+  assert.equal(byId("bay").type, "door", "baie à allège nulle");
+  assert.equal(byId("wide").type, "door", "grande baie sans allège écrite");
+  assert.equal(byId("window").type, "window");
+  assert.equal(byId("door").type, "door");
+  assert.equal(byId("door").exposure, "interior");
+  assert.equal((byId("double") as ProjectPlan["doors"][number]).swing, "double");
+  assert.equal(byId("passage").type, "opening");
+  assert.equal(byId("passage").exposure, "interior");
+  assert.equal(byId("odd").type, "window");
+  assert.equal(byId("odd").reconstructionStatus, "needs_confirmation", "vitrage sur un mur intérieur");
+  assert.equal(byId("bay").exposure, "exterior");
+
+  const merged = mergeEnrichmentKeepingEvidence({ ...planOf([], [], [0, 0]), ...typed }, {
+    rooms: [], detectedElements: [], confidence: 0.9,
+    openings: [{ id: "bay", semanticType: "window" }, { id: "door", semanticType: "window" }, { id: "passage", semanticType: "window" }, { id: "window", semanticType: "door" }],
+  });
+  const after = (id: string) => [...merged.doors, ...merged.windows, ...merged.openings].find((entry) => entry.id === id)!;
+  assert.equal(after("bay").type, "door");
+  assert.equal(after("bay").reconstructionStatus, "documented", "une baie vitrée appelée fenêtre ne contredit pas le dessin");
+  assert.equal(after("door").type, "door");
+  assert.equal(after("door").reconstructionStatus, "needs_confirmation", "un battant dessiné ne devient jamais une fenêtre");
+  assert.equal(after("passage").type, "opening");
+  assert.equal(after("passage").reconstructionStatus, "needs_confirmation", "un passage intérieur nu ne devient pas une fenêtre");
+  assert.equal(after("window").type, "window");
+  assert.equal(after("window").reconstructionStatus, "needs_confirmation");
 });

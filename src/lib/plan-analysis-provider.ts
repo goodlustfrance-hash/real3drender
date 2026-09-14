@@ -826,9 +826,13 @@ export function mergeEnrichmentKeepingEvidence(plan: ProjectPlan, semantic: Sema
     const proposed = classified.get(opening.id);
     let next: ProjectPlan["openings"][number] = opening;
     if (proposed && proposed !== opening.type) {
-      next = opening.type === "opening"
-        ? { ...opening, type: proposed, reconstructionStatus: "inferred", reconstructionNote: `nature proposée par l'analyse IA : ${OPENING_LABELS[proposed]}` }
-        : { ...opening, reconstructionStatus: "needs_confirmation", reconstructionNote: `${opening.reconstructionNote ?? "symbole dessiné"}, l'analyse IA propose ${OPENING_LABELS[proposed]}` };
+      // UNE PREUVE DESSINÉE N'EST JAMAIS ÉCRASÉE. Une baie vitrée toute hauteur que le modèle appelle
+      // fenêtre dit la même chose que le dessin ; un passage nu entre deux pièces ne devient pas une
+      // fenêtre parce qu'un modèle le propose — le désaccord est posé comme une question.
+      if (opening.type === "door" && opening.drawnSymbol === "glazing" && proposed === "window") next = opening;
+      else if (opening.type === "opening" && opening.exposure === "interior" && proposed === "window") next = { ...opening, reconstructionStatus: "needs_confirmation", reconstructionNote: `passage nu dans un mur intérieur, sans vitrage dessiné : l'analyse IA propose ${OPENING_LABELS[proposed]}` };
+      else if (opening.type === "opening") next = { ...opening, type: proposed, reconstructionStatus: "inferred", reconstructionNote: `nature proposée par l'analyse IA : ${OPENING_LABELS[proposed]}` };
+      else next = { ...opening, reconstructionStatus: "needs_confirmation", reconstructionNote: `${opening.reconstructionNote ?? "symbole dessiné"}, l'analyse IA propose ${OPENING_LABELS[proposed]}` };
     }
     if (next.type === "door") doors.push({ ...next, type: "door" });
     else if (next.type === "window") windows.push({ ...next, type: "window" });

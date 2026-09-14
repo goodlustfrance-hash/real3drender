@@ -34,6 +34,12 @@ export const FIDELITY_THRESHOLDS = {
   minFacadeOpenings: 3,
   distribution: 0.3,
   areaRatio: [0.85, 1.15] as const,
+  interiorOpeningRecall: 0.5,
+  minInteriorOpenings: 3,
+  /** À partir de ce nombre de pièces nommées sans espace reconstruit, la topologie n'est pas celle du plan. */
+  labelsWithoutSpace: 2,
+  /** Au-delà de cette surface, la zone d'un nom n'est pas « fermée par les murs dessinés ». */
+  enclosedLabelMaxM2: 80,
 };
 
 export interface SourceFidelityMetrics {
@@ -44,6 +50,10 @@ export interface SourceFidelityMetrics {
   facadeOpenings: { evidence: number; matched: number; recall: number | null };
   distributionDistance: number | null;
   areaRatio: number;
+  /** Baies prouvées ailleurs qu'en façade, retrouvées dans le modèle. */
+  interiorOpenings?: { evidence: number; matched: number; recall: number | null };
+  /** Noms de pièces écrits dans une zone fermée par les murs dessinés, sans pièce du modèle autour. */
+  labelsWithoutSpace?: string[];
 }
 
 export interface SourceFidelity {
@@ -260,7 +270,35 @@ export function fidelityGrids(plan: ProjectPlan, evidence: RasterEvidence, optio
   };
 }
 
-export function assessSourceFidelity(plan: ProjectPlan, evidence: RasterEvidence, options: { registration: "identity" | "fit"; scaleKnown?: boolean }): SourceFidelity {
+function insidePolygon(point: Coordinate, polygon: Coordinate[]): boolean {
+  let inside = false;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
+    const a = polygon[previous], b = polygon[index];
+    if ((b.y > point.y) !== (a.y > point.y) && point.x < ((a.x - b.x) * (point.y - b.y)) / (a.y - b.y) + b.x) inside = !inside;
+  }
+  return inside;
+}
+
+/** Surface (en cellules) de la zone libre qui contient `start`, si des murs la ferment ; `null` si
+ *  elle rejoint le bord de la grille, dépasse `limit` cellules, ou si `start` est dans un mur. */
+function enclosedCells(walls: Grid, cols: number, rows: number, start: number, limit: number): number | null {
+  if (start < 0 || walls[start]) return null;
+  const seen = new Uint8Array(cols * rows);
+  const stack = [start];
+  seen[start] = 1;
+  let size = 0;
+  while (stack.length > 0) {
+    const index = stack.pop()!;
+    size += 1;
+    if (size > limit) return null;
+    const x = index % cols, y = (index - x) / cols;
+    if (x === 0 || y === 0 || x === cols - 1 || y === rows - 1) return null;
+    for (const next of [index - 1, index + 1, index - cols, index + cols]) if (!walls[next] && !seen[next]) { seen[next] = 1; stack.push(next); }
+  }
+  return size;
+}
+
+export function assessSourceFidelity(plan: ProjectPlan, evidence: RasterEvidence, options: { registration: "identity" | "fit"; scaleKnown?: boolean; labels?: Array<{ text: string; point: Coordinate }> }): SourceFidelity {
   const { cols, rows, cellM } = evidence;
   const geometry = planGeometry(plan);
   const registration = register(geometry, evidence, options.registration, options.scaleKnown ?? true);
@@ -293,6 +331,21 @@ export function assessSourceFidelity(plan: ProjectPlan, evidence: RasterEvidence
   const modelOpenings = geometry.openings.map((point) => ({ x: point.x * registration.scale + registration.offset.x, y: point.y * registration.scale + registration.offset.y }));
   const matched = facade.filter((opening) => modelOpenings.some((point) => Math.hypot(point.x - opening.position.x, point.y - opening.position.y) <= Math.max(0.7, opening.width / 2))).length;
   const facadeRecall = facade.length === 0 ? null : matched / facade.length;
+  // Baies intérieures : prouvées ailleurs qu'en façade (portes battantes, passages).
+  const interior = evidence.openings.filter((opening) => !facade.includes(opening));
+  const interiorMatched = interior.filter((opening) => modelOpenings.some((point) => Math.hypot(point.x - opening.position.x, point.y - opening.position.y) <= Math.max(0.7, opening.width / 2))).length;
+  const interiorRecall = interior.length === 0 ? null : interiorMatched / interior.length;
+
+  // PIÈCES NOMMÉES SANS ESPACE. Un nom écrit dans une zone que les murs DESSINÉS ferment (baies
+  // prouvées refermées) doit tomber dans une pièce du modèle. Plusieurs noms orphelins alors que
+  // leurs murs sont visibles autour : la topologie intérieure n'a pas été reconstruite.
+  const metre = toMeters(1, plan.unit);
+  const drawnClosed = closedEvidenceWalls(evidence);
+  const roomPolygons = plan.rooms.flatMap((room) => room.polygon && room.polygon.length >= 3
+    ? [room.polygon.map((p) => ({ x: p.x * metre * registration.scale + registration.offset.x, y: p.y * metre * registration.scale + registration.offset.y }))]
+    : []);
+  const labelsWithoutSpace = (options.labels ?? []).filter((label) => !roomPolygons.some((polygon) => insidePolygon(label.point, polygon))
+    && enclosedCells(drawnClosed, cols, rows, cellOf(label.point), Math.round(FIDELITY_THRESHOLDS.enclosedLabelMaxM2 / (cellM * cellM))) !== null).map((label) => label.text);
 
   // Distribution : murs intérieurs répartis sur une grille 3 × 3 de l'emprise dessinée.
   const inner = erode(drawnFootprint, cols, rows, Math.round(0.6 / cellM));
@@ -324,6 +377,8 @@ export function assessSourceFidelity(plan: ProjectPlan, evidence: RasterEvidence
     facadeOpenings: { evidence: facade.length, matched, recall: facadeRecall === null ? null : Math.round(facadeRecall * 100) / 100 },
     distributionDistance,
     areaRatio: Math.round(areaRatio * 100) / 100,
+    interiorOpenings: { evidence: interior.length, matched: interiorMatched, recall: interiorRecall === null ? null : Math.round(interiorRecall * 100) / 100 },
+    labelsWithoutSpace,
   };
   const t = FIDELITY_THRESHOLDS;
   const percent = (value: number) => `${Math.round(value * 100)} %`;
@@ -335,6 +390,8 @@ export function assessSourceFidelity(plan: ProjectPlan, evidence: RasterEvidence
   if (facadeRecall !== null && facade.length >= t.minFacadeOpenings && facadeRecall < t.facadeOpeningRecall) reasons.push(`ouvertures de façade retrouvées : ${matched} sur ${facade.length}`);
   if (distributionDistance !== null && distributionDistance > t.distribution) reasons.push(`distribution intérieure différente du plan (écart ${percent(distributionDistance)})`);
   if (areaRatio < t.areaRatio[0] || areaRatio > t.areaRatio[1]) reasons.push(`surface d'emprise ${percent(areaRatio)} de celle du plan`);
+  if (interiorRecall !== null && interior.length >= t.minInteriorOpenings && interiorRecall < t.interiorOpeningRecall) reasons.push(`ouvertures intérieures retrouvées : ${interiorMatched} sur ${interior.length}`);
+  if (labelsWithoutSpace.length >= t.labelsWithoutSpace) reasons.push(`pièces nommées sur le plan sans espace reconstruit alors que leurs murs sont dessinés : ${labelsWithoutSpace.join(", ")}`);
   const status = reasons.length === 0 ? "faithful" : "mismatch";
   return {
     status,

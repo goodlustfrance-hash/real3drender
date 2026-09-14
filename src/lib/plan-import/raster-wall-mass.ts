@@ -68,13 +68,27 @@ const CLUSTER_REACH_M = 0.2;
 const BUILDING_REACH_M = 1.0;
 /** Un tronçon plus fin que 70 % de ses voisins colinéaires, logé dans leur vide, est une menuiserie. */
 const JOINERY_RATIO = 0.7;
-const SWING_EVIDENCE = 0.55;
 const GLAZING_COVERAGE = 0.7;
+/** Un vantail mesure de 50 cm à 1,20 m ; au-delà de 1 m de vide, deux vantaux sont aussi possibles. */
+const MIN_LEAF_M = 0.5;
+const MAX_SINGLE_LEAF_M = 1.2;
+const MIN_DOUBLE_LEAF_M = 1.0;
+/** Netteté minimale d'un battant (moyenne de l'arc, du vantail et de la continuité du tracé). Une
+ *  courbe voisine vue en miroir, un fragment de lettre, n'en réunissent jamais les deux tiers. */
+const SWING_MIN_SCORE = 0.62;
+/** Sur un vide plus long qu'une porte double, le battant n'est cherché que contre le jambage. */
+const SWING_WINDOW_M = 1.3;
+/** Un trait fin et droit bien plus long qu'une porte n'appartient à aucun symbole de porte : c'est
+ *  une cote, un axe, une ligne de rappel — et il traverse souvent le secteur d'un battant. Le bord
+ *  d'une baignoire ou d'un lit, plus court, reste : il dit que ce secteur n'est pas vide. */
+const LONG_STROKE_M = 2.2;
+/** Longueur minimale de la cloison qu'un passage nu prolonge. */
+const BARE_PASSAGE_WALL_M = 1.5;
 /** Pas de la grille de preuves transmise au contrôle de fidélité. */
 export const EVIDENCE_CELL_M = 0.05;
 
 export interface MassWall { start: Coordinate; end: Coordinate; thickness: number }
-export type OpeningEvidenceKind = "swing" | "glazing" | "gap";
+export type OpeningEvidenceKind = "swing" | "double-swing" | "glazing" | "gap";
 export interface MassOpening { hostIndex: number; position: Coordinate; width: number; evidence: OpeningEvidenceKind }
 
 /** CE QUE L'IMAGE MONTRE, en mètres, indépendamment de toute interprétation : la grille des pixels
@@ -409,41 +423,77 @@ function inkNear(ink: Uint8Array, width: number, height: number, point: Coordina
  *  largeur de la baie, un secteur VIDE dessous, et souvent le vantail ouvert, droit, perpendiculaire
  *  au mur. Un sanitaire ou une baignoire dessinent aussi des courbes, mais pleines de traits : le
  *  secteur vide les écarte. Rend le meilleur score (0-1) sur les deux charnières et les deux côtés. */
-function swingEvidence(ink: Uint8Array, width: number, height: number, from: Coordinate, to: Coordinate, thickness: number): number {
-  const span = Math.hypot(to.x - from.x, to.y - from.y);
-  if (span < 4) return 0;
-  const u = { x: (to.x - from.x) / span, y: (to.y - from.y) / span }, n = { x: -u.y, y: u.x };
-  let best = 0;
-  for (const [hinge, toward] of [[from, u], [to, scale(u, -1)]] as const) {
-    for (const side of [1, -1]) {
-      const pivot = add(hinge, scale(n, (side * thickness) / 2));
-      const ray = (phi: number) => add(scale(toward, Math.cos(phi)), scale(n, side * Math.sin(phi)));
-      let arc = 0;
-      for (const radius of [0.85, 1]) {
-        let hits = 0, total = 0;
-        for (let k = 2; k <= 14; k += 1) {
-          total += 1;
-          if (inkNear(ink, width, height, add(pivot, scale(ray((k / 16) * (Math.PI / 2)), span * radius)), 3)) hits += 1;
+/** Un battant lu : sa charnière, l'extrémité de son vantail fermé, et la netteté du symbole (0-1). */
+interface SwingSymbol { score: number; hinge: Coordinate; closed: Coordinate }
+/** Cherche un battant dans le vide [from, to] du mur (épaisseur `thickness`). `hingeAtFrom` : la
+ *  charnière est du côté de `from` (un des deux vantaux d'une porte double). */
+type SwingReader = (from: Coordinate, to: Coordinate, thickness: number, hingeAtFrom?: boolean) => SwingSymbol | null;
+
+/** LE LECTEUR DE BATTANTS d'une image. Les JAMBAGES LUS NE SONT PAS TOUJOURS CEUX DU DESSIN : un
+ *  talon de 7 cm n'est pas une bande de mur, et le vide mesuré court alors jusqu'au mur suivant
+ *  (mesuré : 10 à 50 cm de trop). La charnière et le rayon du vantail sont donc CHERCHÉS dans le
+ *  vide, au pas de 3 cm, et la porte prend la largeur de son vantail, pas celle du vide.
+ *
+ *  Chercher partout exige une forme stricte, qu'un sanitaire ou un placard n'imitent pas :
+ *   - un ARC continu, au rayon du vantail, sur tout le quart de cercle ;
+ *   - un ANNEAU vide juste en dedans et en dehors de l'arc — une vasque, une baignoire, les
+ *     diagonales d'un placard y passent ;
+ *   - un SECTEUR vide sous l'arc ;
+ *   - le VANTAIL ouvert, droit, perpendiculaire au mur (ou, à défaut, un arc presque parfait :
+ *     un vantail n'est pas toujours tracé en entier). */
+function swingReader(symbols: Uint8Array, mass: Uint16Array, width: number, height: number, metresPerPixel: number): SwingReader {
+  const near = [symbols, boxMorphology(symbols, width, height, 1, true), boxMorphology(symbols, width, height, 2, true), boxMorphology(symbols, width, height, 3, true)];
+  // UN VANTAIL EST UN TRAIT FIN : le flanc plein d'un placard ou d'une gaine, perpendiculaire au mur
+  // comme lui, n'en est pas un.
+  const thin = new Uint8Array(width * height);
+  for (let i = 0; i < width * height; i += 1) thin[i] = symbols[i] && !mass[i] ? 1 : 0;
+  const leafInk = boxMorphology(thin, width, height, 2, true);
+  const inked = (mask: Uint8Array, point: Coordinate) => {
+    const x = Math.round(point.x), y = Math.round(point.y);
+    return x >= 0 && y >= 0 && x < width && y < height && mask[y * width + x] === 1;
+  };
+  const step = Math.max(2, Math.round(0.03 / metresPerPixel));
+  const minLeaf = MIN_LEAF_M / metresPerPixel, maxLeaf = MAX_SINGLE_LEAF_M / metresPerPixel;
+  const quarter = (count: number, first: number, of: number) => Array.from({ length: count }, (_, k) => ((k + first) / of) * (Math.PI / 2));
+  const ARC = quarter(13, 2, 16), FINE = quarter(23, 1, 24), RING = quarter(11, 3, 16), SECTOR = [3, 5, 7, 9, 11, 13].map((k) => (k / 16) * (Math.PI / 2));
+  return (from, to, thickness, hingeAtFrom = false) => {
+    const span = Math.hypot(to.x - from.x, to.y - from.y);
+    if (span < minLeaf * 0.9) return null;
+    const u = { x: (to.x - from.x) / span, y: (to.y - from.y) / span }, n = { x: -u.y, y: u.x };
+    let best: SwingSymbol | null = null;
+    const ends: Array<readonly [Coordinate, Coordinate]> = hingeAtFrom ? [[from, u]] : [[from, u], [to, scale(u, -1)]];
+    for (const [end, toward] of ends) {
+      for (let shift = -0.1 * span; shift <= 0.3 * span; shift += step) {
+        const hinge = add(end, scale(toward, shift));
+        for (let radius = Math.max(minLeaf, span * 0.5); radius <= Math.min(maxLeaf, span * 1.1 - shift); radius += step) {
+          for (const side of [1, -1]) {
+            const pivot = add(hinge, scale(n, (side * thickness) / 2));
+            const at = (phi: number, reach: number) => add(pivot, add(scale(toward, Math.cos(phi) * radius * reach), scale(n, side * Math.sin(phi) * radius * reach)));
+            let misses = 0;
+            for (const phi of ARC) if (!inked(near[3], at(phi, 1)) && ++misses > 3) break;
+            if (misses > 3) continue;
+            let fine = 0;
+            for (const phi of FINE) if (inked(near[2], at(phi, 1))) fine += 1;
+            if (fine / FINE.length < 0.7) continue;
+            let ring = 0;
+            for (const reach of [0.86, 1.14]) for (const phi of RING) if (inked(near[0], at(phi, reach))) ring += 1;
+            if (ring / (2 * RING.length) > 0.15) continue;
+            let inside = 0;
+            for (const reach of [0.25, 0.45, 0.65, 0.8]) for (const phi of SECTOR) if (inked(near[1], at(phi, reach))) inside += 1;
+            if (inside / (4 * SECTOR.length) > 0.15) continue;
+            let leaf = 0, leafTotal = 0;
+            for (let s = 0.15; s <= 0.9; s += 0.05) { leafTotal += 1; if (inked(leafInk, add(pivot, scale(n, side * radius * s)))) leaf += 1; }
+            const arc = 1 - misses / ARC.length;
+            if (leaf / leafTotal < 0.5 && arc < 0.9) continue;
+            const score = (arc + leaf / leafTotal + fine / FINE.length) / 3;
+            if (score < SWING_MIN_SCORE) continue;
+            if (!best || score > best.score) best = { score, hinge, closed: add(hinge, scale(toward, radius)) };
+          }
         }
-        arc = Math.max(arc, hits / total);
       }
-      let inside = 0, insideTotal = 0;
-      for (const radius of [0.25, 0.45, 0.65, 0.8]) for (let k = 3; k <= 13; k += 2) {
-        insideTotal += 1;
-        if (inkNear(ink, width, height, add(pivot, scale(ray((k / 16) * (Math.PI / 2)), span * radius)), 1)) inside += 1;
-      }
-      let leaf = 0, leafTotal = 0;
-      for (let s = 0.15; s <= 0.9; s += 0.05) {
-        leafTotal += 1;
-        if (inkNear(ink, width, height, add(pivot, scale(n, side * span * s)), 2)) leaf += 1;
-      }
-      // Le vantail ouvert n'est pas toujours tracé en entier (repère écrit dessus, trait interrompu) :
-      // un arc presque complet suffit alors, un arc partiel exige son vantail.
-      if (arc < 0.6 || inside / insideTotal > 0.15 || (leaf / leafTotal < 0.5 && arc < 0.8)) continue;
-      best = Math.max(best, (arc + leaf / leafTotal) / 2);
     }
-  }
-  return best;
+    return best;
+  };
 }
 
 /** Des lignes continues tendues à travers le vide, dans l'épaisseur du mur : un vitrage. */
@@ -466,10 +516,33 @@ function glazingEvidence(ink: Uint8Array, width: number, height: number, from: C
   return clusters >= 2;
 }
 
+/** L'ENCRE DES SYMBOLES : l'encre du dessin sans les traits fins, droits et plus longs qu'une porte.
+ *  Une ligne de cote qui traverse le secteur d'un battant n'en fait pas un sanitaire ; un battant,
+ *  lui, est une courbe et un vantail court : il reste entier. La masse de murs n'est pas touchée. */
+function symbolInk(ink: Uint8Array, mass: Uint16Array, width: number, height: number, metresPerPixel: number): Uint8Array {
+  const thin = new Uint8Array(width * height);
+  for (let i = 0; i < width * height; i += 1) thin[i] = ink[i] && !mass[i] ? 1 : 0;
+  const limit = LONG_STROKE_M / metresPerPixel;
+  const symbols = Uint8Array.from(ink);
+  for (const [dx, dy] of [[1, 0], [0, 1]] as const) {
+    const runs = runLengths(thin, width, height, dx, dy);
+    for (let i = 0; i < width * height; i += 1) if (runs[i] >= limit) symbols[i] = 0;
+  }
+  return symbols;
+}
+
+/** Distance d'un point à l'axe d'une bande, et sa position le long de cet axe. */
+function pointToBand(point: Coordinate, band: Band): { distance: number; along: number } {
+  const u = unitOf(band), length = lengthOf(band);
+  const along = dot(sub(point, band.a), u);
+  const q = add(band.a, scale(u, Math.max(0, Math.min(length, along))));
+  return { distance: Math.hypot(point.x - q.x, point.y - q.y), along };
+}
+
 interface PendingOpening { host: Band; centre: Coordinate; width: number; evidence: OpeningEvidenceKind }
 
 /** Recoud les tronçons colinéaires, et lit une ouverture dans chaque vide que le dessin prouve. */
-function stitch(bands: Band[], ink: Uint8Array, width: number, height: number, metresPerPixel: number): { bands: Band[]; openings: PendingOpening[]; joinery: number } {
+function stitch(bands: Band[], ink: Uint8Array, swing: SwingReader, width: number, height: number, metresPerPixel: number): { bands: Band[]; openings: PendingOpening[]; joinery: number } {
   let current = bands.slice();
   const openings: PendingOpening[] = [];
   let joinery = 0;
@@ -502,8 +575,12 @@ function stitch(bands: Band[], ink: Uint8Array, width: number, height: number, m
         // TROP ÉTROIT POUR UNE BAIE : c'est le même mur, interrompu par un repère écrit dans son
         // épaisseur (« 30 »), un poteau ou le raccord d'une cloison en T.
         if (best.gap < minOpening) {
-          current[i] = fuse(host, other);
+          const fused = fuse(host, other);
+          current[i] = fused;
           current.splice(best.index, 1);
+          // Les baies déjà lues sur l'un des deux tronçons restent portées par le mur recousu : sans
+          // ce report, la première porte d'un mur percé de plusieurs portes perdait son mur hôte.
+          for (const opening of openings) if (opening.host === host || opening.host === other) opening.host = fused;
           changed = true;
           break outer;
         }
@@ -515,8 +592,12 @@ function stitch(bands: Band[], ink: Uint8Array, width: number, height: number, m
         const inner = current.filter((band, k) => k !== i && k !== best!.index && collinear(host, band) && band.t < JOINERY_RATIO * Math.min(host.t, other.t)
           && (() => { const [a, b] = interval(host, band); return a >= Math.min(dot(sub(from, host.a), u), dot(sub(to, host.a), u)) - host.t && b <= Math.max(dot(sub(from, host.a), u), dot(sub(to, host.a), u)) + host.t; })());
         const thickness = (host.t + other.t) / 2;
-        const swing = best.gap <= swingWidth ? swingEvidence(ink, width, height, from, to, thickness) : 0;
-        const evidence: OpeningEvidenceKind | null = swing >= SWING_EVIDENCE ? "swing"
+        // Deux vantaux se lisent avant un seul : sinon la moitié d'une porte double passerait pour une porte.
+        const middle = scale(add(from, to), 0.5);
+        const leaves = best.gap >= MIN_DOUBLE_LEAF_M / metresPerPixel && best.gap <= swingWidth ? [swing(from, middle, thickness, true), swing(to, middle, thickness, true)] : [];
+        const pair = leaves[0] && leaves[1] ? [leaves[0], leaves[1]] as const : null;
+        const leaf = !pair && best.gap <= swingWidth ? swing(from, to, thickness) : null;
+        const evidence: OpeningEvidenceKind | null = pair ? "double-swing" : leaf ? "swing"
           : inner.length > 0 || glazingEvidence(ink, width, height, from, to, thickness) ? "glazing"
             : best.gap <= bare ? "gap" : null;
         if (!evidence) continue;
@@ -525,7 +606,9 @@ function stitch(bands: Band[], ink: Uint8Array, width: number, height: number, m
         joinery += inner.length;
         current = current.filter((band, k) => k !== i && k !== best!.index && !band.joinery);
         current.push(merged);
-        openings.push({ host: merged, centre: scale(add(from, to), 0.5), width: best.gap, evidence });
+        // Une porte prend la largeur de ses vantaux, pas celle du vide que la masse a laissé.
+        const [openFrom, openTo] = pair ? [pair[0].hinge, pair[1].hinge] : leaf ? [leaf.hinge, leaf.closed] : [from, to];
+        openings.push({ host: merged, centre: scale(add(openFrom, openTo), 0.5), width: Math.hypot(openTo.x - openFrom.x, openTo.y - openFrom.y), evidence });
         // Les ouvertures déjà lues sur les deux tronçons suivent la bande recousue.
         for (const opening of openings) if (opening.host === host || opening.host === other) opening.host = merged;
         changed = true;
@@ -548,7 +631,7 @@ function stitch(bands: Band[], ink: Uint8Array, width: number, height: number, m
 
 /** Chaque extrémité rejoint l'axe du mur qu'elle touche : angle, T ou croix. Et une extrémité qui
  *  s'arrête devant un mur en laissant une baie PROUVÉE (battant, vitrage) la referme en ouverture. */
-function connect(bands: Band[], openings: PendingOpening[], ink: Uint8Array, width: number, height: number, metresPerPixel: number): void {
+function connect(bands: Band[], openings: PendingOpening[], ink: Uint8Array, swing: SwingReader, width: number, height: number, metresPerPixel: number): void {
   const reach = JUNCTION_REACH_M / metresPerPixel, minOpening = MIN_OPENING_WIDTH_M / metresPerPixel, maxOpening = MAX_OPENING_WIDTH_M / metresPerPixel;
   for (const band of bands) {
     // Un TRUMEAU ne s'étend pas vers un mur lointain et ne prouve aucune baie : un fragment de
@@ -580,15 +663,198 @@ function connect(bands: Band[], openings: PendingOpening[], ink: Uint8Array, wid
       const face = add(best.point, scale(outward, -best.other.t / 2));
       const gap = dot(sub(face, point), outward);
       if (gap < minOpening) { if (best.distance <= JUNCTION_MAX_SNAP_M / metresPerPixel) band[end] = best.point; continue; }
-      const swing = gap <= MAX_SWING_WIDTH_M / metresPerPixel ? swingEvidence(ink, width, height, point, face, band.t) : 0;
-      const evidence: OpeningEvidenceKind | null = swing >= SWING_EVIDENCE ? "swing" : glazingEvidence(ink, width, height, point, face, band.t) ? "glazing" : null;
+      const leaf = gap <= MAX_SWING_WIDTH_M / metresPerPixel ? swing(point, face, band.t) : null;
+      const evidence: OpeningEvidenceKind | null = leaf ? "swing" : glazingEvidence(ink, width, height, point, face, band.t) ? "glazing" : null;
       // Sans baie prouvée, un écart court est un raccord que la masse n'a pas tracé jusqu'au bout :
       // le mur rejoint son voisin DANS SON AXE, plutôt que d'être tordu plus tard vers lui.
       if (!evidence) { if (best.distance <= JUNCTION_MAX_SNAP_M / metresPerPixel) band[end] = best.point; continue; }
-      openings.push({ host: band, centre: scale(add(point, face), 0.5), width: gap, evidence });
+      openings.push(leaf
+        ? { host: band, centre: scale(add(leaf.hinge, leaf.closed), 0.5), width: Math.hypot(leaf.closed.x - leaf.hinge.x, leaf.closed.y - leaf.hinge.y), evidence }
+        : { host: band, centre: scale(add(point, face), 0.5), width: gap, evidence });
       band[end] = best.point;
     }
   }
+}
+
+/** `from`/`to` : la baie lue (pour une porte, son vantail) ; `rayEnd` : le mur qui la reçoit. */
+interface DoorwayCandidate { band: Band; end: Coordinate; direction: Coordinate; along: boolean; from: Coordinate; to: Coordinate; rayEnd: Coordinate; width: number; evidence: OpeningEvidenceKind; score: number; target: Band | null }
+const EVIDENCE_RANK: Record<OpeningEvidenceKind, number> = { swing: 0, "double-swing": 1, glazing: 2, gap: 3 };
+
+/** LES BAIES QU'AUCUNE PAIRE DE MURS NE BORDE. Beaucoup de portes ne sont pas un vide entre deux
+ *  tronçons d'un même mur : une porte de WC se tient entre un talon de 7 cm et la face de la
+ *  cloison voisine, une porte de chambre entre l'about d'un placard et un mur perpendiculaire, une
+ *  porte de garage entre un trumeau et l'angle du bâtiment. Le recousu ne les voit donc jamais, et
+ *  la pièce qu'elles ferment reste ouverte.
+ *
+ *  Depuis chaque about de mur, un rayon part dans l'axe du mur et à l'équerre ; il franchit la
+ *  matière du mur de départ (un about raccordé en T est posé dans le mur qu'il rejoint), puis
+ *  mesure le vide jusqu'au prochain mur. Ce vide n'est une baie que si le dessin le prouve :
+ *  battant simple ou double, vitrage tendu dans l'axe, ou passage nu court reçu dans la longueur
+ *  d'un mur. Le MUR SUPPORT est alors reconstitué à travers la baie — du jambage à l'axe du mur
+ *  d'en face, recousu à ses tronçons colinéaires — et la baie y est posée. */
+function doorways(bands: Band[], openings: PendingOpening[], swing: SwingReader, ink: Uint8Array, filled: Uint8Array, width: number, height: number, metresPerPixel: number): Band[] {
+  const px = (metres: number) => metres / metresPerPixel;
+  const minOpening = px(MIN_OPENING_WIDTH_M), maxOpening = px(MAX_OPENING_WIDTH_M), maxSkip = px(MASS_MAX_THICKNESS_M), reach = px(JUNCTION_REACH_M);
+  const mask = new Uint8Array(width * height);
+  for (const band of bands) {
+    const u = unitOf(band), n = normalOf(band), length = lengthOf(band);
+    for (let s = 0; s <= length; s += 0.5) for (let o = -band.t / 2; o <= band.t / 2; o += 0.5) {
+      const x = Math.round(band.a.x + u.x * s + n.x * o), y = Math.round(band.a.y + u.y * s + n.y * o);
+      if (x >= 0 && y >= 0 && x < width && y < height) mask[y * width + x] = 1;
+    }
+  }
+  const within = (p: Coordinate) => Math.round(p.x) >= 0 && Math.round(p.y) >= 0 && Math.round(p.x) < width && Math.round(p.y) < height;
+  const wallAt = (p: Coordinate) => within(p) && mask[Math.round(p.y) * width + Math.round(p.x)] === 1;
+  /** UN JAMBAGE à moins de 30 cm au-delà de `point` dans `direction` : un BLOC de matière (pleine ou
+   *  hachurée), même un talon de 7 × 14 cm qu'aucune bande ne décrit. Un bloc occupe une bonne part
+   *  de l'épaisseur du mur en travers, sur au moins trois tranches de suite ; un trait fin qui
+   *  croise le passage n'en tient qu'une. Il est cherché de part et d'autre de l'axe : l'about d'une
+   *  bande et le talon dessiné ne sont pas toujours alignés au pixel près. */
+  const jambBeyond = (point: Coordinate, direction: Coordinate, thickness: number) => {
+    const side = { x: -direction.y, y: direction.x }, across = Math.round(thickness + 3), needed = Math.max(4, Math.round(thickness * 0.5));
+    let solidSlices = 0;
+    for (let s = 0; s <= px(0.3); s += 1) {
+      let run = 0, longest = 0;
+      for (let o = -across; o <= across; o += 1) {
+        const probe = add(add(point, scale(direction, s)), scale(side, o));
+        if (within(probe) && filled[Math.round(probe.y) * width + Math.round(probe.x)]) { run += 1; longest = Math.max(longest, run); } else run = 0;
+      }
+      solidSlices = longest >= needed ? solidSlices + 1 : 0;
+      if (solidSlices >= 3) return true;
+    }
+    return false;
+  };
+  const bandAt = (p: Coordinate) => {
+    let best: Band | null = null, distance = Infinity;
+    for (const band of bands) { const measured = pointToBand(p, band).distance; if (measured <= band.t / 2 + 1.5 && measured < distance) { best = band; distance = measured; } }
+    return best;
+  };
+
+  const candidates: DoorwayCandidate[] = [];
+  for (const band of bands) {
+    const stub = isStub(band, metresPerPixel);
+    const u = unitOf(band), n = normalOf(band);
+    for (const end of ["a", "b"] as const) {
+      const point = band[end], opposite = end === "a" ? band.b : band.a;
+      // Un bout de trait isolé ne porte aucune baie : son autre extrémité doit tenir à un mur.
+      const anchored = bands.some((other) => other !== band && pointToBand(opposite, other).distance <= other.t / 2 + band.t / 2 + reach);
+      if (stub && !anchored) continue;
+      const outward = end === "b" ? u : scale(u, -1);
+      for (const [direction, along] of [[outward, true], [n, false], [scale(n, -1), false]] as const) {
+        // À l'équerre, la baie s'appuie sur l'about d'un VRAI mur : un trumeau isolé peut n'être
+        // qu'un fragment de lettre grasse, qui verrait l'arc d'une porte voisine en miroir.
+        if (!along && stub) continue;
+        let s = 0;
+        while (s <= maxSkip && wallAt(add(point, scale(direction, s)))) s += 1;
+        if (s > maxSkip) continue;
+        const s0 = s;
+        let hit = false;
+        while (s - s0 <= maxOpening && within(add(point, scale(direction, s)))) {
+          if (wallAt(add(point, scale(direction, s)))) { hit = true; break; }
+          s += 1;
+        }
+        const span = s - s0;
+        if (!hit || span < minOpening) continue;
+        // Un vide qui LONGE un mur n'est pas une baie : ses deux flancs sont dégagés.
+        const side = { x: -direction.y, y: direction.x }, offset = Math.max(2, band.t / 2);
+        let blocked = 0, samples = 0;
+        for (let k = s0 + 2; k < s - 2; k += 2) for (const sign of [1, -1]) { samples += 1; if (wallAt(add(add(point, scale(direction, k)), scale(side, sign * offset)))) blocked += 1; }
+        if (samples > 0 && blocked / samples > 0.2) continue;
+        const from = add(point, scale(direction, s0)), to = add(point, scale(direction, s)), middle = scale(add(from, to), 0.5);
+        const target = bandAt(add(to, scale(direction, 1)));
+        let evidence: OpeningEvidenceKind | null = null;
+        let opening = { from, to }, score = 0;
+        // Sur un vide plus long qu'une porte double, le battant est cherché contre le jambage de départ.
+        const single = swing(from, span <= px(MAX_SWING_WIDTH_M) ? to : add(from, scale(direction, px(SWING_WINDOW_M))), band.t);
+        const leaves = span >= px(MIN_DOUBLE_LEAF_M) && span <= px(MAX_SWING_WIDTH_M) ? [swing(from, middle, band.t, true), swing(to, middle, band.t, true)] : [];
+        // UN QUART DE CERCLE EST SYMÉTRIQUE : le vantail ouvert et la baie fermée s'échangent. La
+        // baie est celle qui se tient ENTRE DEUX JAMBAGES — de la matière de mur derrière la
+        // charnière et au-delà du vantail fermé ; le vantail ouvert, lui, finit dans la pièce.
+        const framed = (symbol: SwingSymbol | null): symbol is SwingSymbol => {
+          if (!symbol) return false;
+          const length = Math.hypot(symbol.closed.x - symbol.hinge.x, symbol.closed.y - symbol.hinge.y) || 1;
+          const toward = { x: (symbol.closed.x - symbol.hinge.x) / length, y: (symbol.closed.y - symbol.hinge.y) / length };
+          return jambBeyond(symbol.closed, toward, band.t) && jambBeyond(symbol.hinge, scale(toward, -1), band.t);
+        };
+        const doubleFramed = (left: SwingSymbol | null, right: SwingSymbol | null) => !!left && !!right
+          && jambBeyond(left.hinge, scale(direction, -1), band.t) && jambBeyond(right.hinge, direction, band.t);
+        if (leaves[0] && leaves[1] && doubleFramed(leaves[0], leaves[1]) && (!framed(single) || (leaves[0].score + leaves[1].score) / 2 >= single.score)) {
+          evidence = "double-swing"; opening = { from: leaves[0].hinge, to: leaves[1].hinge }; score = (leaves[0].score + leaves[1].score) / 2;
+        } else if (framed(single)) {
+          evidence = "swing"; opening = { from: single.hinge, to: single.closed }; score = single.score;
+        } else if (along && glazingEvidence(ink, width, height, from, to, band.t)) evidence = "glazing";
+        else if (along && s0 <= 2 && !stub && anchored && span <= px(MAX_BARE_PASSAGE_M) && lengthOf(band) >= Math.max(px(BARE_PASSAGE_WALL_M), 2 * span)
+          && target && !isStub(target, metresPerPixel) && angleGap(angleOf(target), angleOf(band)) >= 20) {
+          // Un passage nu prolonge une VRAIE cloison, deux fois plus longue que lui : l'about d'un
+          // placard ou d'un meuble face à un couloir n'en ouvre aucun. Et il est reçu dans la
+          // LONGUEUR du mur d'en face : un comptoir arrêté contre l'extrémité d'une cloison non plus.
+          const at = pointToBand(to, target).along, margin = Math.max(target.t, px(0.15));
+          if (at >= margin && at <= lengthOf(target) - margin) evidence = "gap";
+        }
+        if (evidence) candidates.push({ band, end: point, direction, along, from: opening.from, to: opening.to, rayEnd: to, width: Math.hypot(opening.to.x - opening.from.x, opening.to.y - opening.from.y), evidence, score, target });
+      }
+    }
+  }
+
+  candidates.sort((first, second) => EVIDENCE_RANK[first.evidence] - EVIDENCE_RANK[second.evidence] || second.score - first.score || first.width - second.width);
+  let current = bands.slice();
+  const replaced = new Map<Band, Band>();
+  const resolve = (band: Band) => { let resolved = band; while (replaced.has(resolved)) resolved = replaced.get(resolved)!; return resolved; };
+  /** DEUX LECTURES DU MÊME SYMBOLE : parallèles, qui se recouvrent le long de leur axe, à moins de
+   *  `across` l'une de l'autre. Un battant se voit depuis ses deux jambages, et un rayon parallèle
+   *  voisin croise encore son arc : il n'est retenu qu'une fois, là où il est le plus net. */
+  const sameSymbol = (centre: Coordinate, direction: Coordinate, span: number, other: Coordinate, otherDirection: Coordinate, otherSpan: number, across: number) => {
+    if (Math.abs(dot(direction, otherDirection)) < Math.cos((20 * Math.PI) / 180)) return false;
+    const offset = sub(other, centre);
+    return Math.abs(dot(offset, direction)) < (span + otherSpan) / 2 && Math.abs(offset.x * -direction.y + offset.y * direction.x) < across;
+  };
+  const accepted: Array<{ centre: Coordinate; direction: Coordinate; width: number }> = [];
+  for (const candidate of candidates) {
+    const centre = scale(add(candidate.from, candidate.to), 0.5);
+    if (accepted.some((other) => sameSymbol(centre, candidate.direction, candidate.width, other.centre, other.direction, other.width, Math.max(candidate.width, other.width) * 0.75))) continue;
+    accepted.push({ centre, direction: candidate.direction, width: candidate.width });
+    // Une baie déjà lue sur ce mur par le recousu, sans son symbole, est PRÉCISÉE par lui.
+    const known = openings.find((opening) => sameSymbol(centre, candidate.direction, candidate.width, opening.centre, unitOf(opening.host), opening.width, Math.max(opening.host.t, px(0.15))));
+    if (known) {
+      if (EVIDENCE_RANK[candidate.evidence] < EVIDENCE_RANK[known.evidence]) Object.assign(known, { evidence: candidate.evidence, centre, width: candidate.width });
+      continue;
+    }
+    const host = resolve(candidate.band);
+    // Le mur support court du jambage au mur qui reçoit la baie ; une porte lue contre son jambage,
+    // loin de tout mur en face, ne prolonge le mur que jusqu'au bout de son vantail. Le vantail peut
+    // être lu dans l'un ou l'autre sens (charnière côté départ ou côté arrivée) : c'est son bout le
+    // plus LOIN sur le rayon qui compte, sinon le mur s'arrêterait au milieu de sa propre porte.
+    const reach = (point: Coordinate) => dot(sub(point, candidate.end), candidate.direction);
+    const far = reach(candidate.from) >= reach(candidate.to) ? candidate.from : candidate.to;
+    const received = Math.hypot(candidate.rayEnd.x - far.x, candidate.rayEnd.y - far.y) <= Math.max(host.t, px(0.25));
+    let end = received ? candidate.rayEnd : add(far, scale(candidate.direction, host.t / 2));
+    if (received && candidate.target) {
+      const target = resolve(candidate.target), r = candidate.direction, s = sub(target.b, target.a);
+      const denominator = r.x * s.y - r.y * s.x;
+      if (Math.abs(denominator) > 1e-9) {
+        const w = sub(target.a, candidate.rayEnd), along = (w.x * s.y - w.y * s.x) / denominator;
+        if (along >= 0 && along <= target.t) end = add(candidate.rayEnd, scale(r, along));
+      }
+    }
+    let support: Band = { a: candidate.end, b: end, t: host.t };
+    const merged = new Set<Band>();
+    if (candidate.along) { support = fuse(host, support); merged.add(host); }
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const band of current) {
+        if (merged.has(band) || !collinear(support, band) || Math.min(band.t, support.t) / Math.max(band.t, support.t) < 0.6) continue;
+        const [lo, hi] = interval(support, band), [first, last] = interval(support, support);
+        if (lo > last + support.t || hi < first - support.t) continue;
+        support = fuse(support, band); merged.add(band); changed = true;
+      }
+    }
+    current = current.filter((band) => !merged.has(band));
+    current.push(support);
+    for (const band of merged) replaced.set(band, support);
+    for (const opening of openings) if (merged.has(opening.host)) opening.host = support;
+    openings.push({ host: support, centre, width: candidate.width, evidence: candidate.evidence });
+  }
+  return current;
 }
 
 /** Distance minimale entre deux segments. */
@@ -805,11 +1071,11 @@ export interface WallMassOptions {
   /** Boîtes des textes lus (en pixels). Un repère « 83x204 » écrit dans le secteur d'une porte
    *  n'est pas un trait du dessin : il est ignoré par la lecture des symboles, jamais par les murs. */
   textBoxes?: Array<{ x0: number; y0: number; x1: number; y1: number }>;
-  onStage?: (stage: "stitched" | "connected", walls: MassWall[]) => void;
+  onStage?: (stage: "stitched" | "connected" | "doorways", walls: MassWall[]) => void;
 }
 
 export function readWallMass(pixels: ArrayLike<number>, width: number, height: number, metresPerPixel: number, options: WallMassOptions = {}): WallMassReading {
-  const { raw, filled, ink: drawn } = massOf(pixels, width, height, metresPerPixel, options.channels ?? 4, options.textBoxes ?? []);
+  const { raw, filled, ink: drawn, bestAlong } = massOf(pixels, width, height, metresPerPixel, options.channels ?? 4, options.textBoxes ?? []);
   const ink = Uint8Array.from(drawn);
   for (const box of options.textBoxes ?? []) {
     // Une boîte plus haute que 40 cm n'est pas un mot : c'est l'OCR qui a lu du texte dans le dessin.
@@ -819,19 +1085,22 @@ export function readWallMass(pixels: ArrayLike<number>, width: number, height: n
     }
   }
   const onStage = options.onStage;
-  const stitched = stitch(raw, ink, width, height, metresPerPixel);
-  const report = (stage: "stitched" | "connected", bands: Band[]) => onStage?.(stage, bands.map((band) => ({ start: { x: band.a.x * metresPerPixel, y: band.a.y * metresPerPixel }, end: { x: band.b.x * metresPerPixel, y: band.b.y * metresPerPixel }, thickness: band.t * metresPerPixel })));
+  const swing = swingReader(symbolInk(ink, bestAlong, width, height, metresPerPixel), bestAlong, width, height, metresPerPixel);
+  const stitched = stitch(raw, ink, swing, width, height, metresPerPixel);
+  const report = (stage: "stitched" | "connected" | "doorways", bands: Band[]) => onStage?.(stage, bands.map((band) => ({ start: { x: band.a.x * metresPerPixel, y: band.a.y * metresPerPixel }, end: { x: band.b.x * metresPerPixel, y: band.b.y * metresPerPixel }, thickness: band.t * metresPerPixel })));
   report("stitched", stitched.bands);
   // Les raccords AVANT le tri du bâtiment : une bande de masse s'arrête au nu du mur qu'elle
   // rencontre (le pixel d'angle appartient aux deux directions, donc à aucune), et deux murs d'un
   // même angle paraîtraient disjoints.
   const allOpenings = stitched.openings.slice();
-  connect(stitched.bands, allOpenings, ink, width, height, metresPerPixel);
+  connect(stitched.bands, allOpenings, ink, swing, width, height, metresPerPixel);
   report("connected", stitched.bands);
+  const supported = doorways(stitched.bands, allOpenings, swing, ink, filled, width, height, metresPerPixel);
+  report("doorways", supported);
   // Le bâtiment se trouve AVEC ses trumeaux (ils relient ses murs) ; un trumeau qui n'a ensuite
   // porté aucune baie ni rejoint un mur colinéaire reste un fragment : écarté.
   const hosts = new Set(allOpenings.map((opening) => opening.host));
-  const kept = mainBuilding(stitched.bands, metresPerPixel).filter((band) => hosts.has(band) || !isStub(band, metresPerPixel));
+  const kept = mainBuilding(supported, metresPerPixel).filter((band) => hosts.has(band) || !isStub(band, metresPerPixel));
   const keptSet = new Set(kept);
   const openings = allOpenings.filter((opening) => keptSet.has(opening.host));
   // Les baies vitrées que la masse continue avait avalées, sur les murs retenus, sans doublon.

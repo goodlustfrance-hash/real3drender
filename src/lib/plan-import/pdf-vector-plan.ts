@@ -29,7 +29,7 @@ import type { RasterUnderstanding } from "./raster-understanding.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
   buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale, largestEnclosedRoom, enclosedRoomsFromWalls, VECTOR_CLOSURE,
-  scaleContradiction, scaleFromPrintedCotes, scaleFromDimensionChains,
+  scaleContradiction, scaleFromPrintedCotes, scaleFromDimensionChains, ENCLOSED_ROOM_MIN_M2,
   type CoteScale, type ExtractedOpening, type ExtractedWall, type ScaleCheck, type ScaleContradiction, type VectorPlanGeometry,
 } from "./pdf-vector-walls.ts";
 
@@ -205,13 +205,67 @@ export async function readRasterImageEvidence(input: { bytes: ArrayBuffer; scale
 
 const OPENING_EVIDENCE_NOTE: Record<OpeningEvidenceKind, string> = {
   swing: "battant de porte dessiné",
+  "double-swing": "double battant de porte dessiné",
   glazing: "vitrage dessiné dans la baie",
   gap: "passage sans menuiserie dessinée",
 };
 
-/** Les noms de pièces écrits sur le plan : mots OCR recousus en lignes, puis retenus s'ils ont la
- *  forme d'un nom de pièce (voir looksLikeSpaceLabel — aucune liste de pièces). Positions en points. */
-function spaceLabelLines(texts: RasterPage["texts"]): Array<{ text: string; x: number; y: number }> {
+/** Plus large qu'une fenêtre courante, une baie vitrée sans allège écrite descend au sol. */
+const LARGE_OPENING_M = 1.8;
+/** Une enclave que le plan NOMME est une pièce dès 1 m² : un WC en fait 1,5. */
+const NAMED_ROOM_MIN_M2 = 1;
+/** Pas de la grille d'inondation des pièces d'un plan image. */
+const RASTER_ROOM_CELL_M = 0.075;
+
+/** DE QUEL CÔTÉ DONNE UNE OUVERTURE. Un point est pris de chaque côté du mur hôte, à 40 cm de son
+ *  nu : est-il entouré de murs dans les quatre directions ? Un côté qui voit le dehors fait de
+ *  l'ouverture une baie de façade — un porche en retrait voit le dehors par son côté ouvert. */
+function exposureOf(position: { x: number; y: number }, host: ExtractedWall, walls: ExtractedWall[]): "interior" | "exterior" {
+  const dx = host.end.x - host.start.x, dy = host.end.y - host.start.y, length = Math.hypot(dx, dy) || 1;
+  const normal = { x: -dy / length, y: dx / length }, offset = host.thickness / 2 + 0.4;
+  const enclosed = (point: { x: number; y: number }) => ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).every(([rx, ry]) => walls.some((wall) => {
+    const sx = wall.end.x - wall.start.x, sy = wall.end.y - wall.start.y;
+    const denominator = rx * sy - ry * sx;
+    if (Math.abs(denominator) < 1e-9) return false;
+    const wx = wall.start.x - point.x, wy = wall.start.y - point.y;
+    const along = (wx * sy - wy * sx) / denominator, onWall = (wx * ry - wy * rx) / denominator;
+    return along > 0 && onWall >= 0 && onWall <= 1;
+  }));
+  return [1, -1].every((sign) => enclosed({ x: position.x + normal.x * offset * sign, y: position.y + normal.y * offset * sign })) ? "interior" : "exterior";
+}
+
+/** LA NATURE D'UNE OUVERTURE D'UN PLAN IMAGE SE LIT SUR PLUSIEURS PREUVES — son symbole, le côté où
+ *  elle donne, son allège écrite —, jamais sur une seule :
+ *   - un battant, simple ou double, est une porte ;
+ *   - un vitrage tendu dans un mur de façade est une fenêtre ; à allège nulle, ou plus large
+ *     qu'une fenêtre, c'est une BAIE : porte-fenêtre, baie coulissante ou porte de garage ;
+ *   - un vitrage dans un mur intérieur contredit sa position : à confirmer ;
+ *   - un vide nu entre deux pièces est un passage ; en façade, son allège écrite le qualifie.
+ *  C'est dessiné, donc documenté ; ce qui se contredit est à confirmer. Le symbole et le côté sont
+ *  gardés sur l'ouverture : l'enrichissement IA ne peut plus les contredire en silence. */
+export function typeRasterOpenings(openings: ProjectPlan["openings"], evidenceById: ReadonlyMap<string, OpeningEvidenceKind>, walls: ExtractedWall[]): Pick<ProjectPlan, "doors" | "windows" | "openings"> {
+  const wallById = new Map(walls.map((wall) => [wall.id, wall] as const));
+  const doors: ProjectPlan["doors"] = [], windows: ProjectPlan["windows"] = [], generic: ProjectPlan["openings"] = [];
+  for (const source of openings) {
+    const evidence = evidenceById.get(source.id) ?? "gap";
+    const host = source.hostWallId ? wallById.get(source.hostWallId) : undefined;
+    const exposure = host ? exposureOf(source.position, host, walls) : "exterior";
+    const opening = { ...source, drawnSymbol: evidence, exposure, reconstructionStatus: "documented" as const, reconstructionNote: OPENING_EVIDENCE_NOTE[evidence] };
+    const sill = opening.elevationZ, floorLevel = sill !== undefined && sill <= 0.05;
+    if (evidence === "swing" || evidence === "double-swing") doors.push({ ...opening, type: "door", ...(evidence === "double-swing" ? { swing: "double" as const } : {}) });
+    else if (evidence === "glazing" && exposure === "interior") windows.push({ ...opening, type: "window", reconstructionStatus: "needs_confirmation", reconstructionNote: "vitrage dessiné dans un mur intérieur : fenêtre ou passage à confirmer" });
+    else if (evidence === "glazing" && (floorLevel || (sill === undefined && (opening.width ?? 0) >= LARGE_OPENING_M))) doors.push({ ...opening, type: "door", reconstructionNote: `${floorLevel ? "baie vitrée à allège nulle" : "grande baie vitrée"} : porte-fenêtre, baie coulissante ou porte de garage` });
+    else if (evidence === "glazing") windows.push({ ...opening, type: "window" });
+    else if (exposure === "exterior" && sill !== undefined && sill > 0.3) windows.push({ ...opening, type: "window", reconstructionNote: "baie sans vitrage dessiné, allège écrite sur le plan" });
+    else if (exposure === "exterior" && floorLevel) doors.push({ ...opening, type: "door", reconstructionNote: "passage à allège nulle en façade" });
+    else generic.push(opening);
+  }
+  return { doors, windows, openings: generic };
+}
+
+/** Les mots OCR recousus en LIGNES (positions en points, au centre de la ligne) : « All » et
+ *  « 0.00 » sont deux mots pour l'OCR, une seule mention d'allège pour le dessinateur. */
+function textLines(texts: RasterPage["texts"]): Array<{ text: string; x: number; y: number }> {
   const words = [...texts].sort((a, b) => a.bounds.y0 - b.bounds.y0 || a.bounds.x0 - b.bounds.x0);
   const lines: Array<{ words: RasterPage["texts"] }> = [];
   for (const word of words) {
@@ -223,14 +277,17 @@ function spaceLabelLines(texts: RasterPage["texts"]): Array<{ text: string; x: n
     });
     if (line) line.words.push(word); else lines.push({ words: [word] });
   }
-  return lines.flatMap(({ words: members }) => {
+  return lines.map(({ words: members }) => {
     const text = members.map((word) => word.text).join(" ");
-    if (!looksLikeSpaceLabel(text)) return [];
     const x0 = Math.min(...members.map((word) => word.bounds.x0)), x1 = Math.max(...members.map((word) => word.bounds.x1));
     const y0 = Math.min(...members.map((word) => word.bounds.y0)), y1 = Math.max(...members.map((word) => word.bounds.y1));
-    return [{ text, x: (x0 + x1) / 2, y: (y0 + y1) / 2 }];
+    return { text, x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
   });
 }
+
+/** Les noms de pièces écrits sur le plan : les lignes qui ont la forme d'un nom de pièce (voir
+ *  looksLikeSpaceLabel — aucune liste de pièces). Positions en points. */
+const spaceLabelLines = (texts: RasterPage["texts"]) => textLines(texts).filter((line) => looksLikeSpaceLabel(line.text));
 
 /** LECTURE D'UN PLAN IMAGE : la géométrie vient des MURS DESSINÉS (raster-wall-mass.ts), l'échelle
  *  des cotes imprimées, les natures d'ouvertures des symboles (battant, vitrage), les noms de pièces
@@ -289,22 +346,24 @@ export async function readRasterImagePlan(input: {
     input.levelId,
   );
   const ceiling = plateCeilingHeight(page.texts);
-  const sills = readSillMarks(page.texts).map((mark) => ({ ...mark, x: mark.x * perPoint, y: mark.y * perPoint }));
+  const sills = readSillMarks(textLines(page.texts)).map((mark) => ({ ...mark, x: mark.x * perPoint, y: mark.y * perPoint }));
   const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, "image-raster", ceiling, sills, true);
 
-  // LA NATURE D'UNE OUVERTURE SE LIT SUR SON SYMBOLE : un battant dessiné est une porte, un vitrage
-  // tendu dans l'épaisseur du mur une fenêtre, un vide nu un passage. C'est dessiné, donc documenté.
-  const typed = plan.openings.map((opening) => {
-    const evidence = evidenceById.get(opening.id) ?? "gap";
-    return { opening: { ...opening, reconstructionStatus: "documented" as const, reconstructionNote: OPENING_EVIDENCE_NOTE[evidence] }, evidence };
-  });
-  plan.doors = typed.filter((entry) => entry.evidence === "swing").map((entry) => ({ ...entry.opening, type: "door" as const }));
-  plan.windows = typed.filter((entry) => entry.evidence === "glazing").map((entry) => ({ ...entry.opening, type: "window" as const }));
-  plan.openings = typed.filter((entry) => entry.evidence === "gap").map((entry) => entry.opening);
+  const typed = typeRasterOpenings(plan.openings, evidenceById, walls);
+  plan.doors = typed.doors;
+  plan.windows = typed.windows;
+  plan.openings = typed.openings;
 
   // LE NOM D'UNE PIÈCE EST CELUI QUI EST ÉCRIT DEDANS. Deux noms dans le même espace clos (un séjour
   // ouvert sur sa cuisine) restent tous deux, rien n'est choisi à la place du dessin.
   const labels = spaceLabelLines(page.texts).map((label) => ({ text: label.text, point: { x: label.x * perPoint, y: label.y * perPoint } }));
+  // UNE PETITE PIÈCE NOMMÉE EST UNE PIÈCE. Sous 4 m², une enclave n'est d'ordinaire qu'un placard ou
+  // un jour entre deux murs ; un WC, un hall, un dégagement que le plan NOMME, et que ses murs et
+  // ses portes ferment, est un espace du bâtiment. Le texte seul ne crée rien : il faut l'enclave.
+  // Les cloisons fines et les portes sont mesurées : la grille d'inondation est assez fine pour
+  // qu'un WC ou un dégagement ne disparaisse pas sous l'épaisseur de ses propres cloisons.
+  plan.rooms = (enclosedRoomsFromWalls(walls, input.levelId, "m", { ...VECTOR_CLOSURE, cell: RASTER_ROOM_CELL_M }, NAMED_ROOM_MIN_M2) as unknown as ProjectPlan["rooms"])
+    .filter((room) => (room.estimatedArea ?? 0) >= ENCLOSED_ROOM_MIN_M2 || (!!room.polygon && labels.some((label) => pointInPolygon(label.point, room.polygon!))));
   plan.rooms = plan.rooms.map((room) => {
     const inside = room.polygon && room.polygon.length >= 3 ? labels.filter((label) => pointInPolygon(label.point, room.polygon!)) : [];
     if (inside.length === 0) return room;
@@ -312,6 +371,13 @@ export async function readRasterImagePlan(input: {
     if (names.length === 0) return room;
     return { ...room, name: names.join(" / "), reconstructionStatus: "documented" as const, reconstructionNote: "nom écrit sur le plan", provenance: { source: "imported" as const, provider: "image-raster:label" } };
   });
+  // CHAQUE NOM ÉCRIT A SA FICHE. Un WC, un dégagement que les murs lus ne referment pas n'est pas
+  // tu : sa fiche dit qu'il n'a pas d'espace à lui, et pourquoi — c'est une question posée.
+  // Seuls les noms écrits DANS l'emprise des murs sont des pièces : le cartouche, le filigrane et
+  // les mentions de l'agence ne le sont pas.
+  const extent = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+  const drawnLabels = labels.filter(({ point }) => point.x >= extent.minX && point.x <= extent.maxX && point.y >= extent.minY && point.y <= extent.maxY);
+  if (drawnLabels.length > 0) plan.documentedSpaces = diagnoseDocumentedSpaces(drawnLabels, plan.rooms, [], extent);
   plan.provenance = { source: "imported", provider: "image-raster" };
 
   const findings = geometryFindings(plan, { levelId: input.levelId, habitable: true });
@@ -319,7 +385,7 @@ export async function readRasterImagePlan(input: {
     throw new VectorPlanError("IMPLAUSIBLE", findings.map((finding) => `${finding.message} (${finding.measured})`).join(" "), "raster");
   }
   // LA RECONSTRUCTION EST REPROJETÉE SUR L'IMAGE : même repère, aucun recalage.
-  const checked = withSourceFidelity(plan, assessSourceFidelity(plan, mass.evidence, { registration: "identity" }), "lecture de l'image à confirmer : la reconstruction ne couvre pas assez le dessin");
+  const checked = withSourceFidelity(plan, assessSourceFidelity(plan, mass.evidence, { registration: "identity", labels }), "lecture de l'image à confirmer : la reconstruction ne couvre pas assez le dessin");
   return {
     sourceKind: "raster", plan: checked, geometry, scale,
     scaleLabel: measuredScale.measured ? `mesurée sur ${measuredScale.measured.cotes.length} cotes imprimées` : `1/${measuredScale.denominator}`,
