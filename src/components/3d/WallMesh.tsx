@@ -33,7 +33,7 @@ function WallMeshComponent({ wall, openings, unit, selection, onSelect, material
   const customDefinition = materialId ? findMaterialDefinition(materialId) : undefined;
   const finishMaterial = useMemo(() => wall.documentaryFinish ? new MeshStandardMaterial({ color: wall.documentaryFinish.presentationColour, roughness: .8 }) : null, [wall.documentaryFinish]);
   useEffect(() => () => finishMaterial?.dispose(), [finishMaterial]);
-  const wallMaterial = wallSelected ? sceneMaterial("wall-selected") : customDefinition ? surfaceMaterial(customDefinition, materialOverride) : finishMaterial ?? sceneMaterial("wall");
+  const wallMaterial = customDefinition ? surfaceMaterial(customDefinition, materialOverride) : wallSelected ? sceneMaterial("wall-selected") : finishMaterial ?? sceneMaterial("wall");
   const selectedOpeningId = selection && selection.entityType !== "wall" ? selection.entityId : null;
   const pickWall = (event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); onSelect({ entityId: wall.id, entityType: "wall", levelId: wall.levelId }); };
   return <group name={wall.id} userData={{ entityId: wall.id, entityType: "wall", levelId: wall.levelId, surfaceFinish: wall.documentaryFinish }}>
