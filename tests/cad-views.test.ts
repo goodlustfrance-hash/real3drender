@@ -282,7 +282,7 @@ test("RDC + coupe + façade d'un même DWG alimentent le workflow validé : XY, 
 });
 
 test('source review exposes located annotations only when requested, without executable markup', () => {
-  const document = createCanonicalDocument();
+  const document = createCanonicalDocument({sourceFormat:"dxf",producedBy:"test"});
   document.lines.push({ id: 'wall', layer: '0', start: { x: 0, y: 0 }, end: { x: 4000, y: 0 } });
   document.texts.push({ id: 'datum', layer: 'notes', position: { x: 1000, y: 200 }, height: 120, value: '3.200' },
     { id: 'untrusted', layer: 'notes', position: { x: 2000, y: 200 }, height: 120, value: '</text><script>alert(1)</script>&' });
