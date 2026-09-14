@@ -12,7 +12,8 @@ export function capturePresentation(gl:WebGLRenderer,scene:Scene,camera:Camera,l
   const size=gl.getDrawingBufferSize(new Vector2());
   const {width,height}=exportDimensions(size.x,size.y,longEdge,gl.capabilities.maxTextureSize);
   const target=new WebGLRenderTarget(width,height,{format:RGBAFormat,type:UnsignedByteType});
-  target.texture.colorSpace=gl.outputColorSpace;
+  // OutputPass writes encoded display bytes; keep the target untagged to avoid
+  // a second sRGB encoding by the framebuffer.
   const linear=new WebGLRenderTarget(width,height,{format:RGBAFormat,type:HalfFloatType});
   linear.texture.colorSpace=LinearSRGBColorSpace;
   const output=new OutputPass();
