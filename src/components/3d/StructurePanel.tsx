@@ -61,7 +61,7 @@ function LevelRow({ level, isActive, api }: { level: ResolvedLevel; isActive: bo
   return <div className={`level-row${isActive ? " is-active" : ""}`} data-level={level.id}>
     <div className="level-row-head">
       <button type="button" className="level-row-name" onClick={() => api.onSelectLevel(isActive ? null : level.id)} aria-pressed={isActive} title={isActive ? "Afficher tous les niveaux" : "Travailler sur ce niveau"}>
-        {level.name}{level.kind === "roof-terrace" ? <em> · terrasse</em> : null}
+        {level.name}{level.kind === "roof-terrace" ? <em> · {level.role === "roof" ? "couverture" : "terrasse"}</em> : null}
       </button>
       <button type="button" className="level-row-icon" aria-label={level.hidden ? `Afficher ${level.name}` : `Masquer ${level.name}`} aria-pressed={level.hidden} data-action="toggle" onClick={() => api.onUpdateLevel(level.id, { hidden: !level.hidden })}>{level.hidden ? "Masqué" : "Visible"}</button>
     </div>

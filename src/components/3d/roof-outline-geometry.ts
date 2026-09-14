@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Coordinate, PlanUnit } from '../../types/index.ts';
-import type { RoofDefinition } from './types.ts';
-import { toMeters } from './coordinates.ts';
-import { outlineProblem } from './roof-outline.ts';
+import type { RoofDefinition } from '../../lib/3d/types.ts';
+import { toMeters } from '../../lib/3d/coordinates.ts';
+import { outlineProblem } from '../../lib/3d/roof-outline.ts';
 /** Same explicit outline for flat and pitched surfaces, including patios. Never add gables. */
 export function roofOutlineGeometries(roof:RoofDefinition,unit:PlanUnit):THREE.BufferGeometry[] {
   if(!roof.outline || outlineProblem(roof))return [];
@@ -29,7 +29,9 @@ export function roofOutlineGeometries(roof:RoofDefinition,unit:PlanUnit):THREE.B
     const triangle=Array.from({length:3},(_,j)=>[pos.getX(i+j),pos.getY(i+j),pos.getZ(i+j),uv.getX(i+j),uv.getY(i+j)]);
     const pieces=roof.kind==='gable'?[clip(triangle,-1),clip(triangle,1)]:[triangle];
     for(const poly of pieces)for(let j=1;j<poly.length-1;j++)for(const p of [poly[0],poly[j],poly[j+1]]){
-      const rise=roof.kind==='gable'?roof.ridgeHeight*Math.max(0,1-Math.abs(p[axis]-middle)/run):0;
+      const slopeAxis=roof.slopeAxis==='y'?1:0;
+      const origin=toMeters(slopeAxis===0?f.minX:f.minY,unit);
+      const rise=roof.kind==='gable'?roof.ridgeHeight*Math.max(0,1-Math.abs(p[axis]-middle)/run):(p[slopeAxis]-origin)*(roof.slopePercent??0)/100;
       vertices.push(p[0],roof.baseElevationZ+rise+roof.thickness-p[2],p[1]);texcoords.push(p[3],p[4]);
     }
   }

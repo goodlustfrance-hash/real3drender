@@ -7,7 +7,7 @@ import { effectivePlan } from '../src/lib/3d/effective-plan.ts';
 import { levelReviewOperation } from '../src/lib/3d/level-review.ts';
 import { levelKind } from '../src/lib/3d/levels.ts';
 import { outlineProblem } from '../src/lib/3d/roof-outline.ts';
-import { roofOutlineGeometries } from '../src/lib/3d/roof-outline-geometry.ts';
+import { roofOutlineGeometries } from '../src/components/3d/roof-outline-geometry.ts';
 import { readDxfDocument } from '../src/lib/cad/adapters/dxf-native.ts';
 import type { RoofDefinition, SceneEditContext } from '../src/lib/3d/types.ts';
 
@@ -37,4 +37,16 @@ test('level correction previews without source mutation, rejects invalid group a
 test('DXF dimension with unset cached measurement retains its real linear distance; angular dimension not invented',()=>{
  const dxf=(type:number)=>['0','SECTION','2','ENTITIES','0','DIMENSION','8','0','70',String(type),'10','0','20','0','13','0','23','0','14','3000','24','4000','42','-1','50','0','0','ENDSEC','0','EOF'].join('\n');
  assert.equal(readDxfDocument(dxf(1),'dimensions.dxf').dimensions[0].measurement,5000);assert.equal(readDxfDocument(dxf(0),'dimensions.dxf').dimensions[0].measurement,3000);assert.equal(readDxfDocument(dxf(2),'dimensions.dxf').dimensions[0].measurement,undefined);
+});
+
+test('explicit 0.5 percent slope retains the hole and exact altitude gradient',()=>{
+ const [g]=roofOutlineGeometries({...roof,slopePercent:.5,slopeAxis:'x'},'m');const p=g.getAttribute('position');let atZero=-Infinity,atEight=-Infinity;
+ for(let i=0;i<p.count;i++){if(Math.abs(p.getX(i))<1e-6)atZero=Math.max(atZero,p.getY(i));if(Math.abs(p.getX(i)-8)<1e-6)atEight=Math.max(atEight,p.getY(i));}
+ assert.ok(Math.abs(atEight-atZero-.04)<1e-5);g.dispose();
+});
+test('separate roof volumes persist on a roof level; reset and undo restore the complete set',()=>{
+ const second={...roof,baseElevationZ:8,outline:roof.outline!.map(p=>({x:p.x+10,y:p.y})),holes:[],footprint:{minX:10,minY:0,maxX:18,maxY:6}};
+ const op={kind:'roof-set' as const,roof:{...roof,sections:[second]}};const context:SceneEditContext={walls:[],openings:[],levelIds:['roof'],unit:'m',placements:[],catalog:[],rooms:[]};
+ const applied=commitSceneEdit(createEditHistory(),op,context);assert.equal(applied.rejected,null);const parsed=JSON.parse(JSON.stringify(applied.history.present));assert.ok(isSceneEdits(parsed));assert.equal(parsed.roof?.sections?.[0].baseElevationZ,8);assert.equal(parsed.addedLevels.length,0);assert.equal(parsed.addedWalls.length,0);
+ const reset=commitSceneEdit(applied.history,{kind:'roof-reset',entityId:'roof'},context);assert.equal(reset.history.present.roof,null);assert.equal(reset.history.present.roofDismissed,false);assert.deepEqual(undo(reset.history).present.roof,op.roof);
 });

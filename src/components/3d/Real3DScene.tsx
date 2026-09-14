@@ -1273,6 +1273,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
           {activeAction === null && !reviewOpen && studioMode === "pro" && plan && projectId && <ArchitecturalResolutionPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}
           {activeAction === null && reviewOpen && plan && reviewedPlan && <BuildingReviewPanel projectId={projectId} source={plan} plan={reviewedPlan} edits={history.present} onCommit={commit} onPreview={op=>{ const result=op ? applySceneEditOperation(history.present,op,editContext) : null; setRejected(result && !result.ok ? result.reason : null); if(result && !result.ok)return false; setReviewPreview(op); return true; }} pro={studioMode === "pro"} {...historyControls} error={rejected} onClose={() => {setReviewPreview(null);setReviewOpen(false);}} onStructure={() => { setReviewPreview(null); setReviewOpen(false); setActiveAction("structure"); }} onLocate={entry => {
             if (entry.levelId) setActiveLevelId(entry.levelId);
+            if (entry.kind === "level") {setTourPreview(null);setRecenterToken(token=>token+1);}
             const opening = committedOpenings.find(o => o.id === entry.id);
             const wall = committedWalls.find(w => w.id === (opening?.hostWallId ?? entry.id));
             if (wall) setSelection({ entityType: "wall", entityId: wall.id });

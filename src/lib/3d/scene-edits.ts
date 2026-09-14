@@ -541,7 +541,7 @@ export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditO
     const level = context.levels?.find((candidate) => candidate.id === operation.levelId);
     const before = previousElevation ?? level?.elevationZ;
     const shift = cleaned.elevationZ !== undefined && before !== undefined ? cleaned.elevationZ - before : 0;
-    const roof = edits.roof && edits.roof.levelId === operation.levelId && shift !== 0 ? { ...edits.roof, baseElevationZ: edits.roof.baseElevationZ + shift } : edits.roof;
+    const roof = edits.roof && edits.roof.levelId === operation.levelId && shift !== 0 ? { ...edits.roof, baseElevationZ: edits.roof.baseElevationZ + shift, ...(edits.roof.sections ? {sections:edits.roof.sections.map(section=>({...section,baseElevationZ:section.baseElevationZ+shift}))} : {}) } : edits.roof;
     return { ok: true, edits: { ...edits, levels, roof } };
   }
   if (operation.kind === "level-delete") {

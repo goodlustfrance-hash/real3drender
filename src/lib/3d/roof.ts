@@ -59,6 +59,16 @@ export function roofBaseElevationFromWalls(walls: Wall[], levelId?: string, leve
 }
 
 export function describeRoofProblem(roof: RoofDefinition): string | null {
+  if (roof.slopePercent !== undefined && (!Number.isFinite(roof.slopePercent) || Math.abs(roof.slopePercent)>30 || !roof.outline || roof.kind!=="flat")) return "Pente simple invalide : contour explicite et pente entre −30 et 30 % requis";
+  if (roof.slopeAxis !== undefined && roof.slopeAxis!=="x" && roof.slopeAxis!=="y") return "Axe de pente invalide";
+  if (roof.sections !== undefined) {
+    if (!Array.isArray(roof.sections) || roof.sections.length>32) return "Liste de parties de couverture invalide";
+    for (const section of roof.sections) {
+      if (!section || section.sections !== undefined || section.levelId!==roof.levelId) return "Chaque partie doit appartenir au même plan de toiture, sans sous-parties";
+      const problem=describeRoofProblem(section); if(problem)return problem;
+    }
+  }
+
   const contourProblem = outlineProblem(roof); if (contourProblem) return contourProblem;
   if (roof.kind !== "flat" && roof.kind !== "gable") return "forme de toit inconnue";
   if (typeof roof.levelId !== "string" || roof.levelId.length === 0) return "niveau du toit invalide";

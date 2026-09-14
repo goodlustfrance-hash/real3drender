@@ -1,5 +1,5 @@
 "use client";
-import { roofOutlineGeometries } from "@/lib/3d/roof-outline-geometry";
+import { roofOutlineGeometries } from "./roof-outline-geometry";
 import { MetricBox } from "./MetricBox";
 import { memo, useEffect, useMemo } from "react";
 import * as THREE from "three";
@@ -45,6 +45,7 @@ function RoofMeshComponent({ roof, unit, isSelected, onSelect }: { roof: RoofDef
   const definition = roof.materialId ? findMaterialDefinition(roof.materialId) : undefined;
   const material = isSelected ? sceneMaterial("wall-selected") : definition ? customMaterial(definition) : sceneMaterial("wall");
   return <group name="roof" userData={{ entityId: "roof", entityType: "roof" }} onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); onSelect({ entityId: "roof", entityType: "roof", levelId: roof.levelId }); }}>
+    {roof.sections?.map((section,i)=><RoofMeshComponent key={`section-${i}`} roof={section} unit={unit} isSelected={isSelected} onSelect={onSelect}/>)}
     {outlines.map((outline,i)=><mesh key={`outline-${i}`} geometry={outline} material={material} castShadow receiveShadow />)}
     {geometry.panels.map((panel) => (
       <mesh castShadow receiveShadow key={panel.id} name={panel.id} position={[panel.center.x, panel.center.y, panel.center.z]} rotation={[panel.rotation.x, panel.rotation.y, panel.rotation.z]} material={material}>
