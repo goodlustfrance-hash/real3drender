@@ -37,7 +37,7 @@ const QUICK_TINTS = [
 ] as const;
 
 const SCALE_STEPS = [
-  [0.5, "Très grand"], [1, "Normal"], [2, "Serré"], [4, "Très serré"],
+  [0.1, "Très grand"], [0.5, "Grand"], [1, "Normal"], [2, "Serré"], [4, "Très serré"],
 ] as const;
 
 /** Panneau Matériaux (étape "FINAL PRODUCT PASS", points 13 et 14).
@@ -134,7 +134,7 @@ export function MaterialPickerPanel({ target, onPick, onClose, currentMaterialId
               <button key={value} type="button" data-scale={value} className={`catalog-filter${Math.abs(scale - value) < 0.01 ? " is-active" : ""}`} onClick={() => onOverride?.({ scale: value })}>{name}</button>
             ))}
           </div>
-          <input id="material-scale" type="range" min={0.5} max={6} step={0.25} value={scale} onChange={(event) => onOverride?.({ scale: Number(event.target.value) })} />
+          <input id="material-scale" type="range" min={0.1} max={6} step={0.1} value={scale} onChange={(event) => onOverride?.({ scale: Number(event.target.value) })} />
         </div>
         <div className="material-tune-row">
           <label htmlFor="material-rotation">ORIENTATION DU MOTIF — {Math.round(rotation)}°</label>
