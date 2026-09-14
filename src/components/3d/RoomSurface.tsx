@@ -23,14 +23,13 @@ function buildShape(room: Room, unit: PlanUnit): THREE.Shape | null {
 
 // materialId (Phase 4 — Asset & Material Foundation) : même principe que WallMesh — un materialId
 // inconnu (catalogue rechargé sans cette entrée, document corrompu) retombe sur le rendu par
-// défaut (le tint de sélection existant) plutôt que de planter. La sélection reste toujours
-// prioritaire sur le matériau appliqué, exactement comme pour un mur.
+// défaut (le tint de sélection existant) plutôt que de planter. Le revêtement choisi reste visible pendant la sélection, comme pour un mur.
 function RoomSurfaceComponent({ room, unit, isSelected, onSelect, materialId, materialOverride }: { room: Room; unit: PlanUnit; isSelected: boolean; onSelect: (selection: SceneSelection) => void; materialId?: string; materialOverride?: SurfaceMaterialOverride }) {
   const shape = shapeCache.get(roomSurfaceKey(room, unit), () => buildShape(room, unit));
   if (!shape) return null;
   const customDefinition = materialId ? findMaterialDefinition(materialId) : undefined;
-  const material = isSelected ? sceneMaterial("room-selected") : customDefinition ? surfaceMaterial(customDefinition, materialOverride) : sceneMaterial("room");
-  return <mesh name={room.id} rotation={[Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} material={material} onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); onSelect({ entityId: room.id, entityType: "room", levelId: room.levelId }); }} userData={{ entityId: room.id, entityType: "room", levelId: room.levelId }}><shapeGeometry args={[shape]} /></mesh>;
+  const material = customDefinition ? surfaceMaterial(customDefinition, materialOverride) : sceneMaterial(isSelected ? "room-selected" : "room");
+  return <mesh receiveShadow name={room.id} rotation={[Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} material={material} onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); onSelect({ entityId: room.id, entityType: "room", levelId: room.levelId }); }} userData={{ entityId: room.id, entityType: "room", levelId: room.levelId }}><shapeGeometry args={[shape]} /></mesh>;
 }
 
 export const RoomSurface = memo(RoomSurfaceComponent);
