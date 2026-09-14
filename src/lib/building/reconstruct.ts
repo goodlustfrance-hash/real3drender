@@ -24,6 +24,7 @@ import { FIDELITY_MISMATCH_MESSAGE } from "../plan-import/source-fidelity.ts";
 import { wallGroups } from "./wall-groups.ts";
 import { reconnectWalls } from "./wall-topology.ts";
 import { cadRooms } from "../cad/cad-perimeter.ts";
+import { geometryFindings, withReliability } from "../projects/plan-plausibility.ts";
 
 /** Écart maximal entre le haut des murs et la sablière cotée pour que les murs montent la
  *  rejoindre : au-delà, la cote décrit un autre corps de bâtiment. */
@@ -174,5 +175,15 @@ export function reconstructBuilding(input: ProjectPlan): ProjectPlan {
     unresolved,
     validation,
   };
-  return { ...plan, building };
+  const result = { ...plan, building };
+  if (!cadLevels.size) return result;
+  // Assembly diagnoses the raw supports before their junctions are connected.
+  // Refresh these two CAD findings against the geometry actually sent to 3D.
+  const codes = new Set(["NO_PERIMETER_WALL", "NO_OPENING"]);
+  const retainedFindings = (plan.reliability?.findings ?? []).filter(f => !(codes.has(f.code) && (f.levelId ? cadLevels.has(f.levelId) : cadLevels.size === 1)));
+  const currentFindings = plan.levels.filter(level => cadLevels.has(level.id)).flatMap(level => {
+    const onLevel = <T extends { levelId?: string }>(items: T[]) => items.filter(item => !item.levelId || item.levelId === level.id);
+    return geometryFindings({ walls: onLevel(plan.walls), rooms: onLevel(plan.rooms), doors: onLevel(plan.doors), windows: onLevel(plan.windows), openings: onLevel(plan.openings) }, { levelId: level.id, habitable: !isOpenTerrace(level) }).filter(f => codes.has(f.code));
+  });
+  return withReliability(result, [...retainedFindings, ...currentFindings]);
 }

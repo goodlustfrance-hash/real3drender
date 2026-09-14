@@ -257,13 +257,14 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
         // of another, thinner wall or an open room. Most of this proposed support
         // must be explained by masonry or by an opening profile spanning the gap.
         const nextSolid = next.t1 - next.t0;
-        const coveredByProfile = evidence.some(segment => {
+        const coveringProfiles = glazingEvidence.filter(segment => {
           const dx = segment.b.x - segment.a.x, dy = segment.b.y - segment.a.y, length = Math.hypot(dx, dy);
           if (length < gap * 0.8 || Math.abs(dx * group.uy - dy * group.ux) > length * Math.sin(3 * Math.PI / 180)) return false;
           const ts = [segment.a, segment.b].map(p => p.x * group.ux + p.y * group.uy);
           const lateral = Math.abs(-segment.a.x * group.uy + segment.a.y * group.ux - wall.centre);
           return Math.min(...ts) <= wall.t1 + m(0.05) && Math.max(...ts) >= next.t0 - m(0.05) && lateral <= wall.thickness / 2 && filter.role(segment.layer) !== "wall";
         });
+        const coveredByProfile = new Set(coveringProfiles.map(segment => Math.round((-segment.a.x * group.uy + segment.a.y * group.ux) / m(0.005)))).size >= 2;
         if (gap >= m(MIN_OPENING_M) && (supportedLength + nextSolid) / (next.t1 - wall.t0) < 0.3 && !coveredByProfile) {
           const t = (wall.t1 + next.t0) / 2;
           unresolvedGeometry.push({ sourceId: group.faces.filter(face => Math.abs(face.offset - wall.centre) <= wall.thickness / 2 + m(0.01)).map(face => face.sourceId).join(","), position: { x: group.ux * t - group.uy * wall.centre, y: group.uy * t + group.ux * wall.centre }, reason: "intervalle entre retours courts : continuité du support non démontrée" });

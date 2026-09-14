@@ -7,6 +7,9 @@ import { cadDoorSymbols } from '../src/lib/cad/cad-opening-symbols.ts';
 import { cadPerimeter } from '../src/lib/cad/cad-perimeter.ts';
 import { readDxfDocument } from '../src/lib/cad/adapters/dxf-native.ts';
 import type { Wall } from '../src/types/index.ts';
+import { normalizeProjectPlan } from '../src/lib/plan-analysis.ts';
+import { reconstructBuilding } from '../src/lib/building/reconstruct.ts';
+import { withReliability } from '../src/lib/projects/plan-plausibility.ts';
 const line = (id: string, ax: number, ay: number, bx: number, by: number, layer = '0'): CADLine => ({ id, layer, start: { x: ax, y: ay }, end: { x: bx, y: by } });
 const band = (id: string, a: number, b: number) => [line(id+'a', a, -.1, b, -.1), line(id+'b', a, .1, b, .1)];
 const read = (doc: CanonicalCADDocument) => extractCadWalls(doc, layerFilterOf(doc));
@@ -109,8 +112,21 @@ test('fragments jointifs sous le seuil individuel : face complète conservée', 
 test('deux retours courts ne créent pas un mur épais à travers la pièce', () => {
  const d=docOf([line('a',0,-.3,.2,-.3),line('b',0,.3,.2,.3),line('c',5,-.3,5.2,-.3),line('d',5,.3,5.2,.3)]);
  const r=read(d);assert.equal(r.openings.length,0);assert.ok(r.walls.every(w=>Math.hypot(w.end.x-w.start.x,w.end.y-w.start.y)<1));assert.ok(r.unresolvedGeometry.some(g=>g.reason.includes('retours courts')));
+ d.lines=d.lines.map(l=>({...l,layer:'WALL'}));d.lines.push(line('detail',.2,0,5,0,'DETAIL'));
+ assert.equal(read(d).openings.length,0,'un seul trait de détail ne prouve pas un vitrage');
 });
 test('quatre profils parallèles forment une seule fenêtre adjacente au mur', () => {
  const d=docOf([...band('a',0,2).map(l=>({...l,layer:'WALL'})),...[-.1,-.033,.033,.1].map((y,i)=>line('g'+i,2,y,4,y,'WINDOW'))]);
  const r=read(d);assert.equal(r.walls.length,1);assert.equal(r.openings.length,1);assert.equal(r.openings[0].kind,'window');assert.ok(Math.abs(r.walls[0].thickness-.2)<1e-8);assert.ok(Math.abs(r.openings[0].width-2)<1e-8);assert.equal(new Set(r.openings.map(o=>o.id)).size,r.openings.length);
+});
+
+test('réserve CAD périmètre recalculée après raccordement, niveau par niveau', () => {
+ const walls=rectangle().map(w=>({...w,provenance:{source:'imported',provider:'cad-walls'}}));
+ const p=normalizeProjectPlan({unit:'m',walls,rooms:[],doors:[],windows:[],openings:[],stairs:[],detectedElements:[],confidence:.8});assert.ok(p);
+ p.reliability=withReliability(p,[{code:'NO_PERIMETER_WALL',severity:'blocking',levelId:p.levels[0].id,message:'ancien diagnostic',measured:'supports avant raccordement'}]).reliability;
+ const closed=reconstructBuilding(p);
+ assert.equal(closed.reliability?.findings.some(f=>f.code==='NO_PERIMETER_WALL'),false);
+ assert.ok(closed.reliability?.findings.some(f=>f.code==='NO_OPENING'));
+ const opened=reconstructBuilding({...p,walls:p.walls.slice(1)});
+ assert.ok(opened.reliability?.findings.some(f=>f.code==='NO_PERIMETER_WALL'));
 });

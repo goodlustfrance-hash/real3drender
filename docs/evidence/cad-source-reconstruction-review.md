@@ -26,4 +26,10 @@ Les deux périmètres inférieurs restent à résoudre. En particulier, les prol
 
 Produit les entités canoniques, régions, métriques par niveau, plan reconstruit et vues source/extraction/dessus/perspective/bâtiment avec toiture. Aucune écriture de projet ni aucun appel IA dans cet outil.
 
-Tests ciblés CAD/régions/bâtiment/import/plausibilité/hauteurs/découpes : 79 réussis, un test Villa Mimoun ignoré faute de fixture isolée. TypeScript et ESLint vérifiés. Validation navigateur et conformité source restent distinctes du passage des tests.
+Tests ciblés CAD/régions/bâtiment/import/plausibilité/hauteurs/découpes : 81 réussis, un test Villa Mimoun ignoré faute de fixture isolée. TypeScript et ESLint vérifiés. Validation navigateur et conformité source restent distinctes du passage des tests.
+
+## Validation du premier preview et correctif de précision
+
+Réimportation neuve sur 127.0.0.1:3002 : 15 régions, 3 étages et toiture, 117 représentations de maçonnerie, 21 portes, 32 fenêtres et 10 ouvertures de nature à confirmer. Rechargement et réouverture avec canvas WebGL : aucune erreur navigateur, aucun HTTP en erreur. Le job a été envoyé avec allowAi:false ; aucun appel IA. La conformité globale reste NON validée.
+
+Le navigateur a révélé des refus de découpes jointives dus à des écarts inférieurs à 0,1 micromètre. Le correctif de précision est limité aux preuves CAD, testé contre un vrai chevauchement et un dépassement réel ; aucune largeur mesurée n’est réduite. Les 63 intervalles sont découpables dans le modèle candidat local, avec hauteurs et allèges toujours à confirmer. Les diagnostics NO_PERIMETER_WALL / NO_OPENING sont recalculés par niveau après raccordement pour ne pas conserver une réserve périmée de l’assemblage brut.

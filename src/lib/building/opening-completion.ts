@@ -244,6 +244,7 @@ export function completeOpenings(plan: ProjectPlan, exteriorWallIds: ReadonlySet
       const current = intervals[index];
       if (!previous || current.lo >= previous.hi) continue;
       const overlap = Math.min(previous.hi, current.hi) - current.lo;
+      if (current.opening.provenance?.provider === "cad-walls" && previous.opening.provenance?.provider === "cad-walls" && overlap * metre <= 1e-7) continue;
       const smaller = Math.min(previous.hi - previous.lo, current.hi - current.lo);
       if (overlap / smaller >= DUPLICATE_OVERLAP) {
         const loser = (current.opening.confidence ?? 0) > (previous.opening.confidence ?? 0) ? previous.opening : current.opening;

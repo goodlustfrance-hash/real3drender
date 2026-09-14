@@ -80,3 +80,13 @@ test("Villa Mimoun: eight documented exceptions remain intact and only accepted 
   assert.equal(countCutOpenings(JSON.parse(JSON.stringify(p))), 30);
   assert.deepEqual(p, before, "walls, registration, stairs, spans, site and all evidence stay identical");
 });
+
+test('CAD cut roundoff preserves adjacent openings and rejects a real overlap', () => {
+  const cad = (o: Opening): Opening => ({ ...o, provenance: { source: 'imported', provider: 'cad-walls' } });
+  const end = cad({ ...opening('end', .9500000000000001, 2), width: 1 });
+  assert.equal(segmentWallWithOpenings(wall, [end]).validOpenings.length, 1);
+  const a = cad(opening('a', .25, 2)), b = cad(opening('b', .35 - 1e-12, 2));
+  assert.equal(segmentWallWithOpenings(wall, [a, b]).validOpenings.length, 2);
+  assert.equal(segmentWallWithOpenings(wall, [a, { ...b, positionOnWall: .349 }]).validOpenings.length, 1);
+  assert.equal(segmentWallWithOpenings(wall, [{ ...end, positionOnWall: .951 }]).validOpenings.length, 0);
+});
