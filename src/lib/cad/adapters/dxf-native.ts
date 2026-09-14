@@ -31,7 +31,7 @@ const INSUNITS: Record<number, CADUnit> = { 1: "in", 2: "ft", 4: "mm", 5: "cm", 
 // rattaché à aucun dessin.
 interface DxfTextEntity extends IEntity { text?: string; startPoint?: { x: number; y: number }; textHeight?: number; position?: { x: number; y: number }; height?: number }
 interface DxfInsertEntity extends IEntity { name?: string; position?: { x: number; y: number }; rotation?: number; xScale?: number; yScale?: number; columnCount?: number; rowCount?: number; columnSpacing?: number; rowSpacing?: number }
-interface DxfDimensionEntity extends IEntity { actualMeasurement?: number; text?: string; anchorPoint?: { x: number; y: number } }
+interface DxfDimensionEntity extends IEntity { actualMeasurement?: number; dimensionType?: number; angle?: number; linearOrAngularPoint1?: CADPoint; linearOrAngularPoint2?: CADPoint; text?: string; anchorPoint?: { x: number; y: number } }
 interface DxfCircleEntity extends IEntity { center?: { x: number; y: number }; radius?: number }
 interface DxfBlock { name?: string; position?: { x: number; y: number }; entities?: IEntity[] }
 
@@ -216,7 +216,10 @@ export function readDxfDocument(text: string, filename: string): CanonicalCADDoc
     }
     if (entity.type.startsWith("DIMENSION") && topLevel) {
       const dimension = entity as DxfDimensionEntity;
-      document.dimensions.push({ id, layer, measurement: dimension.actualMeasurement, text: dimension.text, ...(dimension.anchorPoint ? { start: apply(matrix, dimension.anchorPoint) } : {}) });
+      const a=dimension.linearOrAngularPoint1,b=dimension.linearOrAngularPoint2,kind=(dimension.dimensionType??-1)&7;
+      const projected=a&&b&&kind===0?Math.abs((b.x-a.x)*Math.cos((dimension.angle??0)*Math.PI/180)+(b.y-a.y)*Math.sin((dimension.angle??0)*Math.PI/180)):a&&b&&kind===1?Math.hypot(b.x-a.x,b.y-a.y):undefined;
+      const measured=dimension.actualMeasurement!==undefined&&dimension.actualMeasurement>=0?dimension.actualMeasurement:projected;
+      document.dimensions.push({ id, layer, measurement: measured, text: dimension.text, ...(dimension.anchorPoint ? { start: apply(matrix, dimension.anchorPoint) } : {}) });
     }
   };
 

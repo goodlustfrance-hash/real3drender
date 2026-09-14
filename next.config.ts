@@ -15,7 +15,7 @@ const nextConfig: NextConfig = {
   // limite-ci porte sur le corps multipart complet : entêtes de parties, boundaries et champs
   // annexes s'ajoutent au fichier. Même valeur que `client_max_body_size 30m` côté nginx, pour
   // qu'aucune couche ne soit plus stricte que celle qui la précède.
-  experimental: { proxyClientMaxBodySize: "30mb" },
+  experimental: { proxyClientMaxBodySize: "30mb", ...(process.env.R3D_LIMIT_BUILD_MEMORY === "1" ? { webpackMemoryOptimizations: true, cpus: 1, parallelServerCompiles: false, parallelServerBuildTraces: false } : {}) },
   // AVIF avant WebP (ticket « CARTES DE DÉMARRAGE PREMIUM ») : l'optimiseur d'images de Next sert
   // désormais de l'AVIF aux navigateurs qui l'annoncent, et retombe sur WebP sinon. Un seul réglage
   // couvre TOUTES les images passant par next/image — préférable à des fichiers .avif encodés à la

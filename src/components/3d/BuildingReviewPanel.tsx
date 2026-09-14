@@ -1,5 +1,8 @@
 "use client";
 import { readSourceArc, sourceArcPoints, wallsOnSourceArc, type SourceArc } from "@/lib/3d/source-curve";
+import { calibrateDrawing } from "@/lib/3d/drawing-calibration";
+import { ReviewSourceViews } from "./ReviewSourceViews";
+import { BoundaryReviewEditor } from "./BoundaryReviewEditor";
 import { useState } from 'react';
 import type { Opening, ProjectPlan, Wall } from '@/types';
 import type { SceneEditOperation, SceneEdits } from '@/lib/3d/types';
@@ -45,7 +48,8 @@ function CurveDecision({arc,id,levelId,unit,onApply}:{arc:SourceArc;id:string;le
  </form>;
 }
 
-export function BuildingReviewPanel({source,plan,edits,onCommit,onLocate,onStructure,onClose,onUndo,onRedo,canUndo,canRedo,error,pro}:{source:ProjectPlan;plan:ProjectPlan;edits:SceneEdits;onCommit:(op:SceneEditOperation)=>boolean;onLocate:(e:UnresolvedElement)=>void;onStructure:()=>void;onClose:()=>void;onUndo:()=>void;onRedo:()=>void;canUndo:boolean;canRedo:boolean;error:string|null;pro:boolean}) {
+export function BuildingReviewPanel({projectId,source,plan,edits,onCommit,onPreview,onLocate,onStructure,onClose,onUndo,onRedo,canUndo,canRedo,error,pro}:{projectId?:string;source:ProjectPlan;plan:ProjectPlan;edits:SceneEdits;onCommit:(op:SceneEditOperation)=>boolean;onPreview:(op:SceneEditOperation|null)=>boolean;onLocate:(e:UnresolvedElement)=>void;onStructure:()=>void;onClose:()=>void;onUndo:()=>void;onRedo:()=>void;canUndo:boolean;canRedo:boolean;error:string|null;pro:boolean}) {
+  source = calibrateDrawing(source, edits.drawingCalibration);
   const [unitChoice,setUnitChoice]=useState("mm");
   const [page,setPage]=useState(0);const [selected,setSelected]=useState<string|null>(null);const [reason,setReason]=useState('');
   const [bulkHeight,setBulkHeight]=useState('');const [bulkLevel,setBulkLevel]=useState(plan.levels[0]?.id ?? '');const [bulkPreview,setBulkPreview]=useState(false);
@@ -65,7 +69,7 @@ export function BuildingReviewPanel({source,plan,edits,onCommit,onLocate,onStruc
     <h2>Vérifier ma maison</h2>
     <p className="panel-hint">{plan.walls.length-columns} murs{columns?` · ${columns} poteaux`:""} · {plan.building?.openings.cut ?? 0} ouvertures percées · {entries.length} points à examiner. Correspondance au document : {plan.building?.validation.sourceCorrespondence === "supported" ? "preuves géométriques présentes, complétude à vérifier" : "à vérifier"}.</p>
     <details><summary>Diagnostic du bâtiment</summary><BuildingReconstructionPanel building={plan.building} pro={pro} hideEntries/></details>
-    <label>Niveau du plan<select value={levelId} onChange={e=>{setSelected(null);setBulkLevel(e.target.value);setBulkPreview(false);}}>{plan.levels.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+    <label>Niveau du plan<select value={levelId} onChange={e=>{onPreview(null);setSelected(null);setBulkLevel(e.target.value);setBulkPreview(false);}}>{plan.levels.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
     <svg role="img" aria-label="Comparaison des murs importés et corrigés" viewBox={`${minX-pad} ${minY-pad} ${width+2*pad} ${height+2*pad}`} style={{width:'100%',maxHeight:300,background:'#f8fafc'}}>
       {drawing?.paths.map((path,i)=><polyline key={`cad-${i}`} points={path.map(p=>`${p.x},${p.y}`).join(' ')} fill="none" stroke="#94a3b8" strokeWidth={pad/15}/>)}
       {drawing?.labels?.map((label,i)=><text key={`label-${i}`} x={label.position.x} y={label.position.y} fontSize={Math.min(label.height,pad)} fill="#64748b">{label.text}</text>)}
@@ -88,12 +92,14 @@ export function BuildingReviewPanel({source,plan,edits,onCommit,onLocate,onStruc
     {entry&&<div key={entry.id} className="source-issue"><h3>Résoudre ce point</h3><p>{entry.reason}</p><button onClick={()=>onLocate(entry)}>Voir sur le plan et en 3D</button>
       {arc&&<CurveDecision key={entry.id} arc={arc} id={entry.id} levelId={levelId} unit={plan.unit} onApply={apply}/>}
       {opening?<OpeningDecision opening={opening} walls={plan.walls} unit={plan.unit} onApply={apply}/>:wall?<WallDecision wall={wall} unit={plan.unit} onApply={apply}/>:<p>La source ne suffit pas pour créer cet élément automatiquement.</p>}
-      <button onClick={onStructure}>Tracer / corriger une limite</button>
+      <button onClick={()=>document.querySelector(".boundary-review-editor")?.scrollIntoView({block:"start"})}>Tracer / corriger une limite</button>
       <label>Raison de l’exclusion<input value={reason} onChange={e=>setReason(e.target.value)} placeholder="Ex. annotation ou vide conservé"/></label>
       <button disabled={reason.trim().length<3} onClick={()=>apply({id:entry.id,decision:{kind:opening?'opening':wall?'wall':entry.kind==='room'?'room':'element',action:'ignore',fields:[],reason,confirmedAt:new Date().toISOString()}})}>Ignorer avec cette raison</button>
     </div>}
+    {projectId&&<ReviewSourceViews projectId={projectId}/>}
+    <BoundaryReviewEditor key={`${levelId}:${selected??"level"}`} source={source} plan={plan} levelId={levelId} initialWallId={wall?.id} onSelectWall={id=>{const w=plan.walls.find(w=>w.id===id);if(w)onLocate({id,kind:"wall",levelId:w.levelId,status:"needs_confirmation",reason:"Limite sélectionnée",position:w.start});}} edits={edits} onPreview={onPreview} onCommit={onCommit}/>
     <h3>Points à examiner ({entries.length})</h3>
-    <ol start={currentPage*20+1}>{entries.slice(currentPage*20,currentPage*20+20).map(e=><li key={`${e.kind}:${e.id}`}><button onClick={()=>{setSelected(e.id);setReason('');onLocate(e);requestAnimationFrame(()=>document.querySelector('.source-issue')?.scrollIntoView({block:'nearest',behavior:'smooth'}));}} aria-pressed={selected===e.id}>{plan.levels.find(l=>l.id===e.levelId)?.name ?? 'Niveau à préciser'} — {e.reason}</button>{pro&&<small>{e.kind} · {e.id} · {e.status}</small>}</li>)}</ol>
+    <ol start={currentPage*20+1}>{entries.slice(currentPage*20,currentPage*20+20).map(e=><li key={`${e.kind}:${e.id}`}><button onClick={()=>{onPreview(null);setSelected(e.id);setReason('');onLocate(e);requestAnimationFrame(()=>document.querySelector('.source-issue')?.scrollIntoView({block:'nearest',behavior:'smooth'}));}} aria-pressed={selected===e.id}>{plan.levels.find(l=>l.id===e.levelId)?.name ?? 'Niveau à préciser'} — {e.reason}</button>{pro&&<small>{e.kind} · {e.id} · {e.status}</small>}</li>)}</ol>
     <div className="panel-actions"><button disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Précédents</button><span>{currentPage+1}/{pages}</span><button disabled={currentPage+1>=pages} onClick={()=>setPage(currentPage+1)}>Suivants</button></div>
     <details><summary>Hauteur commune des fenêtres à confirmer</summary><p>Uniquement les fenêtres de ce niveau dont la seule réserve concerne les dimensions ; portes, passages et hôtes ambigus sont exclus.</p>
       <label>Hauteur proposée ({plan.unit})<input type="number" step="any" min="0.001" value={bulkHeight} onChange={e=>{setBulkHeight(e.target.value);setBulkPreview(false);}}/></label>

@@ -277,3 +277,10 @@ test("la liste expose uniquement la disponibilité par fournisseur, capacité et
   assert.deepEqual(photo.providers.find((entry: { id: string }) => entry.id === "openrouter").availability, { credits: true, personal: false });
   assert.ok(photo.providers.every((entry: { availability: object }) => Object.keys(entry.availability).sort().join() === "credits,personal"));
 });
+
+test('status-only preflight uses authenticated resolver and never calls provider model catalogue',async()=>{
+ await freshStore();let catalogCalls=0;const users:string[]=[];
+ const handler=createUserApiKeyListHandler({...deps('preview-owner'),listModels:async()=>{catalogCalls++;throw new Error('Provider must not be called');},providerAvailability:(_cap,_provider,userId)=>{users.push(userId);return {credits:false,personal:false};}});
+ const response=await handler(new Request('http://localhost/api/account/api-keys?capability=image-render&statusOnly=1'));
+ assert.equal(response.status,200);assert.equal(catalogCalls,0);assert.ok(users.length>0&&users.every(id=>id==='preview-owner'));assert.deepEqual((await response.json()).imageModels,[]);
+});

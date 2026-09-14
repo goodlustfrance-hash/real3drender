@@ -1,4 +1,5 @@
 "use client";
+import { findEnvironmentPreset } from "@/lib/3d/environment-catalog";
 import { AMBIANCE_PRESETS, type AmbianceChoice } from "@/lib/3d/ambiance-presets";
 import { SEASON_PRESETS } from "@/lib/3d/season-catalog";
 
@@ -25,7 +26,7 @@ export function LightingPanel({ activeAmbianceId, onPick, activeSeasonId, onPick
         <p className="structure-group-title">Ambiance — {group}</p>
         <div className="edit-actions">
           {AMBIANCE_PRESETS.filter((choice) => choice.group === group).map((choice) => (
-            <button key={choice.id} type="button" className={choice.id === activeAmbianceId ? "is-selected" : undefined} aria-pressed={choice.id === activeAmbianceId} onClick={() => onPick(choice)} style={{ flex: "1 1 40%", padding: 12 }}>{choice.label}</button>
+            <button key={choice.id} type="button" className={choice.id === activeAmbianceId ? "is-selected" : undefined} aria-pressed={choice.id === activeAmbianceId} onClick={() => onPick(choice)} style={{ flex: "1 1 40%", padding: 12 }}><span aria-hidden="true" style={{display:"block",height:40,borderRadius:6,marginBottom:6,background:`linear-gradient(145deg, ${findEnvironmentPreset(choice.environmentId)?.background??"#ddd"} 55%, #958c7f 55%, #c7b8a0)`}} /><span>{choice.label}</span></button>
           ))}
         </div>
       </div>

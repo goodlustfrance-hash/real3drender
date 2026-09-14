@@ -78,7 +78,7 @@ export function createUserApiKeyListHandler(deps: Pick<UserApiKeyDependencies, "
       const capability: ProviderCapability = isProviderCapability(requestedCapability) && USER_CONFIGURABLE_CAPABILITIES.includes(requestedCapability) ? requestedCapability : "image-render";
       const requested = params?.get("provider") ?? null;
       const provider = requested && isProviderAllowedFor(capability, requested) ? requested : (capability === "image-render" ? "openrouter" : "");
-      const models = provider ? await (deps.listModels ?? ((id: string, _userId: string, forCapability: ProviderCapability) => listModelsForProvider(id, null, fetch, forCapability)))(provider, user.userId, capability) : [];
+      const models = params?.get("statusOnly") === "1" ? [] : provider ? await (deps.listModels ?? ((id: string, _userId: string, forCapability: ProviderCapability) => listModelsForProvider(id, null, fetch, forCapability)))(provider, user.userId, capability) : [];
       return Response.json({
         keys: statuses.map((entry) => ({ ...entry, label: CAPABILITY_LABELS[entry.capability], providers: providersForCapability(entry.capability).map(choice => ({ ...choice, availability: deps.providerAvailability?.(entry.capability, choice.id, user.userId) })), openAiCompatible: entry.personal.provider ? Boolean(OPENAI_COMPATIBLE_PROVIDERS[entry.personal.provider]) : false })),
         imageModels: models,

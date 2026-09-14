@@ -1,7 +1,7 @@
 import type { Opening, Wall } from '../../types/index.ts';
 import type { BuildingReviewDecision } from './types.ts';
 
-const FIELDS = new Set(['existence', 'host', 'type', 'dimensions', 'semantic', 'role']);
+const FIELDS = new Set(['existence', 'host', 'type', 'dimensions', 'semantic', 'role', 'level-height']);
 export function isBuildingReviewDecision(value: unknown): value is BuildingReviewDecision {
   if (!value || typeof value !== 'object') return false;
   const d = value as BuildingReviewDecision;
@@ -27,6 +27,7 @@ export function reviewWall(wall: Wall, decision?: BuildingReviewDecision): Wall 
   if (!decision || decision.kind !== 'wall' || decision.action !== 'confirm') return wall;
   const role = decision.fields.includes('role') ? 'wall' : wall.architecturalRole;
   return { ...wall, architecturalRole: role,
+    ...(decision.fields.includes("dimensions") ? {heightStatus:"known" as const} : {}),
     reconstructionStatus: role === 'unconfirmed' ? 'needs_confirmation' : 'inferred',
     userConfirmation: { fields: decision.fields, confirmedAt: decision.confirmedAt, source: 'user' },
   };

@@ -140,6 +140,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   const [exportError, setExportError] = useState<string|null>(null);
   const mobileQuality = useSyncExternalStore(subscribeMobileQuality, readMobileQuality, readSiteDebugOnServer);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewPreview, setReviewPreview] = useState<SceneEditOperation|null>(null);
   const [selection, setSelection] = useState<SceneSelection | null>(null);
   const [activeLevelId, setActiveLevelId] = useState<LevelVisibility>(ALL_LEVELS);
   // Mode Simple par défaut (étape "UX d'édition 3D intuitive") : un particulier ou un vendeur
@@ -372,10 +373,11 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   const previewVariant = useMemo(() => designVariants.find((variant) => variant.id === previewVariantId) ?? null, [designVariants, previewVariantId]);
   const previewResult = useMemo(() => previewVariant ? applySceneEditOperation(history.present, { kind: "design-variant-apply", variant: previewVariant }, editContext) : null, [previewVariant, history.present, editContext]);
 
-  const baseEdits = previewResult?.ok ? previewResult.edits : history.present;
+  const reviewPreviewResult = useMemo(()=>reviewPreview && reviewOpen && activeAction === null ? applySceneEditOperation(history.present, reviewPreview, editContext) : null, [reviewPreview,reviewOpen,activeAction,history.present,editContext]);
+  const baseEdits = reviewPreviewResult?.ok ? reviewPreviewResult.edits : previewResult?.ok ? previewResult.edits : history.present;
   // Une toiture posée par l'utilisateur prime toujours ; une toiture qu'il a retirée ne revient pas
   // (roofDismissed) — les deux cas sont déjà écartés par documentedRoofFor.
-  const displayEdits = useMemo(() => (documentedRoof ? { ...baseEdits, roof: documentedRoof } : baseEdits), [baseEdits, documentedRoof]);
+  const displayEdits = useMemo(() => (documentedRoof && !baseEdits.roof && !baseEdits.roofDismissed ? { ...baseEdits, roof: documentedRoof } : baseEdits), [baseEdits, documentedRoof]);
 
   const editedFurniture = useMemo(() => applyFurnitureEdits(furniture, displayEdits), [furniture, displayEdits]);
   const editedWalls = useMemo(() => plan ? applyWallEdits(plan.walls, displayEdits) : [], [plan, displayEdits]);
@@ -473,6 +475,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   const changeLevel = useCallback((next: LevelVisibility) => { setActiveLevelId(next); setSelection((current) => retainSelection(current, next)); }, []);
 
   const commit = useCallback((operation: SceneEditOperation): boolean => {
+    setReviewPreview(null);
     const result = commitSceneEdit(history, operation, editContext);
     setRejected(result.rejected);
     if (result.rejected) return false;
@@ -490,8 +493,8 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   }, [history, editContext, registry]);
 
   const historyControls = {
-    onUndo: () => { setRejected(null); setHistory((current) => undo(current)); },
-    onRedo: () => { setRejected(null); setHistory((current) => redo(current)); },
+    onUndo: () => { setReviewPreview(null); setRejected(null); setHistory((current) => undo(current)); },
+    onRedo: () => { setReviewPreview(null); setRejected(null); setHistory((current) => redo(current)); },
     canUndo: canUndo(history),
     canRedo: canRedo(history),
     rejected,
@@ -1268,7 +1271,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
           {activeAction === null && !reviewOpen && plan && projectId && <PartitionSuggestionPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}
           {activeAction === null && !reviewOpen && plan && projectId && <AssistedReviewPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}
           {activeAction === null && !reviewOpen && studioMode === "pro" && plan && projectId && <ArchitecturalResolutionPanel plan={plan} projectId={projectId} onResolved={setResolvedPlan}/>}
-          {activeAction === null && reviewOpen && plan && reviewedPlan && <BuildingReviewPanel source={plan} plan={reviewedPlan} edits={history.present} onCommit={commit} pro={studioMode === "pro"} {...historyControls} error={rejected} onClose={() => setReviewOpen(false)} onStructure={() => { setReviewOpen(false); setActiveAction("structure"); }} onLocate={entry => {
+          {activeAction === null && reviewOpen && plan && reviewedPlan && <BuildingReviewPanel projectId={projectId} source={plan} plan={reviewedPlan} edits={history.present} onCommit={commit} onPreview={op=>{ const result=op ? applySceneEditOperation(history.present,op,editContext) : null; setRejected(result && !result.ok ? result.reason : null); if(result && !result.ok)return false; setReviewPreview(op); return true; }} pro={studioMode === "pro"} {...historyControls} error={rejected} onClose={() => {setReviewPreview(null);setReviewOpen(false);}} onStructure={() => { setReviewPreview(null); setReviewOpen(false); setActiveAction("structure"); }} onLocate={entry => {
             if (entry.levelId) setActiveLevelId(entry.levelId);
             const opening = committedOpenings.find(o => o.id === entry.id);
             const wall = committedWalls.find(w => w.id === (opening?.hostWallId ?? entry.id));

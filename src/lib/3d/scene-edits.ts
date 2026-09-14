@@ -1,3 +1,4 @@
+import { resolveLevels } from "./levels.ts";
 import { validDrawingCalibration } from "./drawing-calibration.ts";
 import { reviewOpening, reviewWall, isBuildingReviewDecision } from "./building-review.ts";
 import type { Level, Opening, Wall } from "../../types";
@@ -316,6 +317,19 @@ function suggestedFurniturePlacements(variant: DesignVariant, context: SceneEdit
 }
 
 export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditOperation, context: SceneEditContext): SceneEditResult {
+  if (operation.kind === "review-batch") {
+    if (!operation.operations.length || operation.operations.length > 100 || operation.operations.some(op => op.kind === "review-batch")) return {ok:false,reason:"Groupe de corrections invalide"};
+    let next = edits;
+    let current = context;
+    for (const child of operation.operations) {
+      const result = applySceneEditOperation(next, child, current);
+      if (!result.ok) return result;
+      next = result.edits;
+      // Refresh only from the original context, avoiding double application of transforms.
+      current = {...context, walls:applyWallEdits(context.walls, next), openings:applyOpeningEdits(context.openings, next), levels:context.levels ? resolveLevels(context.levels, next) : undefined};
+    }
+    return {ok:true,edits:next};
+  }
   if (operation.kind === "drawing-calibrate") {
     if(!validDrawingCalibration(operation.calibration))return {ok:false,reason:"Unité de calibration invalide"};
     if(edits.addedFurniture.length||Object.keys(edits.furniture).length||edits.addedOpenings.length||edits.deletedOpenings.length||edits.roof||edits.roofDismissed||edits.exterior.length||edits.addedWalls.length||edits.deletedWalls.length||Object.keys(edits.walls).length||Object.keys(edits.openings).length||Object.keys(edits.buildingReview??{}).length) return {ok:false,reason:"Calibrez avant les corrections et l’aménagement ; annulez ces modifications pour changer l’unité"};
@@ -595,6 +609,7 @@ export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditO
     if (height !== undefined && (!Number.isFinite(height) || height < 0.3 || height > 6)) return { ok: false, reason: "hauteur de clôture attendue entre 0,30 et 6 m" };
     return { ok: true, edits: { ...edits, boundary: { ...edits.boundary, ...operation.patch } } };
   }
+  if (operation.kind === "roof-reset") return {ok:true,edits:{...edits,roof:null,roofDismissed:false}};
   if (operation.kind === "roof-set") {
     // RETIRER UNE TOITURE DOCUMENTÉE DOIT POUVOIR SE DIRE. Auparavant, « supprimer » alors qu'aucune
     // toiture d'édition n'existait ne produisait AUCUN changement — un no-op. Depuis que la toiture

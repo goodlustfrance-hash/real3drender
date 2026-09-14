@@ -67,11 +67,7 @@ export function AiChoice({ referenceImageCount = 1, capability, task, mode, valu
   }, [capability, value.provider, requestKey]);
   const availability = keyState?.providers.find(provider => provider.id === value.provider)?.availability;
   const anyPersonalProvider = keyState?.providers.some(provider => provider.availability?.personal) ?? false;
-  useEffect(() => {
-    if (mode !== "simple" || !keyState || availability?.[value.source]) return;
-    const configured = keyState.providers.find(provider => provider.availability?.[value.source]);
-    if (configured && configured.id !== value.provider) onChange({ ...value, provider: configured.id, model: "" });
-  }, [mode, keyState, availability, value, onChange]);
+
 
   // `models` passe par useMemo : sans lui, l'expression `?? []` crée un nouveau tableau à chaque
   // rendu et re-calcule les trois listes dérivées ci-dessous à chaque frappe de l'utilisateur.
@@ -82,7 +78,7 @@ export function AiChoice({ referenceImageCount = 1, capability, task, mode, valu
   const recommended = useMemo(() => recommendModelForTask(value.provider, models, task, referenceImageCount, configuredModel), [value.provider, models, task, referenceImageCount, configuredModel]);
   const rejected = useMemo(() => models.filter((model) => !compatible.some((entry) => entry.profile.model === model.id)), [models, compatible]);
   useEffect(() => {
-    if ((mode === "simple" || !value.model) && recommended && value.model !== recommended.profile.model) {
+    if (!value.model && recommended && value.model !== recommended.profile.model) {
       onChange({ ...value, model: recommended.profile.model });
     }
   }, [mode, recommended, value, onChange]);
@@ -103,7 +99,9 @@ export function AiChoice({ referenceImageCount = 1, capability, task, mode, valu
 
     {/* --- MODE SIMPLE : une ligne, une raison, rien à comprendre. --- */}
     {mode === "simple" && <div className="ai-choice-auto" data-testid="ai-recommended">
-      <strong>Recommandée automatiquement</strong>
+      <strong>Rendu avec {value.provider}</strong>
+      <small>Facturation : {value.source === "personal" ? "votre clé personnelle" : "crédits Real3DRender"}. Aucun changement de fournisseur sans votre choix.</small>
+      <a href="/parametres?tab=ia" target="_blank" rel="noreferrer">Configurer le rendu dans Paramètres → IA</a>
       {recommended
         ? <small>{recommended.profile.model} — recommandée pour cette tâche : {taskProfile.priority.toLowerCase()}.</small>
         : models.length > 0
@@ -112,7 +110,7 @@ export function AiChoice({ referenceImageCount = 1, capability, task, mode, valu
     </div>}
 
     {/* --- MODE PRO : source, fournisseur, modèle, capacités. --- */}
-    {mode === "pro" && <>
+    {(mode === "pro" || (keyState && !availability?.[value.source])) && <>
       <div className="render-source-grid">
         <button type="button" data-source="credits" className={`render-source${value.source === "credits" ? " is-active" : ""}`} aria-pressed={value.source === "credits"} onClick={() => onChange({ ...value, source: "credits" })}>
           <strong>Crédits Real3DRender</strong><small>Inclus dans votre compte, décompté de votre quota mensuel.</small>

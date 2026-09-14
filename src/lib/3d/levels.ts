@@ -25,12 +25,13 @@ const ROOF_TERRACE_MARKER = "terrasse";
  *  niveaux issus de l'analyse sont tous des étages, et un niveau ajouté porte son intention dans
  *  son nom (« Terrasse toiture »), le seul champ que Level offre sans en changer le schéma. */
 export function levelKind(level: Level): "floor" | "roof-terrace" {
+  if (level.role === "roof" || level.role === "roof_terrace") return "roof-terrace";
   return level.name.toLowerCase().includes(ROOF_TERRACE_MARKER) ? "roof-terrace" : "floor";
 }
 
 function applyOverride(level: Level, override: LevelOverride | undefined, origin: "plan" | "user"): ResolvedLevel {
   const merged: Level = override
-    ? { ...level, name: override.name ?? level.name, height: override.height ?? level.height, elevationZ: override.elevationZ ?? level.elevationZ, heightStatus: override.height !== undefined ? "known" : level.heightStatus }
+    ? { ...level, name: override.name ?? level.name, height: override.height ?? level.height, elevationZ: override.elevationZ ?? level.elevationZ, userConfirmedAt: override.confirmedAt ?? level.userConfirmedAt, heightStatus: override.height !== undefined ? "known" : level.heightStatus }
     : level;
   return { ...merged, hidden: override?.hidden === true, origin, kind: levelKind(merged) };
 }
@@ -63,6 +64,7 @@ export function describeLevelProblem(level: Level): string | null {
 }
 
 export function describeLevelOverrideProblem(patch: LevelOverride): string | null {
+  if (patch.confirmedAt !== undefined && !Number.isFinite(Date.parse(patch.confirmedAt))) return "date de confirmation invalide";
   if (patch.name !== undefined && (typeof patch.name !== "string" || patch.name.trim().length === 0)) return "un niveau doit avoir un nom";
   if (patch.name !== undefined && patch.name.length > 60) return "nom de niveau trop long";
   if (patch.height !== undefined && (!Number.isFinite(patch.height) || patch.height < LEVEL_LIMITS.height.min || patch.height > LEVEL_LIMITS.height.max)) return `hauteur attendue entre ${LEVEL_LIMITS.height.min} et ${LEVEL_LIMITS.height.max} m`;

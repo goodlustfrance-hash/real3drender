@@ -1,4 +1,5 @@
 "use client";
+import { roofOutlineGeometries } from "@/lib/3d/roof-outline-geometry";
 import { MetricBox } from "./MetricBox";
 import { memo, useEffect, useMemo } from "react";
 import * as THREE from "three";
@@ -22,7 +23,7 @@ import type { PlanUnit } from "@/types";
 const GABLE_MATERIAL = new THREE.MeshStandardMaterial({ color: "#d9d3c7", roughness: 0.9, side: THREE.DoubleSide });
 
 function gableGeometry(roof: RoofDefinition, unit: PlanUnit): THREE.BufferGeometry | null {
-  if (roof.kind !== "gable" || roof.ridgeHeight <= 0) return null;
+  if (roof.outline || roof.kind !== "gable" || roof.ridgeHeight <= 0) return null;
   const minX = toMeters(roof.footprint.minX, unit), maxX = toMeters(roof.footprint.maxX, unit);
   const minZ = toMeters(roof.footprint.minY, unit), maxZ = toMeters(roof.footprint.maxY, unit);
   const base = roof.baseElevationZ, ridge = roof.baseElevationZ + roof.ridgeHeight;
@@ -36,12 +37,15 @@ function gableGeometry(roof: RoofDefinition, unit: PlanUnit): THREE.BufferGeomet
 }
 
 function RoofMeshComponent({ roof, unit, isSelected, onSelect }: { roof: RoofDefinition; unit: PlanUnit; isSelected: boolean; onSelect: (selection: SceneSelection) => void }) {
-  const geometry = roofGeometry(roof, unit);
+  const outlines = useMemo(() => roofOutlineGeometries(roof, unit), [roof, unit]);
+  useEffect(() => () => outlines.forEach(g=>g.dispose()), [outlines]);
+  const geometry = roof.outline ? {panels:[]} : roofGeometry(roof, unit);
   const gables = useMemo(() => gableGeometry(roof, unit), [roof, unit]);
   useEffect(() => () => gables?.dispose(), [gables]);
   const definition = roof.materialId ? findMaterialDefinition(roof.materialId) : undefined;
   const material = isSelected ? sceneMaterial("wall-selected") : definition ? customMaterial(definition) : sceneMaterial("wall");
   return <group name="roof" userData={{ entityId: "roof", entityType: "roof" }} onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); onSelect({ entityId: "roof", entityType: "roof", levelId: roof.levelId }); }}>
+    {outlines.map((outline,i)=><mesh key={`outline-${i}`} geometry={outline} material={material} castShadow receiveShadow />)}
     {geometry.panels.map((panel) => (
       <mesh castShadow receiveShadow key={panel.id} name={panel.id} position={[panel.center.x, panel.center.y, panel.center.z]} rotation={[panel.rotation.x, panel.rotation.y, panel.rotation.z]} material={material}>
         <MetricBox width={panel.size.x} height={panel.size.y} depth={panel.size.z} />

@@ -1,3 +1,4 @@
+import { outlineProblem } from "./roof-outline.ts";
 import type { DocumentedRoof, PlanUnit, Wall } from "../../types";
 import type { RoofDefinition, RoofFootprint, RoofKind, WorldCoordinate } from "./types";
 import { toMeters } from "./coordinates.ts";
@@ -58,6 +59,7 @@ export function roofBaseElevationFromWalls(walls: Wall[], levelId?: string, leve
 }
 
 export function describeRoofProblem(roof: RoofDefinition): string | null {
+  const contourProblem = outlineProblem(roof); if (contourProblem) return contourProblem;
   if (roof.kind !== "flat" && roof.kind !== "gable") return "forme de toit inconnue";
   if (typeof roof.levelId !== "string" || roof.levelId.length === 0) return "niveau du toit invalide";
   const { footprint } = roof;
