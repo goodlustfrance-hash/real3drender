@@ -1,5 +1,6 @@
 "use client";
 import { Component, useMemo, type ReactNode } from "react";
+import { Mesh } from "three";
 import { useGLTF } from "@react-three/drei";
 import { furnitureMaterialKind, furnitureVariantMaterial, sceneMaterial } from "@/components/3d/materials";
 import type { FurnitureNominalDimensions } from "@/lib/3d/types";
@@ -27,7 +28,11 @@ export function PlaceholderModel({ dimensions, isSelected, tintColor }: { dimens
  *  portée par le groupe parent, identique au chemin placeholder. */
 export function GltfModel({ url }: { url: string }) {
   const { scene } = useGLTF(url);
-  const model = useMemo(() => scene.clone(true), [scene]);
+  const model = useMemo(() => {
+    const instance = scene.clone(true);
+    instance.traverse(node => { if (node instanceof Mesh) { node.castShadow = true; node.receiveShadow = true; } });
+    return instance;
+  }, [scene]);
   return <primitive object={model} />;
 }
 
