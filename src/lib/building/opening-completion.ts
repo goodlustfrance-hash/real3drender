@@ -19,6 +19,7 @@ import { toMeters } from "../3d/coordinates.ts";
 import { segmentWallWithOpenings } from "../3d/geometry.ts";
 import { buildSceneModel } from "../3d/scene-model.ts";
 import type { ElementStatus, UnresolvedElement } from "./building-model.ts";
+import { openingEvidenceBlock } from './opening-evidence.ts';
 
 export const DEFAULT_DOOR_HEIGHT_M = 2.15;
 export const DEFAULT_BAY_HEIGHT_M = 2.2;
@@ -55,8 +56,8 @@ const withStatus = <T extends Opening>(opening: T, status: ElementStatus, notes:
   ...(notes.length > 0 ? { reconstructionNote: notes.join(" ; ") } : {}),
 });
 
-function nearestHost(opening: Opening, walls: Wall[], perMetre: number): { wall: Wall; t: number } | null {
-  let best: { wall: Wall; t: number; distance: number } | null = null;
+function nearestHost(opening: Opening, walls: Wall[], perMetre: number): { wall: Wall; t: number; ambiguous: boolean } | null {
+  const candidates: Array<{ wall: Wall; t: number; distance: number }> = [];
   for (const wall of walls) {
     if (opening.levelId && wall.levelId && opening.levelId !== wall.levelId) continue;
     const dx = wall.end.x - wall.start.x, dy = wall.end.y - wall.start.y;
@@ -66,9 +67,11 @@ function nearestHost(opening: Opening, walls: Wall[], perMetre: number): { wall:
     if (t < 0 || t > 1) continue;
     const distance = Math.hypot(opening.position.x - (wall.start.x + dx * t), opening.position.y - (wall.start.y + dy * t));
     const reach = ((wall.thickness ?? wall.estimatedThickness ?? 0.15 * perMetre) / 2) + 0.15 * perMetre;
-    if (distance <= reach && (!best || distance < best.distance)) best = { wall, t, distance };
+    if (distance <= reach) candidates.push({ wall, t, distance });
   }
-  return best ? { wall: best.wall, t: best.t } : null;
+  candidates.sort((a, b) => a.distance - b.distance);
+  const best = candidates[0];
+  return best ? { wall: best.wall, t: best.t, ambiguous: candidates.some(c => c.wall.id !== best.wall.id && c.distance - best.distance <= .02 * perMetre) } : null;
 }
 
 export function completeOpenings(plan: ProjectPlan, exteriorWallIds: ReadonlySet<string>): { plan: ProjectPlan; report: OpeningCompletionReport } {
@@ -89,16 +92,23 @@ export function completeOpenings(plan: ProjectPlan, exteriorWallIds: ReadonlySet
     let inferred = false;
     let opening: Opening = source;
     const cad = source.provenance?.provider === "cad-walls";
-    if (cad && source.reconstructionStatus === "unresolved") return unresolve(source, "unresolved", source.reconstructionNote ?? "preuve CAD au rattachement non résolu");
+    if (source.reconstructionStatus === "unresolved") return unresolve(source, "unresolved", source.reconstructionNote ?? "preuve au rattachement non résolu");
     if (opening.canonical?.physicalStatus === "ambiguous") return unresolve(opening, "needs_confirmation", "plusieurs murs peuvent porter cette ouverture");
+    const evidenceBlock = openingEvidenceBlock(source);
+    if (evidenceBlock) return unresolve(source, 'needs_confirmation', evidenceBlock);
     // Une ouverture rapprochée d'une preuve documentaire est découpée par la réconciliation, qui
     // porte ses propres dimensions : elle est lue, pas complétée.
-    if (opening.documentaryOpening) { retained.add(opening.id); return withStatus(opening, "documented", []); }
+    if (opening.documentaryOpening) {
+      retained.add(opening.id);
+      if (source.reconstructionStatus === "needs_confirmation") return unresolve(opening, "needs_confirmation", source.reconstructionNote ?? "preuve restant à confirmer");
+      return withStatus(opening, "documented", []);
+    }
 
     let wall = opening.hostWallId ? wallById.get(opening.hostWallId) : undefined;
     if (!wall) {
       const host = nearestHost(opening, plan.walls, perMetre);
       if (!host) return unresolve(opening, "unresolved", "aucun mur ne passe par cette ouverture");
+      if (host.ambiguous) return unresolve({ ...opening, reconstructionConcerns: ['host'] }, 'needs_confirmation', 'plusieurs murs peuvent porter cette ouverture');
       wall = host.wall;
       opening = { ...opening, hostWallId: wall.id, positionOnWall: host.t, ...(wall.levelId ? { levelId: wall.levelId } : {}) };
       notes.push("rattachée au mur qui la traverse");
@@ -204,14 +214,14 @@ export function completeOpenings(plan: ProjectPlan, exteriorWallIds: ReadonlySet
     }
 
     retained.add(opening.id);
-    if (cad && (source.reconstructionStatus === "needs_confirmation" || source.heightStatus === "preview-default" || source.height === undefined)) {
-      const reason = [...new Set([...(source.reconstructionNote ?? "").split(" ; "), ...notes, "dimensions verticales d’aperçu : confirmation nécessaire"].filter(Boolean))].join(" ; ");
+    if (source.reconstructionStatus === "needs_confirmation" || (cad && (source.heightStatus === "preview-default" || source.height === undefined))) {
+      const reason = [...new Set([...(source.reconstructionNote ?? "").split(" ; "), ...notes, ...(opening.heightStatus === "preview-default" ? ["dimensions verticales d’aperçu : confirmation nécessaire"] : [])].filter(Boolean))].join(" ; ");
       report.unresolved.push({ id: opening.id, kind: "opening", levelId: opening.levelId, status: "needs_confirmation", reason });
       return withStatus(opening, "needs_confirmation", [reason]);
     }
     // Reconstruire deux fois donne le même résultat : ce qui a été déduit une fois le reste, avec
     // sa raison, même quand plus rien n'est à compléter.
-    if (!inferred && source.reconstructionStatus === "inferred") return withStatus(opening, "inferred", source.reconstructionNote ? [source.reconstructionNote] : []);
+    if (!inferred && (source.reconstructionStatus === "inferred" || source.heightStatus === "preview-default" || source.userConfirmation)) return withStatus(opening, "inferred", source.reconstructionNote ? [source.reconstructionNote] : []);
     return withStatus(opening, inferred ? "inferred" : "documented", notes);
   };
 

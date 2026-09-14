@@ -33,7 +33,12 @@ export function BuildingReconstructionPanel({ building, pro = false }: { buildin
   const walls = building.statuses.walls;
   const wallCount = ORDER.reduce((total, status) => total + walls[status], 0);
   return <section data-section="building-reconstruction" data-valid={building.validation.ok ? "true" : "false"}>
-    <p className="side-label">{unfaithful ? FIDELITY_MISMATCH_MESSAGE : building.validation.ok ? "Bâtiment reconstruit et contrôlé" : "Reconstruction incomplète"}</p>
+    <p className="side-label">{unfaithful ? FIDELITY_MISMATCH_MESSAGE : !building.validation.ok ? "Maison à vérifier" : building.validation.incomplete || building.validation.sourceCorrespondence === 'unverified' ? "Maison à compléter" : "Géométrie contrôlée"}</p>
+    <dl className="panel-hint" data-field="building-contracts">
+      <dt>Géométrie construisible</dt><dd>{building.validation.geometryConstructible ? 'Oui' : 'À corriger'}</dd>
+      <dt>Correspondance au plan</dt><dd>{building.validation.sourceCorrespondence === 'supported' ? 'Appuyée par les preuves disponibles' : building.validation.sourceCorrespondence === 'user_confirmed' ? 'Confirmée par vous' : building.validation.sourceCorrespondence === 'mismatch' ? 'Écart avec le dessin' : 'À vérifier'}</dd>
+      <dt>Éléments à compléter</dt><dd>{building.validation.incomplete ?? building.unresolved.length}</dd>
+    </dl>
     <p className="panel-hint">
       {wallCount} mur{wallCount > 1 ? "s" : ""} · {building.openings.cut} ouverture{building.openings.cut > 1 ? "s" : ""} percée{building.openings.cut > 1 ? "s" : ""} · {building.slabs.length} dalle{building.slabs.length > 1 ? "s" : ""} · {roofLabel(building)}.
     </p>

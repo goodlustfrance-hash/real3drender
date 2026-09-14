@@ -304,13 +304,13 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
     const toOpening = (item: (typeof extraction.openings)[number]): Opening => {
       const host = wallById.get(item.hostWallId) as ProjectPlan["walls"][number];
       const position = { x: host.start.x + (host.end.x - host.start.x) * item.positionOnWall, y: host.start.y + (host.end.y - host.start.y) * item.positionOnWall, space: "plan" as const };
-      return { id: item.id, type: item.kind, hostWallId: item.hostWallId, position, positionStatus: "known", positionOnWall: item.positionOnWall, width: item.width * scale, confidence: item.kind === "opening" ? 0.6 : 0.8, provenance, reconstructionStatus: "needs_confirmation", reconstructionNote: `${item.evidence} ; hauteur et allège absentes du plan horizontal` } as Opening;
+      return { id: item.id, type: item.kind, hostWallId: item.hostWallId, position, positionStatus: "known", positionOnWall: item.positionOnWall, width: item.width * scale, confidence: item.kind === "opening" ? 0.6 : 0.8, provenance, reconstructionConcerns: item.kind === "opening" ? ["dimensions", "type"] : ["dimensions"], reconstructionStatus: "needs_confirmation", reconstructionNote: `${item.evidence} ; hauteur et allège absentes du plan horizontal` } as Opening;
     };
     const report = extraction.report;
     warnings.push(`${report.walls} mur(s) reconstruit(s) par appariement des faces (${report.lowWalls} muret(s), ${report.glazedWalls} mur(s) vitré(s)) ; ${report.doors} porte(s), ${report.windows} fenêtre(s) et ${report.passages} passage(s) prouvés par le dessin ; ${report.unpairedFaces} trait(s) de mur isolé(s) non promus en murs.`);
     const raw = {
       unit: "m", rooms: [], walls,
-      doors: [...extraction.openings.filter((item) => item.kind === "door").map(toOpening), ...extraction.unresolvedSymbols.map((symbol, index) => ({ id: `cad-unresolved-door-${index}`, type: "door", position: toCoordinate(symbol.position), positionStatus: "known", width: symbol.width * scale, reconstructionStatus: "unresolved", confidence: 0.6, provenance, reconstructionNote: `arc et vantail reconnus ; mur hôte non résolu ; sources ${symbol.sourceIds.join(", ")}` }))],
+      doors: [...extraction.openings.filter((item) => item.kind === "door").map(toOpening), ...extraction.unresolvedSymbols.map((symbol, index) => ({ id: `cad-unresolved-door-${index}`, type: "door", reconstructionConcerns: ["host"], position: toCoordinate(symbol.position), positionStatus: "known", width: symbol.width * scale, reconstructionStatus: "unresolved", confidence: 0.6, provenance, reconstructionNote: `arc et vantail reconnus ; mur hôte non résolu ; sources ${symbol.sourceIds.join(", ")}` }))],
       windows: extraction.openings.filter((item) => item.kind === "window").map(toOpening),
       openings: extraction.openings.filter((item) => item.kind === "opening").map(toOpening),
       stairs: [], detectedElements: extraction.unresolvedGeometry.map((item, index) => ({ id: `cad-unresolved-geometry-${index}`, type: "other", name: item.reason, position: toCoordinate(item.position), confidence: 0.4, provenance, metadata: { cadStatus: "needs_confirmation", sourceId: item.sourceId, reason: item.reason } })), confidence: 0.8, provenance: { source: "imported" },
@@ -322,7 +322,7 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
   }
   const segments = canonicalSegments(document);
   if (segments.length === 0) return { plan: buildImportedPlan([], source), warnings };
-  const walls = segmentsToWalls(segments, scale);
+  const walls = segmentsToWalls(segments, scale).map(wall => ({ ...wall, architecturalRole: "unconfirmed" as const, reconstructionStatus: "needs_confirmation" as const, provenance: { source: "imported" as const, provider: "cad-linework" }, reconstructionNote: "Trait de dessin : rôle architectural, épaisseur et hauteur à confirmer" }));
   warnings.push(`${walls.length} mur(s) déduit(s) de traits de dessin : ce fichier ne porte aucune sémantique de bâtiment (épaisseurs et hauteurs restent estimées).`);
   return { plan: buildImportedPlan(walls, source), warnings };
 }

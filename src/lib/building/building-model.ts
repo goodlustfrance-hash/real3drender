@@ -14,7 +14,7 @@
 import type { Coordinate } from "../../types";
 
 /** Version du modèle : un plan dont la reconstruction est plus ancienne est reconstruit. */
-export const BUILDING_RECONSTRUCTION_VERSION = 1;
+export const BUILDING_RECONSTRUCTION_VERSION = 2;
 
 /** D'où vient un élément. C'est ce qui permet à l'utilisateur de distinguer ce que le plan dit de
  *  ce que le moteur a déduit.
@@ -89,6 +89,8 @@ export interface UnresolvedElement {
   levelId?: string;
   status: "needs_confirmation" | "unresolved";
   reason: string;
+  position?: Coordinate;
+  polygon?: Coordinate[];
 }
 
 /** Ce qu'une étape a réellement fait, en clair et en chiffres : chaque étape est inspectable. */
@@ -110,6 +112,9 @@ export interface BuildingValidation {
   /** `false` : la reconstruction ne peut pas être présentée comme réussie. */
   ok: boolean;
   checks: ValidationCheck[];
+  geometryConstructible?: boolean;
+  sourceCorrespondence?: 'unverified' | 'mismatch' | 'supported' | 'user_confirmed';
+  incomplete?: number;
 }
 
 export interface BuildingReconstruction {

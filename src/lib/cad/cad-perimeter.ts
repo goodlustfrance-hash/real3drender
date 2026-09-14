@@ -1,5 +1,7 @@
-import { createGrid, stampPolygon, outsideOf, maskComponents, traceRings } from "../building/grid.ts";
-import type { Room, Wall } from '../../types/index.ts';
+import { createGrid, stampPolygon, outsideOf, maskComponents, traceRings, erode } from "../building/grid.ts";
+import type { Room, Wall, Opening, PlanUnit } from '../../types/index.ts';
+import type { UnresolvedElement } from '../building/building-model.ts';
+import { toMeters } from '../3d/coordinates.ts';
 import { reconnectWalls } from '../building/wall-topology.ts';
 
 export interface CadPerimeter {
@@ -168,8 +170,11 @@ export function cadPerimeter(input: Wall[]): CadPerimeter {
 
 /** Rooms are the bounded free faces of the measured supports, including column
  * footprints. No dilation/stitching fills a missing source wall. */
-export function cadRooms(input: Wall[], levelId: string): Room[] {
-  if (input.length < 3) return [];
+export function cadRoomCandidates(walls: Wall[], levelId: string, options: { unit?: PlanUnit; openings?: Opening[] } = {}): { rooms: Room[]; unresolved: UnresolvedElement[] } {
+  const metre = toMeters(1, options.unit ?? 'm');
+  const input = walls.map(w => ({ ...w, start: { x: w.start.x * metre, y: w.start.y * metre }, end: { x: w.end.x * metre, y: w.end.y * metre }, thickness: (w.thickness ?? w.estimatedThickness ?? .15 / metre) * metre }));
+  const rooms: Room[] = [], unresolved: UnresolvedElement[] = [];
+  if (input.length < 3) return { rooms, unresolved };
   const points = input.flatMap(w => [w.start, w.end]);
   const grid = createGrid({ minX: Math.min(...points.map(p => p.x)), minY: Math.min(...points.map(p => p.y)), maxX: Math.max(...points.map(p => p.x)), maxY: Math.max(...points.map(p => p.y)) }, 0.02, 2);
   const ink = new Uint8Array(grid.cols * grid.rows);
@@ -182,11 +187,35 @@ export function cadRooms(input: Wall[], levelId: string): Room[] {
   }
   const outside = outsideOf(grid, ink), inside = new Uint8Array(ink.length);
   for (let i = 0; i < ink.length; i++) inside[i] = !ink[i] && !outside[i] ? 1 : 0;
-  return maskComponents(grid, inside).filter(c => c.cells.length * grid.cell ** 2 >= 1.5).flatMap((component, index) => {
+  // A usable core distinguishes circulation from the void between wall faces.
+  // Erosion only CLASSIFIES the measured cell; it never changes its contour or
+  // closes a missing boundary. No surface threshold removes a small WC.
+  const usable = erode(grid, inside, .28), comfortable = erode(grid, inside, .38);
+  maskComponents(grid, inside).forEach((component, index) => {
     const mask = new Uint8Array(ink.length);
     for (const i of component.cells) mask[i] = 1;
     const polygon = traceRings(grid, mask, grid.cell).outers[0];
-    if (!polygon) return [];
-    return [{ id: `${levelId}:cad-room-${index + 1}`, name: `Pièce ${index + 1}`, type: "unknown", levelId, polygon, estimatedArea: component.cells.length * grid.cell ** 2, position: { x: polygon.reduce((sum, p) => sum + p.x, 0) / polygon.length, y: polygon.reduce((sum, p) => sum + p.y, 0) / polygon.length }, confidence: 0.7, provenance: { source: "computed", provider: "cad-supports" }, reconstructionStatus: "inferred", reconstructionNote: "espace fermé par les faces mesurées des supports CAD" } as Room];
+    const anchor = component.cells.find(i => comfortable[i]) ?? component.cells.find(i => usable[i]) ?? component.cells[Math.floor(component.cells.length / 2)];
+    const position = { x: (grid.minX + (anchor % grid.cols + .5) * grid.cell) / metre, y: (grid.minY + (Math.floor(anchor / grid.cols) + .5) * grid.cell) / metre };
+    const boundary = (polygon ?? []).map(p => ({ x: p.x / metre, y: p.y / metre }));
+    const borders = input.filter(w => w.provenance?.provider !== 'cad-solid' && (polygon ?? []).some(p => {
+      const dx = w.end.x - w.start.x, dy = w.end.y - w.start.y, l2 = dx * dx + dy * dy;
+      const t = l2 ? Math.max(0, Math.min(1, ((p.x - w.start.x) * dx + (p.y - w.start.y) * dy) / l2)) : 0;
+      return Math.hypot(p.x - w.start.x - t * dx, p.y - w.start.y - t * dy) <= w.thickness / 2 + grid.cell * 2;
+    }));
+    const access = (options.openings ?? []).some(o => o.type !== 'window' && o.reconstructionStatus !== 'unresolved' && borders.some(w => w.id === o.hostWallId) && (o.width ?? 0) * metre >= .5 && (o.elevationZ ?? 0) * metre < .15);
+    const canUse = component.cells.some(i => usable[i]);
+    const spacious = component.cells.some(i => comfortable[i]);
+    const id = `${levelId}:cad-room-${index + 1}`;
+    if (!polygon || borders.length < 3 || !canUse || (!spacious && !access)) {
+      unresolved.push({ id, kind: 'room', levelId, status: 'needs_confirmation', position, polygon: boundary, reason: !canUse ? 'Cellule étroite : gaine ou intervalle entre faces, usage à préciser' : borders.length < 3 ? 'Cellule sans limites architecturales suffisantes' : 'Circulation étroite sans accès identifié : usage à préciser' });
+      return;
+    }
+    rooms.push({ id, name: `Pièce ${rooms.length + 1}`, type: 'unknown', levelId, polygon: boundary, estimatedArea: component.cells.length * grid.cell ** 2, position, confidence: access ? .8 : .65, provenance: { source: 'computed', provider: 'cad-supports' }, reconstructionStatus: 'inferred', reconstructionNote: access ? 'Espace fermé par les supports CAD, accès identifié' : 'Espace fermé utilisable ; nom et accès non documentés' });
   });
+  return { rooms, unresolved };
+}
+
+export function cadRooms(input: Wall[], levelId: string, options: { unit?: PlanUnit; openings?: Opening[] } = {}): Room[] {
+  return cadRoomCandidates(input, levelId, options).rooms;
 }

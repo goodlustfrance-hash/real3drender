@@ -23,7 +23,7 @@ import { SOURCE_FIDELITY_CHECK, validateBuilding } from "./validation.ts";
 import { FIDELITY_MISMATCH_MESSAGE } from "../plan-import/source-fidelity.ts";
 import { wallGroups } from "./wall-groups.ts";
 import { reconnectWalls } from "./wall-topology.ts";
-import { cadRooms } from "../cad/cad-perimeter.ts";
+import { cadRoomCandidates } from "../cad/cad-perimeter.ts";
 import { geometryFindings, withReliability } from "../projects/plan-plausibility.ts";
 
 /** Écart maximal entre le haut des murs et la sablière cotée pour que les murs montent la
@@ -65,6 +65,7 @@ export function reconstructBuilding(input: ProjectPlan): ProjectPlan {
     const measured = wall.thicknessStatus === "known" && wall.provenance?.source !== "computed";
     return { ...wall, reconstructionStatus: wall.reconstructionStatus ?? (measured ? "documented" : "inferred"), ...(moved ? { reconstructionNote: mergeNotes(wall.reconstructionNote, "extrémité raccordée au mur voisin") } : {}) };
   });
+  unresolved.push(...walls.filter(w => w.reconstructionStatus === 'needs_confirmation' || w.reconstructionStatus === 'unresolved').map(w => ({ id: w.id, kind: 'wall' as const, levelId: w.levelId, status: w.reconstructionStatus as 'needs_confirmation' | 'unresolved', position: { x: (w.start.x + w.end.x) / 2, y: (w.start.y + w.end.y) / 2 }, reason: w.reconstructionNote ?? 'Dimensions du mur à confirmer' })));
   const openingById = new Map(topology.openings.map((opening) => [opening.id, opening] as const));
   let plan: ProjectPlan = {
     ...input,
@@ -90,9 +91,10 @@ export function reconstructBuilding(input: ProjectPlan): ProjectPlan {
     const levelWalls = plan.walls.filter((wall) => !wall.levelId || wall.levelId === level.id);
     if (levelWalls.length < 3) continue;
     const exact = roomsFromWalls(levelWalls, level.id);
-    const cad = cadLevels.has(level.id) && plan.unit === "m";
-    const found = (cad ? cadRooms(levelWalls, level.id) : exact.length > 0 ? exact : enclosedRoomsFromWalls(levelWalls, level.id, plan.unit, VECTOR_CLOSURE) as unknown as Room[])
-      .map((room, index) => ({ ...room, id: `${level.id}:room-${index + 1}`, levelId: level.id, reconstructionStatus: "inferred" as const, reconstructionNote: "pièce déduite des murs qui la ferment" }));
+    const cad = cadLevels.has(level.id) ? cadRoomCandidates(levelWalls, level.id, { unit: plan.unit, openings: allOpenings }) : undefined;
+    if (cad) unresolved.push(...cad.unresolved);
+    const found = (cad ? cad.rooms : exact.length > 0 ? exact : enclosedRoomsFromWalls(levelWalls, level.id, plan.unit, VECTOR_CLOSURE) as unknown as Room[])
+      .map((room, index) => ({ ...room, id: cad ? room.id : `${level.id}:room-${index + 1}`, levelId: level.id, reconstructionStatus: room.reconstructionStatus ?? "inferred" as const, reconstructionNote: room.reconstructionNote ?? "pièce déduite des murs qui la ferment" }));
     rooms.push(...found);
     roomsAdded += found.length;
   }
@@ -150,7 +152,7 @@ export function reconstructBuilding(input: ProjectPlan): ProjectPlan {
   // 9. VALIDATION.
   const validation = validateBuilding({ plan, topology: topology.report, groups, slabs, covers, roof, openings: completion.report });
   const unfaithful = validation.checks.some((check) => check.id === SOURCE_FIDELITY_CHECK && check.status === "fail");
-  stages.push({ stage: "validation", label: "Validation", summary: unfaithful ? FIDELITY_MISMATCH_MESSAGE : validation.ok ? "Bâtiment cohérent." : `Reconstruction incomplète : ${validation.checks.filter((check) => check.status === "fail").map((check) => check.label.toLowerCase()).join(", ")}.`, data: { ok: validation.ok, fails: validation.checks.filter((check) => check.status === "fail").length, warnings: validation.checks.filter((check) => check.status === "warn").length } });
+  stages.push({ stage: "validation", label: "Validation", summary: unfaithful ? FIDELITY_MISMATCH_MESSAGE : validation.ok ? (validation.sourceCorrespondence === "unverified" ? "Géométrie construite ; correspondance au plan non vérifiée." : validation.incomplete ? "Géométrie construite ; éléments restant à confirmer." : "Géométrie construite et contrôlée ; couverture des preuves à vérifier.") : `Reconstruction incomplète : ${validation.checks.filter((check) => check.status === "fail").map((check) => check.label.toLowerCase()).join(", ")}.`, data: { ok: validation.ok, fails: validation.checks.filter((check) => check.status === "fail").length, warnings: validation.checks.filter((check) => check.status === "warn").length } });
 
   const count = (statuses: Array<string | undefined>): StatusCount => {
     const result = emptyStatusCount();

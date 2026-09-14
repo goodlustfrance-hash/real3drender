@@ -125,9 +125,13 @@ export function validateBuilding(input: ValidationInput): BuildingValidation {
   const withoutRooms = levelsWithWalls.filter((level) => !isOpenTerrace(level) && !plan.rooms.some((room) => !room.levelId || room.levelId === level.id));
   add("rooms", "Pièces reconstruites", withoutRooms.length === 0 ? "pass" : "warn", withoutRooms.length === 0 ? `${plan.rooms.length} pièce(s)` : `aucune pièce fermée sur : ${withoutRooms.map((level) => level.name).join(", ")}`);
 
+  const geometryConstructible = !checks.some(check => check.status === "fail");
+  const rolePending = plan.walls.filter(w => w.architecturalRole === "unconfirmed");
+  if (rolePending.length) add("cad-linework-role", "Rôle architectural des traits", "fail", `${rolePending.length} trait(s) à comparer au plan avant de les confirmer comme murs`);
+
   // A valid mesh is not proof that a CAD drawing has been fully interpreted.
   for (const level of plan.levels) {
-    const walls = plan.walls.filter(w => (!w.levelId || w.levelId === level.id) && ["cad-walls", "cad-solid"].includes(w.provenance?.provider ?? ""));
+    const walls = plan.walls.filter(w => (!w.levelId || w.levelId === level.id) && ["cad-walls", "cad-solid", "cad-linework"].includes(w.provenance?.provider ?? ""));
     if (!walls.length) continue;
     const perimeter = cadPerimeter(walls.map(w => ({ ...w, start: { x: w.start.x * metre, y: w.start.y * metre }, end: { x: w.end.x * metre, y: w.end.y * metre }, thickness: (w.thickness ?? w.estimatedThickness ?? 0.15 / metre) * metre })));
     add(`cad-perimeter:${level.id}`, `${level.name} : enveloppe CAD`, perimeter.status === "resolved" ? "pass" : "fail", perimeter.reason);
@@ -145,5 +149,12 @@ export function validateBuilding(input: ValidationInput): BuildingValidation {
         : fidelity.reasons.join(" ; "));
   }
 
-  return { ok: !checks.some((check) => check.status === "fail"), checks };
+  const elements = [...plan.walls, ...plan.doors, ...plan.windows, ...plan.openings, ...plan.rooms];
+  const incomplete = elements.filter(e => e.reconstructionStatus === "needs_confirmation" || e.reconstructionStatus === "unresolved").length
+    + cadPending + plan.levels.filter(l => l.heightStatus === "preview-default").length;
+  const supported = !rolePending.length && !cadPending && !checks.some(c => c.id.startsWith("cad-perimeter") && c.status === "fail")
+    && (fidelity?.status === "faithful" || plan.walls.some(w => ["cad-walls", "ifc"].includes(w.provenance?.provider ?? "")));
+  const userConfirmed = !rolePending.length && plan.walls.length > 0 && plan.walls.every(w => w.architecturalRole === "wall" && w.userConfirmation?.source === "user");
+  const sourceCorrespondence = fidelity && fidelity.status !== "faithful" ? "mismatch" : supported ? "supported" : userConfirmed ? "user_confirmed" : "unverified";
+  return { ok: !checks.some((check) => check.status === "fail"), checks, geometryConstructible, sourceCorrespondence, incomplete };
 }
