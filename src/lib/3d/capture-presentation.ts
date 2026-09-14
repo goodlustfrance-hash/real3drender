@@ -1,4 +1,5 @@
-import { RGBAFormat, UnsignedByteType, Vector2, WebGLRenderTarget, type Camera, type Scene, type WebGLRenderer } from 'three';
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { HalfFloatType, LinearSRGBColorSpace, RGBAFormat, UnsignedByteType, Vector2, WebGLRenderTarget, type Camera, type Scene, type WebGLRenderer } from 'three';
 
 export function exportDimensions(width: number, height: number, longEdge: number, maxTextureSize: number) {
   if (![width,height,longEdge,maxTextureSize].every(n=>Number.isFinite(n)&&n>0)) throw new Error('Dimensions de capture invalides');
@@ -12,9 +13,15 @@ export function capturePresentation(gl:WebGLRenderer,scene:Scene,camera:Camera,l
   const {width,height}=exportDimensions(size.x,size.y,longEdge,gl.capabilities.maxTextureSize);
   const target=new WebGLRenderTarget(width,height,{format:RGBAFormat,type:UnsignedByteType});
   target.texture.colorSpace=gl.outputColorSpace;
+  const linear=new WebGLRenderTarget(width,height,{format:RGBAFormat,type:HalfFloatType});
+  linear.texture.colorSpace=LinearSRGBColorSpace;
+  const output=new OutputPass();
   const previous=gl.getRenderTarget();
   try {
-    gl.setRenderTarget(target);gl.clear();gl.render(scene,camera);
+    gl.setRenderTarget(linear);gl.clear();gl.render(scene,camera);
+    // Three omits tone mapping on offscreen targets. Apply the same exposure and
+    // output transfer explicitly, preserving HDR values until this final pass.
+    output.render(gl,target,linear,0,false);
     const pixels=new Uint8Array(width*height*4);gl.readRenderTargetPixels(target,0,0,width,height,pixels);
     const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
     const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Capture indisponible');
@@ -22,5 +29,5 @@ export function capturePresentation(gl:WebGLRenderer,scene:Scene,camera:Camera,l
     for(let y=0;y<height;y++)image.data.set(pixels.subarray(y*width*4,(y+1)*width*4),(height-1-y)*width*4);
     ctx.putImageData(image,0,0);
     return {dataUrl:canvas.toDataURL('image/png'),width,height};
-  } finally {gl.setRenderTarget(previous);target.dispose();}
+  } finally {gl.setRenderTarget(previous);target.dispose();linear.dispose();output.dispose();}
 }

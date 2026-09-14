@@ -109,6 +109,12 @@ const SAVE_STATUS_LABEL: Record<string, string> = { saving: "Enregistrement…",
 const subscribeToUrl = () => () => {};
 const readSiteDebug = () => new URLSearchParams(window.location.search).has("site-debug");
 const readSiteDebugOnServer = () => false;
+const subscribeMobileQuality = (callback: () => void) => {
+  const query = window.matchMedia("(max-width: 599px)");
+  query.addEventListener("change", callback);
+  return () => query.removeEventListener("change", callback);
+};
+const readMobileQuality = () => window.matchMedia("(max-width: 599px)").matches;
 
 export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catalog: catalogProp = NO_CATALOG, initialEdits, onEditsChange, projectId, projectName, backHref, saveStatus, onRetrySave, initialAction, initialAssetId }: { plan?: ProjectPlan; furniture?: FurniturePlacement[]; catalog?: FurnitureAssetRef[]; initialEdits?: SceneEdits; onEditsChange?: (edits: SceneEdits) => void; projectId?: string; projectName?: string; backHref?: string; saveStatus?: "idle" | "saving" | "saved" | "failed"; onRetrySave?: () => void; initialAction?: SceneActionId | null; initialAssetId?: string }) {
   const router = useRouter();
@@ -132,7 +138,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   const [exportBusy, setExportBusy] = useState(false);
   const [localExport, setLocalExport] = useState<{dataUrl:string;width:number;height:number}|null>(null);
   const [exportError, setExportError] = useState<string|null>(null);
-  const [mobileQuality] = useState(() => typeof window !== "undefined" && window.innerWidth < 600);
+  const mobileQuality = useSyncExternalStore(subscribeMobileQuality, readMobileQuality, readSiteDebugOnServer);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [selection, setSelection] = useState<SceneSelection | null>(null);
   const [activeLevelId, setActiveLevelId] = useState<LevelVisibility>(ALL_LEVELS);
