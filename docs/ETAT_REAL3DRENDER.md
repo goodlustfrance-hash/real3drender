@@ -1,24 +1,11 @@
-# État Real3DRender après revue — preview uniquement
+# Livraison intégrée Real3DRender — preview uniquement
 
 **Statut global : partiel.** Le parcours local de correction, persistance et export est démontré. La correspondance architecturale complète du DWG et la génération photoréaliste ne sont pas déclarées validées.
-
-Le mandat `PROMPT_CODEX_Real3DRender_apres_revue_du_code.md` et la revue
-`Real3DRender_revue_code_3e24f20.md` ont été lus intégralement ; leurs preuves ont été
-consultées dans l'extraction autorisée de `/tmp/Real3DRender_pour_Codex.zip`, sans
-écrasement des documents existants. Les trois défauts synthétiques ont été
-reproduits sur `3e24f20` avant correction : petite pièce supprimée, réserve non-CAD
-promue en documentaire et traits neutres annoncés comme bâtiment cohérent.
-
-Le dossier de preuves est `/tmp/real3drender-revue-chatgpt/livraison` : les chemins
-relatifs mentionnés ci-dessous s'y rapportent. `INDEX.html` est la galerie locale,
-`README.md` le rapport de livraison et `commits.txt` la liste exacte des lots.
-Les documents source et captures de cette validation restent dans ce dossier
-local ; ils ne sont ni publiés sur GitHub ni ajoutés à un jeu de données public.
 
 ## Référence et environnement
 
 - Base préservée : `3e24f20ae2c0009e36b5c579df34667f6c765127`, revue de la copie propre `d22415a84aa41565468d809a3707bc3430d8d8d0`.
-- Code effectivement servi : `90d3aea7e228aad2b00abdb560c12a8c895d02b2` (les commits ultérieurs de documentation ne changent pas ce build).
+- Code effectivement servi : `bdf93af358852372b1c417ab6a280c6af108906b` (les commits ultérieurs de documentation ne changent pas ce build).
 - Projet de validation : `http://localhost:3002/projets/e8a4f500-b272-48d8-817e-41fd4c2c0239`.
 - Branche de travail isolée : `fix/integrated-review`, répertoire `/tmp/real3d-integrated-review`.
 - Le candidat antérieur, la copie de publication et les modifications en cours du répertoire serveur ont été préservés.
@@ -33,7 +20,7 @@ Démarrage du build de livraison, **dans le répertoire preview** :
 
 ```sh
 DWG_LOCAL_CONVERTER=/home/real3d/libredwg/bin/dwg2dxf \
-NEXT_DIST_DIR=.next-integrated-material \
+NEXT_DIST_DIR=.next-integrated-shadows \
 node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3002
 ```
 
@@ -49,6 +36,18 @@ Cette commande suppose le port preview libre. Ne pas utiliser les scripts de dé
 6. Présentation locale : ombres, UV métriques, limites de qualité, cadrage des niveaux isolés et vue de dessus corrigés. Export WebGL à résolution finale, attente des matériaux, conversion des couleurs/exposition puis téléchargement PNG. La capture retire les outils de travail. L'export et le canvas ont été comparés sur leurs pixels, hors contours. Le matériau choisi reste visible pendant la sélection du mur, avec vérification navigateur puis rechargement exact.
 7. Rendu fidèle : contrôle obligatoire avec et sans décor, caméra des guides cohérente avec la capture, résultat rejeté/non comparable exclu des rendus exploitables et des sources vidéo. Identité utilisateur et règles de débit conservées ; pas de promesse de remboursement d'un appel fournisseur terminé.
 8. Défaut raster préexistant reproduit : petits fragments détachés de texte devenus murs et faussant l'échelle. Ils restent maintenant des réserves localisées. Un plan mesurable sans ouverture demeure importable avec son diagnostic, sans ouverture inventée.
+
+## Suite intégrée après 90d3aea / 62cdfad
+
+Le code antérieur et les modifications plus récentes ont été conservés. Les commits ajoutent les outils manquants : `e8f0096` (prévisualisation des corrections architecturales et sources), `b5b4928` (couvertures séparées, pente et vides), `7e3925f` (commandes de toiture hors du SVG, défaut constaté lors de la confirmation navigateur). `5afb161` corrige les messages de complétude et distingue confirmation/découpe ; `4756de8` expose la plage de taille de motif déjà acceptée par le moteur. `3fc2d11` conserve le revêtement sélectionné et lui permet de recevoir les ombres ; `bdf93af` active les ombres des instances GLTF sans modifier les assets source.
+
+- **Limites** : sélection d’un mur sur la source, extrémités accrochées aux points voisins et coordonnées ajustables ; aperçu sans sauvegarde, confirmation dans l’historique commun.
+- **Dimensions verticales** : hauteur et altitude par niveau, décalage des niveaux supérieurs explicite et facultatif. Les murs déjà documentés ou confirmés individuellement conservent leurs dimensions. Une nouvelle saisie du niveau peut corriger sa confirmation précédente.
+- **Toiture** : contours explicites, patios/trémies conservés, parties distinctes à plusieurs altitudes, pente simple ou deux pans, prévisualisation et retour aux couvertures provisoires. Aucun mur ni niveau habitable créé par une couverture.
+- **Sources** : les 15 vues déjà extraites, dont coupes, façades et toiture, se consultent depuis Vérifier ; aucun réimport du DWG. Les DIMENSION linéaires sans mesure mise en cache retrouvent leur valeur à partir de leurs points de définition ; aucune cote angulaire inventée.
+- **Présentation et choix IA** : vignettes d’ambiance ; conservation des choix explicites de fournisseur, modèle et facturation ; lecture locale de disponibilité sans appel de catalogue.
+
+Les coupes contiennent notamment 3.200, 6.200, 7.450, 6.050, 4.700, 1.684 et 0.150 ; le plan de toiture contient 9.000, 10.800 et 0.5%. Ce ne sont pas des informations absentes. Leur correspondance exhaustive aux planchers, allèges, murs et pans n’est pas automatiquement démontrée. L’interface permet d’examiner ces sources et de saisir une décision ; elle ne rebaptise pas cette saisie « cote extraite ». `continuation-source-evidence.json` conserve ce constat.
 
 ## Luxury villa holidays.dwg : ce qui est prouvé et ce qui reste ouvert
 
@@ -81,15 +80,28 @@ Les 90 représentations affichables comprennent **55 murs et 35 poteaux**, pas 9
 - Exports desktop/laptop/mobile et téléchargement effectif du PNG, octets contrôlés. Résolution maximale demandée 2560 px desktop/laptop et 1600 px mobile ; limite générale 4096 px et 8 Mpx. Les mesures détaillées sont dans `browser/export-result.json`.
 - Largeurs de viewport 1600, 1280 et 390 px ; les quatre étapes restent visibles. Il s'agit d'un navigateur Chromium sur serveur, **pas** d'une mesure de performances sur téléphone physique.
 
-Les six comptes rendus navigateur concernent le même projet et ne rapportent aucune erreur console, page ou HTTP. La comparaison des couleurs (`export-color-check.json`) donne une différence médiane nulle par canal ; le 95e percentile reste entre 1 et 1,67 sur 255 sur les pixels colorés intérieurs échantillonnés. Ce contrôle ne mesure ni la fidélité du bâtiment au plan ni la qualité photoréaliste.
+Les essais acquis de la première livraison sont conservés. La nouvelle séquence est attestée par `architecture-result.json`, `roof-parts-result.json` et `journey-result.json` dans `browser/`. Les premiers essais ont trouvé un mauvais sélecteur du script puis un vrai défaut de confirmation de toiture ; ces essais en échec ne sont pas les preuves de succès. Les répétitions après correction ne rapportent aucune erreur console/page/HTTP. Le déplacement de 2 cm, la hauteur de 2,60 m et les formes de toiture d’essai ont été retirés par l’interface. La hauteur finale de 2,50 m reste une décision de test utilisateur, pas une cote lue. Aucun mur supplémentaire ni déplacement de mur de test n’est conservé.
+
+Le parcours continu a ajouté un seul canapé, tourné/déplacé dans le mode Simple, choisi l’ambiance Jour, puis téléchargé deux PNG et rouvert exactement les éditions enregistrées. La première vue intérieure, trop proche d’une cloison, n’est pas retenue comme démonstration de qualité ; un cadrage final enregistré dans le Studio montre le canapé entier, déplacé hors de la cloison et tourné vers la caméra. Le parquet est appliqué à la même pièce, avec un facteur de motif de 0,1 ; sa taille reste un choix de présentation, pas une cote de revêtement du dossier.
+
+La comparaison de couleurs acquise (`export-color-check.json`) donne une différence médiane nulle par canal ; le 95e percentile reste entre 1 et 1,67 sur 255 sur les pixels colorés intérieurs échantillonnés. Elle ne mesure ni la fidélité au plan ni le photoréalisme.
 
 Les PNG `browser/export-*.png` sont calculés par le vrai moteur WebGL. Les fichiers HTML/SVG de `cad-delivery/` et `corpus-*/` sont des diagnostics et restent distincts de ces images. `INDEX.html` donne accès aux preuves visuelles.
 
+## Présentation finale et accès aux preuves
+
+Le même projet comporte un canapé GLTF local, deux affectations murales en brique et un parquet dans la pièce aménagée. La vue intérieure a été cadrée à la souris dans le Studio et enregistrée à une hauteur de caméra d’environ 1,59 m. La vue extérieure conserve tous les niveaux ; elle montre aussi les limites actuelles du bâtiment. Trois vues utilisateur sont conservées, dont la vue intérieure finale (Vue personnalisée 2) et l’ensemble extérieur (Vue personnalisée 3).
+
+**Vue de travail → présentation WebGL → rendu photoréaliste non testé** : ces étapes sont séparées dans la galerie. Les PNG proviennent du vrai Studio et sont téléchargés octet pour octet. Aucun décor IA ni changement de bâtiment ne remplace la scène. Le parquet et le tissu du canapé sont visibles ; l’échelle du motif est ajustée via l’interface. Les fenêtres restent des représentations simplifiées, sans qualité de réfraction ni menuiserie détaillée certifiée. Les ombres du canapé sont maintenant visibles sur le parquet ; le revêtement reste visible quand il est sélectionné. Les éclairages et ombres WebGL ne constituent pas une simulation photométrique et leur finesse reste limitée, notamment sur le tissu. Des jonctions et contours restent liés aux réserves architecturales ; l’image extérieure ne les fait pas passer pour résolus.
+
+La galerie est consultable via le tunnel preview : **http://localhost:3002/revue-livraison/index.html**. Son lien **Télécharger le dossier de preuves** donne le ZIP avec le rapport, les captures, les exports PNG, les sources CAD de revue et les mesures partageables. Aucun secret, compte, projet JSON brut, dépendance ou build n’y est inclus. `gallery-package.json` et le manifeste téléchargé identifient les fichiers et empreintes. Le serveur reste lié à 127.0.0.1:3002.
+
 ## Tests, build et corpus
 
-- Commande exécutée : `R3D_REVIEW_PUBLIC=<preview>/public npm run test:review` (remplacer `<preview>` par le répertoire ci-dessus). Résultat : 130 des 212 fichiers de tests sélectionnés pour import, bâtiment, édition, sauvegarde, rendu et crédits ; 1 485 réussites, zéro échec, sept ignorés dans `tests-integrated-final.log`.
-- Les derniers ajustements d'empilement CAD ont en plus 59 tests ciblés réussis (`stacking-tests.log`). TypeScript est exécuté par le build isolé ; ESLint ciblé sans erreur. Six avertissements préexistants de variables inutilisées restent listés dans `eslint-delivery.log`.
-- Le build final `90d3aea` et ses avertissements sont dans `build-material.log` ; le build précédent de l'empilement est conservé dans `build-delivery.log`. La dernière correction de priorité du matériau est vérifiée dans le navigateur et par ESLint (`material-preview-eslint.log`), sans nouvelle exécution de toute la sélection de tests. La convention Next `middleware` est dépréciée ; elle n'a pas été migrée hors périmètre.
+- Commande exécutée : `R3D_REVIEW_PUBLIC=<preview>/public npm run test:review`. Dernière sélection : **132/213 fichiers, 1 524 tests, 1 517 réussites, zéro échec, sept ignorés**, dans `continuation-final-tests.log` ; comprend les protections de rendu avec/sans décor, caméra/guides, identité et crédits.
+- Après les textes de résumé : 34 tests ciblés réussis (`summary-truth-tests.log`) ; après le réglage du motif de parquet : 33 tests d’édition réussis (`material-scale-tests.log`). ESLint ciblé sans erreur.
+- Après la correction de commandes de toiture dans le SVG : huit tests de continuation supplémentaires réussis (`roof-controls-tests.log`), ESLint ciblé sans erreur (`roof-controls-eslint.log`), puis validation réelle de confirmation/rechargement de toiture dans le navigateur.
+- Build isolé de **7e3925f** réussi (`build-controls.log`), puis **5afb161** (`build-summary.log`), avec TypeScript. Les builds de présentation et d’ombres sont tracés dans `build-presentation.log`, `build-floor.log` et `build-shadows.log` ; le dernier build servi correspond à `bdf93af`, avec TypeScript réussi. Les builds sont effectués dans une copie propre du code et des dépendances liées en lecture seule, hors builds précédents et hors `.next` production. L’option mémoire limitée n’est activée que par variable dédiée à cet essai. Les tentatives antérieures interrompues par manque de mémoire sont conservées dans leurs journaux ; elles ne sont pas présentées comme réussies. La dépréciation Next `middleware` demeure hors périmètre.
 - Sept ignorés : projet Studio documentaire privé absent, exceptions de hauteur Mimoun privées, PNG Nighty protégé absent, fixture réelle de rendu absent, trois contrôles utilisant des PDF/projets privés non fournis. Ils ne valent pas validation de Nighty/Mimoun/Oasis complets.
 - `autocad-2018-planche.dwg` : géométrie planimétrique des murs/ouvertures conservée par rapport à `3e24f20`, 49 représentations ; 10 → 12 pièces grâce aux deux petites cellules.
 - `autocad-2018-sample.dwg` : 11 représentations, aucune pièce ni ouverture ajoutée artificiellement.
@@ -106,9 +118,13 @@ Les hauteurs d'essai et le matériau brique sont des choix explicites du projet 
 
 ## IA et coûts
 
-**Aucune génération payante exécutée.** Les comparaisons de rendu et de crédits sont des tests simulés. Le préflight du compte de test affiche OpenRouter, Google Gemini, Replicate et fal.ai non configurés ; aucun tarif disponible, bouton de génération désactivé. Les modèles publiés dans le sélecteur ne sont pas une configuration utilisable.
+**Aucune génération payante exécutée.** Le contrôle a été refait sur la session réellement connectée, sans appel de catalogue ni de génération fournisseur. La clé personnelle **OpenRouter** est configurée pour **image-render** ; le resolver existant résout **google/gemini-3.1-flash-image**. Il ne s’agit pas d’une simple clé d’analyse de plan. Le choix affiché reste **Crédits Real3DRender**, indisponible sur ce preview ; aucun changement silencieux vers la clé personnelle n’a été effectué. L’ancien constat « tous les fournisseurs non configurés » était donc trop large et est corrigé. Preuves sans secrets : `browser/capacity-result.json`, `browser/capacity-model.json`.
 
-Une validation photoréaliste réelle reste **non testée**. Aucune clé de production n'a été lue ou recopiée pour contourner ce blocage. Avant une éventuelle phase payante : configurer le preview par le parcours normal, puis soumettre une seule demande groupée pour les scénarios avec/sans décor, le fournisseur/modèle réellement disponible, deux requêtes initiales et au maximum deux reprises, avec un budget explicite. Aucun plafond financier garanti n'est revendiqué tant que configuration, tarif et contrôle de dépense ne sont pas établis.
+Configuration du compte : `http://localhost:3002/parametres?tab=ia` → Mes clés API → Rendus image. Le modèle personnel peut y être explicité. Dans le projet → Rendre et exporter, le passage de Crédits Real3DRender à Clé personnelle nécessite votre accord pour l’essai. La présence de la clé prouve sa résolution locale ; sa validité auprès du fournisseur, son solde et les restrictions distantes n’ont pas été testés.
+
+Le resolver de crédits retourne `estimate.kind = unavailable`. Une estimation indicative externe est possible : tarifs publics consultés le 14 septembre 2026, [OpenRouter](https://openrouter.ai/google/gemini-3.1-flash-image) (0,50 $/million de tokens d’entrée, 3 $/million de tokens de texte en sortie, 60 $/million de tokens d’image) et [Google](https://ai.google.dev/gemini-api/docs/pricing) (environ 0,067 $ par image 1K, 0,101 $ en 2K, 0,151 $ en 4K). Ce sont des pages publiques, pas des appels authentifiés ou des générations.
+
+Essai proposé, non exécuté : même maison et même caméra, une image sans ajout de décor et une avec décor, puis au plus deux reprises au total — **quatre générations maximum**, dont les échecs éventuels. Estimation indicative **0,30 à 0,80 USD** pour les quatre, selon résolution et tokens, hors frais éventuels de recharge/taxes ; **ce n’est pas un plafond garanti**. Le coût des images seules serait environ 0,27 à 0,60 USD ; les textes, entrées et éventuelles variations fournisseur s’ajoutent. Le produit ne dispose pas ici d’un plafond monétaire vérifié pour la clé personnelle. Le nombre de requêtes est bornable par la procédure ; un plafond fournisseur ne peut être revendiqué sans configuration et vérification explicites. Aucune clé de production n’est lue, copiée ou modifiée. Aucune génération photoréaliste n’est présentée comme accomplie.
 
 ## Statuts de livraison
 
@@ -116,7 +132,9 @@ Une validation photoréaliste réelle reste **non testée**. Aucune clé de prod
 |---|---|
 | Contrats généraux, petites pièces, réserves conservées | démontré |
 | Correction locale, annuler/refaire, sauvegarde/reload/réouverture | démontré |
-| Export PNG WebGL, téléchargement, parcours quatre étapes | démontré |
+| Parcours Simple continu avec meuble, ambiance, export et réouverture | démontré |
+| Présentation intérieure/extérieure WebGL et téléchargement | démontré, limites visuelles ci-dessus |
+| Limites, hauteurs, contours de toiture et vides corrigibles dans l’interface | démontré, décisions architecturales encore nécessaires |
 | Géométrie complète et toiture fidèle au DWG | partiel |
 | Non-régression des deux DWG sur la géométrie examinée | démontré, limites du corpus décrites |
 | Documents privés complets Nighty/Mimoun/Oasis non fournis | non testé |
