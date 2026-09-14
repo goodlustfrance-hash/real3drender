@@ -5,7 +5,7 @@
 ## Référence et environnement
 
 - Base préservée : `3e24f20ae2c0009e36b5c579df34667f6c765127`, revue de la copie propre `d22415a84aa41565468d809a3707bc3430d8d8d0`.
-- Code effectivement servi : `bdf93af358852372b1c417ab6a280c6af108906b` (les commits ultérieurs de documentation ne changent pas ce build).
+- Code effectivement servi : `ffdf5e783c3c063960af2ec5f53a755ee35e83c8` (les commits ultérieurs de documentation ne changent pas ce build).
 - Projet de validation : `http://localhost:3002/projets/e8a4f500-b272-48d8-817e-41fd4c2c0239`.
 - Branche de travail isolée : `fix/integrated-review`, répertoire `/tmp/real3d-integrated-review`.
 - Le candidat antérieur, la copie de publication et les modifications en cours du répertoire serveur ont été préservés.
@@ -20,7 +20,7 @@ Démarrage du build de livraison, **dans le répertoire preview** :
 
 ```sh
 DWG_LOCAL_CONVERTER=/home/real3d/libredwg/bin/dwg2dxf \
-NEXT_DIST_DIR=.next-integrated-shadows \
+NEXT_DIST_DIR=.next-integrated-source-review \
 node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3002
 ```
 
@@ -44,7 +44,7 @@ Le code antérieur et les modifications plus récentes ont été conservés. Les
 - **Limites** : sélection d’un mur sur la source, extrémités accrochées aux points voisins et coordonnées ajustables ; aperçu sans sauvegarde, confirmation dans l’historique commun.
 - **Dimensions verticales** : hauteur et altitude par niveau, décalage des niveaux supérieurs explicite et facultatif. Les murs déjà documentés ou confirmés individuellement conservent leurs dimensions. Une nouvelle saisie du niveau peut corriger sa confirmation précédente.
 - **Toiture** : contours explicites, patios/trémies conservés, parties distinctes à plusieurs altitudes, pente simple ou deux pans, prévisualisation et retour aux couvertures provisoires. Aucun mur ni niveau habitable créé par une couverture.
-- **Sources** : les 15 vues déjà extraites, dont coupes, façades et toiture, se consultent depuis Vérifier ; aucun réimport du DWG. Les DIMENSION linéaires sans mesure mise en cache retrouvent leur valeur à partir de leurs points de définition ; aucune cote angulaire inventée.
+- **Sources** : les 15 vues déjà extraites, dont coupes, façades et toiture, se consultent depuis Vérifier ; aucun réimport du DWG. Le contrôle final a montré que les miniatures omettaient les textes : `2466a6a` ajoute une option de revue avec annotations source échappées et localisées ; `ffdf5e7` complète les métadonnées de sa fixture. Les cotes 3.200/7.450 et 9.000/10.800/0.5% sont vérifiées dans les SVG réellement affichés. Les cartes de sélection ordinaires conservent leur comportement. Les DIMENSION linéaires sans mesure mise en cache retrouvent leur valeur à partir de leurs points de définition ; aucune cote angulaire inventée.
 - **Présentation et choix IA** : vignettes d’ambiance ; conservation des choix explicites de fournisseur, modèle et facturation ; lecture locale de disponibilité sans appel de catalogue.
 
 Les coupes contiennent notamment 3.200, 6.200, 7.450, 6.050, 4.700, 1.684 et 0.150 ; le plan de toiture contient 9.000, 10.800 et 0.5%. Ce ne sont pas des informations absentes. Leur correspondance exhaustive aux planchers, allèges, murs et pans n’est pas automatiquement démontrée. L’interface permet d’examiner ces sources et de saisir une décision ; elle ne rebaptise pas cette saisie « cote extraite ». `continuation-source-evidence.json` conserve ce constat.
@@ -99,9 +99,10 @@ La galerie est consultable via le tunnel preview : **http://localhost:3002/revue
 ## Tests, build et corpus
 
 - Commande exécutée : `R3D_REVIEW_PUBLIC=<preview>/public npm run test:review`. Dernière sélection : **132/213 fichiers, 1 524 tests, 1 517 réussites, zéro échec, sept ignorés**, dans `continuation-final-tests.log` ; comprend les protections de rendu avec/sans décor, caméra/guides, identité et crédits.
+- Après l’affichage des annotations : **12 tests CAD réussis, zéro échec**, dont `cad-regions`, les cartes ordinaires sans texte et l’échappement du contenu (`source-annotations-final-tests.log`). Le premier build a signalé un argument de fixture manquant ; le build corrigé final passe avec TypeScript.
 - Après les textes de résumé : 34 tests ciblés réussis (`summary-truth-tests.log`) ; après le réglage du motif de parquet : 33 tests d’édition réussis (`material-scale-tests.log`). ESLint ciblé sans erreur.
 - Après la correction de commandes de toiture dans le SVG : huit tests de continuation supplémentaires réussis (`roof-controls-tests.log`), ESLint ciblé sans erreur (`roof-controls-eslint.log`), puis validation réelle de confirmation/rechargement de toiture dans le navigateur.
-- Build isolé de **7e3925f** réussi (`build-controls.log`), puis **5afb161** (`build-summary.log`), avec TypeScript. Les builds de présentation et d’ombres sont tracés dans `build-presentation.log`, `build-floor.log` et `build-shadows.log` ; le dernier build servi correspond à `bdf93af`, avec TypeScript réussi. Les builds sont effectués dans une copie propre du code et des dépendances liées en lecture seule, hors builds précédents et hors `.next` production. L’option mémoire limitée n’est activée que par variable dédiée à cet essai. Les tentatives antérieures interrompues par manque de mémoire sont conservées dans leurs journaux ; elles ne sont pas présentées comme réussies. La dépréciation Next `middleware` demeure hors périmètre.
+- Build isolé de **7e3925f** réussi (`build-controls.log`), puis **5afb161** (`build-summary.log`), avec TypeScript. Les builds de présentation et d’ombres sont tracés dans `build-presentation.log`, `build-floor.log` et `build-shadows.log` ; le dernier build servi est `ffdf5e7` dans `build-source-review.log`, avec TypeScript réussi. Les captures 3D ont été produites sur `bdf93af` ; les commits suivants modifient seulement les vues source annotées, leur test et la documentation. Les builds sont effectués dans une copie propre du code et des dépendances liées en lecture seule, hors builds précédents et hors `.next` production. L’option mémoire limitée n’est activée que par variable dédiée à cet essai. Les tentatives antérieures interrompues par manque de mémoire sont conservées dans leurs journaux ; elles ne sont pas présentées comme réussies. La dépréciation Next `middleware` demeure hors périmètre.
 - Sept ignorés : projet Studio documentaire privé absent, exceptions de hauteur Mimoun privées, PNG Nighty protégé absent, fixture réelle de rendu absent, trois contrôles utilisant des PDF/projets privés non fournis. Ils ne valent pas validation de Nighty/Mimoun/Oasis complets.
 - `autocad-2018-planche.dwg` : géométrie planimétrique des murs/ouvertures conservée par rapport à `3e24f20`, 49 représentations ; 10 → 12 pièces grâce aux deux petites cellules.
 - `autocad-2018-sample.dwg` : 11 représentations, aucune pièce ni ouverture ajoutée artificiellement.
