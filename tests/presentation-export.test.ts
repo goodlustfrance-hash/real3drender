@@ -19,3 +19,14 @@ test('one metre of wall keeps the same UV scale across long/short/oblique wall b
   geometry.dispose();
  }
 });
+
+test('an isolated upper storey is framed around its own elevation and the top camera fits its bounding sphere',async()=>{
+ const {planFraming}=await import('../src/lib/3d/geometry.ts');
+ const {normalizeProjectPlan}=await import('../src/lib/plan-analysis.ts');
+ const {resolveCameraPreset,findCameraPresetTemplate}=await import('../src/lib/3d/camera-catalog.ts');
+ const plan=normalizeProjectPlan({unit:'m',levels:[{id:'upper',name:'Étage',index:2,elevationZ:6,height:3,unit:'m'}],walls:[{id:'w',start:{x:0,y:0},end:{x:10,y:8},height:3,baseElevationZ:0,levelId:'upper',confidence:1}],doors:[],windows:[],openings:[],rooms:[],stairs:[],detectedElements:[],confidence:1})!;
+ const framing=planFraming(plan.walls,plan.levels,'m')!;assert.equal(framing.target.y,7.5);assert.equal(framing.buildingCenter!.y,7.5);
+ const top=resolveCameraPreset(findCameraPresetTemplate('top')!,framing,45);
+ const distance=Math.hypot(top.position.x-top.target.x,top.position.y-top.target.y,top.position.z-top.target.z);
+ assert.ok(distance*Math.sin(top.fov*Math.PI/360)>framing.radius);
+});

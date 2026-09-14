@@ -55,10 +55,7 @@ export const SceneControls = forwardRef<SceneControlsHandle, { framing: SceneFra
   // — dépend de `recenterToken` justement pour re-déclencher même quand `activePreset` ne change pas.
   useEffect(() => {
     if (!recenterToken || !framing) return;
-    const instance = controls.current;
-    const camera = instance?.object;
-    const currentFov = camera && "fov" in camera && typeof (camera as unknown as { fov: unknown }).fov === "number" ? (camera as unknown as { fov: number }).fov : 45;
-    startTransition({ position: framing.position, target: framing.target, fov: currentFov });
+    startTransition({ position: framing.position, target: framing.target, fov: 45 });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ne doit réagir qu'au clic (recenterToken), pas à un changement continu de framing/startTransition
   }, [recenterToken]);
 

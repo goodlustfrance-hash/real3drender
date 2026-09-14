@@ -159,7 +159,7 @@ export function StructurePanel({ api, onClose }: { api: StructurePanelApi; onClo
             api.onSetRoof(roof ? { ...roof, kind: option.value, ridgeHeight: option.value === "flat" ? 0 : roof.ridgeHeight > 0 ? roof.ridgeHeight : template.ridgeHeight } : template);
           }}>{option.label}</button>;
         })}
-        {roof && <button type="button" className="button button-quiet" onClick={() => api.onSetRoof(null)}>Retirer</button>}
+        {(roof || api.hasWalls) && <button type="button" className="button button-quiet" onClick={() => api.onSetRoof(null)}>{roof ? "Retirer" : "Retirer les couvertures déduites"}</button>}
       </div>
       {!api.hasWalls && <p className="edit-hint">Une toiture s&apos;appuie sur l&apos;emprise des murs : ajoutez d&apos;abord au moins un mur.</p>}
       {roof && <div className="structure-fields">

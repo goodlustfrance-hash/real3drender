@@ -324,7 +324,14 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), top };
   }, [plan, history.present.exterior, history.present.roof, documentedRoof]);
 
-  const framing = useMemo(() => plan ? planFraming(plan.walls, plan.levels, plan.unit, FIELD_OF_VIEW, undefined, extraExtent) : null, [plan, extraExtent]);
+  const framing = useMemo(() => {
+    const model = reviewedPlan ?? plan;
+    if (!model) return null;
+    const visibleWalls = model.walls.filter(w => activeLevelId === ALL_LEVELS || !w.levelId || w.levelId === activeLevelId);
+    const walls = visibleWalls.length ? visibleWalls : model.walls;
+    const visibleLevels = model.levels.filter(l => walls.some(w => !w.levelId || w.levelId === l.id));
+    return planFraming(walls, visibleLevels, model.unit, FIELD_OF_VIEW, undefined, extraExtent);
+  }, [reviewedPlan, plan, activeLevelId, extraExtent]);
   // committedWalls/committedOpenings reflètent UNIQUEMENT l'état RÉELLEMENT commité
   // (history.present, jamais une prévisualisation) : c'est sur cette base, et elle seule, que
   // editContext valide toute édition et que commit() écrit réellement — voir displayEdits
@@ -908,6 +915,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
 
   const [recenterToken, setRecenterToken] = useState(0);
   const selectCamera = useCallback((presetId: string | null) => {
+    setTourPreview(null);
     commit({ kind: "camera-select", presetId });
     if (presetId === null) setRecenterToken(token => token + 1);
   }, [commit]);
@@ -915,7 +923,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // Recentrage (ViewControls) : incrémenté à chaque clic, jamais réutilisé comme un simple booléen
   // — voir SceneControls.tsx, qui a besoin d'un jeton changeant à CHAQUE clic (même quand la vue
   // active est déjà `null`) pour re-déclencher une animation de retour au cadrage par défaut.
-  const recenterCamera = useCallback(() => setRecenterToken((token) => token + 1), []);
+  const recenterCamera = useCallback(() => { setTourPreview(null); setRecenterToken((token) => token + 1); }, []);
 
   // "Afficher les cotes" (ViewControls) : désactivé par défaut — un calque d'affichage pur, jamais
   // une valeur persistée dans SceneEdits (ce n'est pas une modification du projet).

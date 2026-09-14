@@ -44,7 +44,7 @@ export interface CameraPresetTemplate {
 // directement par la mini-barre "vues" toujours visible (voir ViewControls.tsx), pas seulement par
 // le panneau "Caméra" existant.
 export const CAMERA_PRESET_TEMPLATES: CameraPresetTemplate[] = [
-  { id: "top", name: "Dessus", distanceFactor: 0.06, heightFactor: 2.4, fovOverride: 32, subject: "scene", group: "Vues générales", description: "Vue de dessus quasi orthogonale, lecture du plan." },
+  { id: "top", name: "Dessus", distanceFactor: 0.06, heightFactor: 4.1, fovOverride: 32, subject: "scene", group: "Vues générales", description: "Vue de dessus quasi orthogonale, lecture du plan." },
   { id: "axonometric", name: "Axonométrique", distanceFactor: 0.92, heightFactor: 0.85, fovOverride: 38, subject: "scene", group: "Vues générales", description: "Vue de trois quarts en surplomb, lecture des volumes." },
   { id: "living-room", name: "Vue salon", distanceFactor: 0.82, heightFactor: 0.5, fovOverride: 45, subject: "building", group: "Vues générales", description: "Cadrage rapproché sur l'ensemble aménagé." },
   { id: "wide", name: "Vue large", distanceFactor: 1.08, heightFactor: 0.6, fovOverride: 50, subject: "scene", group: "Vues générales", description: "Recul maximal, l'ensemble du projet dans le cadre." },
