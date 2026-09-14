@@ -106,6 +106,25 @@ export function readDxfDocument(text: string, filename: string): CanonicalCADDoc
   if (!parsed || !Array.isArray(parsed.entities)) throw new CADImportError("PARSE_FAILED", "Fichier DXF invalide ou corrompu.", "dxf-native");
 
   const document = createCanonicalDocument({ sourceFormat: "dxf", producedBy: "dxf-native" });
+  // dxf-parser can skip entity types before visit() is called (notably HATCH).
+  // Keep a raw ledger, including block definitions, instead of reporting absence.
+  const rawCounts: Record<string, number> = {};
+  const rows = text.split(/\r?\n/);
+  let section = "";
+  let nonzeroZ = 0;
+  for (let i = 0; i + 1 < rows.length; i += 2) {
+    const code = Number(rows[i].trim());
+    if ((section === "ENTITIES" || section === "BLOCKS") && code >= 30 && code <= 38 && Math.abs(Number(rows[i + 1])) > 1e-9) nonzeroZ++;
+    if (code !== 0) continue;
+    const type = rows[i + 1].trim();
+    if (type === "SECTION" && rows[i + 2]?.trim() === "2") section = rows[i + 3]?.trim() ?? "";
+    else if (type === "ENDSEC") section = "";
+    else if ((section === "ENTITIES" || section === "BLOCKS") && !["BLOCK", "ENDBLK"].includes(type)) rawCounts[type] = (rawCounts[type] ?? 0) + 1;
+  }
+  const unhandled = Object.entries(rawCounts).filter(([type]) => ["HATCH", "SPLINE", "ELLIPSE", "3DFACE", "IMAGE"].includes(type));
+  if (unhandled.length) document.warnings.push(`needs_confirmation : entités CAD non interprétées ${unhandled.map(([type, count]) => `${type}=${count}`).join(", ")} (document entier, définitions incluses, sans extrusion).`);
+  if (nonzeroZ) document.warnings.push(`needs_confirmation : ${nonzeroZ} coordonnée(s) Z non nulle(s) dans le document, définitions incluses ; projection XY conservée, aucune hauteur de bâtiment déduite de ces valeurs.`);
+
   const insUnits = typeof parsed.header?.["$INSUNITS"] === "number" ? (parsed.header["$INSUNITS"] as number) : 0;
   document.units = INSUNITS[insUnits] ?? "unknown";
 
@@ -137,6 +156,16 @@ export function readDxfDocument(text: string, filename: string): CanonicalCADDoc
       const closed = polyline.shape === true;
       const points = polylinePoints((polyline.vertices ?? []) as Array<{ x: number; y: number; bulge?: number }>, closed).map((point) => apply(matrix, point));
       if (points.length >= 2) document.polylines.push({ id, layer, points, closed, ...space, ...origin });
+      return;
+    }
+    if (entity.type === "SOLID") {
+      const solid = entity as IEntity & { points?: CADPoint[] };
+      if (solid.points && solid.points.length >= 3) {
+        // DXF stores quadrilateral vertices 0,1,2,3 in strip order.
+        const order = solid.points.length === 4 ? [0, 1, 3, 2] : [0, 1, 2];
+        const points = order.map(index => apply(matrix, solid.points![index]));
+        (document.fills ??= []).push({ id, layer, points, sourceEntityType: "SOLID", ...space, ...origin });
+      }
       return;
     }
     if (entity.type === "ARC") {
@@ -196,7 +225,7 @@ export function readDxfDocument(text: string, filename: string): CanonicalCADDoc
     visit(entity, `${prefix}-${index}`, IDENTITY, null, undefined, 0, true);
   });
 
-  document.metadata = { filename, entities: parsed.entities.length, insUnits, expandedInserts, expandedEntities: expanded };
+  document.metadata = { filename, entities: parsed.entities.length, insUnits, expandedInserts, expandedEntities: expanded, rawEntityCounts: JSON.stringify(rawCounts) };
   if (expandedInserts > 0) document.warnings.push(`${expandedInserts} insertion(s) de bloc développée(s) en géométrie (${expanded} entité(s)), calque « 0 » hérité de l'insertion.`);
   if (truncated) document.warnings.push(`Développement des blocs arrêté à ${MAX_EXPANDED_ENTITIES} entités : les insertions suivantes ne sont pas développées.`);
   if (missingBlocks.size > 0) document.warnings.push(`${missingBlocks.size} bloc(s) inséré(s) sans définition dans le fichier (XREF non disponible ?) : ${[...missingBlocks].slice(0, 6).join(", ")}.`);

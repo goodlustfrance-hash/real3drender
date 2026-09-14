@@ -136,7 +136,7 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
   if (document.layers.length > 0) warnings.push(`Calques détectés : ${document.layers.map((layer) => layer.name).join(", ")}.`);
   if (summary.arcs > 0) warnings.push(`${summary.arcs} arc(s) approximé(s) par ${ARC_SEGMENTS} segments droits chacun (pas une courbe exacte).`);
   if (summary.dimensions > 0) warnings.push(`${summary.dimensions} cote(s) lue(s) dans le fichier : conservées comme information, jamais appliquées automatiquement à la géométrie.`);
-  if (summary.blocks > 0) warnings.push(`${summary.blocks} bloc(s) inséré(s) détecté(s) : leur nom est conservé, leur contenu n'est pas développé en géométrie.`);
+  if (summary.blocks > 0) warnings.push(`${summary.blocks} bloc(s) inséré(s) détecté(s) : leurs transformations sont appliquées par le lecteur CAD ; les preuves développées sont conservées.`);
 
   // --- Chemin SÉMANTIQUE ------------------------------------------------------------------------
   if (summary.walls > 0) {
@@ -285,31 +285,35 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
   // Un dessin d'architecte dessine ses murs par leurs deux faces : ils sont reconstruits par
   // appariement (cad-walls.ts), avec leur épaisseur mesurée et les ouvertures que le dessin prouve.
   // Le repli trait par trait ne sert qu'aux dessins sans aucun mur double (croquis, schéma).
-  const extraction = extractCadWalls(document, filtered.filter);
+  // An unnamed symbol alongside named masonry remains opening evidence. It is
+  // not promoted into the fallback wall geometry merely for having an unknown layer.
+  const unknownLayer = (layer: string) => filtered.filter.role(layer) === "other" && !filtered.filter.keeps(layer);
+  const unknown = translateCanonicalDocument({ ...input, lines: input.lines.filter(l => unknownLayer(l.layer)), polylines: input.polylines.filter(p => unknownLayer(p.layer)), arcs: input.arcs.filter(a => unknownLayer(a.layer)) }, offset);
+  const extraction = extractCadWalls({ ...document, lines: [...document.lines, ...unknown.lines], polylines: [...document.polylines, ...unknown.polylines], arcs: [...document.arcs, ...unknown.arcs] }, filtered.filter, scale);
   if (extraction.walls.length >= 3) {
     const toCoordinate = (point: { x: number; y: number }): Coordinate => ({ x: point.x * scale, y: point.y * scale, space: "plan" });
     const provenance: Provenance = { source: "imported", provider: "cad-walls" };
     const walls: ProjectPlan["walls"] = extraction.walls.map((wall) => ({
       id: wall.id, start: toCoordinate(wall.start), end: toCoordinate(wall.end),
       thickness: wall.thickness * scale, thicknessStatus: "known" as const,
-      height: wall.low ? LOW_WALL_HEIGHT : DEFAULT_WALL_HEIGHT, heightStatus: "preview-default" as const,
-      baseElevationZ: 0, confidence: wall.glazed ? 0.7 : 0.85, provenance,
-      ...(wall.low ? { reconstructionNote: "muret ou garde-corps, hauteur estimée" } : wall.glazed ? { reconstructionNote: "mur vitré : menuiserie dessinée sans maçonnerie" } : {}),
+      height: wall.low ? LOW_WALL_HEIGHT : DEFAULT_WALL_HEIGHT, heightStatus: "preview-default" as const, reconstructionStatus: "needs_confirmation" as const,
+      baseElevationZ: 0, confidence: wall.glazed ? 0.7 : 0.85, provenance: wall.solidSourceId ? { ...provenance, provider: "cad-solid" } : provenance,
+      ...(wall.solidSourceId ? { reconstructionNote: `poteau maçonné SOLID ; source ${wall.solidSourceId}` } : wall.low ? { reconstructionNote: "muret ou garde-corps, hauteur estimée" } : wall.glazed ? { reconstructionNote: "mur vitré : menuiserie dessinée sans maçonnerie" } : {}),
     }));
     const wallById = new Map(walls.map((wall) => [wall.id, wall] as const));
     const toOpening = (item: (typeof extraction.openings)[number]): Opening => {
       const host = wallById.get(item.hostWallId) as ProjectPlan["walls"][number];
       const position = { x: host.start.x + (host.end.x - host.start.x) * item.positionOnWall, y: host.start.y + (host.end.y - host.start.y) * item.positionOnWall, space: "plan" as const };
-      return { id: item.id, type: item.kind, hostWallId: item.hostWallId, position, positionStatus: "known", positionOnWall: item.positionOnWall, width: item.width * scale, confidence: item.kind === "opening" ? 0.6 : 0.8, provenance, reconstructionNote: item.evidence } as Opening;
+      return { id: item.id, type: item.kind, hostWallId: item.hostWallId, position, positionStatus: "known", positionOnWall: item.positionOnWall, width: item.width * scale, confidence: item.kind === "opening" ? 0.6 : 0.8, provenance, reconstructionStatus: "needs_confirmation", reconstructionNote: `${item.evidence} ; hauteur et allège absentes du plan horizontal` } as Opening;
     };
     const report = extraction.report;
     warnings.push(`${report.walls} mur(s) reconstruit(s) par appariement des faces (${report.lowWalls} muret(s), ${report.glazedWalls} mur(s) vitré(s)) ; ${report.doors} porte(s), ${report.windows} fenêtre(s) et ${report.passages} passage(s) prouvés par le dessin ; ${report.unpairedFaces} trait(s) de mur isolé(s) non promus en murs.`);
     const raw = {
       unit: "m", rooms: [], walls,
-      doors: extraction.openings.filter((item) => item.kind === "door").map(toOpening),
+      doors: [...extraction.openings.filter((item) => item.kind === "door").map(toOpening), ...extraction.unresolvedSymbols.map((symbol, index) => ({ id: `cad-unresolved-door-${index}`, type: "door", position: toCoordinate(symbol.position), positionStatus: "known", width: symbol.width * scale, reconstructionStatus: "unresolved", confidence: 0.6, provenance, reconstructionNote: `arc et vantail reconnus ; mur hôte non résolu ; sources ${symbol.sourceIds.join(", ")}` }))],
       windows: extraction.openings.filter((item) => item.kind === "window").map(toOpening),
       openings: extraction.openings.filter((item) => item.kind === "opening").map(toOpening),
-      stairs: [], detectedElements: [], confidence: 0.8, provenance: { source: "imported" },
+      stairs: [], detectedElements: extraction.unresolvedGeometry.map((item, index) => ({ id: `cad-unresolved-geometry-${index}`, type: "other", name: item.reason, position: toCoordinate(item.position), confidence: 0.4, provenance, metadata: { cadStatus: "needs_confirmation", sourceId: item.sourceId, reason: item.reason } })), confidence: 0.8, provenance: { source: "imported" },
       source: { filename: source.filename, mimeType: source.mimeType, page: 1, pdfFirstPageOnly: false },
     };
     const plan = normalizeProjectPlan(raw);

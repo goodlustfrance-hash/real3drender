@@ -143,6 +143,7 @@ export function orientCanonicalDocument(document: CanonicalCADDocument, angle: n
   const degrees = (-angle * 180) / Math.PI;
   const turned: CanonicalCADDocument = {
     ...document,
+    fills: document.fills?.map(fill => ({ ...fill, points: fill.points.map(turn) })),
     lines: document.lines.map((line) => ({ ...line, start: turn(line.start), end: turn(line.end) })),
     polylines: document.polylines.map((polyline) => ({ ...polyline, points: polyline.points.map(turn) })),
     arcs: document.arcs.map((arc) => ({ ...arc, center: turn(arc.center), startAngle: arc.startAngle + degrees, endAngle: arc.endAngle + degrees })),
@@ -169,6 +170,7 @@ export function levelDocumentOf(document: CanonicalCADDocument, view: CADView, a
   const move = <T extends CADPoint>(point: T): T => ({ ...point, x: point.x + dx, y: point.y + dy });
   return {
     ...oriented,
+    fills: oriented.fills?.map(fill => ({ ...fill, points: fill.points.map(move) })),
     lines: oriented.lines.map((line) => ({ ...line, start: move(line.start), end: move(line.end) })),
     polylines: oriented.polylines.map((polyline) => ({ ...polyline, points: polyline.points.map(move) })),
     arcs: oriented.arcs.map((arc) => ({ ...arc, center: move(arc.center) })),
@@ -197,7 +199,7 @@ export function buildingFromCadDocument(document: CanonicalCADDocument, source: 
   const warnings: string[] = [];
   const sources: LevelSource[] = decision.chosen.map((entry) => {
     const converted = canonicalToProjectPlan(levelDocumentOf(document, entry.view, angle), source);
-    warnings.push(...converted.warnings.filter((warning) => /mur\(s\) reconstruit|redressé/.test(warning)).map((warning) => `${entry.view.name} : ${warning}`));
+    warnings.push(...converted.warnings.filter((warning) => /mur\(s\) reconstruit|redressé|needs_confirmation/.test(warning)).map((warning) => `${entry.view.name} : ${warning}`));
     return { level: entry.level, name: levelDisplayName(entry.level), plan: converted.plan };
   });
   const assembled = assembleMultiLevelPlan(sources);

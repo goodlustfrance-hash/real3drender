@@ -20,21 +20,18 @@
 //   - un muret ou garde-corps dessiné d'un seul trait devient un mur bas d'épaisseur estimée.
 // Les seuils sont en MÈTRES et convertis dans l'unité du fichier : ils ne dépendent d'aucun plan.
 import { CAD_UNIT_TO_METERS, type CADPoint, type CanonicalCADDocument } from "./canonical-cad.ts";
+import { cadDoorSymbols } from "./cad-opening-symbols.ts";
 import type { LayerFilter } from "./cad-layers.ts";
 
 export const MIN_WALL_THICKNESS_M = 0.05;
 export const MAX_WALL_THICKNESS_M = 0.65;
 const ANGLE_TOLERANCE = (1.5 * Math.PI) / 180;
 const MIN_FACE_OVERLAP_M = 0.15;
-const MIN_SEGMENT_M = 0.08;
+const MIN_SEGMENT_M = 0.005;
 const MERGE_OFFSET_M = 0.03;
 const MERGE_GAP_M = 0.03;
 const MIN_OPENING_M = 0.4;
-const MAX_OPENING_M = 4.5;
-/** Une interruption sans preuve plus étroite que cela est un passage (baie libre). */
-const MAX_BARE_PASSAGE_M = 1.3;
-/** Débattement d'une porte, de part et d'autre du mur. */
-const SWING_REACH_M = 1.0;
+const MAX_OPENING_M = 8;
 const LOW_WALL_THICKNESS_M = 0.15;
 const MIN_LOW_WALL_M = 0.8;
 const MIN_GLAZING_THICKNESS_M = 0.03;
@@ -42,30 +39,30 @@ const MAX_GLAZING_THICKNESS_M = 0.4;
 const MIN_GLAZED_WALL_M = 0.6;
 const GLAZED_WALL_MIN_THICKNESS_M = 0.1;
 
-export interface CadWall { id: string; start: CADPoint; end: CADPoint; thickness: number; low: boolean; glazed: boolean; layers: string[] }
+export interface CadWall { id: string; start: CADPoint; end: CADPoint; thickness: number; low: boolean; glazed: boolean; layers: string[]; solidSourceId?: string }
 export interface CadOpening { id: string; kind: "door" | "window" | "opening"; hostWallId: string; position: CADPoint; width: number; positionOnWall: number; evidence: string }
 export interface CadWallExtraction {
   walls: CadWall[];
   openings: CadOpening[];
+  unresolvedGeometry: Array<{ sourceId: string; position: CADPoint; reason: string }>;
+  unresolvedSymbols: Array<{ sourceIds: string[]; position: CADPoint; width: number }>;
   report: { wallSegments: number; pairedFaces: number; unpairedFaces: number; bands: number; walls: number; lowWalls: number; glazedWalls: number; doors: number; windows: number; passages: number };
 }
 
-interface RawSegment { a: CADPoint; b: CADPoint; layer: string; block?: string }
-interface Face { layer: string; low: boolean; offset: number; t0: number; t1: number }
+interface RawSegment { id: string; a: CADPoint; b: CADPoint; layer: string; block?: string }
+interface Face { sourceId: string; layer: string; low: boolean; offset: number; t0: number; t1: number }
 interface Band { centre: number; thickness: number; t0: number; t1: number; low: boolean; layers: Set<string> }
 interface Group { ux: number; uy: number; faces: Face[] }
 
-const DOOR_LAYER = /door|porte|puerta|\bportas?\b|t[uü]r(en)?\b|\bdeur/i;
-const WINDOW_LAYER = /window|fen[eê]tre|ventana|janela|finestr|fenster|\braam|glaz|vidri|cancel/i;
 
 function segmentsOfDocument(document: CanonicalCADDocument, accept: (layer: string) => boolean, withArcs: boolean): RawSegment[] {
   const result: RawSegment[] = [];
-  for (const line of document.lines) if (accept(line.layer)) result.push({ a: line.start, b: line.end, layer: line.layer, block: line.block });
+  for (const line of document.lines) if (accept(line.layer)) result.push({ id: line.id, a: line.start, b: line.end, layer: line.layer, block: line.block });
   for (const polyline of document.polylines) {
     if (!accept(polyline.layer)) continue;
     const points = polyline.points;
-    for (let index = 0; index + 1 < points.length; index += 1) result.push({ a: points[index], b: points[index + 1], layer: polyline.layer, block: polyline.block });
-    if (polyline.closed && points.length > 2) result.push({ a: points[points.length - 1], b: points[0], layer: polyline.layer, block: polyline.block });
+    for (let index = 0; index + 1 < points.length; index += 1) result.push({ id: polyline.id, a: points[index], b: points[index + 1], layer: polyline.layer, block: polyline.block });
+    if (polyline.closed && points.length > 2) result.push({ id: polyline.id, a: points[points.length - 1], b: points[0], layer: polyline.layer, block: polyline.block });
   }
   if (withArcs) {
     for (const arc of document.arcs) {
@@ -75,7 +72,7 @@ function segmentsOfDocument(document: CanonicalCADDocument, accept: (layer: stri
       const sweep = end >= start ? end - start : end + Math.PI * 2 - start;
       for (let index = 0; index < steps; index += 1) {
         const p = start + (sweep * index) / steps, q = start + (sweep * (index + 1)) / steps;
-        result.push({ a: { x: arc.center.x + arc.radius * Math.cos(p), y: arc.center.y + arc.radius * Math.sin(p) }, b: { x: arc.center.x + arc.radius * Math.cos(q), y: arc.center.y + arc.radius * Math.sin(q) }, layer: arc.layer, block: arc.block });
+        result.push({ id: arc.id, a: { x: arc.center.x + arc.radius * Math.cos(p), y: arc.center.y + arc.radius * Math.sin(p) }, b: { x: arc.center.x + arc.radius * Math.cos(q), y: arc.center.y + arc.radius * Math.sin(q) }, layer: arc.layer, block: arc.block });
       }
     }
   }
@@ -111,7 +108,7 @@ function orientationGroups(segments: RawSegment[], isLow: (layer: string) => boo
     return { ux, uy, faces: cluster.map(({ segment }) => {
       const ta = segment.a.x * ux + segment.a.y * uy, tb = segment.b.x * ux + segment.b.y * uy;
       const offset = ((-segment.a.x * uy + segment.a.y * ux) + (-segment.b.x * uy + segment.b.y * ux)) / 2;
-      return { layer: segment.layer, low: isLow(segment.layer), offset, t0: Math.min(ta, tb), t1: Math.max(ta, tb) };
+      return { sourceId: segment.id, layer: segment.layer, low: isLow(segment.layer), offset, t0: Math.min(ta, tb), t1: Math.max(ta, tb) };
     }) };
   });
 }
@@ -168,35 +165,60 @@ function mergeBands(bands: Band[], offsetTolerance: number, gapTolerance: number
   return out;
 }
 
-const kindOfLayers = (segments: RawSegment[], outsideBand: boolean): "door" | "window" => {
-  const doorish = segments.some((segment) => DOOR_LAYER.test(segment.layer) || (segment.block !== undefined && DOOR_LAYER.test(segment.block)));
-  const windowish = segments.some((segment) => WINDOW_LAYER.test(segment.layer) || (segment.block !== undefined && WINDOW_LAYER.test(segment.block)));
-  return doorish && !windowish ? "door" : windowish && !doorish ? "window" : outsideBand ? "door" : "window";
-};
-
-export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFilter): CadWallExtraction {
-  const metre = CAD_UNIT_TO_METERS[document.units] || 1;
+export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFilter, metreFactor?: number): CadWallExtraction {
+  // Le facteur unité→mètre vient du FICHIER quand il le déclare, ou de l'INFÉRENCE de l'appelant
+  // (canonical-to-plan lit l'unité sur les textes) : sans lui, tous les seuils — épaisseur de mur,
+  // recouvrement des faces, largeur de baie — tombent en unités brutes, et un dessin millimétré
+  // n'apparie plus aucune face (mesuré : 0 mur apparié, 143 traits isolés, zéro ouverture).
+  const metre = metreFactor ?? CAD_UNIT_TO_METERS[document.units] ?? 1;
   const m = (value: number) => value / metre;
+  const uniqueSegments = (items: RawSegment[]) => {
+    const tolerance = m(0.00001);
+    const same = (a: CADPoint, b: CADPoint) => Math.hypot(a.x - b.x, a.y - b.y) <= tolerance;
+    const kept: RawSegment[] = [];
+    for (const item of items) if (!kept.some(other => (same(item.a, other.a) && same(item.b, other.b)) || (same(item.a, other.b) && same(item.b, other.a)))) kept.push(item);
+    return kept;
+  };
   const wallRole = (layer: string) => {
     const role = filter.role(layer);
     return role === "wall" || role === "low_wall" || (!filter.prefersNamedLayers && role === "other");
   };
   const isLow = (layer: string) => filter.role(layer) === "low_wall";
   const longEnough = (segment: RawSegment) => Math.hypot(segment.b.x - segment.a.x, segment.b.y - segment.a.y) >= m(MIN_SEGMENT_M);
-  const segments = segmentsOfDocument(document, wallRole, false).filter(longEnough);
-  const evidence = segmentsOfDocument(document, (layer) => filter.role(layer) === "opening", true);
+  const symbolLayer = (layer: string) => filter.keeps(layer) || filter.role(layer) === "other";
+  const symbols = cadDoorSymbols({ ...document, lines: document.lines.filter(l => symbolLayer(l.layer)), polylines: document.polylines.filter(p => symbolLayer(p.layer)), arcs: document.arcs.filter(a => symbolLayer(a.layer)) }, metre);
+  const swingIds = new Set(symbols.flatMap(symbol => symbol.sourceIds));
+  const segments = segmentsOfDocument(document, wallRole, true).filter(segment => longEnough(segment) && !swingIds.has(segment.id));
+  const evidence = segmentsOfDocument(document, (layer) => filter.role(layer) === "opening" || filter.role(layer) === "other", true);
+  const glazingEvidence = evidence.filter(segment => !swingIds.has(segment.id));
 
   // 1. MURS : appariement des faces, murets d'un seul trait, fusion des tronçons.
+  const unresolvedGeometry: CadWallExtraction["unresolvedGeometry"] = [];
   let pairedFaces = 0;
   let bandCount = 0;
   const groups = orientationGroups(segments, isLow);
+  // CAD often splits a short jamb face into several collinear LINE entities.
+  // Join touching ink before applying architectural overlap thresholds.
+  for (const group of groups) {
+    const faces: Face[] = [];
+    for (const face of [...group.faces].sort((a, b) => a.t0 - b.t0)) {
+      const previous = faces.find(other => other.low === face.low && Math.abs(other.offset - face.offset) <= m(0.001) && face.t0 <= other.t1 + m(0.005) && face.t1 >= other.t0 - m(0.005));
+      if (previous) {
+        previous.t0 = Math.min(previous.t0, face.t0); previous.t1 = Math.max(previous.t1, face.t1);
+        previous.sourceId += `,${face.sourceId}`;
+      } else faces.push({ ...face });
+    }
+    group.faces = faces;
+  }
   const walls: CadWall[] = [];
+  let nextWallId = 0;
   const openings: CadOpening[] = [];
+  let nextOpeningId = 0;
   let doors = 0, windows = 0, passages = 0;
   const addOpening = (kind: CadOpening["kind"], wall: CadWall, along: { t0: number; t1: number; ux: number; uy: number; wallT0: number; wallLength: number }, proof: string) => {
     const centre = (along.t0 + along.t1) / 2;
     const offsetCentre = { x: wall.start.x + along.ux * (centre - along.wallT0), y: wall.start.y + along.uy * (centre - along.wallT0) };
-    openings.push({ id: `cad-opening-${openings.length}`, kind, hostWallId: wall.id, position: offsetCentre, width: along.t1 - along.t0, positionOnWall: (centre - along.wallT0) / along.wallLength, evidence: proof });
+    openings.push({ id: `cad-opening-${nextOpeningId++}`, kind, hostWallId: wall.id, position: offsetCentre, width: along.t1 - along.t0, positionOnWall: (centre - along.wallT0) / along.wallLength, evidence: proof });
     if (kind === "door") doors += 1; else if (kind === "window") windows += 1; else passages += 1;
   };
   const wallFrames = new Map<string, { ux: number; uy: number; centre: number; t0: number; t1: number; thickness: number }>();
@@ -204,6 +226,11 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
   for (const group of groups) {
     const { bands: paired, paired: pairedSet } = pairFaces(group, m(MIN_WALL_THICKNESS_M), m(MAX_WALL_THICKNESS_M), m(MIN_FACE_OVERLAP_M));
     pairedFaces += pairedSet.size;
+    group.faces.forEach((face, index) => {
+      if (pairedSet.has(index)) return;
+      const t = (face.t0 + face.t1) / 2;
+      unresolvedGeometry.push({ sourceId: face.sourceId, position: { x: group.ux * t - group.uy * face.offset, y: group.uy * t + group.ux * face.offset }, reason: "face isolée : aucun appariement architectural démontré" });
+    });
     const bands = [...paired];
     group.faces.forEach((face, index) => {
       if (pairedSet.has(index) || !face.low || face.t1 - face.t0 < m(MIN_LOW_WALL_M)) return;
@@ -218,6 +245,7 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
       if (consumed.has(band)) continue;
       consumed.add(band);
       let wall = { ...band, layers: new Set(band.layers) };
+      let supportedLength = band.t1 - band.t0;
       const gaps: Array<{ lo: number; hi: number; kind: CadOpening["kind"]; evidence: string }> = [];
       for (;;) {
         const next = merged.filter((other) => !consumed.has(other) && Math.abs(other.centre - wall.centre) <= m(MERGE_OFFSET_M) * 2 && Math.abs(other.thickness - wall.thickness) <= m(MERGE_OFFSET_M) * 2 && other.t0 >= wall.t1 - m(MERGE_GAP_M))
@@ -225,6 +253,23 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
         if (!next) break;
         const gap = next.t0 - wall.t1;
         if (gap > m(MAX_OPENING_M)) break;
+        // Two short returns must not create a thick wall across several metres
+        // of another, thinner wall or an open room. Most of this proposed support
+        // must be explained by masonry or by an opening profile spanning the gap.
+        const nextSolid = next.t1 - next.t0;
+        const coveredByProfile = evidence.some(segment => {
+          const dx = segment.b.x - segment.a.x, dy = segment.b.y - segment.a.y, length = Math.hypot(dx, dy);
+          if (length < gap * 0.8 || Math.abs(dx * group.uy - dy * group.ux) > length * Math.sin(3 * Math.PI / 180)) return false;
+          const ts = [segment.a, segment.b].map(p => p.x * group.ux + p.y * group.uy);
+          const lateral = Math.abs(-segment.a.x * group.uy + segment.a.y * group.ux - wall.centre);
+          return Math.min(...ts) <= wall.t1 + m(0.05) && Math.max(...ts) >= next.t0 - m(0.05) && lateral <= wall.thickness / 2 && filter.role(segment.layer) !== "wall";
+        });
+        if (gap >= m(MIN_OPENING_M) && (supportedLength + nextSolid) / (next.t1 - wall.t0) < 0.3 && !coveredByProfile) {
+          const t = (wall.t1 + next.t0) / 2;
+          unresolvedGeometry.push({ sourceId: group.faces.filter(face => Math.abs(face.offset - wall.centre) <= wall.thickness / 2 + m(0.01)).map(face => face.sourceId).join(","), position: { x: group.ux * t - group.uy * wall.centre, y: group.uy * t + group.ux * wall.centre }, reason: "intervalle entre retours courts : continuité du support non démontrée" });
+          break;
+        }
+        supportedLength += nextSolid;
         // Un écart plus court qu'une ouverture est un joint : un poteau de chaînage, une reprise
         // de trait. Le mur continue, et la recherche d'ouvertures aussi.
         if (gap < m(MIN_OPENING_M)) {
@@ -232,33 +277,142 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
           wall = { ...wall, t1: Math.max(wall.t1, next.t1), low: wall.low && next.low, layers: new Set([...wall.layers, ...next.layers]) };
           continue;
         }
-        const inGap = evidence.filter((segment) => {
-          const midX = (segment.a.x + segment.b.x) / 2, midY = (segment.a.y + segment.b.y) / 2;
-          const t = midX * group.ux + midY * group.uy;
-          const offset = -midX * group.uy + midY * group.ux;
-          return t > wall.t1 - m(0.05) && t < next.t0 + m(0.05) && Math.abs(offset - wall.centre) <= wall.thickness / 2 + m(SWING_REACH_M);
+        const filledJoint = (document.fills ?? []).some(fill => {
+          if (!["wall", "structure", "other"].includes(filter.role(fill.layer))) return false;
+          const along = fill.points.map(p => p.x * group.ux + p.y * group.uy), lateral = fill.points.map(p => -p.x * group.uy + p.y * group.ux);
+          return Math.min(...along) <= wall.t1 + m(0.02) && Math.max(...along) >= next.t0 - m(0.02) && Math.min(...lateral) <= wall.centre && Math.max(...lateral) >= wall.centre;
         });
-        let kind: CadOpening["kind"] | null = null;
-        let proof = "";
-        if (inGap.length > 0) {
-          const outside = inGap.some((segment) => Math.abs(-((segment.a.x + segment.b.x) / 2) * group.uy + ((segment.a.y + segment.b.y) / 2) * group.ux - wall.centre) > wall.thickness / 2 + m(0.1));
-          kind = kindOfLayers(inGap, outside);
-          proof = `${inGap.length} trait(s) de menuiserie (${[...new Set(inGap.map((segment) => segment.layer))].slice(0, 2).join(", ")})`;
-        } else if (gap <= m(MAX_BARE_PASSAGE_M)) {
-          kind = "opening";
-          proof = "interruption du mur sans menuiserie dessinée";
+        if (filledJoint) {
+          consumed.add(next);
+          wall = { ...wall, t1: next.t1, layers: new Set([...wall.layers, ...next.layers]) };
+          continue;
         }
-        if (!kind) break;
-        gaps.push({ lo: wall.t1, hi: next.t0, kind, evidence: proof });
+        // The gap proves an opening interval, not its type or the leaf width.
+        // A door and adjacent glazing may share this gap. Resolve their exact
+        // spans below, then keep any unexplained remainder as a candidate.
+        const leaf = evidence.find(segment => {
+          const dx = segment.b.x - segment.a.x, dy = segment.b.y - segment.a.y, length = Math.hypot(dx, dy);
+          if (Math.abs(length - gap) > m(0.04) || Math.abs(dx * group.ux + dy * group.uy) > length * Math.sin(3 * Math.PI / 180)) return false;
+          return [segment.a, segment.b].some(p => {
+            const t = p.x * group.ux + p.y * group.uy, lateral = Math.abs(-p.x * group.uy + p.y * group.ux - wall.centre);
+            return lateral <= wall.thickness / 2 + m(0.02) && Math.min(Math.abs(t - wall.t1), Math.abs(t - next.t0)) <= m(0.04);
+          });
+        });
+        gaps.push({ lo: wall.t1, hi: next.t0, kind: leaf ? "door" : "opening", evidence: leaf ? `vantail perpendiculaire sur jambage, longueur égale au passage ; source ${leaf.id}` : "interruption entre deux portions du même support ; nature à confirmer" });
         consumed.add(next);
         wall = { ...wall, t1: next.t1, low: wall.low && next.low, layers: new Set([...wall.layers, ...next.layers]) };
       }
       const point = (t: number): CADPoint => ({ x: group.ux * t - group.uy * wall.centre, y: group.uy * t + group.ux * wall.centre });
-      const cadWall: CadWall = { id: `cad-wall-${walls.length}`, start: point(wall.t0), end: point(wall.t1), thickness: wall.thickness, low: wall.low, glazed: false, layers: [...wall.layers] };
+      const cadWall: CadWall = { id: `cad-wall-${nextWallId++}`, start: point(wall.t0), end: point(wall.t1), thickness: wall.thickness, low: wall.low, glazed: false, layers: [...wall.layers] };
       walls.push(cadWall);
       wallFrames.set(cadWall.id, { ux: group.ux, uy: group.uy, centre: wall.centre, t0: wall.t0, t1: wall.t1, thickness: wall.thickness });
       for (const gap of gaps) addOpening(gap.kind, cadWall, { t0: gap.lo, t1: gap.hi, ux: group.ux, uy: group.uy, wallT0: wall.t0, wallLength: wall.t1 - wall.t0 }, gap.evidence);
     }
+  }
+
+  // Nested parallel strokes inside an already reconstructed thicker support
+  // are not a second independent wall (glazing commonly supplies such strokes).
+  const nested = new Set(walls.filter(inner => {
+    const f = wallFrames.get(inner.id)!;
+    return walls.some(outer => {
+      if (outer === inner || outer.thickness < inner.thickness + m(0.03)) return false;
+      const g = wallFrames.get(outer.id)!;
+      if (Math.abs(f.ux * g.uy - f.uy * g.ux) > Math.sin(ANGLE_TOLERANCE)) return false;
+      const ends = [inner.start, inner.end].map(p => ({ t: p.x * g.ux + p.y * g.uy, lateral: Math.abs(-p.x * g.uy + p.y * g.ux - g.centre) }));
+      return ends.every(p => p.t >= g.t0 - m(0.01) && p.t <= g.t1 + m(0.01) && p.lateral + inner.thickness / 2 <= outer.thickness / 2 + m(0.001));
+    });
+  }).map(w => w.id));
+  // Gaps between strokes of that nested strip are not holes in the outer wall.
+  // Actual leaves and glazing are resolved against the surviving support below.
+  for (let i = openings.length - 1; i >= 0; i--) if (nested.has(openings[i].hostWallId)) openings.splice(i, 1);
+  for (let i = walls.length - 1; i >= 0; i--) if (nested.has(walls[i].id)) { wallFrames.delete(walls[i].id); walls.splice(i, 1); }
+
+  // Rectangular filled masonry at a wall junction (often an inserted column).
+  // Its dimensions are measured from the transformed polygon, not from a name.
+  for (const fill of document.fills ?? []) {
+    if (!["wall", "structure", "other"].includes(filter.role(fill.layer)) || fill.points.length !== 4) continue;
+    const [a, b, c, d] = fill.points;
+    const ux0 = b.x - a.x, uy0 = b.y - a.y, vx = d.x - a.x, vy = d.y - a.y;
+    const length = Math.hypot(ux0, uy0), thickness = Math.hypot(vx, vy);
+    if (Math.min(length, thickness) < m(0.12) || Math.max(length, thickness) > m(1.2)) continue;
+    if (Math.abs(ux0 * vx + uy0 * vy) > length * thickness * 0.01 || Math.hypot(c.x - b.x - vx, c.y - b.y - vy) > m(0.01)) continue;
+    const centre = { x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 };
+    const ux = ux0 / length, uy = uy0 / length;
+    const touching = walls.some(w => {
+      const dx = w.end.x - w.start.x, dy = w.end.y - w.start.y, l2 = dx * dx + dy * dy;
+      const t = l2 ? Math.max(0, Math.min(1, ((centre.x - w.start.x) * dx + (centre.y - w.start.y) * dy) / l2)) : 0;
+      return [w.start, w.end, { x: w.start.x + t * dx, y: w.start.y + t * dy }].some(p => Math.abs((p.x - centre.x) * ux + (p.y - centre.y) * uy) <= length / 2 + m(0.1) && Math.abs(-(p.x - centre.x) * uy + (p.y - centre.y) * ux) <= thickness / 2 + m(0.1));
+    });
+    if (!touching) continue;
+    if (walls.some(w => w.solidSourceId && Math.hypot((w.start.x + w.end.x) / 2 - centre.x, (w.start.y + w.end.y) / 2 - centre.y) < m(0.01))) continue;
+    const start = { x: centre.x - ux * length / 2, y: centre.y - uy * length / 2 };
+    const end = { x: centre.x + ux * length / 2, y: centre.y + uy * length / 2 };
+    const wall: CadWall = { id: `cad-wall-${nextWallId++}`, start, end, thickness, low: false, glazed: false, layers: [fill.layer], solidSourceId: fill.id };
+    walls.push(wall);
+    wallFrames.set(wall.id, { ux, uy, centre: -centre.x * uy + centre.y * ux, t0: start.x * ux + start.y * uy, t1: end.x * ux + end.y * uy, thickness });
+  }
+
+  // A swing at an end or corner also proves the support across the opening.
+  // Extend only along the measured closed radius, with masonry at both jambs.
+  const anchored = (point: CADPoint) => segments.some(segment => {
+    const dx = segment.b.x - segment.a.x, dy = segment.b.y - segment.a.y, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((point.x - segment.a.x) * dx + (point.y - segment.a.y) * dy) / l2)) : 0;
+    return Math.hypot(point.x - segment.a.x - t * dx, point.y - segment.a.y - t * dy) <= m(0.05);
+  }) || glazingEvidence.some(cap => {
+    const dx = cap.b.x - cap.a.x, dy = cap.b.y - cap.a.y, length = Math.hypot(dx, dy);
+    if (length < m(0.05) || length > m(0.4)) return false;
+    const t = ((point.x - cap.a.x) * dx + (point.y - cap.a.y) * dy) / length ** 2;
+    if (t < 0 || t > 1 || Math.hypot(point.x - cap.a.x - t * dx, point.y - cap.a.y - t * dy) > m(0.03)) return false;
+    // A glazing end cap is a jamb only when both ends meet perpendicular
+    // profiles. A nearby isolated symbol stroke does not anchor a door.
+    return [cap.a, cap.b].every(end => glazingEvidence.some(profile => {
+      const px = profile.b.x - profile.a.x, py = profile.b.y - profile.a.y, pl = Math.hypot(px, py);
+      return pl > m(0.3) && Math.abs(dx * px + dy * py) < length * pl * 0.05 && Math.min(Math.hypot(profile.a.x - end.x, profile.a.y - end.y), Math.hypot(profile.b.x - end.x, profile.b.y - end.y)) < m(0.03);
+    }));
+  }) || walls.some(wall => {
+    if (wall.glazed || wall.low) return false;
+    const dx = wall.end.x - wall.start.x, dy = wall.end.y - wall.start.y;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((point.x - wall.start.x) * dx + (point.y - wall.start.y) * dy) / l2)) : 0;
+    return Math.hypot(point.x - wall.start.x - t * dx, point.y - wall.start.y - t * dy) <= wall.thickness / 2 + m(0.12);
+  });
+  const spans = symbols.map(symbol => ({ a: symbol.hinge, b: symbol.closed, ids: [...symbol.sourceIds] }));
+  // Opposing leaves meeting at their closed tips describe one double door.
+  for (let i = 0; i < spans.length; i += 1) for (let j = spans.length - 1; j > i; j -= 1) {
+    const a = spans[i], b = spans[j];
+    const u = { x: a.b.x - a.a.x, y: a.b.y - a.a.y }, v = { x: b.b.x - b.a.x, y: b.b.y - b.a.y };
+    if (Math.hypot(a.b.x - b.b.x, a.b.y - b.b.y) > m(0.05) || u.x * v.x + u.y * v.y >= 0) continue;
+    if (Math.abs(u.x * v.y - u.y * v.x) > Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y) * 0.03) continue;
+    spans[i] = { a: a.a, b: b.a, ids: [...a.ids, ...b.ids] };
+    spans.splice(j, 1);
+  }
+  for (const span of spans) {
+    const dx = span.b.x - span.a.x, dy = span.b.y - span.a.y, length = Math.hypot(dx, dy);
+    if (!anchored(span.a) || !anchored(span.b)) continue;
+    const candidates = walls.flatMap(wall => {
+      const frame = wallFrames.get(wall.id);
+      if (!frame || wall.low || wall.glazed || wall.solidSourceId || Math.abs(dx * frame.uy - dy * frame.ux) > length * Math.sin(3 * Math.PI / 180)) return [];
+      const values = [span.a, span.b].map(p => ({ t: p.x * frame.ux + p.y * frame.uy, lateral: Math.abs(-p.x * frame.uy + p.y * frame.ux - frame.centre) }));
+      if (values.some(p => p.lateral > frame.thickness / 2 + m(0.05))) return [];
+      const lo = Math.min(...values.map(p => p.t)), hi = Math.max(...values.map(p => p.t));
+      if (lo > frame.t1 + m(0.15) + 1e-6 || hi < frame.t0 - m(0.15) - 1e-6) return [];
+      return [{ wall, frame, lo, hi, extension: Math.max(0, frame.t0 - lo) + Math.max(0, hi - frame.t1) }];
+    }).sort((a, b) => a.extension - b.extension);
+    if (!candidates.length) continue;
+    const { wall, frame } = candidates[0];
+    let { lo, hi } = candidates[0];
+    const existing = openings.filter(o => o.hostWallId === wall.id).map(o => ({ o, centre: frame.t0 + o.positionOnWall * (frame.t1 - frame.t0) }));
+    // Where masonry jambs enclose this leaf alone, the cut is the measured rough
+    // opening (including its frame), not just the shorter radius of the leaf.
+    const rough = existing.find(({ o, centre }) => o.kind === "opening" && centre - o.width / 2 <= lo + m(0.03) && centre + o.width / 2 >= hi - m(0.03) && o.width - (hi - lo) <= frame.thickness * 2 + m(0.03));
+    if (rough) { lo = rough.centre - rough.o.width / 2; hi = rough.centre + rough.o.width / 2; }
+    if (existing.some(({ o, centre }) => o.kind === "door" && Math.min(hi, centre + o.width / 2) - Math.max(lo, centre - o.width / 2) >= (hi - lo) * 0.8)) continue;
+    const newLo = Math.min(frame.t0, lo), newHi = Math.max(frame.t1, hi);
+    wall.start = { x: frame.ux * newLo - frame.uy * frame.centre, y: frame.uy * newLo + frame.ux * frame.centre };
+    wall.end = { x: frame.ux * newHi - frame.uy * frame.centre, y: frame.uy * newHi + frame.ux * frame.centre };
+    for (const { o, centre } of existing) o.positionOnWall = (centre - newLo) / (newHi - newLo);
+    frame.t0 = newLo; frame.t1 = newHi;
+    addOpening("door", wall, { t0: lo, t1: hi, ux: frame.ux, uy: frame.uy, wallT0: newLo, wallLength: newHi - newLo }, `arc et vantail radial, jambages sur maçonnerie ; sources ${span.ids.join(", ")}`);
   }
 
   // 2. MENUISERIES DANS L'ÉPAISSEUR D'UN MUR CONTINU : une fenêtre dessinée dans le mur, sans que
@@ -266,12 +420,12 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
   for (const wall of walls) {
     const frame = wallFrames.get(wall.id);
     if (!frame || wall.low) continue;
-    const inside = evidence.filter((segment) => {
+    const inside = glazingEvidence.filter((segment) => {
       const dx = segment.b.x - segment.a.x, dy = segment.b.y - segment.a.y;
       const length = Math.hypot(dx, dy);
       if (length < m(0.1) || Math.abs(dx * frame.uy - dy * frame.ux) / length > Math.sin(3 * Math.PI / 180)) return false;
       const mid = { x: (segment.a.x + segment.b.x) / 2, y: (segment.a.y + segment.b.y) / 2 };
-      return Math.abs(-mid.x * frame.uy + mid.y * frame.ux - frame.centre) <= frame.thickness / 2 + m(0.02);
+      return Math.abs(-mid.x * frame.uy + mid.y * frame.ux - frame.centre) < frame.thickness / 2 - m(0.005);
     });
     const intervals = inside.map((segment) => {
       const ta = segment.a.x * frame.ux + segment.a.y * frame.uy, tb = segment.b.x * frame.ux + segment.b.y * frame.uy;
@@ -283,24 +437,34 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
       if (last && entry.lo <= last.hi + m(0.1)) { last.hi = Math.max(last.hi, entry.hi); last.segments.push(entry.segment); }
       else runs.push({ lo: entry.lo, hi: entry.hi, segments: [entry.segment] });
     }
-    const existing = openings.filter((opening) => opening.hostWallId === wall.id).map((opening) => {
+    const existing = openings.filter((opening) => opening.hostWallId === wall.id && opening.kind !== "opening").map((opening) => {
       const centre = frame.t0 + opening.positionOnWall * (frame.t1 - frame.t0);
       return { lo: centre - opening.width / 2, hi: centre + opening.width / 2 };
     });
     for (const run of runs) {
+      const offsets = run.segments.map(segment => -segment.a.x * frame.uy + segment.a.y * frame.ux);
+      if (new Set(offsets.map(offset => Math.round(offset / m(0.001)))).size < 2) continue;
       if (run.hi - run.lo < m(MIN_OPENING_M) || run.hi - run.lo > frame.t1 - frame.t0 - m(0.1)) continue;
       if (existing.some((other) => Math.min(other.hi, run.hi) - Math.max(other.lo, run.lo) > 0)) continue;
-      addOpening(kindOfLayers(run.segments, false), wall, { t0: run.lo, t1: run.hi, ux: frame.ux, uy: frame.uy, wallT0: frame.t0, wallLength: frame.t1 - frame.t0 }, `${run.segments.length} trait(s) de menuiserie dans l'épaisseur du mur`);
+      addOpening("window", wall, { t0: run.lo, t1: run.hi, ux: frame.ux, uy: frame.uy, wallT0: frame.t0, wallLength: frame.t1 - frame.t0 }, `${run.segments.length} trait(s) de menuiserie dans l'épaisseur du mur`);
       existing.push({ lo: run.lo, hi: run.hi });
     }
   }
 
   // 3. MURS VITRÉS : une menuiserie dessinée par ses deux faces là où aucune maçonnerie ne passe.
   let glazedWalls = 0;
-  const glazingSegments = segmentsOfDocument(document, (layer) => filter.role(layer) === "opening", false).filter((segment) => Math.hypot(segment.b.x - segment.a.x, segment.b.y - segment.a.y) >= m(0.3));
+  const glazingSegments = uniqueSegments(segmentsOfDocument(document, (layer) => filter.role(layer) === "opening", false).filter((segment) => !swingIds.has(segment.id) && Math.hypot(segment.b.x - segment.a.x, segment.b.y - segment.a.y) >= m(0.3)));
   for (const group of orientationGroups(glazingSegments, () => false)) {
     const { bands } = pairFaces(group, m(MIN_GLAZING_THICKNESS_M), m(MAX_GLAZING_THICKNESS_M), m(MIN_GLAZED_WALL_M));
-    for (const band of mergeBands(bands, m(0.05), m(0.1))) {
+    // Multiple parallel profiles describe the outside faces of ONE frame.
+    // Pairing only nearest strokes would create two displaced window supports.
+    const frames = bands.map(band => {
+      const profiles = group.faces.filter(face => Math.abs(face.offset - band.centre) <= m(MAX_GLAZING_THICKNESS_M) / 2 && Math.abs(face.t0 - band.t0) <= m(0.05) && Math.abs(face.t1 - band.t1) <= m(0.05));
+      if (profiles.length < 2 || profiles.length > 4) return band;
+      const offsets = profiles.map(face => face.offset), lo = Math.min(...offsets), hi = Math.max(...offsets);
+      return { ...band, centre: (lo + hi) / 2, thickness: hi - lo };
+    });
+    for (const band of mergeBands(frames, m(0.005), m(0.03))) {
       if (band.t1 - band.t0 < m(MIN_GLAZED_WALL_M)) continue;
       // Déjà portée par un mur (fenêtre dans l'épaisseur) ou par une baie (fenêtre dans une
       // interruption) : ce n'est pas un mur de plus.
@@ -329,7 +493,19 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
       }));
       if (!touchesMasonry) continue;
       const thickness = Math.max(band.thickness, m(GLAZED_WALL_MIN_THICKNESS_M));
-      const cadWall: CadWall = { id: `cad-wall-${walls.length}`, start: point(band.t0), end: point(band.t1), thickness, low: false, glazed: true, layers: [...band.layers] };
+      const adjacent = walls.find(wall => {
+        const f = wallFrames.get(wall.id);
+        return f && !wall.solidSourceId && !wall.low && Math.abs(f.ux - group.ux) < 0.01 && Math.abs(f.uy - group.uy) < 0.01 && Math.abs(f.centre - band.centre) < m(0.015) && Math.abs(f.thickness - thickness) < m(0.025) && Math.min(Math.abs(f.t1 - band.t0), Math.abs(f.t0 - band.t1)) <= m(0.1);
+      });
+      if (adjacent) {
+        const f = wallFrames.get(adjacent.id)!, oldLo = f.t0, oldLength = f.t1 - f.t0;
+        f.t0 = Math.min(f.t0, band.t0); f.t1 = Math.max(f.t1, band.t1);
+        for (const o of openings.filter(o => o.hostWallId === adjacent.id)) o.positionOnWall = (oldLo + o.positionOnWall * oldLength - f.t0) / (f.t1 - f.t0);
+        adjacent.start = point(f.t0); adjacent.end = point(f.t1);
+        addOpening("window", adjacent, { t0: band.t0, t1: band.t1, ux: group.ux, uy: group.uy, wallT0: f.t0, wallLength: f.t1 - f.t0 }, "profils de vitrage raccordés aux faces du même support");
+        continue;
+      }
+      const cadWall: CadWall = { id: `cad-wall-${nextWallId++}`, start: point(band.t0), end: point(band.t1), thickness, low: false, glazed: true, layers: [...band.layers] };
       walls.push(cadWall);
       wallFrames.set(cadWall.id, { ux: group.ux, uy: group.uy, centre: band.centre, t0: band.t0, t1: band.t1, thickness });
       const margin = Math.min(m(0.05), (band.t1 - band.t0) * 0.05);
@@ -338,9 +514,34 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
     }
   }
 
+  // Subtract proven leaves/glazing from bare support gaps without hiding a
+  // remaining interval whose type is still unknown.
+  const resolved = openings.filter(opening => opening.kind !== "opening");
+  const remaining: CadOpening[] = [];
+  for (const opening of openings.filter(item => item.kind === "opening")) {
+    const wall = walls.find(w => w.id === opening.hostWallId)!;
+    const frame = wallFrames.get(wall.id)!;
+    const centre = frame.t0 + opening.positionOnWall * (frame.t1 - frame.t0);
+    let spans = [{ lo: centre - opening.width / 2, hi: centre + opening.width / 2 }];
+    for (const known of resolved.filter(item => item.hostWallId === wall.id)) {
+      const middle = frame.t0 + known.positionOnWall * (frame.t1 - frame.t0), lo = middle - known.width / 2, hi = middle + known.width / 2;
+      spans = spans.flatMap(span => hi <= span.lo || lo >= span.hi ? [span] : [{ lo: span.lo, hi: Math.min(lo, span.hi) }, { lo: Math.max(hi, span.lo), hi: span.hi }].filter(part => part.hi - part.lo >= m(MIN_OPENING_M)));
+    }
+    spans.forEach((span, i) => {
+      const middle = (span.lo + span.hi) / 2;
+      remaining.push({ ...opening, id: `${opening.id}-part-${i}`, width: span.hi - span.lo, positionOnWall: (middle - frame.t0) / (frame.t1 - frame.t0), position: { x: frame.ux * middle - frame.uy * frame.centre, y: frame.uy * middle + frame.ux * frame.centre } });
+    });
+  }
+  openings.splice(0, openings.length, ...resolved, ...remaining);
+  doors = openings.filter(o => o.kind === "door").length;
+  windows = openings.filter(o => o.kind === "window").length;
+  passages = remaining.length;
+
   return {
     walls,
     openings,
+    unresolvedGeometry: [...unresolvedGeometry, ...document.arcs.filter(arc => filter.role(arc.layer) === "structure").map(arc => ({ sourceId: arc.id, position: arc.center, reason: "tracé structurel courbe : nature et hauteur non résolues" }))],
+    unresolvedSymbols: symbols.filter(symbol => !openings.some(opening => opening.kind === "door" && symbol.sourceIds.some(id => opening.evidence.split(/[ ,;]+/).includes(id)))).map(symbol => ({ sourceIds: symbol.sourceIds, position: { x: (symbol.hinge.x + symbol.closed.x) / 2, y: (symbol.hinge.y + symbol.closed.y) / 2 }, width: symbol.radius })),
     report: { wallSegments: segments.length, pairedFaces, unpairedFaces: segments.length - pairedFaces, bands: bandCount, walls: walls.length, lowWalls: walls.filter((wall) => wall.low).length, glazedWalls, doors, windows, passages },
   };
 }

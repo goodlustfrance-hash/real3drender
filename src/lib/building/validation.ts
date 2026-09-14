@@ -5,6 +5,7 @@
 // jamais percées, un niveau sans plancher, une toiture qui ne repose sur rien, une valeur infinie.
 // Un bâtiment qui échoue ici n'est pas présenté comme réussi.
 import type { ProjectPlan } from "../../types";
+import { cadPerimeter } from "../cad/cad-perimeter.ts";
 import { toMeters } from "../3d/coordinates.ts";
 import type { BuildingCover, BuildingRoofSummary, BuildingSlab, BuildingValidation, ValidationCheck, WallGroup } from "./building-model.ts";
 import type { OpeningCompletionReport } from "./opening-completion.ts";
@@ -123,6 +124,16 @@ export function validateBuilding(input: ValidationInput): BuildingValidation {
   // 11. Pièces.
   const withoutRooms = levelsWithWalls.filter((level) => !isOpenTerrace(level) && !plan.rooms.some((room) => !room.levelId || room.levelId === level.id));
   add("rooms", "Pièces reconstruites", withoutRooms.length === 0 ? "pass" : "warn", withoutRooms.length === 0 ? `${plan.rooms.length} pièce(s)` : `aucune pièce fermée sur : ${withoutRooms.map((level) => level.name).join(", ")}`);
+
+  // A valid mesh is not proof that a CAD drawing has been fully interpreted.
+  for (const level of plan.levels) {
+    const walls = plan.walls.filter(w => (!w.levelId || w.levelId === level.id) && ["cad-walls", "cad-solid"].includes(w.provenance?.provider ?? ""));
+    if (!walls.length) continue;
+    const perimeter = cadPerimeter(walls.map(w => ({ ...w, start: { x: w.start.x * metre, y: w.start.y * metre }, end: { x: w.end.x * metre, y: w.end.y * metre }, thickness: (w.thickness ?? w.estimatedThickness ?? 0.15 / metre) * metre })));
+    add(`cad-perimeter:${level.id}`, `${level.name} : enveloppe CAD`, perimeter.status === "resolved" ? "pass" : "fail", perimeter.reason);
+  }
+  const cadPending = plan.detectedElements.filter(element => element.metadata?.cadStatus === "needs_confirmation").length;
+  if (cadPending) add("cad-source-evidence", "Preuves CAD restant à interpréter", "fail", `${cadPending} preuve(s) conservée(s) à confirmer, sans promotion automatique en murs`);
 
   // 12. Fidélité au plan source. Un bâtiment topologiquement parfait peut ne pas être celui du
   //     dessin : quand la source est une image, la reconstruction a été reprojetée sur ses preuves.

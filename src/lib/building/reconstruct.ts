@@ -23,6 +23,7 @@ import { SOURCE_FIDELITY_CHECK, validateBuilding } from "./validation.ts";
 import { FIDELITY_MISMATCH_MESSAGE } from "../plan-import/source-fidelity.ts";
 import { wallGroups } from "./wall-groups.ts";
 import { reconnectWalls } from "./wall-topology.ts";
+import { cadRooms } from "../cad/cad-perimeter.ts";
 
 /** Écart maximal entre le haut des murs et la sablière cotée pour que les murs montent la
  *  rejoindre : au-delà, la cote décrit un autre corps de bâtiment. */
@@ -43,7 +44,7 @@ export function hasCurrentReconstruction(plan: ProjectPlan): boolean {
 
 export function reconstructBuilding(input: ProjectPlan): ProjectPlan {
   const stages: StageReport[] = [];
-  const unresolved: UnresolvedElement[] = [];
+  const unresolved: UnresolvedElement[] = input.detectedElements.filter(element => element.metadata?.cadStatus === "needs_confirmation").map(element => ({ id: element.id, kind: "wall", levelId: input.levels.find(level => element.id.startsWith(`${level.id}:`))?.id ?? (input.levels.length === 1 ? input.levels[0].id : undefined), status: "needs_confirmation", reason: `${element.metadata?.reason} ; source ${element.metadata?.sourceId}` }));
   const metre = toMeters(1, input.unit);
 
   // 1. NORMALISATION : aucune géométrie non finie ou nulle ne passe.
@@ -80,14 +81,16 @@ export function reconstructBuilding(input: ProjectPlan): ProjectPlan {
 
   // 4. EMPRISES ET PIÈCES.
   const footprints = levelFootprints(plan);
-  const rooms: Room[] = plan.rooms.map((room) => ({ ...room, reconstructionStatus: room.reconstructionStatus ?? (room.provenance?.source === "computed" ? "inferred" : "documented") }));
+  const cadLevels = new Set(plan.levels.filter(level => plan.walls.some(w => (!w.levelId || w.levelId === level.id) && w.provenance?.provider === "cad-walls")).map(level => level.id));
+  const rooms: Room[] = plan.rooms.filter(room => !(room.provenance?.source === "computed" && (room.levelId ? cadLevels.has(room.levelId) : cadLevels.size === 1))).map((room) => ({ ...room, reconstructionStatus: room.reconstructionStatus ?? (room.provenance?.source === "computed" ? "inferred" : "documented") }));
   let roomsAdded = 0;
   for (const level of plan.levels) {
     if (isOpenTerrace(level) || rooms.some((room) => !room.levelId || room.levelId === level.id)) continue;
     const levelWalls = plan.walls.filter((wall) => !wall.levelId || wall.levelId === level.id);
     if (levelWalls.length < 3) continue;
     const exact = roomsFromWalls(levelWalls, level.id);
-    const found = (exact.length > 0 ? exact : enclosedRoomsFromWalls(levelWalls, level.id, plan.unit, VECTOR_CLOSURE) as unknown as Room[])
+    const cad = cadLevels.has(level.id) && plan.unit === "m";
+    const found = (cad ? cadRooms(levelWalls, level.id) : exact.length > 0 ? exact : enclosedRoomsFromWalls(levelWalls, level.id, plan.unit, VECTOR_CLOSURE) as unknown as Room[])
       .map((room, index) => ({ ...room, id: `${level.id}:room-${index + 1}`, levelId: level.id, reconstructionStatus: "inferred" as const, reconstructionNote: "pièce déduite des murs qui la ferment" }));
     rooms.push(...found);
     roomsAdded += found.length;

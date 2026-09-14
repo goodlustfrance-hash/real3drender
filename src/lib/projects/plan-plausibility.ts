@@ -30,6 +30,7 @@
 //
 // C'est volontairement DÉTERMINISTE et sans IA : le rôle de ce module est justement d'être le seul
 // endroit de la chaîne qui ne peut pas halluciner.
+import { cadPerimeter } from "../cad/cad-perimeter.ts";
 import type { Coordinate, PlanReliability, PlausibilityFinding, ProjectPlan, Wall } from "../../types";
 import type { ElevationReading } from "../architecture/vertical-constraints.ts";
 
@@ -120,8 +121,18 @@ export function geometryFindings(
   const { levelId, habitable = true } = options;
   const findings: PlausibilityFinding[] = [];
   const walls = plan.walls;
+  const cadSupports = walls.some(wall => wall.provenance?.provider === "cad-walls" || wall.provenance?.provider === "cad-solid");
   const box = footprintOf(walls);
   const withLevel = (finding: Omit<PlausibilityFinding, "levelId">): PlausibilityFinding => (levelId ? { ...finding, levelId } : finding);
+
+  if (cadSupports) {
+    const perimeter = cadPerimeter(walls);
+    if (perimeter.status !== "resolved") findings.push(withLevel({
+      code: "NO_PERIMETER_WALL", severity: "blocking",
+      message: "L'enveloppe extérieure reste à confirmer dans les supports CAD.",
+      measured: perimeter.reason,
+    }));
+  }
 
   if (walls.length >= MIN_WALLS_FOR_STATISTICS && box) {
     // 1. Trame fabriquée — la signature la plus nette d'une invention : des murs tous identiques.
@@ -144,7 +155,7 @@ export function geometryFindings(
     // 2. Aucun mur à l'échelle du bâtiment — des fragments, ou la cotation prise pour des murs.
     const longest = walls.reduce((max, wall) => Math.max(max, distance(wall.start, wall.end)), 0);
     const span = Math.max(box.width, box.height);
-    if (span > 0 && longest < span * PERIMETER_LENGTH_RATIO) {
+    if (!cadSupports && span > 0 && longest < span * PERIMETER_LENGTH_RATIO) {
       findings.push(withLevel({
         code: "NO_PERIMETER_WALL", severity: "blocking",
         message: "Aucun mur ne fait la longueur du bâtiment : les murs de façade n'ont pas été relevés.",

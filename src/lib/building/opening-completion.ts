@@ -88,6 +88,8 @@ export function completeOpenings(plan: ProjectPlan, exteriorWallIds: ReadonlySet
     const notes: string[] = [];
     let inferred = false;
     let opening: Opening = source;
+    const cad = source.provenance?.provider === "cad-walls";
+    if (cad && source.reconstructionStatus === "unresolved") return unresolve(source, "unresolved", source.reconstructionNote ?? "preuve CAD au rattachement non résolu");
     if (opening.canonical?.physicalStatus === "ambiguous") return unresolve(opening, "needs_confirmation", "plusieurs murs peuvent porter cette ouverture");
     // Une ouverture rapprochée d'une preuve documentaire est découpée par la réconciliation, qui
     // porte ses propres dimensions : elle est lue, pas complétée.
@@ -129,7 +131,7 @@ export function completeOpenings(plan: ProjectPlan, exteriorWallIds: ReadonlySet
     else if (sill !== undefined && sill * metre > 0.3) kind = "window";
     else if (sill !== undefined && sill === 0) kind = exterior && widthM >= BAY_MIN_WIDTH_M ? "bay" : "door";
     else kind = !exterior ? "door" : widthM >= BAY_MIN_WIDTH_M ? "bay" : "window";
-    if (opening.type === "opening") {
+    if (opening.type === "opening" && !cad) {
       opening = { ...opening, type: kind === "window" ? "window" : "door" } as Opening;
       notes.push(kind === "window" ? (sill !== undefined ? "fenêtre (allège lue)" : "fenêtre déduite d'une baie en façade") : kind === "bay" ? "baie toute hauteur déduite de sa largeur" : exterior ? "porte (seuil au sol)" : "passage déduit d'une baie de mur intérieur");
       report.typesInferred += 1;
@@ -174,8 +176,9 @@ export function completeOpenings(plan: ProjectPlan, exteriorWallIds: ReadonlySet
     // POSITION : l'ouverture doit tenir dans son mur.
     const t = opening.positionOnWall as number;
     let fitted = width;
-    const room = wallLength - EDGE_MARGIN_M * perMetre * 2;
+    const room = wallLength - (cad ? 0 : EDGE_MARGIN_M * perMetre * 2);
     if (width > room + 1e-9) {
+      if (cad) return unresolve(opening, "unresolved", "largeur CAD mesurée dépassant le support ; aucune réduction automatique");
       // Un raccord d'angle raccourcit un trumeau de quelques centimètres : la baie qui l'occupait
       // en entier est ramenée à sa longueur. Une baie NETTEMENT plus large que son mur n'est pas
       // ce mur : elle reste non résolue.
@@ -188,7 +191,9 @@ export function completeOpenings(plan: ProjectPlan, exteriorWallIds: ReadonlySet
     }
     const ratio = fitted / wallLength;
     const edgeAnchored = t === 0 || t === 1;
-    if (!edgeAnchored && (t - ratio / 2 < 0 || t + ratio / 2 > 1)) {
+    const fitTolerance = cad ? 1e-6 * perMetre / wallLength : 0;
+    if (!edgeAnchored && (t - ratio / 2 < -fitTolerance || t + ratio / 2 > 1 + fitTolerance)) {
+      if (cad) return unresolve(opening, "unresolved", "intervalle CAD mesuré dépassant le support ; aucun recentrage automatique");
       const margin = (EDGE_MARGIN_M * perMetre) / wallLength;
       const lo = ratio / 2 + margin, hi = 1 - ratio / 2 - margin;
       if (lo > hi) return unresolve(opening, "unresolved", `plus large (${widthM.toFixed(2)} m) que son mur (${(wallLength * metre).toFixed(2)} m)`);
@@ -199,6 +204,11 @@ export function completeOpenings(plan: ProjectPlan, exteriorWallIds: ReadonlySet
     }
 
     retained.add(opening.id);
+    if (cad && (source.reconstructionStatus === "needs_confirmation" || source.heightStatus === "preview-default" || source.height === undefined)) {
+      const reason = [...new Set([...(source.reconstructionNote ?? "").split(" ; "), ...notes, "dimensions verticales d’aperçu : confirmation nécessaire"].filter(Boolean))].join(" ; ");
+      report.unresolved.push({ id: opening.id, kind: "opening", levelId: opening.levelId, status: "needs_confirmation", reason });
+      return withStatus(opening, "needs_confirmation", [reason]);
+    }
     // Reconstruire deux fois donne le même résultat : ce qui a été déduit une fois le reste, avec
     // sa raison, même quand plus rien n'est à compléter.
     if (!inferred && source.reconstructionStatus === "inferred") return withStatus(opening, "inferred", source.reconstructionNote ? [source.reconstructionNote] : []);

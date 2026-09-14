@@ -46,6 +46,8 @@ export function inferredCadUnit(document: CanonicalCADDocument): Exclude<CADUnit
   return plausible.sort((first, second) => Math.abs(median * CAD_UNIT_TO_METERS[first] - 0.33) - Math.abs(median * CAD_UNIT_TO_METERS[second] - 0.33))[0];
 }
 
+export interface CADFill { id: string; layer: string; points: CADPoint[]; sourceEntityType: "SOLID"; space?: CADSpace; block?: string }
+
 export interface CADPoint { x: number; y: number; z?: number }
 
 /** Espace de présentation d'une entité : le dessin lui-même (modèle) ou une mise en page (papier).
@@ -132,6 +134,8 @@ export interface CanonicalCADDocument {
   spaces: CADSpace2[];
   /** Dalles, toitures, escaliers, poteaux, poutres — la sémantique BIM au-delà des murs. */
   elements: CADBuildingElement[];
+  /** Filled CAD faces are evidence, excluded from region segmentation. */
+  fills?: CADFill[];
   metadata: Record<string, string | number | boolean>;
   warnings: string[];
 }
@@ -203,6 +207,7 @@ export function translateCanonicalDocument(document: CanonicalCADDocument, offse
   const moveOptional = (point: CADPoint | undefined): CADPoint | undefined => (point ? move(point) : undefined);
   return {
     ...document,
+    fills: document.fills?.map(fill => ({ ...fill, points: fill.points.map(move) })),
     lines: document.lines.map((line) => ({ ...line, start: move(line.start), end: move(line.end) })),
     polylines: document.polylines.map((polyline) => ({ ...polyline, points: polyline.points.map(move) })),
     arcs: document.arcs.map((arc) => ({ ...arc, center: move(arc.center) })),

@@ -174,6 +174,8 @@ function reconnectOnce(walls: Wall[], openings: Opening[], unit: PlanUnit): Topo
     // 2. RACCORDS : chaque extrémité cherche le raccord le plus proche.
     const targets = new Map<string, { a: { x: number; y: number }; b: { x: number; y: number } }>();
     for (const line of live) {
+      // A filled CAD column is a measured rectangle, not an axis to shorten at a junction.
+      if (line.wall.provenance?.provider === "cad-solid") continue;
       const next = { a: { x: line.ax, y: line.ay }, b: { x: line.bx, y: line.by } };
       for (const side of ["a", "b"] as const) {
         const ex = side === "a" ? line.ax : line.bx, ey = side === "a" ? line.ay : line.by;
