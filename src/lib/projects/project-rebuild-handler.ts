@@ -287,10 +287,12 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.sourceDocumentId ?? document.id });
         if (!bytes) { fail(document, { code: "FILE_MISSING" }); continue; }
         try {
-          // Un plan CAD est lu par le registre (géométrie exacte, gratuit, local) ; tout le reste
-          // par le pipeline vision. Le résultat est un ProjectPlan dans les deux cas : la suite du
-          // dossier — empilement, recalage, croisement avec les coupes — ne fait aucune différence.
-          const cad = deps.readCad && deps.isCad?.({ filename: document.filename, mimeType: document.mimeType });
+          // Le NOM D'UNE VUE est un libellé (« plan.dwg — 首层平面图 »), pas un nom de fichier :
+          // c'est le fichier D'ORIGINE — celui dont les octets sont réellement lus — qui dit le
+          // format. Sans lui, une vue de planche DWG n'avait plus d'extension ni de type MIME
+          // reconnaissables, et le registre CAD la refusait comme « format non pris en charge ».
+          const origin = document.sourceDocumentId ? project.documents.find((entry) => entry.id === document.sourceDocumentId) ?? document : document;
+          const cad = deps.readCad && deps.isCad?.({ filename: origin.filename, mimeType: origin.mimeType });
           const pageNumber = pageNumberOf(document.viewId);
           // ORDRE DE PRÉFÉRENCE : géométrie exacte d'abord, devinette ensuite.
           //   1. CAD  -> le fichier PORTE sa géométrie ;
@@ -322,7 +324,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
               .catch((error: unknown) => { imageRefusal = error; return null; })
             : null;
           const plan = cad
-            ? await deps.readCad!({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, filename: document.filename, mimeType: document.mimeType, ...(document.viewId ? { viewId: document.viewId } : {}) })
+            ? await deps.readCad!({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, filename: origin.filename, mimeType: origin.mimeType, ...(document.viewId ? { viewId: document.viewId } : {}) })
             : vector
               ? vector
               : imagePlan

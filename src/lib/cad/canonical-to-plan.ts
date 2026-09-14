@@ -18,7 +18,7 @@ import type { BimSource, Coordinate, DetectedElement, Opening, ProjectPlan, Prov
 import { hasSelfIntersection, normalizeProjectPlan, polygonArea as polygonArea2D } from "../plan-analysis.ts";
 import { roomsFromWalls } from "../plan-import/rooms-from-walls.ts";
 import { buildImportedPlan, segmentsToWalls, type LineSegment2D } from "../plan-import/geometry-to-plan.ts";
-import { CAD_UNIT_TO_METERS, canonicalBounds, canonicalSummary, translateCanonicalDocument, type CADOpening, type CanonicalCADDocument } from "./canonical-cad.ts";
+import { CAD_UNIT_TO_METERS, canonicalBounds, canonicalSummary, inferredCadUnit, translateCanonicalDocument, type CADOpening, type CanonicalCADDocument } from "./canonical-cad.ts";
 import { keepBuildingGeometry } from "./cad-layers.ts";
 import { extractCadWalls } from "./cad-walls.ts";
 
@@ -121,13 +121,18 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
   const offset = { x: bounds && bounds.minX < 0 ? -bounds.minX : 0, y: bounds && bounds.minY < 0 ? -bounds.minY : 0 };
   const document = translateCanonicalDocument(filtered.document, offset);
   const summary = canonicalSummary(document);
-  const scale = CAD_UNIT_TO_METERS[document.units];
+  // SANS UNITÉ DÉCLARÉE, L'ÉCHELLE SE MESURE SUR LES TEXTES du fichier (voir inferredCadUnit) :
+  // la supposer « mètres » traitait un dessin millimétré comme un bâtiment de 15 000 mètres.
+  const inferred = document.units === "unknown" ? inferredCadUnit(document) : null;
+  const scale = document.units !== "unknown" ? CAD_UNIT_TO_METERS[document.units] : inferred ? CAD_UNIT_TO_METERS[inferred] : 1;
   const warnings = [...document.warnings];
   if (filtered.removed > 0) {
     warnings.push(`${filtered.removed} trait(s) écarté(s) : ${filtered.filter.excluded.map((entry) => `${entry.layer} (${EXCLUDED_LABELS[entry.role] ?? entry.role})`).join(", ")} — ce ne sont pas des murs. Les calques retenus sont : ${filtered.filter.kept.map((entry) => entry.layer).join(", ")}.`);
   }
   if (offset.x !== 0 || offset.y !== 0) warnings.push(`Dessin recadré dans le quadrant positif (translation de ${offset.x.toFixed(2)} ; ${offset.y.toFixed(2)} ${document.units === "unknown" ? "unités" : document.units}) : aucune dimension modifiée.`);
-  if (document.units === "unknown") warnings.push("Aucune unité physique déclarée dans le fichier : échelle supposée en mètres (facteur 1).");
+  if (document.units === "unknown") warnings.push(inferred
+    ? `Aucune unité physique déclarée dans le fichier : lue sur la hauteur médiane de ses textes — dessin en ${inferred === "m" ? "mètres" : inferred === "mm" ? "millimètres" : inferred === "cm" ? "centimètres" : inferred === "in" ? "pouces" : "pieds"}.`
+    : "Aucune unité physique déclarée dans le fichier et aucun texte pour la mesurer : échelle supposée en mètres (facteur 1).");
   if (document.layers.length > 0) warnings.push(`Calques détectés : ${document.layers.map((layer) => layer.name).join(", ")}.`);
   if (summary.arcs > 0) warnings.push(`${summary.arcs} arc(s) approximé(s) par ${ARC_SEGMENTS} segments droits chacun (pas une courbe exacte).`);
   if (summary.dimensions > 0) warnings.push(`${summary.dimensions} cote(s) lue(s) dans le fichier : conservées comme information, jamais appliquées automatiquement à la géométrie.`);

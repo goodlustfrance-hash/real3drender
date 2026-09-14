@@ -152,6 +152,61 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
     if (payload.readiness) setReadiness(payload.readiness);
   }, []);
 
+  /** Ce que le fichier contenait réellement, traité une seule fois par document : vues liées
+   *  automatiquement quand TOUS leurs rôles proposés sont sûrs, sinon mise en attente de
+   *  validation. Un DWG multi-dessins ne demande JAMAIS un rôle pour le fichier entier : ses
+   *  régions sont proposées chacune avec sa miniature. */
+  const autoLinked = useRef<Set<string>>(new Set());
+  const considerViews = useCallback(async (target: string, document: ProjectDocument, views: {
+    multiple?: boolean; views?: CADViewCard[]; bim?: BimSummary; pdf?: boolean; pages?: number;
+    ignored?: Array<{ page: number; label: string }>;
+  } | null) => {
+    if (!views || autoLinked.current.has(document.id)) return;
+    if (views.bim) setBim((current) => ({ ...current, [document.id]: views.bim as BimSummary }));
+    const cards = Array.isArray(views.views) ? views.views as CADViewCard[] : [];
+    if (views.multiple === true && cards.length > 1) {
+      // Les vues que la lecture propose d'exploiter sont-elles TOUTES sûres ? Alors la planche
+      // continue toute seule — la confirmation ne se demande que pour les régions réellement
+      // ambiguës, et il faut au moins un niveau exploitable pour que « continuer » veuille dire
+      // quelque chose.
+      const selected = cards.filter((card) => card.selected);
+      const allSure = selected.length > 0 && selected.every((card) => card.confidence >= 0.8);
+      const hasLevel = selected.some((card) => (card.type === "floor_plan" || card.type === "roof_plan") && card.level !== null && card.level !== undefined);
+      if (allSure && hasLevel && !document.confirmedByUser) {
+        autoLinked.current.add(document.id);
+        const response = await fetch(`/api/projects/${target}/documents/${document.id}/vues`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ views: cards.map((card) => ({ id: card.id, name: card.name, selected: card.selected === true, type: card.type, level: card.level })) }),
+        }).catch(() => null);
+        const payload = response && response.ok ? await response.json().catch(() => null) : null;
+        if (payload) apply(payload);
+        return;
+      }
+      setPending((current) => (current.some((entry) => entry.documentId === document.id) ? current : [...current, { documentId: document.id, filename: document.filename, cards, pdf: views.pdf === true, pages: views.pages, ignored: views.ignored }]));
+      setChoices((current) => {
+        const next = { ...current };
+        for (const card of cards) next[`${document.id}:${card.id}`] = { selected: card.selected, value: choiceValueFor(card) };
+        return next;
+      });
+      return;
+    }
+    // UN SEUL dessin, mais un rôle SUR que le nom du fichier ne disait pas : le document devient
+    // ce dessin (vue liée à son fichier), au lieu de rester « autre document » bloqué sans plan
+    // de niveau. Un dessin au rôle incertain reste à confirmer — jamais deviné.
+    if (views.multiple === false && cards.length === 1 && !document.confirmedByUser && needsConfirmation(document)) {
+      const card = cards[0];
+      if ((card.type === "floor_plan" || card.type === "roof_plan") && card.level !== null && card.level !== undefined && card.confidence >= 0.8) {
+        autoLinked.current.add(document.id);
+        const response = await fetch(`/api/projects/${target}/documents/${document.id}/vues`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ views: [{ id: card.id, name: card.name, selected: true, type: card.type, level: card.level }] }),
+        }).catch(() => null);
+        const payload = response && response.ok ? await response.json().catch(() => null) : null;
+        if (payload) apply(payload);
+      }
+    }
+  }, [apply]);
+
   useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
@@ -163,27 +218,25 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
         // LIASSES DÉJÀ DÉPOSÉES (ticket « PDF MULTIPAGE ») : la décomposition en pages n'existait
         // pas quand ces fichiers ont été envoyés. Les redemander ici évite d'avoir à re-déposer un
         // dossier de 22 pages pour bénéficier du correctif — et ne coûte rien quand le PDF n'a
-        // qu'une page utile (le serveur répond alors `multiple: false`).
+        // qu'une page utile (le serveur répond alors `multiple: false`). Les PLANCHES CAD déjà
+        // déposées suivent la même règle : un DWG multi-dessins bloqué au rôle « à préciser »
+        // récupère ses régions sans re-dépôt.
         const list = Array.isArray(payload.documents) ? payload.documents as ProjectDocument[] : [];
         for (const document of list) {
           if (cancelled) return;
           if (document.isViewSource || document.sourceDocumentId) continue;
-          if (document.mimeType !== "application/pdf") continue;
+          const cad = /\.(dwg|dxf)$/i.test(document.filename) || /acad|vnd\.dwg|vnd\.dxf|application\/dxf/i.test(document.mimeType);
+          if (document.mimeType !== "application/pdf" && !cad) continue;
           const views = await fetch(`/api/projects/${projectId}/documents/${document.id}/vues`)
             .then((response) => (response.ok ? response.json() : null))
-            .catch(() => null) as { multiple?: boolean; views?: CADViewCard[]; pdf?: boolean; pages?: number; ignored?: Array<{ page: number; label: string }> } | null;
-          if (cancelled || !views?.multiple || !Array.isArray(views.views) || views.views.length <= 1) continue;
-          setPending((current) => (current.some((entry) => entry.documentId === document.id) ? current : [...current, { documentId: document.id, filename: document.filename, cards: views.views as CADViewCard[], pdf: views.pdf === true, pages: views.pages, ignored: views.ignored }]));
-          setChoices((current) => {
-            const next = { ...current };
-            for (const card of views.views as CADViewCard[]) next[`${document.id}:${card.id}`] = { selected: card.selected, value: choiceValueFor(card) };
-            return next;
-          });
+            .catch(() => null);
+          if (cancelled) return;
+          await considerViews(projectId, document, views);
         }
       })
       .catch(() => { /* dossier illisible : la zone de dépôt reste utilisable */ });
     return () => { cancelled = true; };
-  }, [projectId, apply]);
+  }, [projectId, apply, considerViews]);
 
   const upload = useCallback(async (files: File[]) => {
     if (files.length === 0) return;
@@ -222,22 +275,15 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
         setUploadProgress({ done: index + 1, total: files.length });
         setBytes(null);
         // Le fichier vient d'être enregistré : on demande au serveur ce qu'il contient RÉELLEMENT.
-        // Un seul dessin -> rien ne s'affiche, le parcours reste automatique. Plusieurs -> la
-        // planche part en attente de validation, et n'est PAS importée entre-temps.
+        // Un seul dessin sûr -> il devient ce dessin, le parcours reste automatique. Plusieurs ->
+        // régions proposées (automatiquement liées si tous leurs rôles sont sûrs, sinon en attente
+        // de validation), et rien n'est importé entre-temps sans validation.
         const added = Array.isArray(payload.documents) ? (payload.documents as ProjectDocument[]).at(-1) : undefined;
         if (added) {
           const views = await fetch(`/api/projects/${target}/documents/${added.id}/vues`)
             .then((response) => (response.ok ? response.json() : null))
-            .catch(() => null) as { multiple?: boolean; views?: CADViewCard[]; bim?: BimSummary; pdf?: boolean; pages?: number; ignored?: Array<{ page: number; label: string }> } | null;
-          if (views?.bim) setBim((current) => ({ ...current, [added.id]: views.bim as BimSummary }));
-          if (views?.multiple && Array.isArray(views.views) && views.views.length > 1) {
-            setPending((current) => [...current, { documentId: added.id, filename: added.filename, cards: views.views as CADViewCard[], pdf: views.pdf === true, pages: views.pages, ignored: views.ignored }]);
-            setChoices((current) => {
-              const next = { ...current };
-              for (const card of views.views as CADViewCard[]) next[`${added.id}:${card.id}`] = { selected: card.selected, value: choiceValueFor(card) };
-              return next;
-            });
-          }
+            .catch(() => null);
+          await considerViews(target, added, views);
         }
       }
     } catch (error) {
@@ -247,7 +293,7 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
       setError(error instanceof Error && error.message.length > 0 ? error.message : "Le dépôt n’a pas abouti — réessayez.");
     }
     finally { setBusy("idle"); setUploadProgress(null); setBytes(null); setStartedAt(null); }
-  }, [activeId, ensureProjectId, apply]);
+  }, [activeId, ensureProjectId, apply, considerViews]);
 
   const patch = useCallback(async (patches: Array<{ id: string; type?: string; level?: unknown; order?: number; filename?: string }>) => {
     setError(null);

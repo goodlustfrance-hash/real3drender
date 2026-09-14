@@ -334,8 +334,14 @@ export function createCreateDocumentViewsHandler(deps: DocumentViewsDeps) {
       const canonical = await deps.readCad({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, filename: document.filename, mimeType: document.mimeType });
       const views = new Map(detectCADViews(canonical).map((view) => [view.id, view] as const));
 
+      // Une vue DÉCOCHÉE n'est pas une vue jetée (même règle que les pages d'une liasse PDF) :
+      // elle reste attachée au dossier comme référence, sans alimenter la géométrie. C'est ce qui
+      // empêche une COPIE de plan cochée malgré tout — ou envoyée par un client qui l'ignore —
+      // de devenir un second niveau identique (mesuré : le morceau détaché d'un rez-de-chaussée
+      // importé au même niveau 0 bloquait la reconstruction).
+      const exploited = selected.filter((choice) => choice.selected !== false);
       const created: ProjectDocument[] = [];
-      for (const choice of selected) {
+      for (const choice of exploited) {
         const view = typeof choice.id === "string" ? views.get(choice.id) : undefined;
         if (!view) continue;
         const proposed = TYPE_BY_ROLE[view.role];
@@ -364,6 +370,30 @@ export function createCreateDocumentViewsHandler(deps: DocumentViewsDeps) {
         });
       }
       if (created.length === 0) return Response.json({ error: "Aucune vue reconnue dans cette sélection.", code: "NO_VIEW_MATCHED" }, { status: 400 });
+      const chosenIds = new Set(created.map((entry) => entry.viewId));
+      const attached: ProjectDocument[] = [...views.values()]
+        .filter((view) => !chosenIds.has(view.id))
+        .map((view, index) => ({
+          id: deps.newId(),
+          projectId: id,
+          filename: `${document.filename} — ${view.name}`,
+          mimeType: document.mimeType,
+          byteSize: document.byteSize,
+          type: "other" as ProjectDocumentType,
+          level: null,
+          // La décision est prise : ne pas la reposer à chaque chargement sous forme de document
+          // à confirmer, ce qui bloquerait la reconstruction sur des annexes.
+          confirmedByUser: true,
+          confidence: view.confidence,
+          source: "user" as const,
+          order: project.documents.length + created.length + index,
+          analysisStatus: "skipped" as const,
+          createdAt: deps.now(),
+          sourceDocumentId: documentId,
+          viewId: view.id,
+          viewName: view.name,
+          viewProvenance: { space: view.space, origin: view.origin, layers: [...view.layers.slice(0, 3), "non exploitée"] },
+        }));
 
       // Le fichier d'origine reste dans le dossier — c'est la pièce réelle, et sa suppression
       // emporterait les vues avec elle. Il n'est simplement plus analysé comme un plan.
@@ -372,7 +402,7 @@ export function createCreateDocumentViewsHandler(deps: DocumentViewsDeps) {
         .map((entry) => (entry.id === documentId
           ? { ...entry, type: "other" as ProjectDocumentType, level: null, confirmedByUser: true, analysisStatus: "skipped" as const, isViewSource: true }
           : entry));
-      const next = [...documents, ...created];
+      const next = [...documents, ...created, ...attached];
       await deps.saveDocuments(id, user.userId, next);
       // Même charge utile que la liste des documents : l'interface applique une seule forme de
       // réponse, quelle que soit l'opération qui l'a produite.

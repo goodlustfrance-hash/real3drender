@@ -185,8 +185,15 @@ test("les vues cochées deviennent des documents du MÊME projet, sans rien supp
   assert.equal(parent?.isViewSource, true);
   assert.equal(parent?.analysisStatus, "skipped");
   const views = after.filter((entry) => entry.sourceDocumentId === "src1");
-  assert.equal(views.length, 2, "deux vues cochées = deux documents logiques");
-  assert.deepEqual(views.map((entry) => entry.level).sort(), [0, 1]);
+  // Deux vues COCHÉES = deux documents logiques exploités ; la façade non cochée reste ATTACHÉE
+  // (même règle que les pages d'une liasse) : visible, jamais analysée, jamais extrudée.
+  const exploited = views.filter((entry) => entry.analysisStatus !== "skipped");
+  assert.equal(exploited.length, 2, "deux vues cochées = deux documents logiques");
+  assert.deepEqual(exploited.map((entry) => entry.level).sort(), [0, 1]);
+  const attached = views.filter((entry) => entry.analysisStatus === "skipped");
+  assert.equal(attached.length, 1, "la vue non cochée reste attachée au dossier");
+  assert.equal(attached[0].type, "other");
+  assert.equal(attached[0].level, null);
   assert.ok(views.every((entry) => entry.projectId === "p1"), "toutes dans le MÊME projet");
   assert.ok(views.every((entry) => entry.viewProvenance?.layers?.includes("1.WALL")), "provenance des calques conservée");
   // Le dossier devient exploitable : deux niveaux distincts, aucune incertitude restante.

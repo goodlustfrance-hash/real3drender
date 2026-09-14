@@ -25,6 +25,27 @@ export type CADUnit = "m" | "cm" | "mm" | "in" | "ft" | "unknown";
  *  l'adapter doit l'avoir dit dans `warnings` — jamais une conversion silencieuse. */
 export const CAD_UNIT_TO_METERS: Record<CADUnit, number> = { m: 1, cm: 0.01, mm: 0.001, in: 0.0254, ft: 0.3048, unknown: 1 };
 
+/** L'UNITÉ D'UN FICHIER QUI N'EN DÉCLARE AUCUNE, LUE SUR SES TEXTES. Un texte d'espace modèle est
+ *  dimensionné comme le bâtiment : 5 mm sur le papier d'un 1/100 font 0,5 m dans le modèle — les
+ *  hauteurs réelles se tiennent de 5 cm (petites annotations) à 2 m (gros titres de planche), et
+ *  leur MÉDIANE vit autour du tiers de mètre. Parmi les unités connues, celle qui ramène la
+ *  médiane observée dans cette bande gagne ; à égalité, la plus proche d'un tiers de mètre. Un
+ *  fichier sans texte ne permet aucune mesure : l'unité reste inconnue (aucune invention).
+ *  Mesuré : un DWG chinois converti par LibreDWG sans $INSUNITS, dessiné en millimètres, devenait
+ *  un bâtiment de 15 000 « mètres » de long. */
+export function inferredCadUnit(document: CanonicalCADDocument): Exclude<CADUnit, "unknown"> | null {
+  const heights = document.texts.map((text) => text.height).filter((height) => Number.isFinite(height) && height > 0).sort((first, second) => first - second);
+  if (heights.length < 3) return null;
+  const median = heights[Math.floor(heights.length / 2)];
+  const candidates: Array<Exclude<CADUnit, "unknown">> = ["m", "cm", "mm", "in", "ft"];
+  const plausible = candidates.filter((unit) => {
+    const metres = median * CAD_UNIT_TO_METERS[unit];
+    return metres >= 0.05 && metres <= 2;
+  });
+  if (plausible.length === 0) return null;
+  return plausible.sort((first, second) => Math.abs(median * CAD_UNIT_TO_METERS[first] - 0.33) - Math.abs(median * CAD_UNIT_TO_METERS[second] - 0.33))[0];
+}
+
 export interface CADPoint { x: number; y: number; z?: number }
 
 /** Espace de présentation d'une entité : le dessin lui-même (modèle) ou une mise en page (papier).

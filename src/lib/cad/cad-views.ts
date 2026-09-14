@@ -68,20 +68,20 @@ interface TitleRule { pattern: RegExp; role: CADViewRole; level: CADViewLevel; c
 // L'ordre compte : un plan de STRUCTURE de la dalle de toiture n'est pas le plan de la toiture, et
 // un plan de FONDATIONS n'est pas un niveau habitable.
 const TITLE_RULES: TitleRule[] = [
-  { pattern: /cimentaci|fondations?\b|foundation|funda[cç][aã]o|fondazion|fundament/i, role: "foundation", level: null, confidence: 0.88 },
-  { pattern: /estructural|structural|ferraillage|coffrage|\barmado\b|tragwerk/i, role: "detail", level: null, confidence: 0.8 },
-  { pattern: /terrasse[\s_-]*(de[\s_-]*)?toit|roof[\s_-]*terrace|\bazotea\b|terraza[\s_-]*(de[\s_-]*)?techo/i, role: "roof_plan", level: "roof_terrace", confidence: 0.9 },
-  { pattern: /\btoiture\b|roof[\s_-]*plan|\bcouverture\b|\broof\b|planta[\s_-]*de[\s_-]*techos?|\bcubiertas?\b|telhado|\bcobertura\b|\btetto\b|copertura|dachaufsicht|\bdach\b/i, role: "roof_plan", level: "roof", confidence: 0.88 },
-  { pattern: /plan[\s_-]*(de[\s_-]*)?masse|site[\s_-]*plan|plot[\s_-]*plan|\bcadastre\b|\bsituation\b|\bimplantation\b|\bconjunto\b|localizaci[oó]n|ubicaci[oó]n|lotificaci|emplazamiento|\bcroquis\b|implanta[cç][aã]o|planimetr|lageplan/i, role: "site_plan", level: null, confidence: 0.88 },
-  { pattern: /fa[cç]ade|elevation|\bpignon\b|fachada|alzado|elevaci[oó]n|prospetto|ansicht|\bgevel/i, role: "elevation", level: null, confidence: 0.9 },
-  { pattern: /\bcoupe\b|cross[\s_-]*section|\bsection\b(?!\s*plan)|\bcorte\b|secci[oó]n|sezione|schnitt|doorsnede/i, role: "section", level: null, confidence: 0.9 },
-  { pattern: /sous[\s_-]*sol|\bbasement\b|\bcave\b|\bR-1\b|s[oó]tano|subsuelo|keller|seminterrato/i, role: "floor_plan", level: -1, confidence: 0.88 },
-  { pattern: /ground[\s_-]*floor|rez[\s_-]*de[\s_-]*chauss|\brdc\b|\bR\+?0\b|niveau[\s_-]*0|level[\s_-]*0|planta[\s_-]*baja|t[eé]rreo|piano[\s_-]*terra|erdgeschoss|begane[\s_-]*grond/i, role: "floor_plan", level: 0, confidence: 0.9 },
-  { pattern: /first[\s_-]*floor|\bR\+?1\b|1(er|re|st)?[\s_-]*[ée]tage|[ée]tage[\s_-]*1\b|niveau[\s_-]*1|level[\s_-]*1|planta[\s_-]*alta|piso[\s_-]*1\b|primer[\s_-]*(piso|nivel)|1er\.?[\s_-]*(piso|nivel)|primeiro[\s_-]*(andar|pavimento)|primo[\s_-]*piano|obergeschoss|eerste[\s_-]*verdieping/i, role: "floor_plan", level: 1, confidence: 0.9 },
-  { pattern: /second[\s_-]*floor|\bR\+?2\b|2(e|nd|ème|eme)?[\s_-]*[ée]tage|[ée]tage[\s_-]*2\b|niveau[\s_-]*2|level[\s_-]*2|piso[\s_-]*2\b|segundo[\s_-]*(piso|nivel|andar)|2do\.?[\s_-]*(piso|nivel)|secondo[\s_-]*piano/i, role: "floor_plan", level: 2, confidence: 0.9 },
-  { pattern: /third[\s_-]*floor|\bR\+?3\b|3(e|rd|ème|eme)?[\s_-]*[ée]tage|[ée]tage[\s_-]*3\b|niveau[\s_-]*3|level[\s_-]*3|piso[\s_-]*3\b|tercer[\s_-]*(piso|nivel)|terzo[\s_-]*piano/i, role: "floor_plan", level: 3, confidence: 0.9 },
-  { pattern: /\bd[ée]tails?\b|\bdetails?\b|nomenclature|schedule|\bcartouche\b|\bl[ée]gende\b|\bdetalles?\b|dettagli|detalhes?/i, role: "detail", level: null, confidence: 0.7 },
-  { pattern: /\bplan\b|\bfloor\b|\bniveau\b|\bplanta\b|\bplano\b|\bpianta\b|grundriss/i, role: "floor_plan", level: null, confidence: 0.5 },
+  { pattern: /cimentaci|fondations?\b|foundation|funda[cç][aã]o|fondazion|fundament|基础|桩基|地基/i, role: "foundation", level: null, confidence: 0.88 },
+  { pattern: /estructural|structural|ferraillage|coffrage|\barmado\b|tragwerk|结构/i, role: "detail", level: null, confidence: 0.8 },
+  { pattern: /terrasse[\s_-]*(de[\s_-]*)?toit|roof[\s_-]*terrace|\bazotea\b|terraza[\s_-]*(de[\s_-]*)?techo|屋顶花园|屋面花园/i, role: "roof_plan", level: "roof_terrace", confidence: 0.9 },
+  { pattern: /\btoiture\b|roof[\s_-]*plan|\bcouverture\b|\broof\b|planta[\s_-]*de[\s_-]*techos?|\bcubiertas?\b|telhado|\bcobertura\b|\btetto\b|copertura|dachaufsicht|\bdach\b|屋面|屋顶/i, role: "roof_plan", level: "roof", confidence: 0.88 },
+  { pattern: /plan[\s_-]*(de[\s_-]*)?masse|site[\s_-]*plan|plot[\s_-]*plan|\bcadastre\b|\bsituation\b|\bimplantation\b|\bconjunto\b|localizaci[oó]n|ubicaci[oó]n|lotificaci|emplazamiento|\bcroquis\b|implanta[cç][aã]o|planimetr|lageplan|总平面|区位/i, role: "site_plan", level: null, confidence: 0.88 },
+  { pattern: /fa[cç]ade|elevation|\bpignon\b|fachada|alzado|elevaci[oó]n|prospetto|ansicht|\bgevel|立面/i, role: "elevation", level: null, confidence: 0.9 },
+  { pattern: /\bcoupe\b|cross[\s_-]*section|\bsection\b(?!\s*plan)|\bcorte\b|secci[oó]n|sezione|schnitt|doorsnede|剖面|断面/i, role: "section", level: null, confidence: 0.9 },
+  { pattern: /sous[\s_-]*sol|\bbasement\b|\bcave\b|\bR-1\b|s[oó]tano|subsuelo|keller|seminterrato|地下室/i, role: "floor_plan", level: -1, confidence: 0.88 },
+  { pattern: /ground[\s_-]*floor|rez[\s_-]*de[\s_-]*chauss|\brdc\b|\bR\+?0\b|niveau[\s_-]*0|level[\s_-]*0|planta[\s_-]*baja|t[eé]rreo|piano[\s_-]*terra|erdgeschoss|begane[\s_-]*grond|首层|一层/i, role: "floor_plan", level: 0, confidence: 0.9 },
+  { pattern: /first[\s_-]*floor|\bR\+?1\b|1(er|re|st)?[\s_-]*[ée]tage|[ée]tage[\s_-]*1\b|niveau[\s_-]*1|level[\s_-]*1|planta[\s_-]*alta|piso[\s_-]*1\b|primer[\s_-]*(piso|nivel)|1er\.?[\s_-]*(piso|nivel)|primeiro[\s_-]*(andar|pavimento)|primo[\s_-]*piano|obergeschoss|eerste[\s_-]*verdieping|二层/i, role: "floor_plan", level: 1, confidence: 0.9 },
+  { pattern: /second[\s_-]*floor|\bR\+?2\b|2(e|nd|ème|eme)?[\s_-]*[ée]tage|[ée]tage[\s_-]*2\b|niveau[\s_-]*2|level[\s_-]*2|piso[\s_-]*2\b|segundo[\s_-]*(piso|nivel|andar)|2do\.?[\s_-]*(piso|nivel)|secondo[\s_-]*piano|三层/i, role: "floor_plan", level: 2, confidence: 0.9 },
+  { pattern: /third[\s_-]*floor|\bR\+?3\b|3(e|rd|ème|eme)?[\s_-]*[ée]tage|[ée]tage[\s_-]*3\b|niveau[\s_-]*3|level[\s_-]*3|piso[\s_-]*3\b|tercer[\s_-]*(piso|nivel)|terzo[\s_-]*piano|四层/i, role: "floor_plan", level: 3, confidence: 0.9 },
+  { pattern: /\bd[ée]tails?\b|\bdetails?\b|nomenclature|schedule|\bcartouche\b|\bl[ée]gende\b|\bdetalles?\b|dettagli|detalhes?|详图|大样|节点|做法/i, role: "detail", level: null, confidence: 0.7 },
+  { pattern: /\bplan\b|\bfloor\b|\bniveau\b|\bplanta\b|\bplano\b|\bpianta\b|grundriss|平面/i, role: "floor_plan", level: null, confidence: 0.5 },
 ];
 
 /** Nettoie un texte CAD de son formatage MTEXT (« \pxqc;SALON\P3,2 x 4,1 ») : ces codes ne sont pas
@@ -219,7 +219,11 @@ function titleCandidates(document: CanonicalCADDocument, bounds: CADBounds, marg
     .filter((text) => contains(bounds, text.position, margin) && (contains(bounds, text.position, 0) || !others.some((other) => contains(other, text.position, 0))))
     .map((text) => {
       const title = plainCadText(text.value);
-      return { title, score: text.height / (1 + (distanceToBounds(bounds, text.position) / size) * 8), side: sideOf(bounds, text.position), guess: roleFromTitle(title) };
+      // La distance punit doucement : sur une planche, le titre s'écrit SOUS les lignes de cotes,
+      // à trois quarts de la taille du dessin de son emprise — le péniser huit fois laissait une
+      // annotation interne (« 做法同楼梯栏杆 », 300 unités de haut, DANS le dessin) gagner contre
+      // le vrai titre (« 三层平面图 », 800 unités, 9 000 unités plus bas).
+      return { title, score: text.height / (1 + (distanceToBounds(bounds, text.position) / size) * 2.5), side: sideOf(bounds, text.position), guess: roleFromTitle(title) };
     })
     .filter((entry) => entry.title.length > 0)
     .sort((first, second) => second.score - first.score);
@@ -273,11 +277,49 @@ export function detectCADViews(document: CanonicalCADDocument, options: DetectCA
   if (spaces.length === 0) return [];
 
   const whole = canonicalBounds(document);
-  const diagonal = whole ? Math.hypot(whole.maxX - whole.minX, whole.maxY - whole.minY) : 0;
+  // LA DIAGONALE QUI MESURE L'ÉCART ENTRE DESSINS EST ROBUSTE, PAS TOTALE : quelques entités
+  // perdues très loin de la planche (un cadre de fenêtre, un point de bloc oublié) gonflent
+  // min/max au point de rendre l'écart relatif PLUS GRAND que la planche elle-même — mesuré sur
+  // un DWG réel : 180 000 unités de dessins déclarées 53 000 000 par trois entités satellites,
+  // un « 2 % de la diagonale » valait alors la largeur d'un quartier et recollait tous les
+  // dessins en un seul. La diagonale est prise sur les PERCENTILES des milieux des traits
+  // structurels — les vrais dessins — jamais sur min/max.
+  const robustDiagonalOf = (): number => {
+    const midpoints: Array<[number, number]> = [];
+    for (const space of spaces) {
+      for (const segment of segmentsOf(document, space)) {
+        if (!filter.keeps(segment.layer)) continue;
+        midpoints.push([(segment.x1 + segment.x2) / 2, (segment.y1 + segment.y2) / 2]);
+      }
+    }
+    const full = whole ? Math.hypot(whole.maxX - whole.minX, whole.maxY - whole.minY) : 0;
+    if (midpoints.length < 4) return full;
+    // Rejet des entités perdues par ÉCRÊTAGE AUTOUR DU CENTRE MÉDIAN : la médiane tombe dans la
+    // partie dense de la planche même si elle est plurimodale (dessins en grille), et un point à
+    // plus de dix fois le rayon médian n'est pas un dessin — c'est un cadre de fenêtre oublié à
+    // des kilomètres. Le pourcentage seul ne suffit pas : deux traits perdus sur vingt restent
+    // dans les percentiles extrêmes.
+    const median = (values: number[]) => values.slice().sort((first, second) => first - second)[Math.floor(values.length / 2)];
+    const centreX = median(midpoints.map((point) => point[0])), centreY = median(midpoints.map((point) => point[1]));
+    const medianRadius = median(midpoints.map((point) => Math.hypot(point[0] - centreX, point[1] - centreY))) || Number.EPSILON;
+    const kept = midpoints.filter((point) => Math.hypot(point[0] - centreX, point[1] - centreY) <= medianRadius * 10);
+    if (kept.length < 4) return full;
+    const sorted = (axis: 0 | 1) => kept.map((point) => point[axis]).sort((first, second) => first - second);
+    const xs = sorted(0), ys = sorted(1);
+    const at = (values: number[], share: number) => values[Math.min(values.length - 1, Math.max(0, Math.floor(values.length * share)))];
+    return Math.hypot(at(xs, 0.995) - at(xs, 0.005), at(ys, 0.995) - at(ys, 0.005));
+  };
+  const diagonal = robustDiagonalOf();
   const metre = document.units === "unknown" ? null : CAD_UNIT_TO_METERS[document.units];
   const ratioGap = (options.gapRatio ?? GAP_RATIO) * diagonal;
   const gap = Math.max(metre ? Math.min(ratioGap, REGION_GAP_M / metre) : ratioGap, Number.EPSILON);
-  const minDiagonal = metre ? MIN_VIEW_DIAGONAL_M / metre : 0;
+  // SANS UNITÉ DÉCLARÉE (le DXF d'une conversion LibreDWG n'a pas toujours son $INSUNITS), la
+  // taille minimale d'un dessin ne peut pas être en mètres : elle est RELATIVE à la planche. Un
+  // dessin réel occupe au moins ~7 % de la diagonale d'une planche (mesuré : 7,5 à 15 % sur une
+  // planche réelle à huit dessins — un plan de TOITURE est le plus maigre, quelques murs et ses
+  // cages) ; une flèche du nord ou une échelle graphique, une fraction de pour cent. Le filtre
+  // garde alors sa forme « deux fois le minimum en diagonale ».
+  const minDiagonal = metre ? MIN_VIEW_DIAGONAL_M / metre : diagonal * 0.035;
 
   // 1. DESSINS : groupes spatiaux de géométrie de bâtiment et de façade.
   const drafts: ViewDraft[] = [];
@@ -299,9 +341,38 @@ export function detectCADViews(document: CanonicalCADDocument, options: DetectCA
       if (host) { host.segments.push(...group); continue; }
       merged.push({ segments: group, bounds });
     }
+    // LES TITRES SÛRS RATTACHENT LEURS BANDES : sur une planche, le titre s'écrit SOUS les lignes
+    // de cotes — assez loin du dessin pour que la bande de titres et d'échelles se détache en un
+    // groupe SPATIAL à part (mesuré : « 首层平面图 » posé 9 000 unités sous son plan, devenu une
+    // « vue » à lui seul, doublon du niveau 0). Chaque titre sûr choisit le dessin dont l'emprise
+    // lui est la plus proche ; si ce titre vit DANS une bande, le second dessin le plus proche —
+    // celui que la bande légende — lui est soudé.
+    const sizeOf = (bounds: CADBounds) => Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
+    const anchors = document.texts
+      .filter((text) => (text.space ?? "model") === space)
+      .map((text) => ({ text, guess: roleFromTitle(plainCadText(text.value)) }))
+      .filter((entry) => entry.guess !== null && entry.guess.confidence >= 0.85 && plainCadText(entry.text.value).length > 0);
+    for (const anchor of anchors) {
+      const point = anchor.text.position;
+      const ranked = merged
+        .map((entry) => ({ entry, distance: distanceToBounds(entry.bounds, point) }))
+        .sort((first, second) => first.distance - second.distance);
+      const nearest = ranked[0];
+      if (!nearest || nearest.distance > sizeOf(nearest.entry.bounds)) continue;
+      const second = ranked[1];
+      // La SOUDURE ne s'applique qu'à une BANDE : un groupe bien plus maigre que le dessin qu'il
+      // légende. Un titre posé DANS un vrai dessin (le plus proche, pleine taille) n'y touche
+      // pas — sinon deux dessins voisins fusionnaient (mesuré : une planche anglaise perdait son
+      // rez-de-chaussée dans l'étage au-dessus).
+      if (second && nearest.distance <= gap * 2 && nearest.entry.segments.length < second.entry.segments.length * 0.25 && second.distance <= sizeOf(nearest.entry.bounds) * 0.7) {
+        second.entry.segments.push(...nearest.entry.segments);
+        nearest.entry.segments.length = 0;
+      }
+    }
+    const bandsAbsorbed = merged.filter((entry) => entry.segments.length > 0).map((entry) => ({ ...entry, bounds: boundsOfSegments(entry.segments) }));
     // Une bande étroite (un escalier de détail, une échelle graphique) ou un fragment de moins de
     // quatre mètres n'est pas un dessin de bâtiment.
-    const kept = merged
+    const kept = bandsAbsorbed
       .map((entry) => ({ ...entry, bounds: boundsOfSegments(entry.segments) }))
       .filter((entry, _, list) => {
         if (list.length === 1) return true;
@@ -311,9 +382,11 @@ export function detectCADViews(document: CanonicalCADDocument, options: DetectCA
       .slice(0, MAX_VIEWS);
     kept.forEach((group, index) => {
       const size = Math.max(group.bounds.maxX - group.bounds.minX, group.bounds.maxY - group.bounds.minY);
-      // Le titre d'un dessin est écrit à côté de lui, souvent au-delà de ses cotes : il est cherché
-      // plus loin que l'emprise, mais jamais dans l'emprise d'un autre dessin.
-      const titleMargin = Math.max(size * 0.35, metre ? 3 / metre : 0);
+      // Le titre d'un dessin est écrit à côté de lui, souvent SOUS ses lignes de cotes — mesuré sur
+      // une planche réelle : jusqu'à 0,75 × la taille du dessin plus bas que son emprise. Il est
+      // cherché à cette portée, mais jamais dans l'emprise d'un autre dessin, et un titre lointain
+      // compte moins qu'un titre proche (le score tient la distance).
+      const titleMargin = Math.max(size * 1.0, metre ? 3 / metre : 0);
       const others = kept.filter((other) => other !== group).map((other) => other.bounds);
       drafts.push({ id: `view-${space}-${index + 1}`, space, bounds: group.bounds, segments: group.segments, candidates: titleCandidates(document, group.bounds, titleMargin, others), margin: size * 0.12 });
     });
@@ -383,6 +456,20 @@ export function detectCADViews(document: CanonicalCADDocument, options: DetectCA
       if (similarity < DUPLICATE_SIMILARITY) continue;
       other.duplicateOf = view.id;
       other.reason = `Copie de « ${view.name} » : même géométrie ailleurs sur la planche (${Math.round(similarity * 100)} %). ${other.reason}`;
+    }
+  }
+  // MÊME TITRE, MÊME NIVEAU, DONC MÊME DESSIN : deux vues que leurs titres désignent avec
+  // certitude comme LE même niveau ne sont jamais deux étages — c'est une copie, ou un fragment
+  // détaché par le découpage spatial (mesuré : la terrasse d'un rez-de-chaussée chinoise, 88
+  // traits à part sous le même titre « 首层平面图 »). La vue la plus documentée est l'originale ;
+  // l'autre la désigne, et n'est jamais importée comme un second niveau identique.
+  for (const original of ordered.filter((view) => !view.duplicateOf && (view.role === "floor_plan" || view.role === "roof_plan") && view.level !== null && view.confidence >= 0.85)) {
+    if (original.duplicateOf) continue;
+    for (const other of ordered) {
+      if (other === original || other.duplicateOf) continue;
+      if (other.role !== original.role || other.level !== original.level || other.confidence < 0.85) continue;
+      other.duplicateOf = original.id;
+      other.reason = `Même titre sûr « ${original.name} » : copie ou morceau du même dessin, jamais un second niveau ${original.level}. ${other.reason}`;
     }
   }
 
