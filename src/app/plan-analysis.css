@@ -579,10 +579,22 @@
 .building-review-panel button { min-height: 36px; white-space: normal; }
 @media (max-width: 560px) { .workflow-bar { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); } .workflow-step { padding: 6px 3px; min-width: 0; flex-direction: column; } }
 
-.studio-presentation-actions { display:flex; flex-wrap:wrap; gap:6px; padding:8px; align-items:center; }
+.studio-presentation-actions { position:absolute; z-index:6; left:14px; right:14px; bottom:14px; width:fit-content; max-width:calc(100% - 28px); border-radius:8px; background:rgba(23,25,31,.9); display:flex; flex-wrap:wrap; gap:6px; padding:8px; align-items:center; }
 .studio-presentation-actions button, .studio-presentation-actions a { padding:6px 9px; font-size:12px; }
-.studio-history .studio-icon-button { width:auto; padding:6px; gap:4px; }
+.studio-history .studio-icon-button { display:flex; align-items:center; width:auto; padding:6px; gap:4px; white-space:nowrap; font-size:12px; }
 
 .presentation-result { width:min(96vw,1400px); max-height:96vh; overflow:auto; padding:18px; border:0; border-radius:12px; }
 .presentation-result::backdrop { background:#0b122acc; }
 .presentation-result img { display:block; width:auto; max-width:100%; height:auto; max-height:72vh; margin:auto; object-fit:contain; }
+
+.building-review-panel { padding:14px; font-size:12px; line-height:1.55; }
+.building-review-panel h2 { font-size:17px; margin:12px 0; }
+.building-review-panel h3 { font-size:14px; margin:14px 0 8px; }
+.building-review-panel button { padding:7px 10px; border:1px solid var(--border); border-radius:6px; background:var(--surface-hover); text-align:left; }
+.building-review-panel button:disabled { opacity:.4; }
+.building-review-panel .panel-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.building-review-panel details { padding:10px 0; border-bottom:1px solid var(--border-subtle); }
+.building-review-panel summary { cursor:pointer; font-weight:600; }
+.building-review-panel input, .building-review-panel select { padding:7px; border:1px solid var(--border); border-radius:5px; background:var(--background-elevated); color:var(--text-primary); }
+.building-review-panel ol { padding-left:20px; }
+.building-review-panel .source-issue { padding:10px; margin-top:12px; border:1px solid var(--accent); border-radius:8px; }

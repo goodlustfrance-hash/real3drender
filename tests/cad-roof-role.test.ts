@@ -14,3 +14,13 @@ test('a roof drawing preserves source axes without inventing an extra room or fu
  const measured={...plan,walls:plan.walls.map(w=>({...w,height:1,heightStatus:'known' as const}))};
  assert.equal(separateCadRoofRole(measured,new Set(['roof'])).walls[0].height,1);
 });
+
+test('interactive multi-level assembly applies the same CAD roof contract before Studio reconstruction',async()=>{
+ const {assembleMultiLevelPlan}=await import('../src/lib/projects/multi-level-plan.ts');
+ const plan=normalizeProjectPlan({unit:'m',walls:[{id:'ridge',start:{x:0,y:0},end:{x:4,y:3},height:2.7,heightStatus:'preview-default',thickness:.2,baseElevationZ:0,confidence:.5}],rooms:[],doors:[],windows:[],openings:[],stairs:[],detectedElements:[],confidence:1})!;
+ plan.sourceDrawings=[{levelId:plan.levels[0].id,paths:[],unitStatus:'inferred',metresPerSourceUnit:.001,unitLabel:'mm'}];
+ const result=reconstructBuilding(assembleMultiLevelPlan([{plan,level:0,name:'RDC'},{plan,level:'roof',name:'Couverture'}]).plan);
+ assert.equal(result.levels[1].role,'roof');assert.equal(result.walls.filter(w=>w.levelId===result.levels[1].id).length,0);
+ assert.ok(result.building!.unresolved.some(e=>e.kind==='roof'&&e.levelId===result.levels[1].id));
+ assert.equal(result.building!.slabs.filter(s=>s.levelId===result.levels[1].id).length,0);
+});

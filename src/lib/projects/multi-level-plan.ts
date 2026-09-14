@@ -1,3 +1,4 @@
+import { separateCadRoofRole } from "../cad/cad-roof-role.ts";
 // Assemblage MULTI-NIVEAUX (ticket « PATCH PRODUIT COMPLET », point 6).
 //
 // Chaque document de plan est analysé séparément par le pipeline existant — c'est lui qui sait lire
@@ -132,6 +133,7 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
     levels.push({
       id: levelId,
       name: source.name,
+      role: typeof source.level === "number" ? "floor" : source.level,
       index,
       elevationZ: elevation,
       height,
@@ -280,7 +282,7 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
     sourceDrawings: sources.flatMap((source,index)=>(source.plan.sourceDrawings??[]).map(drawing=>({...drawing,levelId:`level-${index}`,paths:drawing.paths.map(path=>path.map(point=>shift(point,alignment[index]?.offset??{x:0,y:0}))),labels:drawing.labels?.map(label=>({...label,position:shift(label.position,alignment[index]?.offset??{x:0,y:0})}))}))),
     detectedElements: sources.flatMap((source, index) => source.plan.detectedElements.map((element) => (() => {
       const offset=alignment[index]?.offset ?? {x:0,y:0};
-      let metadata=element.metadata;
+      let metadata: typeof element.metadata=element.metadata ? {...element.metadata,levelId:`level-${index}`} : undefined;
       if(typeof metadata?.sourceGeometry==='string') {
         try {const geometry=JSON.parse(metadata.sourceGeometry);if(geometry.kind==='arc'&&geometry.center) metadata={...metadata,sourceGeometry:JSON.stringify({...geometry,center:shift(geometry.center,offset)})};}catch { /* Invalid source payload remains explicit and cannot be traced automatically. */ }
       }
@@ -316,7 +318,9 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
     // élément de résolution utilisateur (voir unresolvedScaleFindings).
     ...unresolvedScaleFindings(assembled.detectedElements),
   ];
-  return { plan: withReliability(assembled, findings), levels, alignment, verticalSources };
+  const roofIds = new Set(sources.flatMap((source,index) => source.level === "roof" && source.plan.sourceDrawings?.length ? [`level-${index}`] : []));
+  const classified = separateCadRoofRole(assembled, roofIds);
+  return { plan: withReliability(classified, findings), levels: classified.levels, alignment, verticalSources };
 }
 
 /** Nom d'affichage d'un niveau, à partir de sa valeur de document. */

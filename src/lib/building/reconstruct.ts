@@ -43,7 +43,7 @@ export function hasCurrentReconstruction(plan: ProjectPlan): boolean {
   return plan.building?.version === BUILDING_RECONSTRUCTION_VERSION;
 }
 
-export function reconstructBuilding(input: ProjectPlan): ProjectPlan {
+export function reconstructBuilding(input: ProjectPlan, options: { excludedSurfaceIds?: ReadonlySet<string> } = {}): ProjectPlan {
   const stages: StageReport[] = [];
   const unresolved: UnresolvedElement[] = input.detectedElements.filter(element => (element.metadata?.cadStatus === "needs_confirmation" || element.metadata?.geometryStatus === "needs_confirmation")).map(element => ({ id: element.id, kind: element.metadata?.reviewKind === "roof" ? "roof" : "wall", position: element.position, levelId: typeof element.metadata?.levelId === "string" ? element.metadata.levelId : input.levels.find(level => element.id.startsWith(`${level.id}:`))?.id ?? (input.levels.length === 1 ? input.levels[0].id : undefined), status: "needs_confirmation", reason: `${element.metadata?.reason} ; source ${element.metadata?.sourceId}` }));
   const metre = toMeters(1, input.unit);
@@ -118,7 +118,7 @@ export function reconstructBuilding(input: ProjectPlan): ProjectPlan {
   if (parapets > 0) stages[stages.length - 1].summary += ` ${parapets} mur(s) de terrasse ramené(s) à la hauteur d'un garde-corps.`;
 
   // 5. DALLES.
-  const slabs = buildSlabs(plan, footprints);
+  const slabs = buildSlabs(plan, footprints).filter(slab => !options.excludedSurfaceIds?.has(slab.id));
   for (const slab of slabs) if (slab.status === "needs_confirmation") unresolved.push({ id: slab.id, kind: "slab", levelId: slab.levelId, status: "needs_confirmation", polygon: slab.outer, position: { x: slab.outer.reduce((n,p)=>n+p.x,0)/slab.outer.length, y: slab.outer.reduce((n,p)=>n+p.y,0)/slab.outer.length }, reason: slab.reason });
   stages.push({ stage: "slabs", label: "Dalles", summary: `${slabs.length} dalle(s) pour ${new Set(slabs.map((slab) => slab.levelId)).size} niveau(x), ${slabs.reduce((total, slab) => total + slab.area, 0).toFixed(1)} m².`, data: { slabs: slabs.length, area: Math.round(slabs.reduce((total, slab) => total + slab.area, 0) * 10) / 10 } });
 

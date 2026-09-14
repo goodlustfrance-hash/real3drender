@@ -40,3 +40,16 @@ test('serialized malformed decisions cannot enter the saved edit contract',()=>{
  const edits=createEditHistory().present;
  assert.equal(isSceneEdits({...edits,buildingReview:{d:{kind:'opening',action:'confirm',fields:['everything'],confirmedAt:'yesterday'}}}),false);
 });
+
+test('excluded slabs are removed before diagnostics and status counts, and undo restores them',()=>{
+ const {plan}=fixture();
+ const source=reconstructBuilding({...plan,rooms:[{id:'room',name:'Room',levelId:'rdc',type:'unknown',position:{x:2,y:2},polygon:[{x:0,y:0},{x:8,y:0},{x:8,y:4},{x:0,y:4}],confidence:.6,provenance:{source:'imported'},reconstructionStatus:'needs_confirmation'}]});
+ const slab=source.building!.slabs[0];assert.ok(slab);
+ const edits=createEditHistory().present;
+ const excluded=effectivePlan(source,{...edits,buildingReview:{[slab.id]:{kind:'element',action:'ignore',fields:[],reason:'Cour ouverte',confirmedAt:'2026-09-14T10:00:00Z'}}});
+ assert.equal(excluded.building!.slabs.length,source.building!.slabs.length-1);
+ assert.equal(Object.values(excluded.building!.statuses.slabs).reduce((n,x)=>n+x,0),excluded.building!.slabs.length);
+ assert.equal(excluded.building!.stages.find(s=>s.stage==='slabs')!.data.slabs,excluded.building!.slabs.length);
+ assert.ok(excluded.building!.validation.checks.find(c=>c.id==='slabs')!.measured.includes('sans dalle'));
+ assert.equal(effectivePlan(source,edits).building!.slabs.length,source.building!.slabs.length);
+});

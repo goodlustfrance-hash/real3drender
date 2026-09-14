@@ -906,14 +906,15 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // navigateur lors de la vérification de cette étape.
   const pickSeason = useCallback((seasonId: string | null) => { commit({ kind: "season-set", seasonId }); }, [commit]);
 
+  const [recenterToken, setRecenterToken] = useState(0);
   const selectCamera = useCallback((presetId: string | null) => {
     commit({ kind: "camera-select", presetId });
+    if (presetId === null) setRecenterToken(token => token + 1);
   }, [commit]);
 
   // Recentrage (ViewControls) : incrémenté à chaque clic, jamais réutilisé comme un simple booléen
   // — voir SceneControls.tsx, qui a besoin d'un jeton changeant à CHAQUE clic (même quand la vue
   // active est déjà `null`) pour re-déclencher une animation de retour au cadrage par défaut.
-  const [recenterToken, setRecenterToken] = useState(0);
   const recenterCamera = useCallback(() => setRecenterToken((token) => token + 1), []);
 
   // "Afficher les cotes" (ViewControls) : désactivé par défaut — un calque d'affichage pur, jamais

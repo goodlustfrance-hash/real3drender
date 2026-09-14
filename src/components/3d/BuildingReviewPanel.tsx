@@ -62,7 +62,8 @@ export function BuildingReviewPanel({source,plan,edits,onCommit,onLocate,onStruc
   return <section className="building-review-panel" aria-label="Vérifier ma maison">
     <div className="panel-actions"><button onClick={onClose}>Fermer</button><button onClick={onUndo} disabled={!canUndo}>Annuler</button><button onClick={onRedo} disabled={!canRedo}>Refaire</button></div>
     <h2>Vérifier ma maison</h2>
-    <BuildingReconstructionPanel building={plan.building} pro={pro} hideEntries/>
+    <p className="panel-hint">{plan.walls.length} murs · {plan.building?.openings.cut ?? 0} ouvertures percées · {entries.length} points à examiner. Correspondance au document : {plan.building?.validation.sourceCorrespondence === "supported" ? "preuves géométriques présentes, complétude à vérifier" : "à vérifier"}.</p>
+    <details><summary>Diagnostic du bâtiment</summary><BuildingReconstructionPanel building={plan.building} pro={pro} hideEntries/></details>
     <label>Niveau du plan<select value={levelId} onChange={e=>{setSelected(null);setBulkLevel(e.target.value);setBulkPreview(false);}}>{plan.levels.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
     <svg role="img" aria-label="Comparaison des murs importés et corrigés" viewBox={`${minX-pad} ${minY-pad} ${width+2*pad} ${height+2*pad}`} style={{width:'100%',maxHeight:300,background:'#f8fafc'}}>
       {drawing?.paths.map((path,i)=><polyline key={`cad-${i}`} points={path.map(p=>`${p.x},${p.y}`).join(' ')} fill="none" stroke="#94a3b8" strokeWidth={pad/15}/>)}
@@ -83,9 +84,6 @@ export function BuildingReviewPanel({source,plan,edits,onCommit,onLocate,onStruc
       <button onClick={()=>onCommit({kind:'drawing-calibrate',entityId:'drawing-scale',calibration:{factor:{mm:.001,cm:.01,m:1,in:.0254,ft:.3048}[unitChoice as 'mm']/drawing.metresPerSourceUnit,unitLabel:unitChoice,confirmedAt:new Date().toISOString()}})}>Appliquer cette unité à tous les niveaux</button>
       {edits.drawingCalibration&&<p>Unité confirmée par vous : {edits.drawingCalibration.unitLabel}. Décision annulable.</p>}
     </details>}
-    <h3>Points à examiner ({entries.length})</h3>
-    <ol start={currentPage*20+1}>{entries.slice(currentPage*20,currentPage*20+20).map(e=><li key={`${e.kind}:${e.id}`}><button onClick={()=>{setSelected(e.id);setReason('');onLocate(e);}} aria-pressed={selected===e.id}>{plan.levels.find(l=>l.id===e.levelId)?.name ?? 'Niveau à préciser'} — {e.reason}</button>{pro&&<small>{e.kind} · {e.id} · {e.status}</small>}</li>)}</ol>
-    <div className="panel-actions"><button disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Précédents</button><span>{currentPage+1}/{pages}</span><button disabled={currentPage+1>=pages} onClick={()=>setPage(currentPage+1)}>Suivants</button></div>
     {entry&&<div key={entry.id} className="source-issue"><h3>Résoudre ce point</h3><p>{entry.reason}</p><button onClick={()=>onLocate(entry)}>Voir sur le plan et en 3D</button>
       {arc&&<CurveDecision key={entry.id} arc={arc} id={entry.id} levelId={levelId} unit={plan.unit} onApply={apply}/>}
       {opening?<OpeningDecision opening={opening} walls={plan.walls} unit={plan.unit} onApply={apply}/>:wall?<WallDecision wall={wall} unit={plan.unit} onApply={apply}/>:<p>La source ne suffit pas pour créer cet élément automatiquement.</p>}
@@ -93,6 +91,9 @@ export function BuildingReviewPanel({source,plan,edits,onCommit,onLocate,onStruc
       <label>Raison de l’exclusion<input value={reason} onChange={e=>setReason(e.target.value)} placeholder="Ex. annotation ou vide conservé"/></label>
       <button disabled={reason.trim().length<3} onClick={()=>apply({id:entry.id,decision:{kind:opening?'opening':wall?'wall':entry.kind==='room'?'room':'element',action:'ignore',fields:[],reason,confirmedAt:new Date().toISOString()}})}>Ignorer avec cette raison</button>
     </div>}
+    <h3>Points à examiner ({entries.length})</h3>
+    <ol start={currentPage*20+1}>{entries.slice(currentPage*20,currentPage*20+20).map(e=><li key={`${e.kind}:${e.id}`}><button onClick={()=>{setSelected(e.id);setReason('');onLocate(e);requestAnimationFrame(()=>document.querySelector('.source-issue')?.scrollIntoView({block:'nearest',behavior:'smooth'}));}} aria-pressed={selected===e.id}>{plan.levels.find(l=>l.id===e.levelId)?.name ?? 'Niveau à préciser'} — {e.reason}</button>{pro&&<small>{e.kind} · {e.id} · {e.status}</small>}</li>)}</ol>
+    <div className="panel-actions"><button disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Précédents</button><span>{currentPage+1}/{pages}</span><button disabled={currentPage+1>=pages} onClick={()=>setPage(currentPage+1)}>Suivants</button></div>
     <details><summary>Hauteur commune des fenêtres à confirmer</summary><p>Uniquement les fenêtres de ce niveau dont la seule réserve concerne les dimensions ; portes, passages et hôtes ambigus sont exclus.</p>
       <label>Hauteur proposée ({plan.unit})<input type="number" step="any" min="0.001" value={bulkHeight} onChange={e=>{setBulkHeight(e.target.value);setBulkPreview(false);}}/></label>
       <button disabled={!group.length || !(Number(bulkHeight)>0)} onClick={()=>setBulkPreview(true)}>Prévisualiser les {group.length} fenêtres</button>
