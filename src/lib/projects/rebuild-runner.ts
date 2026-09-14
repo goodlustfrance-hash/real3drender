@@ -11,7 +11,7 @@ import { detectCADViews } from "../cad/cad-views.ts";
 import { buildingFromCadDocument, levelDocumentOf } from "../cad/cad-building.ts";
 import { rasterizeCanonicalDocument } from "../cad/cad-raster.ts";
 import type { DocumentReadingInput } from "../architecture/section-reading-provider.ts";
-import { readVectorPlanPage } from "../plan-import/pdf-vector-plan.ts";
+import { readRasterImageEvidence, readRasterImagePlan, readVectorPlanPage } from "../plan-import/pdf-vector-plan.ts";
 import { understandRasterPage } from "../plan-import/raster-understanding.ts";
 import { readSitePlanPage } from "../plan-import/pdf-site-reader.ts";
 import { readPageEnrichment } from "../architecture/dossier-marks-reader.ts";
@@ -99,6 +99,11 @@ export const rebuildProject = createRebuildProjectHandler({
   getProject: (id, userId) => projectStore.getForUser(id, userId),
   getFile: projectDocumentFileStore.get,
   analyze: (file, page, userId) => service.analyze({ file, ...(page ? { page } : {}), ...(userId ? { userId } : {}) }),
+  // Un plan IMAGE : géométrie lue sur le dessin, IA limitée à nommer et classer (ticket « FIDÉLITÉ
+  // AU PLAN SOURCE »). Les preuves de l'image jugent aussi une géométrie proposée par l'analyse.
+  readRasterImage: async (input) => (await readRasterImagePlan(input)).plan,
+  rasterEvidence: (input) => readRasterImageEvidence(input),
+  enrichPlan: ({ file, plan, userId }) => service.enrich({ file, plan, ...(userId ? { userId } : {}) }),
   readPdfVector: async (input) => (await readVectorPlanPage(input)).plan,
   // Compréhension visuelle des pages scannées : candidats sémantiques mesurés par le CV. Sans
   // fournisseur configuré, understandRasterPage renvoie null et le pipeline reste CV seul.
@@ -135,6 +140,7 @@ export const rebuildPreflight = createRebuildPreflightHandler({
   readPdfVector: (input) => readVectorPlanPage(input),
   readPageMarks: readPageEnrichment,
   isCad: isCADFile,
+  readRasterImage: (input) => readRasterImagePlan(input),
   documentReadingConfigured: (userId) => getDocumentReadingProvider(userId) !== null,
   // Diagnostic sans secret : la MÊME résolution que l'analyse lancée par le job, pour ce propriétaire.
   analysisProvider: (userId) => describePlanAnalysisKeySource(userId),

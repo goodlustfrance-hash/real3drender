@@ -41,6 +41,9 @@ import type { RebuildStep } from "./rebuild-steps.ts";
 import type { RebuildDocumentFailure } from "./rebuild-job.ts";
 import { currentUserId } from "../auth/request-context.ts";
 import { countCutOpenings } from "../3d/opening-cut-count.ts";
+import { NORMALIZABLE_RASTER_TYPES } from "../plan-import/raster-normalization.ts";
+import type { RasterEvidence } from "../plan-import/raster-wall-mass.ts";
+import { assessSourceFidelity, unverifiableFidelity, withSourceFidelity } from "../plan-import/source-fidelity.ts";
 export type { RebuildStep } from "./rebuild-steps.ts";
 
 /** Champs d'une cause d'échec qui peuvent quitter le serveur : des codes et des mesures. */
@@ -105,6 +108,16 @@ export interface ProjectRebuildDeps {
    *  exactement celui d'avant. Un refus de lecture (page raster, échelle non vérifiable, géométrie
    *  invraisemblable) fait retomber sur l'analyse d'image, jamais sur un plan inventé. */
   readPdfVector?: (input: { bytes: ArrayBuffer; pageNumber: number; levelId: string; scaleDenominator?: number; understand?: () => Promise<RasterUnderstanding | null> }) => Promise<ProjectPlan>;
+  /** LECTURE D'UN PLAN IMAGE sur son dessin (ticket « FIDÉLITÉ AU PLAN SOURCE ») : murs, baies et
+   *  noms de pièces mesurés localement. Elle LÈVE quand l'image n'est pas mesurable. Facultative :
+   *  sans elle, une image part à l'analyse IA comme avant — mais jugée sur ses preuves. */
+  readRasterImage?: (input: { bytes: ArrayBuffer; levelId: string; scaleDenominator?: number }) => Promise<ProjectPlan>;
+  /** Les PREUVES d'une image (masse de murs, baies dessinées), pour juger une géométrie proposée
+   *  par l'analyse IA. `null` : échelle non mesurable, rien n'est vérifiable. */
+  rasterEvidence?: (input: { bytes: ArrayBuffer; scaleDenominator?: number }) => Promise<{ evidence: RasterEvidence } | null>;
+  /** ENRICHISSEMENT IA d'un plan déjà mesuré : noms de pièces et nature des ouvertures, par
+   *  identifiant. Il ne peut ni créer, ni déplacer, ni supprimer un mur ou une baie. */
+  enrichPlan?: (input: { file: File; plan: ProjectPlan; userId?: string }) => Promise<ProjectPlan>;
   /** COMPRÉHENSION VISUELLE d'une page scannée (mission « PIPELINE RASTER PROFESSIONNEL ») :
    *  candidats sémantiques (mobilier à ignorer, bassins, baies repérées) mesurés ensuite par le
    *  CV. Facultative : sans elle ou sans fournisseur configuré, le pipeline raster garde son
@@ -296,18 +309,48 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
             // sa propre échelle (voir ProjectDocument.scaleDenominator).
             ? await deps.readPdfVector({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber, levelId: `level-${String(document.level)}`, ...(document.scaleDenominator ? { scaleDenominator: document.scaleDenominator } : {}), understand }).catch(() => null)
             : null;
+          // UN PLAN IMAGE SE LIT SUR SON DESSIN (ticket « FIDÉLITÉ AU PLAN SOURCE ») : murs, baies et
+          // noms écrits sont MESURÉS localement, sans appel payant. Le refus de cette lecture
+          // (échelle illisible, aucun mur dessiné) est gardé : c'est la cause à dire.
+          const image = !cad && NORMALIZABLE_RASTER_TYPES.has(document.mimeType);
+          const imageBytes = () => new Uint8Array(bytes).buffer as ArrayBuffer;
+          const imageFile = () => new File([new Uint8Array(bytes)], document.filename, { type: document.mimeType });
+          let imageRefusal: unknown = null;
+          const imagePlan = image && deps.readRasterImage
+            ? await deps.readRasterImage({ bytes: imageBytes(), levelId: `level-${String(document.level)}`, ...(document.scaleDenominator ? { scaleDenominator: document.scaleDenominator } : {}) })
+              .then((read) => ({ ...read, source: { filename: document.filename, mimeType: document.mimeType, page: 1, pdfFirstPageOnly: false } }))
+              .catch((error: unknown) => { imageRefusal = error; return null; })
+            : null;
           const plan = cad
             ? await deps.readCad!({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, filename: document.filename, mimeType: document.mimeType, ...(document.viewId ? { viewId: document.viewId } : {}) })
             : vector
               ? vector
-              // L'ANALYSE D'IMAGE EST UN APPEL PAYANT. Elle n'a lieu que si l'utilisateur l'a
-              // explicitement acceptée après l'avoir vue annoncée (voir rebuild-preflight.ts). Le
-              // refus n'invente rien : le niveau est marqué illisible, et il est NOMMÉ dans la
-              // réponse — jamais un bâtiment amputé qui passerait pour complet.
-              : allowAi
-                ? await deps.analyze(new File([new Uint8Array(bytes)], document.filename, { type: document.mimeType }), pageNumber ?? undefined, user.userId)
-                : null;
-          if (!plan) { fail(document, { code: cad ? "CAD_UNREADABLE" : !allowAi ? "AI_NOT_ALLOWED" : "NO_PLAN" }); continue; }
+              : imagePlan
+                // L'IA N'ENRICHIT QU'APRÈS LA MESURE : noms de pièces et nature des baies, par
+                // identifiant, sans aucune coordonnée. Son échec ne retire rien à ce qui a été lu.
+                ? allowAi && deps.enrichPlan
+                  ? await deps.enrichPlan({ file: imageFile(), plan: imagePlan, userId: user.userId }).catch((error: unknown) => {
+                    console.log(JSON.stringify({ type: "image_plan_enrichment_failed", projectId: id, documentId: document.id, ...levelFailureCause(error) }));
+                    return imagePlan;
+                  })
+                  : imagePlan
+                // L'ANALYSE D'IMAGE EST UN APPEL PAYANT. Elle n'a lieu que si l'utilisateur l'a
+                // explicitement acceptée après l'avoir vue annoncée (voir rebuild-preflight.ts). Le
+                // refus n'invente rien : le niveau est marqué illisible, et il est NOMMÉ dans la
+                // réponse — jamais un bâtiment amputé qui passerait pour complet.
+                : allowAi
+                  ? await deps.analyze(imageFile(), pageNumber ?? undefined, user.userId).then(async (analyzed) => {
+                    if (!image) return analyzed;
+                    // UNE GÉOMÉTRIE PROPOSÉE PAR UN MODÈLE EST JUGÉE SUR LE DESSIN. Sans preuve
+                    // lisible, elle n'est pas vérifiable : à confirmer, jamais présentée comme lue.
+                    const read = deps.rasterEvidence ? await deps.rasterEvidence({ bytes: imageBytes(), ...(document.scaleDenominator ? { scaleDenominator: document.scaleDenominator } : {}) }).catch(() => null) : null;
+                    const fidelity = read
+                      ? assessSourceFidelity(analyzed, read.evidence, { registration: "fit", scaleKnown: true })
+                      : unverifiableFidelity(`géométrie non vérifiable sur le dessin : ${levelFailureCause(imageRefusal).code === "NO_SCALE" ? "échelle de l'image non mesurable" : "aucune masse de murs lisible"}`);
+                    return withSourceFidelity(analyzed, fidelity, "géométrie proposée par l'analyse IA, non retrouvée dans le dessin");
+                  })
+                  : null;
+          if (!plan) { fail(document, image && imageRefusal ? levelFailureCause(imageRefusal) : { code: cad ? "CAD_UNREADABLE" : !allowAi ? "AI_NOT_ALLOWED" : "NO_PLAN" }); continue; }
           // UN POINT DE RÉSOLUTION DOIT SAVOIR SUR QUOI IL PORTE. La lecture d'une page ne connaît
           // pas le dossier : elle relève qu'une échelle est contredite, sans pouvoir dire QUEL
           // document la porte. C'est ici, et seulement ici, que les deux se rencontrent — sans ce

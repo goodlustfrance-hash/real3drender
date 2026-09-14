@@ -283,6 +283,11 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
     confidence: Math.min(...sources.map((source) => source.plan.confidence)),
     provenance: { source: "ai", provider: "multi-level-assembly" } as ProjectPlan["provenance"],
   };
+  // LA FIDÉLITÉ AU PLAN SOURCE SUIT LE BÂTIMENT : un seul niveau lu sur une image qui ne suit pas
+  // son dessin suffit à ce que l'ensemble reste à confirmer.
+  const fidelities = sources.flatMap((source) => (source.plan.sourceFidelity ? [source.plan.sourceFidelity] : []));
+  const fidelity = fidelities.find((entry) => entry.status === "mismatch") ?? fidelities[0];
+  if (fidelity) assembled.sourceFidelity = fidelity; else delete assembled.sourceFidelity;
 
   // VRAISEMBLANCE DU BÂTIMENT ASSEMBLÉ (ticket « RECONSTRUCTION 3D FAUSSE », points 7 et 8).
   // Les constats sont RECALCULÉS sur le bâtiment réuni plutôt que recopiés des lectures : après

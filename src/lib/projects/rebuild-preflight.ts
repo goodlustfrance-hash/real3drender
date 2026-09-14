@@ -1,4 +1,5 @@
 import type { ArchitectureAnalysis } from "../architecture/architecture-analysis.ts";
+import { NORMALIZABLE_RASTER_TYPES } from "../plan-import/raster-normalization.ts";
 import { validatedSectionReading } from "../architecture/validated-section-reading.ts";
 // CE QU'UNE RECONSTRUCTION VA RÉELLEMENT COÛTER, AVANT DE LA LANCER (ticket « STUDIO : RELANCER LA
 // RECONSTRUCTION DU DOSSIER », point 5).
@@ -64,6 +65,8 @@ export interface RebuildPreflightDeps {
   /** La MÊME lecture de texte que la reconstruction : cotes d'altitude, repères, hauteurs. */
   readPageMarks?: (input: { bytes: ArrayBuffer; pageNumber: number; documentId: string; documentName: string; pageType?: PdfPageType }) => Promise<PageEnrichmentRead>;
   isCad?: (input: { filename: string; mimeType: string }) => boolean;
+  /** La MÊME lecture d'un plan image que la reconstruction. Elle LÈVE quand l'image n'est pas mesurable. */
+  readRasterImage?: (input: { bytes: ArrayBuffer; levelId: string; scaleDenominator?: number }) => Promise<unknown>;
   /** Un fournisseur de lecture de coupes/façades est-il configuré ? Sans lui, une page illisible
    *  n'est envoyée à personne : elle reste non exploitée, et ne coûte donc rien. */
   documentReadingConfigured: boolean;
@@ -95,6 +98,21 @@ export async function inspectRebuildAiUsage(deps: RebuildPreflightDeps): Promise
 
   for (const document of floors) {
     if (deps.isCad?.({ filename: document.filename, mimeType: document.mimeType })) { local += 1; continue; }
+    // UN PLAN IMAGE se lit sur son dessin, localement (ticket « FIDÉLITÉ AU PLAN SOURCE ») : l'appel
+    // payant ne fait plus que nommer ses pièces et classer ses baies. S'il n'est pas mesurable,
+    // l'analyse proposera une géométrie — et elle sera jugée sur le dessin, donc à confirmer.
+    if (deps.readRasterImage && NORMALIZABLE_RASTER_TYPES.has(document.mimeType)) {
+      const bytes = await deps.getFile(document.sourceDocumentId ?? document.id);
+      if (!bytes) { local += 1; continue; }
+      try {
+        await deps.readRasterImage({ bytes, levelId: `level-${String(document.level)}`, ...(document.scaleDenominator ? { scaleDenominator: document.scaleDenominator } : {}) });
+        local += 1;
+        needsAi.push({ documentId: document.id, label: labelOf(document), filename: document.filename, role: "plan", reason: "Murs et ouvertures lus localement sur le dessin : une analyse IA nomme les pièces et classe les ouvertures, sans toucher à la géométrie." });
+      } catch (error) {
+        needsAi.push({ documentId: document.id, label: labelOf(document), filename: document.filename, role: "plan", reason: `${reasonOf(error)} Une analyse IA proposera une géométrie, qui restera à confirmer sur le dessin.` });
+      }
+      continue;
+    }
     const pageNumber = pageNumberOf(document.viewId);
     if (!deps.readPdfVector || pageNumber === null || document.mimeType !== "application/pdf") {
       needsAi.push({ documentId: document.id, label: labelOf(document), filename: document.filename, role: "plan", reason: "Ce plan n'est pas une page PDF mesurable : seule une analyse d'image peut le lire." });

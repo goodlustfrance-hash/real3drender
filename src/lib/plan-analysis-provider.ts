@@ -17,7 +17,13 @@ export interface PlanAnalysisInput {
 // providerName/model sont optionnels et purement déclaratifs (identité pour la journalisation,
 // étape 10e) : ils ne participent à aucune logique d'analyse et un provider de test peut les
 // omettre sans conséquence.
-export interface PlanAnalysisProvider { analyze(input: PlanAnalysisInput): Promise<ProjectPlan>; readonly providerName?: string; readonly model?: string; }
+export interface PlanAnalysisProvider {
+  analyze(input: PlanAnalysisInput): Promise<ProjectPlan>;
+  /** Noms de pièces et nature des ouvertures d'un plan DÉJÀ mesuré, sans aucune géométrie
+   *  (ticket « FIDÉLITÉ AU PLAN SOURCE »). Absent : le plan reste tel quel. */
+  enrich?(input: PlanAnalysisInput & { plan: ProjectPlan }): Promise<ProjectPlan>;
+  readonly providerName?: string; readonly model?: string;
+}
 
 // Exportée uniquement pour permettre aux tests contractuels de vérifier le format exact de la
 // requête envoyée aux providers (voir tests/openai-plan-analysis-provider.test.ts et
@@ -792,6 +798,54 @@ function mergeSemanticEnrichment(geometry: ProjectPlan, semantic: SemanticEnrich
   return { ...geometry, rooms, doors, windows, openings, detectedElements: semantic.detectedElements, confidence: semantic.confidence };
 }
 
+// --- Enrichissement d'un plan MESURÉ (ticket « FIDÉLITÉ AU PLAN SOURCE ») -------------------------
+//
+// Le plan vient du dessin : ses murs, ses baies et les noms écrits dans ses pièces sont des
+// preuves. Le modèle ne fait que nommer ce qui n'est pas écrit et classer ce qui n'est pas dessiné
+// sans ambiguïté. Quand il contredit une preuve (un battant dessiné qu'il appelle fenêtre, un nom
+// écrit qu'il renomme), la preuve reste et l'élément passe « à confirmer ».
+const comparableName = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const OPENING_LABELS: Record<"door" | "window" | "opening", string> = { door: "une porte", window: "une fenêtre", opening: "un passage" };
+
+export function mergeEnrichmentKeepingEvidence(plan: ProjectPlan, semantic: SemanticEnrichmentResult): ProjectPlan {
+  const proposals = new Map(semantic.rooms.map((room) => [room.id, room] as const));
+  const rooms = plan.rooms.map((room) => {
+    const proposal = proposals.get(room.id);
+    if (!proposal) return room;
+    const written = room.provenance?.provider === "image-raster:label";
+    if (!written) return { ...room, name: proposal.name, type: proposal.type, confidence: Math.min(room.confidence, proposal.confidence), reconstructionStatus: "inferred" as const, reconstructionNote: "nom proposé par l'analyse IA", provenance: { source: "ai" as const, provider: "plan-enrichment" } };
+    const [writtenName, proposedName] = [comparableName(room.name), comparableName(proposal.name)];
+    const agrees = writtenName.length > 0 && proposedName.length > 0 && (writtenName.includes(proposedName.split(" ")[0]) || proposedName.includes(writtenName.split(" ")[0]));
+    return agrees
+      ? { ...room, type: proposal.type }
+      : { ...room, type: proposal.type, reconstructionStatus: "needs_confirmation" as const, reconstructionNote: `nom écrit sur le plan « ${room.name} », l'analyse IA propose « ${proposal.name} »` };
+  });
+  const classified = new Map(semantic.openings.map((entry) => [entry.id, entry.semanticType] as const));
+  const doors: ProjectPlan["doors"] = [], windows: ProjectPlan["windows"] = [], openings: ProjectPlan["openings"] = [];
+  for (const opening of [...plan.doors, ...plan.windows, ...plan.openings]) {
+    const proposed = classified.get(opening.id);
+    let next: ProjectPlan["openings"][number] = opening;
+    if (proposed && proposed !== opening.type) {
+      next = opening.type === "opening"
+        ? { ...opening, type: proposed, reconstructionStatus: "inferred", reconstructionNote: `nature proposée par l'analyse IA : ${OPENING_LABELS[proposed]}` }
+        : { ...opening, reconstructionStatus: "needs_confirmation", reconstructionNote: `${opening.reconstructionNote ?? "symbole dessiné"}, l'analyse IA propose ${OPENING_LABELS[proposed]}` };
+    }
+    if (next.type === "door") doors.push({ ...next, type: "door" });
+    else if (next.type === "window") windows.push({ ...next, type: "window" });
+    else openings.push({ ...next, type: "opening" });
+  }
+  return { ...plan, rooms, doors, windows, openings };
+}
+
+/** Positions du plan mesuré, en FRACTIONS DE L'IMAGE : le modèle voit une image, pas des mètres. */
+function imageFraction(plan: ProjectPlan): (point: { x: number; y: number }) => { x: number; y: number } {
+  const system = plan.coordinateSystem;
+  const width = (system.sourceDimensions?.width ?? 0) * (system.imageToPlan?.scaleX ?? 0);
+  const height = (system.sourceDimensions?.height ?? 0) * (system.imageToPlan?.scaleY ?? 0);
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+  return (point) => (width > 0 && height > 0 ? { x: round(point.x / width), y: round(point.y / height) } : point);
+}
+
 // OpenRouter expose une API compatible "chat completions" (et non l'API "responses" utilisée par
 // OpenAI ci-dessus) : https://openrouter.ai/api/v1/chat/completions, images en content[].image_url.url
 // (data URI), texte de réponse dans choices[0].message.content. prepareDocumentPage() est réutilisé à
@@ -983,6 +1037,24 @@ export class OpenRouterPlanAnalysisProvider implements PlanAnalysisProvider {
     }
     if (fallback) return fallback.plan;
     throw new Error("PLAN_SCHEMA_INVALID");
+  }
+
+  /** UN SEUL APPEL, la phase sémantique seule, sur la géométrie mesurée dans le dessin. */
+  async enrich(input: PlanAnalysisInput & { plan: ProjectPlan }): Promise<ProjectPlan> {
+    const { document, image } = await prepareAnalysisDocument(input);
+    const configured = this.endpoint ?? this.credentials ?? describeOpenRouter();
+    if (!configured) throw new Error("ANALYSIS_PROVIDER_NOT_CONFIGURED");
+    const apiKey = this.endpoint ? this.endpoint.apiKey : this.credentials?.apiKey ?? resolveOpenRouterApiKey();
+    const fraction = imageFraction(input.plan);
+    const roomsContext: GeometryRoomContext[] = input.plan.rooms.map((room) => ({ id: room.id, position: fraction(room.position), ...(room.polygon ? { polygon: room.polygon.map(fraction) } : {}) }));
+    const openingsContext: GeometryOpeningContext[] = [...input.plan.doors, ...input.plan.windows, ...input.plan.openings].map((opening) => ({ id: opening.id, hostWallId: opening.hostWallId, positionOnWall: opening.positionOnWall, width: opening.width, height: opening.height, elevationZ: opening.elevationZ }));
+    const frame = "\n\nLes positions et polygones ci-dessus sont exprimés en FRACTIONS de la largeur et de la hauteur de l'image (0 à 1, origine en haut à gauche), largeurs d'ouvertures en mètres.";
+    const rawSemantic = await this.callStructured({
+      apiKey, model: configured.model, timeout: analysisTimeout(45_000), encoded: Buffer.from(document.bytes).toString("base64"), mimeType: document.mimeType, image,
+      instructionText: `${buildSemanticInstruction(roomsContext, openingsContext)}${frame}`, schemaName: "project_plan_semantic_enrichment", schema: planSemanticJsonSchema, phase: "semantic",
+    });
+    if (!isValidSemanticEnrichment(rawSemantic)) throw new Error("ANALYSIS_PROVIDER_INVALID_JSON");
+    return mergeEnrichmentKeepingEvidence(input.plan, rawSemantic);
   }
 
   async analyze(input: PlanAnalysisInput): Promise<ProjectPlan> {

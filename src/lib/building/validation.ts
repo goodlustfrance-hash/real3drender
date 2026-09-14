@@ -30,6 +30,9 @@ const MAX_SPAN_M = 250;
 
 const finite = (value: unknown) => typeof value === "number" && Number.isFinite(value);
 
+/** Identifiant du contrôle de fidélité au plan source : c'est lui qui change le message affiché. */
+export const SOURCE_FIDELITY_CHECK = "source-fidelity";
+
 export function validateBuilding(input: ValidationInput): BuildingValidation {
   const { plan, topology, groups, slabs, covers, roof, openings } = input;
   const metre = toMeters(1, plan.unit);
@@ -120,6 +123,16 @@ export function validateBuilding(input: ValidationInput): BuildingValidation {
   // 11. Pièces.
   const withoutRooms = levelsWithWalls.filter((level) => !isOpenTerrace(level) && !plan.rooms.some((room) => !room.levelId || room.levelId === level.id));
   add("rooms", "Pièces reconstruites", withoutRooms.length === 0 ? "pass" : "warn", withoutRooms.length === 0 ? `${plan.rooms.length} pièce(s)` : `aucune pièce fermée sur : ${withoutRooms.map((level) => level.name).join(", ")}`);
+
+  // 12. Fidélité au plan source. Un bâtiment topologiquement parfait peut ne pas être celui du
+  //     dessin : quand la source est une image, la reconstruction a été reprojetée sur ses preuves.
+  const fidelity = plan.sourceFidelity;
+  if (fidelity) {
+    add(SOURCE_FIDELITY_CHECK, "Correspondance au plan source", fidelity.status === "faithful" ? "pass" : "fail",
+      fidelity.status === "faithful"
+        ? `murs ${Math.round(fidelity.metrics.wallPrecision * 100)} % posés sur le dessin, ${Math.round(fidelity.metrics.wallRecall * 100)} % du dessin couvert, enveloppe ${Math.round(fidelity.metrics.footprintIoU * 100)} %`
+        : fidelity.reasons.join(" ; "));
+  }
 
   return { ok: !checks.some((check) => check.status === "fail"), checks };
 }

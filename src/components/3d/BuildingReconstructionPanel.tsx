@@ -1,5 +1,6 @@
 "use client";
 import { ELEMENT_STATUS_LABELS, type BuildingReconstruction, type ElementStatus, type StatusCount } from "@/lib/building/building-model";
+import { FIDELITY_MISMATCH_MESSAGE } from "@/lib/plan-import/source-fidelity";
 
 // CE QUI VIENT DU PLAN, CE QUI A ÉTÉ DÉDUIT, CE QUI RESTE À CONFIRMER.
 //
@@ -26,10 +27,13 @@ export function BuildingReconstructionPanel({ building, pro = false }: { buildin
   if (!building) return <p className="panel-hint" data-section="building-reconstruction">Ce plan n’a pas encore été reconstruit en bâtiment : relancez « Créer mon bâtiment 3D ».</p>;
   const totals = sum([building.statuses.walls, building.statuses.openings, building.statuses.slabs, building.statuses.roof]);
   const problems = building.validation.checks.filter((check) => check.status !== "pass");
+  // Un bâtiment cohérent mais qui ne suit pas son plan image n'est ni « contrôlé » ni « incomplet » :
+  // il est à confirmer, et c'est ce qui est dit.
+  const unfaithful = building.validation.checks.some((check) => check.id === "source-fidelity" && check.status === "fail");
   const walls = building.statuses.walls;
   const wallCount = ORDER.reduce((total, status) => total + walls[status], 0);
   return <section data-section="building-reconstruction" data-valid={building.validation.ok ? "true" : "false"}>
-    <p className="side-label">{building.validation.ok ? "Bâtiment reconstruit et contrôlé" : "Reconstruction incomplète"}</p>
+    <p className="side-label">{unfaithful ? FIDELITY_MISMATCH_MESSAGE : building.validation.ok ? "Bâtiment reconstruit et contrôlé" : "Reconstruction incomplète"}</p>
     <p className="panel-hint">
       {wallCount} mur{wallCount > 1 ? "s" : ""} · {building.openings.cut} ouverture{building.openings.cut > 1 ? "s" : ""} percée{building.openings.cut > 1 ? "s" : ""} · {building.slabs.length} dalle{building.slabs.length > 1 ? "s" : ""} · {roofLabel(building)}.
     </p>

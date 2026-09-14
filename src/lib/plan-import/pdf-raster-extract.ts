@@ -3,7 +3,7 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { renderPdfPage } from '../projects/pdf-pages.ts';
 import { ocrDataDir } from '../projects/pdf-page-ocr.ts';
-import { vectorizeRasterPlan } from './raster-vectorize.ts';
+import { binarizeAdaptive, estimateSkew, vectorizeRasterPlan } from './raster-vectorize.ts';
 import type { PdfVectorPage } from './pdf-vector-extract.ts';
 import type { VectorSegment } from './pdf-vector-walls.ts';
 
@@ -185,6 +185,73 @@ export function detectWaterZones(pixels:Uint8ClampedArray,markedMask:Uint8Array,
  }
  return zones;
 }
+/** UNE IMAGE N'A PAS DE TAILLE PHYSIQUE. Une page PDF mesure ses traits en points ; un PNG ne porte
+ *  que des pixels, et son « 1/75 » imprimé décrit une feuille que personne ne connaît. L'image est
+ *  donc posée sur une PAGE VIRTUELLE dont le grand côté vaut celui d'un A3 : les seuils du pipeline
+ *  (écart d'une cote à sa ligne, hauteur d'un mot, pas d'un bucket de traits), calés en points sur
+ *  des planches réelles, gardent leur sens. Cette page ne donne AUCUNE échelle métrique — celle-ci
+ *  est mesurée ensuite sur les cotes imprimées (voir readRasterImagePlan). */
+export const IMAGE_PAGE_LONG_EDGE_PT=1190.55;
+/** Résolution de travail : sous 2 400 px le trait fin d'une cote disparaît, au-delà de 4 800 px
+ *  l'OCR et la binarisation coûtent sans rien lire de plus. */
+const IMAGE_MIN_EDGE_PX=2400,IMAGE_MAX_EDGE_PX=4800;
+/** L'OCR lit mal un chiffre de moins de ~25 px de haut : l'image est relue agrandie pour le texte
+ *  seul, les positions revenant au repère de la page virtuelle. */
+const IMAGE_OCR_MIN_SCALE=5;
+
+/** L'IMAGE DE TRAVAIL d'un plan image, la même pour toutes les lectures (texte, traits, masse de
+ *  murs) : orientation EXIF appliquée, transparence posée sur blanc, résolution bornée, et
+ *  PENCHEMENT CORRIGÉ par une vraie rotation — un scan tenu de travers d'un degré fragmente chaque
+ *  mur en escalier. Toutes les coordonnées en aval sont celles de cette image. */
+export interface PlanImage { png:Buffer; pixels:Uint8ClampedArray; width:number; height:number; scale:number; deskewDegrees:number }
+export async function loadPlanImage(bytes:ArrayBuffer):Promise<PlanImage> {
+ const {default:sharp}=await import('sharp');
+ const oriented=await sharp(Buffer.from(bytes),{failOn:'none'}).rotate().flatten({background:'#ffffff'}).png().toBuffer();
+ const metadata=await sharp(oriented).metadata();
+ const long0=Math.max(metadata.width??0,metadata.height??0);
+ if(!long0)throw new Error('IMAGE_UNREADABLE');
+ const factor=Math.min(IMAGE_MAX_EDGE_PX,Math.max(IMAGE_MIN_EDGE_PX,long0))/long0;
+ let png=factor===1?oriented:await sharp(oriented).resize(Math.round((metadata.width??0)*factor),Math.round((metadata.height??0)*factor),{kernel:'lanczos3'}).png().toBuffer();
+ const decode=async(buffer:Buffer)=>{const {data,info}=await sharp(buffer).ensureAlpha().raw().toBuffer({resolveWithObject:true});return {pixels:new Uint8ClampedArray(data.buffer,data.byteOffset,data.byteLength),width:info.width,height:info.height};};
+ let decoded=await decode(png);
+ const skew=estimateSkew(binarizeAdaptive(decoded.pixels,decoded.width,decoded.height,decoded.width/IMAGE_PAGE_LONG_EDGE_PT),decoded.width,decoded.height);
+ if(skew!==0){
+  // estimateSkew rend l'angle dont il faut CISAILLER pour redresser : les lignes horizontales du
+  // dessin descendent de tan(skew) par pixel. Tourner l'image de -skew les remet à plat.
+  png=await sharp(png).rotate(-skew,{background:'#ffffff'}).flatten({background:'#ffffff'}).png().toBuffer();
+  decoded=await decode(png);
+ }
+ return {png,pixels:decoded.pixels,width:decoded.width,height:decoded.height,scale:Math.max(decoded.width,decoded.height)/IMAGE_PAGE_LONG_EDGE_PT,deskewDegrees:skew};
+}
+
+/** Un plan IMAGE (PNG, JPEG, WEBP) devient la même RasterPage qu'une page PDF scannée : mêmes
+ *  traits, même OCR positionné, mêmes zones d'eau — donc le même pipeline canonique ensuite. */
+export async function extractImageRasterPage(bytes:ArrayBuffer,loaded?:PlanImage):Promise<RasterPage> {
+ const key=createHash('sha256').update(new Uint8Array(bytes)).update(':image-raster-v2').digest('hex');
+ const dir=process.env.PDF_PRIMITIVES_CACHE_DIR??join(process.cwd(),'data','pdf-primitives'),file=join(dir,`${key}.json`);
+ try{return JSON.parse(await readFile(file,'utf8')) as RasterPage;}catch{}
+ const {default:sharp}=await import('sharp');
+ const image=loaded??await loadPlanImage(bytes);
+ const {pixels,width,height,scale}=image;
+ const ocrFactor=Math.max(1,Math.min(2,IMAGE_OCR_MIN_SCALE/scale));
+ const ocrScale=scale*ocrFactor;
+ const ocrImage=ocrFactor===1?image.png:await sharp(image.png).resize(Math.round(width*ocrFactor),Math.round(height*ocrFactor),{kernel:'lanczos3'}).png().toBuffer();
+ const {createWorker,PSM}=await import('tesseract.js');
+ const worker=await createWorker('fra',1,{langPath:ocrDataDir(),cachePath:ocrDataDir(),gzip:false});
+ const texts:RasterText[]=[];
+ try {
+  await worker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT});
+  const {data}=await worker.recognize(ocrImage,{},{blocks:true,text:true});
+  for(const block of data.blocks??[])for(const paragraph of block.paragraphs)for(const line of paragraph.lines)for(const word of line.words){
+   if(word.confidence<45||!word.text.trim())continue;const b=word.bbox;
+   texts.push({text:word.text.trim(),x:b.x0/ocrScale,y:b.y1/ocrScale,confidence:word.confidence/100,bounds:{x0:b.x0/ocrScale,y0:b.y0/ocrScale,x1:b.x1/ocrScale,y1:b.y1/ocrScale}});
+  }
+ } finally {await worker.terminate();}
+ const vectorized=vectorizeRasterPlan(pixels,width,height,scale,texts);
+ const page:RasterPage={width:width/scale,height:height/scale,segments:vectorized.segments,images:1,texts,sourceKind:'raster',raster:{scale,pixelWidth:width,pixelHeight:height,deskewDegrees:image.deskewDegrees+vectorized.deskewDegrees},waterZones:detectWaterZones(pixels,vectorized.textured,width,height,scale)};
+ await mkdir(dir,{recursive:true});await writeFile(file,JSON.stringify(page));return page;
+}
+
 export async function extractPdfRasterPage(bytes:ArrayBuffer,pageNumber:number):Promise<RasterPage> {
  const key=createHash('sha256').update(new Uint8Array(bytes)).update(`:raster-v6:${pageNumber}`).digest('hex');
  const dir=process.env.PDF_PRIMITIVES_CACHE_DIR??join(process.cwd(),'data','pdf-primitives'),file=join(dir,`${key}.json`);

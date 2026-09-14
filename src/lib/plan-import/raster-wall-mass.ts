@@ -1,0 +1,908 @@
+// LA MASSE DE MURS D'UN PLAN IMAGE (ticket « FIDÉLITÉ AU PLAN SOURCE »).
+//
+// Un plan d'architecte dessine ses murs comme des BANDES : pleines (noir, couleur), hachurées
+// (poché) ou cernées. Un trait fin — cote, mobilier, trame de carrelage, arc de porte, filigrane —
+// n'en est pas une. Ce module lit ces bandes directement dans les pixels, sans aucun modèle :
+//
+//   1. ENCRE — tout ce qui est sombre, et les couleurs franches (une cloison rouge est un mur) ;
+//      le gris pâle d'un filigrane ou d'une trame reste du fond.
+//   2. HACHURES — les cellules de fond ENFERMÉES et ÉTROITES (entre deux traits de poché, dans un
+//      contre-poinçon) sont remplies : un mur hachuré redevient une bande pleine. Une pièce, un
+//      évier, une dalle de carrelage sont trop larges pour l'être.
+//   3. MASSE — chaque pixel mesure son épaisseur et sa longueur dans 4 directions. Une bande de
+//      mur a une épaisseur constructive (5-60 cm) et s'étend au moins 2,5 fois plus loin qu'elle
+//      n'est épaisse : un chiffre, une lettre, un trait isolé n'y satisfont pas.
+//   4. BANDES — chaque composante devient un mur (axe principal, épaisseur médiane) ; les murs
+//      colinéaires se recousent, et un vide entre deux tronçons n'est une OUVERTURE que si le
+//      dessin le prouve : arc de battant, lignes de vitrage, ou simple passage étroit.
+//   5. BÂTIMENT — les murs se raccordent à leurs voisins ; ce qui ne touche pas le bâtiment
+//      (logo, flèche du nord, lettre isolée) est écarté.
+//
+// Tous les seuils sont en MÈTRES : ils valent pour tout plan dont l'échelle est connue.
+import type { Coordinate } from "../../types";
+
+/** Sous cette luminance, un pixel est de l'encre. Mesuré sur un plan réel : filigrane 210-219,
+ *  trame de terrasse 170-190, hachures d'isolant 140-150, traits 0-60. */
+export const WALL_INK_LUMINANCE = 170;
+/** Une couleur franche et assez soutenue est de l'encre, quelle que soit sa luminance. */
+const SATURATED_SPREAD = 80, SATURATED_FLOOR = 110;
+/** Largeur moyenne maximale d'une cellule de fond remplie : l'écart entre deux traits de poché. */
+export const HATCH_CELL_WIDTH_M = 0.09;
+const HATCH_CELL_EXTENT_M = 12;
+const HATCH_SHORT_EXTENT_M = 0.85;
+const HATCH_TINY_EXTENT_M = 0.2;
+/** Étendue maximale d'une case de repère écrit dans un mur. */
+const FRAMED_CELL_EXTENT_M = 0.9;
+/** Un bout de mur arrêté à moins de 60 cm d'un autre, sans baie prouvée, le rejoint dans son axe. */
+const JUNCTION_MAX_SNAP_M = 0.6;
+/** Sous cette longueur de murs pleins ou hachurés, le plan dessine ses murs en double trait vide. */
+const OUTLINED_CONVENTION_M = 15;
+/** Part minimale de la longueur d'une bande où la matière est pleine : sinon, deux traits voisins. */
+const SOLID_SHARE = 0.5;
+const OUTLINED_WALL_MIN_M = 0.1;
+const OUTLINED_WALL_MAX_M = 0.35;
+const CLOSING_M = 0.03;
+export const MASS_MIN_THICKNESS_M = 0.05;
+export const MASS_MAX_THICKNESS_M = 0.6;
+export const MASS_MIN_LENGTH_M = 0.45;
+/** Un mur est plus long qu'épais : au moins 2,5 fois. */
+const ELONGATION = 2.5;
+/** Un TRUMEAU (bout de mur d'angle, pile entre deux baies) est court : il n'est lu que pour porter
+ *  une baie ou prolonger un mur, jamais seul. */
+const STUB_MIN_LENGTH_M = 0.15;
+const STUB_ELONGATION = 1.0;
+const OBLIQUE_ELONGATION = 3.5;
+/** Une bande presque orthogonale sur un plan redressé EST orthogonale. */
+const ORTHOGONAL_SNAP_DEG = 6;
+/** Une rupture d'épaisseur de plus de 35 % sépare deux ouvrages : un trumeau et le vitrage voisin. */
+const THICKNESS_BREAK = 0.35;
+const MAX_ANGLE_DEG = 4;
+export const MIN_OPENING_WIDTH_M = 0.55;
+export const MAX_OPENING_WIDTH_M = 4.5;
+/** Un vide SANS battant ni vitrage n'est lu comme passage que jusqu'à cette largeur. */
+const MAX_BARE_PASSAGE_M = 1.4;
+/** Un battant dessiné couvre au plus une porte à deux vantaux. */
+const MAX_SWING_WIDTH_M = 1.9;
+const JUNCTION_REACH_M = 0.15;
+const CLUSTER_REACH_M = 0.2;
+const BUILDING_REACH_M = 1.0;
+/** Un tronçon plus fin que 70 % de ses voisins colinéaires, logé dans leur vide, est une menuiserie. */
+const JOINERY_RATIO = 0.7;
+const SWING_EVIDENCE = 0.55;
+const GLAZING_COVERAGE = 0.7;
+/** Pas de la grille de preuves transmise au contrôle de fidélité. */
+export const EVIDENCE_CELL_M = 0.05;
+
+export interface MassWall { start: Coordinate; end: Coordinate; thickness: number }
+export type OpeningEvidenceKind = "swing" | "glazing" | "gap";
+export interface MassOpening { hostIndex: number; position: Coordinate; width: number; evidence: OpeningEvidenceKind }
+
+/** CE QUE L'IMAGE MONTRE, en mètres, indépendamment de toute interprétation : la grille des pixels
+ *  de masse de murs et les ouvertures prouvées. C'est contre elle qu'une reconstruction — lue par
+ *  ce module ou proposée par un modèle — est jugée (voir source-fidelity.ts). */
+export interface RasterEvidence {
+  cellM: number;
+  cols: number;
+  rows: number;
+  /** 1 = cellule couverte par la masse de murs du bâtiment. */
+  wall: Uint8Array;
+  /** `direction` : axe unitaire du mur hôte ; `thickness` : son épaisseur, en mètres. Ils permettent
+   *  de refermer la baie pour mesurer l'emprise, comme le mur qu'elle interrompt. */
+  openings: Array<{ position: Coordinate; width: number; evidence: OpeningEvidenceKind; direction?: Coordinate; thickness?: number }>;
+}
+
+export interface WallMassReading {
+  metresPerPixel: number;
+  walls: MassWall[];
+  openings: MassOpening[];
+  evidence: RasterEvidence;
+  dropped: { isolated: number; joinery: number };
+}
+
+// --- Masques ------------------------------------------------------------------------------------
+
+export function inkMask(pixels: ArrayLike<number>, width: number, height: number, channels = 4): Uint8Array {
+  const mask = new Uint8Array(width * height);
+  for (let i = 0; i < width * height; i += 1) {
+    const k = i * channels, r = pixels[k], g = pixels[k + 1], b = pixels[k + 2];
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    mask[i] = 0.299 * r + 0.587 * g + 0.114 * b < WALL_INK_LUMINANCE || (max - min > SATURATED_SPREAD && min < SATURATED_FLOOR) ? 1 : 0;
+  }
+  return mask;
+}
+
+/** Remplit les cellules de fond enfermées dont la largeur moyenne (surface / étendue) reste sous
+ *  celle d'un intervalle de hachure. Une cellule qui touche le bord de l'image n'est jamais remplie. */
+export function fillEnclosedNarrowCells(mask: Uint8Array, width: number, height: number, metresPerPixel: number, options: { outlined?: boolean } = {}): Uint8Array {
+  const filled = Uint8Array.from(mask);
+  const cellWidth = HATCH_CELL_WIDTH_M / metresPerPixel, extentMax = HATCH_CELL_EXTENT_M / metresPerPixel;
+  const limit = Math.ceil(extentMax * cellWidth * 2);
+  const seen = new Uint8Array(width * height);
+  const stack = new Int32Array(width * height);
+  const members = new Int32Array(limit + 1);
+  /** Cases blanches compactes, candidates à être un repère écrit DANS un mur (voir plus bas). */
+  const framedCandidates: Array<{ members: number[]; minX: number; maxX: number; minY: number; maxY: number }> = [];
+  for (let start = 0; start < width * height; start += 1) {
+    if (mask[start] || seen[start]) continue;
+    let top = 0, count = 0, tooBig = false, border = false;
+    let minX = width, maxX = 0, minY = height, maxY = 0;
+    stack[top++] = start; seen[start] = 1;
+    while (top > 0) {
+      const i = stack[--top];
+      if (!tooBig) { if (count < limit) members[count++] = i; else tooBig = true; }
+      const x = i % width, y = (i - x) / width;
+      if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) border = true;
+      if (x > 0 && !seen[i - 1] && !mask[i - 1]) { seen[i - 1] = 1; stack[top++] = i - 1; }
+      if (x < width - 1 && !seen[i + 1] && !mask[i + 1]) { seen[i + 1] = 1; stack[top++] = i + 1; }
+      if (y > 0 && !seen[i - width] && !mask[i - width]) { seen[i - width] = 1; stack[top++] = i - width; }
+      if (y < height - 1 && !seen[i + width] && !mask[i + width]) { seen[i + width] = 1; stack[top++] = i + width; }
+    }
+    if (tooBig || border) continue;
+    const extent = Math.hypot(maxX - minX + 1, maxY - minY + 1);
+    const cellMean = count / extent;
+    // DEUX FAMILLES DE CELLULES : l'intervalle COURT et oblique d'une hachure (moins de 85 cm, moins
+    // de 9 cm de large), et l'âme LONGUE d'un mur dessiné en double trait (large de 10 à 35 cm) — lue
+    // seulement sur un plan qui ne remplit pas ses murs. Entre les deux, une âme longue et fine — plan
+    // de vasque, rebord de baignoire, dormant — n'est pas un mur.
+    const tiny = extent <= HATCH_TINY_EXTENT_M / metresPerPixel && cellMean <= cellWidth;
+    // Une âme de mur en double trait est une bande DROITE : son rectangle englobant est presque
+    // plein, elle est au moins trois fois plus longue que large, et pas plus large qu'un mur courant.
+    // Les vides irréguliers entre traits pointillés, diagonales de cote et croix de placard ne le sont pas.
+    const boxWidth = maxX - minX + 1, boxHeight = maxY - minY + 1;
+    const narrow = Math.min(boxWidth, boxHeight), long = Math.max(boxWidth, boxHeight);
+    const outlinedWall = count >= boxWidth * boxHeight * 0.8 && long >= narrow * 3
+      && narrow >= OUTLINED_WALL_MIN_M / metresPerPixel && narrow <= OUTLINED_WALL_MAX_M / metresPerPixel && extent <= extentMax;
+    // Une hachure est OBLIQUE : son rectangle englobant est peu rempli. Une âme droite et fine
+    // (rebord de baignoire, plan de vasque) remplit le sien : ce n'est pas une hachure.
+    // ... et DROITE : ses pixels s'écartent à peine de son axe. L'anneau d'une vasque, la courbe
+    // d'une baignoire sont aussi des cellules fines, mais courbes : leur dispersion les trahit.
+    const straight = () => {
+      let mx = 0, my = 0;
+      for (let m = 0; m < count; m += 1) { mx += members[m] % width; my += Math.floor(members[m] / width); }
+      mx /= count; my /= count;
+      let cxx = 0, cyy = 0, cxy = 0;
+      for (let m = 0; m < count; m += 1) { const x = (members[m] % width) - mx, y = Math.floor(members[m] / width) - my; cxx += x * x; cyy += y * y; cxy += x * y; }
+      cxx /= count; cyy /= count; cxy /= count;
+      const minor = (cxx + cyy) / 2 - Math.sqrt(((cxx - cyy) / 2) ** 2 + cxy * cxy);
+      return Math.sqrt(Math.max(0, minor)) <= cellWidth / 2;
+    };
+    const hatch = tiny || (extent <= HATCH_SHORT_EXTENT_M / metresPerPixel && cellMean <= cellWidth && count <= boxWidth * boxHeight * 0.6 && straight());
+    if (!hatch && !(options.outlined && outlinedWall)) {
+      if (extent <= FRAMED_CELL_EXTENT_M / metresPerPixel) framedCandidates.push({ members: Array.from(members.subarray(0, count)), minX, maxX, minY, maxY });
+      continue;
+    }
+    for (let m = 0; m < count; m += 1) filled[members[m]] = 1;
+  }
+  // UNE CASE BLANCHE CADRÉE PAR LE MUR. Un repère écrit dans l'épaisseur d'un mur (« 30 ») découpe
+  // une case vide dans le poché ; l'OCR ne le lit pas toujours (texte tourné). Une case compacte dont
+  // les DEUX flancs opposés sont de la matière de mur, juste au-delà de ses bords, est rendue au
+  // mur. Un évier dans un plan de travail, un mot dans une pièce ont des flancs vides : ils restent.
+  // Le cadre se juge LE LONG du mur : la case d'un repère est bordée de poché à gauche et à droite
+  // (mur horizontal) ; au-dessus et en dessous, il n'y a que les deux nus du mur, puis le dehors.
+  // Chaque rangée de la case doit trouver de la matière au-delà de son propre bord, des deux côtés.
+  const reach = Math.max(4, Math.round(0.05 / metresPerPixel));
+  const maxAcross = MASS_MAX_THICKNESS_M / metresPerPixel, minSide = 0.1 / metresPerPixel;
+  // LE CADRE EST DE LA MATIÈRE DE MUR, pas un trait : au-delà du bord de la case, la bande de
+  // flanc doit être presque pleine. Une vasque, un WC, une lettre sont bordés d'un trait fin puis
+  // de vide — ils ne sont jamais rendus au mur.
+  const wallMaterial = (x0: number, x1: number, y0: number, y1: number) => {
+    let hits = 0, total = 0;
+    for (let y = Math.max(0, y0); y <= Math.min(height - 1, y1); y += 1) for (let x = Math.max(0, x0); x <= Math.min(width - 1, x1); x += 1) { total += 1; hits += filled[y * width + x]; }
+    return total > 0 && hits / total >= 0.85;
+  };
+  for (const cell of framedCandidates) {
+    const cellWidth = cell.maxX - cell.minX + 1, cellHeight = cell.maxY - cell.minY + 1;
+    // Une case de repère est COMPACTE et occupe l'épaisseur du mur ; la lame d'air entre deux traits
+    // de vitrage est une longue fente de quelques centimètres : elle n'est pas rendue au mur.
+    if (Math.min(cellWidth, cellHeight) < minSide || Math.max(cellWidth, cellHeight) > 4 * Math.min(cellWidth, cellHeight)) continue;
+    let rows = 0, columns = 0;
+    for (let y = cell.minY; y <= cell.maxY; y += 1) if (wallMaterial(cell.minX - reach, cell.minX - 2, y, y) && wallMaterial(cell.maxX + 2, cell.maxX + reach, y, y)) rows += 1;
+    for (let x = cell.minX; x <= cell.maxX; x += 1) if (wallMaterial(x, x, cell.minY - reach, cell.minY - 2) && wallMaterial(x, x, cell.maxY + 2, cell.maxY + reach)) columns += 1;
+    const inHorizontalWall = cellHeight <= maxAcross && rows / cellHeight >= 0.8;
+    const inVerticalWall = cellWidth <= maxAcross && columns / cellWidth >= 0.8;
+    if (inHorizontalWall || inVerticalWall) for (const index of cell.members) filled[index] = 1;
+  }
+  return filled;
+}
+
+/** Dilatation ou érosion par une fenêtre carrée, séparable. */
+function boxMorphology(source: Uint8Array, width: number, height: number, radius: number, dilate: boolean): Uint8Array {
+  const pass = (input: Uint8Array, horizontal: boolean) => {
+    const output = new Uint8Array(width * height);
+    const lines = horizontal ? height : width, length = horizontal ? width : height;
+    for (let line = 0; line < lines; line += 1) {
+      let count = 0;
+      const at = (p: number) => horizontal ? input[line * width + p] : input[p * width + line];
+      for (let p = -radius; p < length; p += 1) {
+        if (p + radius < length) count += at(p + radius);
+        if (p - radius - 1 >= 0) count -= at(p - radius - 1);
+        if (p < 0) continue;
+        const span = Math.min(length - 1, p + radius) - Math.max(0, p - radius) + 1;
+        const value = dilate ? (count > 0 ? 1 : 0) : (count === span ? 1 : 0);
+        if (horizontal) output[line * width + p] = value; else output[p * width + line] = value;
+      }
+    }
+    return output;
+  };
+  return pass(pass(source, true), false);
+}
+
+const DIRECTIONS = [
+  { dx: 1, dy: 0, angle: 0 },
+  { dx: 1, dy: 1, angle: 45 },
+  { dx: 0, dy: 1, angle: 90 },
+  { dx: 1, dy: -1, angle: 135 },
+] as const;
+const perpendicular = (index: number) => (index + 2) % 4;
+
+/** Longueur (en pas) du run de pixels allumés qui passe par chaque pixel, dans une direction. */
+function runLengths(mask: Uint8Array, width: number, height: number, dx: number, dy: number): Uint16Array {
+  const output = new Uint16Array(width * height);
+  const buffer = new Int32Array(Math.max(width, height) + 1);
+  const walk = (sx: number, sy: number) => {
+    let x = sx, y = sy, size = 0;
+    const flush = () => { const value = Math.min(size, 65535); for (let k = 0; k < size; k += 1) output[buffer[k]] = value; size = 0; };
+    while (x >= 0 && y >= 0 && x < width && y < height) {
+      const i = y * width + x;
+      if (mask[i]) buffer[size++] = i; else flush();
+      x += dx; y += dy;
+    }
+    flush();
+  };
+  if (dy === 0) for (let y = 0; y < height; y += 1) walk(0, y);
+  else if (dx === 0) for (let x = 0; x < width; x += 1) walk(x, 0);
+  else if (dy === 1) { for (let x = 0; x < width; x += 1) walk(x, 0); for (let y = 1; y < height; y += 1) walk(0, y); }
+  else { for (let x = 0; x < width; x += 1) walk(x, height - 1); for (let y = 0; y < height - 1; y += 1) walk(0, y); }
+  return output;
+}
+
+// --- Bandes -------------------------------------------------------------------------------------
+
+/** Un mur en PIXELS : axe unitaire, intervalle le long de l'axe, épaisseur. */
+interface Band { a: Coordinate; b: Coordinate; t: number; joinery?: boolean }
+
+const median = (values: number[]) => { const sorted = [...values].sort((p, q) => p - q); return sorted[sorted.length >> 1]; };
+/** Un mur porte seul ; un trumeau ne vaut que raccordé. */
+const isStub = (band: Band, metresPerPixel: number) => Math.hypot(band.b.x - band.a.x, band.b.y - band.a.y) < Math.max(MASS_MIN_LENGTH_M / metresPerPixel, ELONGATION * band.t);
+
+const sub = (p: Coordinate, q: Coordinate) => ({ x: p.x - q.x, y: p.y - q.y });
+const add = (p: Coordinate, q: Coordinate) => ({ x: p.x + q.x, y: p.y + q.y });
+const scale = (p: Coordinate, k: number) => ({ x: p.x * k, y: p.y * k });
+const dot = (p: Coordinate, q: Coordinate) => p.x * q.x + p.y * q.y;
+const lengthOf = (band: Band) => Math.hypot(band.b.x - band.a.x, band.b.y - band.a.y);
+const unitOf = (band: Band) => { const length = lengthOf(band) || 1; return { x: (band.b.x - band.a.x) / length, y: (band.b.y - band.a.y) / length }; };
+const normalOf = (band: Band) => { const u = unitOf(band); return { x: -u.y, y: u.x }; };
+const angleOf = (band: Band) => ((Math.atan2(band.b.y - band.a.y, band.b.x - band.a.x) * 180) / Math.PI + 180) % 180;
+const angleGap = (first: number, second: number) => { const gap = Math.abs(first - second) % 180; return Math.min(gap, 180 - gap); };
+
+/** Composantes de masse → bandes. */
+function massBands(bestDirection: Uint8Array, bestAlong: Uint16Array, bestThick: Uint16Array, width: number, height: number, metresPerPixel: number): Band[] {
+  const bands: Band[] = [];
+  const seen = new Uint8Array(width * height);
+  const stack = new Int32Array(width * height);
+  const minLength = STUB_MIN_LENGTH_M / metresPerPixel;
+  for (let start = 0; start < width * height; start += 1) {
+    if (!bestAlong[start] || seen[start]) continue;
+    const direction = bestDirection[start];
+    const members: number[] = [];
+    let top = 0;
+    stack[top++] = start; seen[start] = 1;
+    while (top > 0) {
+      const i = stack[--top];
+      members.push(i);
+      const x = i % width, y = (i - x) / width;
+      for (let oy = -1; oy <= 1; oy += 1) for (let ox = -1; ox <= 1; ox += 1) {
+        const nx = x + ox, ny = y + oy;
+        if ((ox === 0 && oy === 0) || nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        const n = ny * width + nx;
+        if (seen[n] || !bestAlong[n] || bestDirection[n] !== direction) continue;
+        seen[n] = 1; stack[top++] = n;
+      }
+    }
+    if (members.length < minLength) continue;
+    let mx = 0, my = 0;
+    for (const i of members) { mx += i % width; my += (i - (i % width)) / width; }
+    mx /= members.length; my /= members.length;
+    let cxx = 0, cyy = 0, cxy = 0;
+    for (const i of members) { const x = (i % width) - mx, y = (i - (i % width)) / width - my; cxx += x * x; cyy += y * y; cxy += x * y; }
+    let angle = (0.5 * Math.atan2(2 * cxy, cxx - cyy) * 180) / Math.PI;
+    const expected = DIRECTIONS[direction].angle;
+    if (angleGap(angle, expected) > 25) angle = expected;
+    // UN TRONÇON À PEINE PLUS LONG QU'ÉPAIS n'a pas d'axe principal fiable : les pixels de l'angle
+    // voisin suffisent à le pencher de dix degrés (mesuré : trumeau de porte de garage lu à 10°,
+    // puis écarté comme « mur oblique »). Son orientation est alors celle où il a été mesuré.
+    const spread = Math.sqrt(((cxx - cyy) / 2) ** 2 + cxy * cxy);
+    const major = (cxx + cyy) / 2 + spread, minor = Math.max((cxx + cyy) / 2 - spread, 1e-9);
+    if (Math.sqrt(major / minor) < 3) angle = expected;
+    if ((expected === 0 || expected === 90) && angleGap(angle, expected) <= ORTHOGONAL_SNAP_DEG) angle = expected;
+    const radians = (angle * Math.PI) / 180;
+    const u = { x: Math.cos(radians), y: Math.sin(radians) }, n = { x: -u.y, y: u.x };
+    const perpendicularStep = Math.hypot(DIRECTIONS[perpendicular(direction)].dx, DIRECTIONS[perpendicular(direction)].dy);
+    const slant = Math.cos((angleGap(angle, expected) * Math.PI) / 180);
+    // LA COMPOSANTE EST DÉCOUPÉE LE LONG DE SON AXE, par tranches de 2 px : un trumeau hachuré de
+    // 30 cm et le vitrage de 6 cm qui le prolonge se touchent, mais ne sont pas le même ouvrage.
+    const bins = new Map<number, { across: number[]; thick: number[] }>();
+    for (const i of members) {
+      const p = { x: (i % width) - mx, y: (i - (i % width)) / width - my };
+      const key = Math.floor(dot(p, u) / 2);
+      const entry = bins.get(key) ?? { across: [], thick: [] };
+      entry.across.push(dot(p, n)); entry.thick.push(bestThick[i] * perpendicularStep * slant);
+      bins.set(key, entry);
+    }
+    let run: { first: number; last: number; thick: number[]; across: number[]; tSum: number; offSum: number; count: number } | null = null;
+    const close = () => {
+      if (!run) return;
+      const t = median(run.thick), offset = median(run.across);
+      const lo = run.first * 2, hi = (run.last + 1) * 2;
+      if (hi - lo >= minLength && hi - lo >= STUB_ELONGATION * t) {
+        const centre = add({ x: mx, y: my }, scale(n, offset));
+        bands.push({ a: add(centre, scale(u, lo)), b: add(centre, scale(u, hi)), t });
+      }
+      run = null;
+    };
+    for (const key of [...bins.keys()].sort((p, q) => p - q)) {
+      const entry = bins.get(key)!;
+      const t = median(entry.thick), offset = median(entry.across);
+      if (run) {
+        const runT = run.tSum / run.count, runOffset = run.offSum / run.count;
+        const reliable = entry.thick.length >= Math.max(2, runT * 0.6);
+        const broken = key - run.last > 3 || (reliable && (Math.abs(t - runT) > THICKNESS_BREAK * runT || Math.abs(offset - runOffset) > Math.max(runT / 2, 2)));
+        if (broken) close();
+      }
+      if (!run) run = { first: key, last: key, thick: [], across: [], tSum: 0, offSum: 0, count: 0 };
+      run.last = key;
+      run.thick.push(...entry.thick); run.across.push(...entry.across);
+      run.tSum += t; run.offSum += offset; run.count += 1;
+    }
+    close();
+  }
+  return bands;
+}
+
+/** Deux bandes sur une même ligne : même direction, décalage sous la demi-épaisseur. */
+function collinear(first: Band, second: Band): boolean {
+  if (angleGap(angleOf(first), angleOf(second)) > MAX_ANGLE_DEG) return false;
+  const n = normalOf(first);
+  const reach = Math.max(first.t, second.t) / 2 + 1;
+  return Math.abs(dot(sub(second.a, first.a), n)) <= reach && Math.abs(dot(sub(second.b, first.a), n)) <= reach;
+}
+
+/** Intervalle de `band` projeté sur l'axe de `reference`. */
+function interval(reference: Band, band: Band): [number, number] {
+  const u = unitOf(reference);
+  const p = dot(sub(band.a, reference.a), u), q = dot(sub(band.b, reference.a), u);
+  return [Math.min(p, q), Math.max(p, q)];
+}
+
+/** Une seule bande couvrant les deux, sur l'axe de la plus longue. */
+function fuse(first: Band, second: Band): Band {
+  const [host, other] = lengthOf(first) >= lengthOf(second) ? [first, second] : [second, first];
+  const u = unitOf(host), n = normalOf(host);
+  const [lo1, hi1] = interval(host, host), [lo2, hi2] = interval(host, other);
+  const weightHost = lengthOf(host), weightOther = lengthOf(other);
+  const shift = (dot(sub(other.a, host.a), n) + dot(sub(other.b, host.a), n)) / 2;
+  const offset = (shift * weightOther) / (weightHost + weightOther);
+  const origin = add(host.a, scale(n, offset));
+  return { a: add(origin, scale(u, Math.min(lo1, lo2))), b: add(origin, scale(u, Math.max(hi1, hi2))), t: (host.t * weightHost + other.t * weightOther) / (weightHost + weightOther) };
+}
+
+/** Intersection des deux segments (paramètres dans [0,1] sur chacun), sinon null. */
+function crossing(p: Coordinate, q: Coordinate, band: Band): boolean {
+  const r = sub(q, p), s = sub(band.b, band.a);
+  const denominator = r.x * s.y - r.y * s.x;
+  if (Math.abs(denominator) < 1e-9) return false;
+  const w = sub(band.a, p);
+  const t = (w.x * s.y - w.y * s.x) / denominator, v = (w.x * r.y - w.y * r.x) / denominator;
+  return t > 0 && t < 1 && v >= -0.02 && v <= 1.02;
+}
+
+function inkNear(ink: Uint8Array, width: number, height: number, point: Coordinate, radius: number): boolean {
+  const cx = Math.round(point.x), cy = Math.round(point.y);
+  for (let y = cy - radius; y <= cy + radius; y += 1) for (let x = cx - radius; x <= cx + radius; x += 1) {
+    if (x >= 0 && y >= 0 && x < width && y < height && ink[y * width + x]) return true;
+  }
+  return false;
+}
+
+/** UN BATTANT DE PORTE, tel qu'un plan le dessine : un quart de cercle FIN dont le rayon est la
+ *  largeur de la baie, un secteur VIDE dessous, et souvent le vantail ouvert, droit, perpendiculaire
+ *  au mur. Un sanitaire ou une baignoire dessinent aussi des courbes, mais pleines de traits : le
+ *  secteur vide les écarte. Rend le meilleur score (0-1) sur les deux charnières et les deux côtés. */
+function swingEvidence(ink: Uint8Array, width: number, height: number, from: Coordinate, to: Coordinate, thickness: number): number {
+  const span = Math.hypot(to.x - from.x, to.y - from.y);
+  if (span < 4) return 0;
+  const u = { x: (to.x - from.x) / span, y: (to.y - from.y) / span }, n = { x: -u.y, y: u.x };
+  let best = 0;
+  for (const [hinge, toward] of [[from, u], [to, scale(u, -1)]] as const) {
+    for (const side of [1, -1]) {
+      const pivot = add(hinge, scale(n, (side * thickness) / 2));
+      const ray = (phi: number) => add(scale(toward, Math.cos(phi)), scale(n, side * Math.sin(phi)));
+      let arc = 0;
+      for (const radius of [0.85, 1]) {
+        let hits = 0, total = 0;
+        for (let k = 2; k <= 14; k += 1) {
+          total += 1;
+          if (inkNear(ink, width, height, add(pivot, scale(ray((k / 16) * (Math.PI / 2)), span * radius)), 3)) hits += 1;
+        }
+        arc = Math.max(arc, hits / total);
+      }
+      let inside = 0, insideTotal = 0;
+      for (const radius of [0.25, 0.45, 0.65, 0.8]) for (let k = 3; k <= 13; k += 2) {
+        insideTotal += 1;
+        if (inkNear(ink, width, height, add(pivot, scale(ray((k / 16) * (Math.PI / 2)), span * radius)), 1)) inside += 1;
+      }
+      let leaf = 0, leafTotal = 0;
+      for (let s = 0.15; s <= 0.9; s += 0.05) {
+        leafTotal += 1;
+        if (inkNear(ink, width, height, add(pivot, scale(n, side * span * s)), 2)) leaf += 1;
+      }
+      // Le vantail ouvert n'est pas toujours tracé en entier (repère écrit dessus, trait interrompu) :
+      // un arc presque complet suffit alors, un arc partiel exige son vantail.
+      if (arc < 0.6 || inside / insideTotal > 0.15 || (leaf / leafTotal < 0.5 && arc < 0.8)) continue;
+      best = Math.max(best, (arc + leaf / leafTotal) / 2);
+    }
+  }
+  return best;
+}
+
+/** Des lignes continues tendues à travers le vide, dans l'épaisseur du mur : un vitrage. */
+function glazingEvidence(ink: Uint8Array, width: number, height: number, from: Coordinate, to: Coordinate, thickness: number): boolean {
+  const span = Math.hypot(to.x - from.x, to.y - from.y);
+  if (span < 6) return false;
+  const u = { x: (to.x - from.x) / span, y: (to.y - from.y) / span }, n = { x: -u.y, y: u.x };
+  const rows: number[] = [];
+  for (let offset = -thickness / 2 - 1; offset <= thickness / 2 + 1; offset += 1) {
+    let hits = 0, total = 0;
+    for (let s = 3; s <= span - 3; s += 2) {
+      total += 1;
+      const point = add(add(from, scale(u, s)), scale(n, offset));
+      if (inkNear(ink, width, height, point, 0)) hits += 1;
+    }
+    if (total > 0 && hits / total >= GLAZING_COVERAGE) rows.push(offset);
+  }
+  let clusters = 0;
+  for (let k = 0; k < rows.length; k += 1) if (k === 0 || rows[k] - rows[k - 1] > 2) clusters += 1;
+  return clusters >= 2;
+}
+
+interface PendingOpening { host: Band; centre: Coordinate; width: number; evidence: OpeningEvidenceKind }
+
+/** Recoud les tronçons colinéaires, et lit une ouverture dans chaque vide que le dessin prouve. */
+function stitch(bands: Band[], ink: Uint8Array, width: number, height: number, metresPerPixel: number): { bands: Band[]; openings: PendingOpening[]; joinery: number } {
+  let current = bands.slice();
+  const openings: PendingOpening[] = [];
+  let joinery = 0;
+  const minOpening = MIN_OPENING_WIDTH_M / metresPerPixel, maxOpening = MAX_OPENING_WIDTH_M / metresPerPixel;
+  const bare = MAX_BARE_PASSAGE_M / metresPerPixel, swingWidth = MAX_SWING_WIDTH_M / metresPerPixel;
+  for (let changed = true; changed;) {
+    changed = false;
+    current.sort((p, q) => lengthOf(q) - lengthOf(p));
+    outer: for (let i = 0; i < current.length; i += 1) {
+      const host = current[i];
+      const u = unitOf(host);
+      const [hostLo, hostHi] = interval(host, host);
+      // Le voisin colinéaire le plus proche de chaque extrémité, à épaisseur comparable.
+      for (const forward of [true, false]) {
+        let best: { index: number; gap: number } | null = null;
+        for (let j = 0; j < current.length; j += 1) {
+          if (j === i) continue;
+          const other = current[j];
+          if (!collinear(host, other) || Math.min(host.t, other.t) / Math.max(host.t, other.t) < 0.6) continue;
+          const [lo, hi] = interval(host, other);
+          const gap = forward ? lo - hostHi : hostLo - hi;
+          if (gap < -Math.min(lengthOf(other), lengthOf(host)) * 0.5 || gap > maxOpening) continue;
+          if (!best || gap < best.gap) best = { index: j, gap };
+        }
+        if (!best) continue;
+        const other = current[best.index];
+        const [lo, hi] = interval(host, other);
+        const from = add(host.a, scale(u, forward ? hostHi : hi));
+        const to = add(host.a, scale(u, forward ? lo : hostLo));
+        // TROP ÉTROIT POUR UNE BAIE : c'est le même mur, interrompu par un repère écrit dans son
+        // épaisseur (« 30 »), un poteau ou le raccord d'une cloison en T.
+        if (best.gap < minOpening) {
+          current[i] = fuse(host, other);
+          current.splice(best.index, 1);
+          changed = true;
+          break outer;
+        }
+        // Un mur qui TRAVERSE le vide le ferme : ce n'est pas une baie. Un trumeau ne ferme rien.
+        const crossed = current.some((band, k) => k !== i && k !== best!.index && !isStub(band, metresPerPixel) && angleGap(angleOf(host), angleOf(band)) >= 20
+          && crossing(add(from, scale(u, band.t / 2 + 2)), add(to, scale(u, -(band.t / 2 + 2))), band));
+        if (crossed) continue;
+        // Tronçons FINS logés dans le vide : la menuiserie qui le ferme, pas un mur.
+        const inner = current.filter((band, k) => k !== i && k !== best!.index && collinear(host, band) && band.t < JOINERY_RATIO * Math.min(host.t, other.t)
+          && (() => { const [a, b] = interval(host, band); return a >= Math.min(dot(sub(from, host.a), u), dot(sub(to, host.a), u)) - host.t && b <= Math.max(dot(sub(from, host.a), u), dot(sub(to, host.a), u)) + host.t; })());
+        const thickness = (host.t + other.t) / 2;
+        const swing = best.gap <= swingWidth ? swingEvidence(ink, width, height, from, to, thickness) : 0;
+        const evidence: OpeningEvidenceKind | null = swing >= SWING_EVIDENCE ? "swing"
+          : inner.length > 0 || glazingEvidence(ink, width, height, from, to, thickness) ? "glazing"
+            : best.gap <= bare ? "gap" : null;
+        if (!evidence) continue;
+        const merged = fuse(host, other);
+        for (const band of inner) band.joinery = true;
+        joinery += inner.length;
+        current = current.filter((band, k) => k !== i && k !== best!.index && !band.joinery);
+        current.push(merged);
+        openings.push({ host: merged, centre: scale(add(from, to), 0.5), width: best.gap, evidence });
+        // Les ouvertures déjà lues sur les deux tronçons suivent la bande recousue.
+        for (const opening of openings) if (opening.host === host || opening.host === other) opening.host = merged;
+        changed = true;
+        break outer;
+      }
+    }
+  }
+  // Un tronçon colinéaire logé dans l'épaisseur d'un mur plus épais qui le couvre n'est pas un
+  // second mur : c'est un morceau du même (isolant seul autour d'un repère, bord de poché).
+  const absorbed = new Set<Band>();
+  for (const band of current) {
+    const [lo, hi] = interval(band, band);
+    const host = current.find((candidate) => candidate !== band && !absorbed.has(candidate) && candidate.t >= band.t && collinear(candidate, band)
+      && (() => { const [a, b] = interval(candidate, band), [c, d] = interval(candidate, candidate); return a >= c - candidate.t / 2 && b <= d + candidate.t / 2; })());
+    if (host && hi - lo <= lengthOf(host) + host.t) absorbed.add(band);
+  }
+  for (const opening of openings) if (absorbed.has(opening.host)) opening.host = current.find((band) => !absorbed.has(band) && collinear(band, opening.host)) ?? opening.host;
+  return { bands: current.filter((band) => !absorbed.has(band)), openings, joinery };
+}
+
+/** Chaque extrémité rejoint l'axe du mur qu'elle touche : angle, T ou croix. Et une extrémité qui
+ *  s'arrête devant un mur en laissant une baie PROUVÉE (battant, vitrage) la referme en ouverture. */
+function connect(bands: Band[], openings: PendingOpening[], ink: Uint8Array, width: number, height: number, metresPerPixel: number): void {
+  const reach = JUNCTION_REACH_M / metresPerPixel, minOpening = MIN_OPENING_WIDTH_M / metresPerPixel, maxOpening = MAX_OPENING_WIDTH_M / metresPerPixel;
+  for (const band of bands) {
+    // Un TRUMEAU ne s'étend pas vers un mur lointain et ne prouve aucune baie : un fragment de
+    // lettre, prolongé d'un mètre jusqu'à la cloison voisine, inventait un mur et une porte.
+    const stub = isStub(band, metresPerPixel);
+    for (const end of ["a", "b"] as const) {
+      const point = band[end];
+      const outward = end === "b" ? unitOf(band) : scale(unitOf(band), -1);
+      let best: { point: Coordinate; distance: number; other: Band } | null = null;
+      for (const other of bands) {
+        if (other === band || angleGap(angleOf(band), angleOf(other)) < 20) continue;
+        const r = outward, s = sub(other.b, other.a);
+        const denominator = r.x * s.y - r.y * s.x;
+        if (Math.abs(denominator) < 1e-9) continue;
+        const w = sub(other.a, point);
+        const along = (w.x * s.y - w.y * s.x) / denominator;
+        const onOther = (w.x * r.y - w.y * r.x) / denominator;
+        const otherLength = lengthOf(other);
+        const slack = (band.t / 2 + reach) / Math.max(otherLength, 1);
+        if (onOther < -slack || onOther > 1 + slack) continue;
+        const limit = other.t / 2 + band.t / 2 + reach;
+        if (along < -limit || along > maxOpening + other.t / 2) continue;
+        if (!best || Math.abs(along) < Math.abs(best.distance)) best = { point: add(point, scale(r, along)), distance: along, other };
+      }
+      if (!best) continue;
+      const limit = best.other.t / 2 + band.t / 2 + reach;
+      if (best.distance <= limit) { band[end] = best.point; continue; }
+      if (stub) continue;
+      const face = add(best.point, scale(outward, -best.other.t / 2));
+      const gap = dot(sub(face, point), outward);
+      if (gap < minOpening) { if (best.distance <= JUNCTION_MAX_SNAP_M / metresPerPixel) band[end] = best.point; continue; }
+      const swing = gap <= MAX_SWING_WIDTH_M / metresPerPixel ? swingEvidence(ink, width, height, point, face, band.t) : 0;
+      const evidence: OpeningEvidenceKind | null = swing >= SWING_EVIDENCE ? "swing" : glazingEvidence(ink, width, height, point, face, band.t) ? "glazing" : null;
+      // Sans baie prouvée, un écart court est un raccord que la masse n'a pas tracé jusqu'au bout :
+      // le mur rejoint son voisin DANS SON AXE, plutôt que d'être tordu plus tard vers lui.
+      if (!evidence) { if (best.distance <= JUNCTION_MAX_SNAP_M / metresPerPixel) band[end] = best.point; continue; }
+      openings.push({ host: band, centre: scale(add(point, face), 0.5), width: gap, evidence });
+      band[end] = best.point;
+    }
+  }
+}
+
+/** Distance minimale entre deux segments. */
+function segmentDistance(first: Band, second: Band): number {
+  const toSegment = (p: Coordinate, band: Band) => {
+    const d = sub(band.b, band.a), lengthSq = dot(d, d);
+    const t = lengthSq === 0 ? 0 : Math.max(0, Math.min(1, dot(sub(p, band.a), d) / lengthSq));
+    const q = add(band.a, scale(d, t));
+    return Math.hypot(p.x - q.x, p.y - q.y);
+  };
+  const p = sub(first.b, first.a), q = sub(second.b, second.a);
+  const denominator = p.x * q.y - p.y * q.x;
+  if (Math.abs(denominator) > 1e-9) {
+    const w = sub(second.a, first.a);
+    const t = (w.x * q.y - w.y * q.x) / denominator, v = (w.x * p.y - w.y * p.x) / denominator;
+    if (t >= 0 && t <= 1 && v >= 0 && v <= 1) return 0;
+  }
+  return Math.min(toSegment(first.a, second), toSegment(first.b, second), toSegment(second.a, first), toSegment(second.b, first));
+}
+
+/** Le bâtiment : l'ensemble de murs raccordés le plus long, et ce qui lui est comparable et voisin. */
+function mainBuilding(bands: Band[], metresPerPixel: number): Band[] {
+  const parent = bands.map((_, index) => index);
+  const find = (index: number): number => (parent[index] === index ? index : (parent[index] = find(parent[index])));
+  // Deux MURS voisins à moins d'un mètre appartiennent au même bâtiment : un mur arrêté au tableau
+  // d'une porte se trouve à une baie de son angle. Un TRUMEAU, lui, doit toucher : c'est la
+  // forme que prennent aussi les lettres et les fragments de mobilier.
+  const reach = CLUSTER_REACH_M / metresPerPixel, wallReach = BUILDING_REACH_M / metresPerPixel;
+  const stub = bands.map((band) => isStub(band, metresPerPixel));
+  for (let i = 0; i < bands.length; i += 1) for (let j = i + 1; j < bands.length; j += 1) {
+    const allowed = Math.max(bands[i].t, bands[j].t) / 2 + (stub[i] || stub[j] ? reach : wallReach);
+    if (segmentDistance(bands[i], bands[j]) <= allowed) parent[find(i)] = find(j);
+  }
+  const groups = new Map<number, Band[]>();
+  bands.forEach((band, index) => groups.set(find(index), [...(groups.get(find(index)) ?? []), band]));
+  const measured = [...groups.values()].map((members) => ({ members, length: members.reduce((total, band) => total + lengthOf(band), 0) }))
+    .sort((first, second) => second.length - first.length);
+  if (measured.length === 0) return [];
+  const main = measured[0];
+  const box = (members: Band[]) => {
+    const xs = members.flatMap((band) => [band.a.x, band.b.x]), ys = members.flatMap((band) => [band.a.y, band.b.y]);
+    return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+  };
+  const mainBox = box(main.members);
+  const margin = 2 / metresPerPixel, beside = MAX_OPENING_WIDTH_M / 2 / metresPerPixel + 0.25 / metresPerPixel, wallLength = 1 / metresPerPixel;
+  return measured.filter((group, index) => {
+    if (index === 0) return true;
+    const other = box(group.members);
+    // UN MUR SÉPARÉ DU RESTE PAR UNE BAIE D'ANGLE reste un mur du bâtiment : un pignon entre deux
+    // fenêtres posées contre ses angles ne touche aucun voisin. Il se tient à moins d'une baie du
+    // corps principal et en couvre la profondeur sur au moins la moitié de sa propre étendue. Ce
+    // qui ne le fait pas — logo, flèche du nord, lettre de coupe — n'est retenu que s'il pèse autant
+    // qu'un corps de bâtiment.
+    const near = other.minX >= mainBox.minX - beside && other.maxX <= mainBox.maxX + beside && other.minY >= mainBox.minY - beside && other.maxY <= mainBox.maxY + beside;
+    const overlapX = Math.min(other.maxX, mainBox.maxX) - Math.max(other.minX, mainBox.minX), overlapY = Math.min(other.maxY, mainBox.maxY) - Math.max(other.minY, mainBox.minY);
+    const alongside = overlapX >= (other.maxX - other.minX) * 0.5 || overlapY >= (other.maxY - other.minY) * 0.5;
+    if (near && alongside && group.members.some((band) => !isStub(band, metresPerPixel) && lengthOf(band) >= wallLength)) return true;
+    if (group.length < main.length * 0.15) return false;
+    return other.minX <= mainBox.maxX + margin && other.maxX >= mainBox.minX - margin && other.minY <= mainBox.maxY + margin && other.maxY >= mainBox.minY - margin;
+  }).flatMap((group) => group.members);
+}
+
+/** LES BANDES DE MUR TELLES QUE L'IMAGE LES DESSINE, avant tout recousu : c'est la vue de contrôle
+ *  « traits/murs détectés », en mètres. */
+export function detectWallBands(pixels: ArrayLike<number>, width: number, height: number, metresPerPixel: number, channels = 4, textBoxes: TextBox[] = []): MassWall[] {
+  const { raw } = massOf(pixels, width, height, metresPerPixel, channels, textBoxes);
+  const metres = (point: Coordinate) => ({ x: point.x * metresPerPixel, y: point.y * metresPerPixel });
+  return raw.map((band) => ({ start: metres(band.a), end: metres(band.b), thickness: band.t * metresPerPixel }));
+}
+
+/** Les masques intermédiaires (encre, hachures remplies, masse retenue) : pour les vues de contrôle. */
+export function massOf(pixels: ArrayLike<number>, width: number, height: number, metresPerPixel: number, channels = 4, textBoxes: TextBox[] = []) {
+  const ink = inkMask(pixels, width, height, channels);
+  // LA CONVENTION DU DESSIN D'ABORD : un plan qui remplit ou hache ses murs n'a pas d'âmes vides à
+  // remplir — les rectangles creux y sont des appuis de fenêtre, des meubles. Seul un plan qui ne
+  // porte presque aucun mur plein est relu comme dessiné en double trait.
+  const solidFilled = fillWrittenLabels(fillEnclosedNarrowCells(ink, width, height, metresPerPixel), width, height, textBoxes, metresPerPixel);
+  const solid = massFrom(ink, solidFilled, width, height, metresPerPixel);
+  const solidLength = solid.raw.filter((band) => !isStub(band, metresPerPixel)).reduce((total, band) => total + lengthOf(band), 0) * metresPerPixel;
+  if (solidLength >= OUTLINED_CONVENTION_M) return { ink, filled: solidFilled, ...solid };
+  const outlinedFilled = fillWrittenLabels(fillEnclosedNarrowCells(ink, width, height, metresPerPixel, { outlined: true }), width, height, textBoxes, metresPerPixel);
+  return { ink, filled: outlinedFilled, ...massFrom(ink, outlinedFilled, width, height, metresPerPixel) };
+}
+
+export interface TextBox { x0: number; y0: number; x1: number; y1: number }
+
+/** UN REPÈRE ÉCRIT DANS L'ÉPAISSEUR D'UN MUR (« 30 », « 32 ») découpe une case blanche dans le poché,
+ *  et le mur semble interrompu là où il ne l'est pas. Une boîte de texte dont les DEUX grands côtés
+ *  longent de la matière de mur est rendue au mur ; un mot posé dans une pièce, bordé de vide, ne
+ *  l'est jamais. Le texte vient de l'OCR : c'est une lecture, pas une supposition. */
+function fillWrittenLabels(filled: Uint8Array, width: number, height: number, boxes: TextBox[], metresPerPixel: number): Uint8Array {
+  if (boxes.length === 0) return filled;
+  const result = Uint8Array.from(filled);
+  const margin = Math.max(2, Math.round(0.05 / metresPerPixel));
+  for (const box of boxes) {
+    if ((box.y1 - box.y0) * metresPerPixel > 0.4 || (box.x1 - box.x0) * metresPerPixel > 0.8) continue;
+    const x0 = Math.max(0, Math.floor(box.x0) - margin), x1 = Math.min(width - 1, Math.ceil(box.x1) + margin);
+    const y0 = Math.max(0, Math.floor(box.y0) - margin), y1 = Math.min(height - 1, Math.ceil(box.y1) + margin);
+    const share = (points: Array<[number, number]>) => points.length === 0 ? 0 : points.filter(([x, y]) => filled[y * width + x]).length / points.length;
+    const row = (y: number) => Array.from({ length: x1 - x0 + 1 }, (_, k) => [x0 + k, y] as [number, number]);
+    const column = (x: number) => Array.from({ length: y1 - y0 + 1 }, (_, k) => [x, y0 + k] as [number, number]);
+    const alongHorizontalWall = share(row(y0)) >= 0.7 && share(row(y1)) >= 0.7;
+    const alongVerticalWall = share(column(x0)) >= 0.7 && share(column(x1)) >= 0.7;
+    if (!alongHorizontalWall && !alongVerticalWall) continue;
+    for (let y = y0; y <= y1; y += 1) result.fill(1, y * width + x0, y * width + x1 + 1);
+  }
+  return result;
+}
+
+/** Part de la longueur d'une bande où sa matière est pleine. Une bande FINE (moins de 12 cm) doit
+ *  être encrée presque entièrement à chaque pas : une cloison fine est pleine, deux traits de
+ *  meuble à 5 cm l'un de l'autre ne le sont qu'à moitié. */
+function solidity(band: Band, filled: Uint8Array, width: number, height: number, metresPerPixel: number): number {
+  const length = lengthOf(band), u = unitOf(band), n = normalOf(band), half = Math.max(1, band.t / 2 - 1);
+  const required = band.t * metresPerPixel < 0.12 ? 0.85 : 0.55;
+  let solidSteps = 0, steps = 0;
+  for (let s = 0; s <= length; s += 2) {
+    let hits = 0, total = 0;
+    for (let o = -half; o <= half; o += 1) {
+      const point = add(add(band.a, scale(u, s)), scale(n, o));
+      const x = Math.round(point.x), y = Math.round(point.y);
+      if (x < 0 || y < 0 || x >= width || y >= height) continue;
+      total += 1;
+      if (filled[y * width + x]) hits += 1;
+    }
+    steps += 1;
+    if (total > 0 && hits / total >= required) solidSteps += 1;
+  }
+  return steps === 0 ? 0 : solidSteps / steps;
+}
+
+function massFrom(ink: Uint8Array, filled: Uint8Array, width: number, height: number, metresPerPixel: number) {
+  const radius = Math.max(1, Math.round(CLOSING_M / metresPerPixel / 2));
+  const closed = boxMorphology(boxMorphology(filled, width, height, radius, true), width, height, radius, false);
+  const minThick = MASS_MIN_THICKNESS_M / metresPerPixel, maxThick = MASS_MAX_THICKNESS_M / metresPerPixel, stubLength = STUB_MIN_LENGTH_M / metresPerPixel;
+  const bestAlong = new Uint16Array(width * height), bestThick = new Uint16Array(width * height), bestDirection = new Uint8Array(width * height);
+  const bestScore = new Float32Array(width * height);
+  for (let index = 0; index < 4; index += 1) {
+    const direction = DIRECTIONS[index], across = DIRECTIONS[perpendicular(index)];
+    const acrossStep = Math.hypot(across.dx, across.dy), alongStep = Math.hypot(direction.dx, direction.dy);
+    const thick = runLengths(closed, width, height, across.dx, across.dy);
+    const candidate = new Uint8Array(width * height);
+    for (let i = 0; i < width * height; i += 1) {
+      const t = thick[i] * acrossStep;
+      candidate[i] = closed[i] && t >= minThick && t <= maxThick ? 1 : 0;
+    }
+    const along = runLengths(candidate, width, height, direction.dx, direction.dy);
+    for (let i = 0; i < width * height; i += 1) {
+      if (!candidate[i]) continue;
+      const length = along[i] * alongStep, t = thick[i] * acrossStep;
+      if (length < stubLength || length < STUB_ELONGATION * t || length <= bestScore[i]) continue;
+      bestScore[i] = length; bestAlong[i] = along[i]; bestThick[i] = thick[i]; bestDirection[i] = index;
+    }
+  }
+  // Deux traits fins rapprochés que la fermeture a soudés (meuble, rebord, cote contre un mur) ne
+  // sont pleins nulle part : la bande n'est pas un mur.
+  // Un mur OBLIQUE est plein sur sa longueur : une diagonale née d'un angle de mur et d'un trait de
+  // cote qui le croise ne l'est qu'à moitié.
+  // L'angle plein d'un mur en L n'est pas un mur oblique : il s'étire en diagonale sur à peine deux
+  // épaisseurs. Un vrai mur biais est bien plus long qu'épais.
+  const raw = massBands(bestDirection, bestAlong, bestThick, width, height, metresPerPixel).filter((band) => {
+    const orthogonal = angleGap(angleOf(band), 0) <= 1 || angleGap(angleOf(band), 90) <= 1;
+    if (!orthogonal && lengthOf(band) < OBLIQUE_ELONGATION * band.t) return false;
+    return solidity(band, filled, width, height, metresPerPixel) >= (orthogonal ? SOLID_SHARE : 0.8);
+  });
+  void ink;
+  return { raw, bestAlong };
+}
+
+/** UNE BAIE VITRÉE DANS UN MUR CONTINU. Beaucoup de plans prolongent le nu extérieur du mur à
+ *  travers la fenêtre : la masse y paraît continue, et la baie disparaîtrait dans le mur. Ce qui la
+ *  trahit est la MATIÈRE : un mur est plein ou hachuré (plein une fois ses hachures remplies), une
+ *  baie n'est que quelques traits de vitrage. Une portion creuse, encadrée de mur plein des deux
+ *  côtés et tendue de vitrage, est une baie ; un mur creux de bout en bout (double trait) n'en est pas. */
+function glazedSpans(band: Band, filled: Uint8Array, ink: Uint8Array, width: number, height: number, metresPerPixel: number): Array<{ from: Coordinate; to: Coordinate }> {
+  const length = lengthOf(band), u = unitOf(band), n = normalOf(band);
+  const half = band.t / 2 - 1;
+  if (half < 2) return [];
+  const step = 2;
+  const hollow: boolean[] = [];
+  for (let s = 0; s <= length; s += step) {
+    let hits = 0, total = 0;
+    for (let o = -half; o <= half; o += 1) {
+      const point = add(add(band.a, scale(u, s)), scale(n, o));
+      const x = Math.round(point.x), y = Math.round(point.y);
+      if (x < 0 || y < 0 || x >= width || y >= height) continue;
+      total += 1;
+      if (filled[y * width + x]) hits += 1;
+    }
+    hollow.push(total > 0 && hits / total < 0.55);
+  }
+  const spans: Array<{ from: Coordinate; to: Coordinate }> = [];
+  const minRun = MIN_OPENING_WIDTH_M / metresPerPixel / step, maxRun = MAX_OPENING_WIDTH_M / metresPerPixel / step;
+  const solidSide = Math.max(band.t, 0.2 / metresPerPixel) / step;
+  for (let k = 0; k < hollow.length;) {
+    if (!hollow[k]) { k += 1; continue; }
+    let end = k;
+    while (end + 1 < hollow.length && hollow[end + 1]) end += 1;
+    const run = end - k + 1;
+    const before = hollow.slice(Math.max(0, k - solidSide), k), after = hollow.slice(end + 1, end + 1 + solidSide);
+    const framed = k >= solidSide && end + solidSide < hollow.length && before.every((value) => !value) && after.every((value) => !value);
+    if (run >= minRun && run <= maxRun && framed) {
+      const from = add(band.a, scale(u, k * step)), to = add(band.a, scale(u, end * step));
+      if (glazingEvidence(ink, width, height, from, to, band.t)) spans.push({ from, to });
+    }
+    k = end + 1;
+  }
+  return spans;
+}
+
+/** Lecture complète d'un plan image dont l'échelle est connue (mètres par pixel). */
+export interface WallMassOptions {
+  channels?: number;
+  /** Boîtes des textes lus (en pixels). Un repère « 83x204 » écrit dans le secteur d'une porte
+   *  n'est pas un trait du dessin : il est ignoré par la lecture des symboles, jamais par les murs. */
+  textBoxes?: Array<{ x0: number; y0: number; x1: number; y1: number }>;
+  onStage?: (stage: "stitched" | "connected", walls: MassWall[]) => void;
+}
+
+export function readWallMass(pixels: ArrayLike<number>, width: number, height: number, metresPerPixel: number, options: WallMassOptions = {}): WallMassReading {
+  const { raw, filled, ink: drawn } = massOf(pixels, width, height, metresPerPixel, options.channels ?? 4, options.textBoxes ?? []);
+  const ink = Uint8Array.from(drawn);
+  for (const box of options.textBoxes ?? []) {
+    // Une boîte plus haute que 40 cm n'est pas un mot : c'est l'OCR qui a lu du texte dans le dessin.
+    if ((box.y1 - box.y0) * metresPerPixel > 0.4) continue;
+    for (let y = Math.max(0, Math.floor(box.y0) - 1); y < Math.min(height, Math.ceil(box.y1) + 1); y += 1) {
+      for (let x = Math.max(0, Math.floor(box.x0) - 1); x < Math.min(width, Math.ceil(box.x1) + 1); x += 1) ink[y * width + x] = 0;
+    }
+  }
+  const onStage = options.onStage;
+  const stitched = stitch(raw, ink, width, height, metresPerPixel);
+  const report = (stage: "stitched" | "connected", bands: Band[]) => onStage?.(stage, bands.map((band) => ({ start: { x: band.a.x * metresPerPixel, y: band.a.y * metresPerPixel }, end: { x: band.b.x * metresPerPixel, y: band.b.y * metresPerPixel }, thickness: band.t * metresPerPixel })));
+  report("stitched", stitched.bands);
+  // Les raccords AVANT le tri du bâtiment : une bande de masse s'arrête au nu du mur qu'elle
+  // rencontre (le pixel d'angle appartient aux deux directions, donc à aucune), et deux murs d'un
+  // même angle paraîtraient disjoints.
+  const allOpenings = stitched.openings.slice();
+  connect(stitched.bands, allOpenings, ink, width, height, metresPerPixel);
+  report("connected", stitched.bands);
+  // Le bâtiment se trouve AVEC ses trumeaux (ils relient ses murs) ; un trumeau qui n'a ensuite
+  // porté aucune baie ni rejoint un mur colinéaire reste un fragment : écarté.
+  const hosts = new Set(allOpenings.map((opening) => opening.host));
+  const kept = mainBuilding(stitched.bands, metresPerPixel).filter((band) => hosts.has(band) || !isStub(band, metresPerPixel));
+  const keptSet = new Set(kept);
+  const openings = allOpenings.filter((opening) => keptSet.has(opening.host));
+  // Les baies vitrées que la masse continue avait avalées, sur les murs retenus, sans doublon.
+  for (const band of kept) {
+    for (const span of glazedSpans(band, filled, ink, width, height, metresPerPixel)) {
+      const centre = scale(add(span.from, span.to), 0.5), spanWidth = Math.hypot(span.to.x - span.from.x, span.to.y - span.from.y);
+      if (openings.some((opening) => Math.hypot(opening.centre.x - centre.x, opening.centre.y - centre.y) < (opening.width + spanWidth) / 2)) continue;
+      openings.push({ host: band, centre, width: spanWidth, evidence: "glazing" });
+    }
+  }
+  const metres = (point: Coordinate) => ({ x: Math.round(point.x * metresPerPixel * 1000) / 1000, y: Math.round(point.y * metresPerPixel * 1000) / 1000 });
+  const walls = kept.map((band) => ({ start: metres(band.a), end: metres(band.b), thickness: Math.round(band.t * metresPerPixel * 1000) / 1000 }));
+  const massOpenings: MassOpening[] = openings.map((opening) => ({ hostIndex: kept.indexOf(opening.host), position: metres(opening.centre), width: Math.round(opening.width * metresPerPixel * 1000) / 1000, evidence: opening.evidence }));
+
+  // LA GRILLE DE PREUVES : la masse de murs dessinée, dans l'emprise du bâtiment retenu (marge d'un mètre).
+  const xs = kept.flatMap((band) => [band.a.x, band.b.x]), ys = kept.flatMap((band) => [band.a.y, band.b.y]);
+  const cellPx = EVIDENCE_CELL_M / metresPerPixel;
+  const cols = Math.ceil(width / cellPx), rows = Math.ceil(height / cellPx);
+  const wall = new Uint8Array(cols * rows);
+  if (kept.length > 0) {
+    // Les BANDES BRUTES, telles que mesurées avant tout recousu, et seulement celles qui ont la
+    // forme d'un mur : un pixel isolé de chiffre, de trame ou de mobilier n'est pas une preuve de mur,
+    // et mille d'entre eux refermés ensemble inventeraient une emprise (mesuré : une terrasse entière).
+    const margin = 1 / metresPerPixel;
+    const minX = Math.min(...xs) - margin, maxX = Math.max(...xs) + margin, minY = Math.min(...ys) - margin, maxY = Math.max(...ys) + margin;
+    // Un TRUMEAU compte comme preuve dès qu'il touche un mur dessiné : un mur percé de fenêtres et de
+    // repères se lit en morceaux de 40 à 60 cm, tous des trumeaux, et les écarter effaçait de la
+    // preuve des façades entières. Un fragment de lettre, isolé dans sa pièce, ne touche aucun mur.
+    const walls = raw.filter((band) => !isStub(band, metresPerPixel));
+    const reach = CLUSTER_REACH_M / metresPerPixel;
+    for (const band of raw) {
+      if (isStub(band, metresPerPixel) && !walls.some((other) => segmentDistance(band, other) <= Math.max(band.t, other.t) / 2 + reach)) continue;
+      if (![band.a, band.b].every((point) => point.x >= minX && point.x <= maxX && point.y >= minY && point.y <= maxY)) continue;
+      const u = unitOf(band), n = normalOf(band), length = lengthOf(band);
+      for (let s = 0; s <= length; s += cellPx / 2) for (let o = -band.t / 2; o <= band.t / 2; o += cellPx / 2) {
+        const point = add(add(band.a, scale(u, s)), scale(n, o));
+        const cx = Math.floor(point.x / cellPx), cy = Math.floor(point.y / cellPx);
+        if (cx >= 0 && cy >= 0 && cx < cols && cy < rows) wall[cy * cols + cx] = 1;
+      }
+    }
+  }
+  return {
+    metresPerPixel,
+    walls,
+    openings: massOpenings,
+    evidence: {
+      cellM: EVIDENCE_CELL_M, cols, rows, wall,
+      openings: openings.map((opening) => {
+        const u = unitOf(opening.host);
+        return { position: metres(opening.centre), width: Math.round(opening.width * metresPerPixel * 1000) / 1000, evidence: opening.evidence, direction: { x: Math.round(u.x * 1000) / 1000, y: Math.round(u.y * 1000) / 1000 }, thickness: Math.round(opening.host.t * metresPerPixel * 1000) / 1000 };
+      }),
+    },
+    dropped: { isolated: stitched.bands.length - kept.length, joinery: stitched.joinery },
+  };
+}
+
+/** Grille de preuves ↔ JSON compact (longueurs de plages), pour la garder avec le plan. */
+export function encodeEvidence(evidence: RasterEvidence): { cellM: number; cols: number; rows: number; wallRuns: number[]; openings: RasterEvidence["openings"] } {
+  const runs: number[] = [];
+  let value = 0, length = 0;
+  for (const cell of evidence.wall) {
+    if (cell === value) { length += 1; continue; }
+    runs.push(length); value = cell; length = 1;
+  }
+  runs.push(length);
+  return { cellM: evidence.cellM, cols: evidence.cols, rows: evidence.rows, wallRuns: runs, openings: evidence.openings };
+}
+
+export function decodeEvidence(encoded: ReturnType<typeof encodeEvidence>): RasterEvidence {
+  const wall = new Uint8Array(encoded.cols * encoded.rows);
+  let at = 0, value = 0;
+  for (const run of encoded.wallRuns) { if (value) wall.fill(1, at, at + run); at += run; value = 1 - value; }
+  return { cellM: encoded.cellM, cols: encoded.cols, rows: encoded.rows, wall, openings: encoded.openings };
+}

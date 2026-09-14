@@ -40,6 +40,7 @@ export function createRebuildPreflightHandler(deps: RebuildPreflightHandlerDeps)
         ...(deps.readPdfVector ? { readPdfVector: deps.readPdfVector } : {}),
         ...(deps.readPageMarks ? { readPageMarks: deps.readPageMarks } : {}),
         ...(deps.isCad ? { isCad: deps.isCad } : {}),
+        ...(deps.readRasterImage ? { readRasterImage: deps.readRasterImage } : {}),
         documentReadingConfigured: deps.documentReadingConfigured(user.userId),
       });
       return Response.json({ ...preflight, ...(deps.analysisProvider ? { analysisProvider: deps.analysisProvider(user.userId) } : {}) });

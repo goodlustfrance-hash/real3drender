@@ -19,7 +19,8 @@ import { roomsFromWalls } from "../plan-import/rooms-from-walls.ts";
 import { BUILDING_RECONSTRUCTION_VERSION, emptyStatusCount, type BuildingReconstruction, type StageReport, type StatusCount, type UnresolvedElement } from "./building-model.ts";
 import { completeOpenings } from "./opening-completion.ts";
 import { buildCovers, buildSlabs, documentedRoofLevel, exteriorWallIds, isOpenTerrace, levelFootprints } from "./surfaces.ts";
-import { validateBuilding } from "./validation.ts";
+import { SOURCE_FIDELITY_CHECK, validateBuilding } from "./validation.ts";
+import { FIDELITY_MISMATCH_MESSAGE } from "../plan-import/source-fidelity.ts";
 import { wallGroups } from "./wall-groups.ts";
 import { reconnectWalls } from "./wall-topology.ts";
 
@@ -144,7 +145,8 @@ export function reconstructBuilding(input: ProjectPlan): ProjectPlan {
 
   // 9. VALIDATION.
   const validation = validateBuilding({ plan, topology: topology.report, groups, slabs, covers, roof, openings: completion.report });
-  stages.push({ stage: "validation", label: "Validation", summary: validation.ok ? "Bâtiment cohérent." : `Reconstruction incomplète : ${validation.checks.filter((check) => check.status === "fail").map((check) => check.label.toLowerCase()).join(", ")}.`, data: { ok: validation.ok, fails: validation.checks.filter((check) => check.status === "fail").length, warnings: validation.checks.filter((check) => check.status === "warn").length } });
+  const unfaithful = validation.checks.some((check) => check.id === SOURCE_FIDELITY_CHECK && check.status === "fail");
+  stages.push({ stage: "validation", label: "Validation", summary: unfaithful ? FIDELITY_MISMATCH_MESSAGE : validation.ok ? "Bâtiment cohérent." : `Reconstruction incomplète : ${validation.checks.filter((check) => check.status === "fail").map((check) => check.label.toLowerCase()).join(", ")}.`, data: { ok: validation.ok, fails: validation.checks.filter((check) => check.status === "fail").length, warnings: validation.checks.filter((check) => check.status === "warn").length } });
 
   const count = (statuses: Array<string | undefined>): StatusCount => {
     const result = emptyStatusCount();

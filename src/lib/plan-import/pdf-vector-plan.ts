@@ -18,17 +18,19 @@ import { geometryFindings, reliabilityOf } from "../projects/plan-plausibility.t
 // La hauteur sous plafond se lit là où le dossier la lit déjà : un seul lecteur, une seule règle.
 import { plateCeilingHeight, readSillMarks, type PlateCeilingHeight, type SillMark } from "../architecture/document-marks.ts";
 import { extractPdfVectorPage, type PdfVectorPage } from "./pdf-vector-extract.ts";
-import { extractPdfRasterPage, type RasterPage } from "./pdf-raster-extract.ts";
+import { extractImageRasterPage, extractPdfRasterPage, loadPlanImage, type RasterPage } from "./pdf-raster-extract.ts";
+import { readWallMass, type OpeningEvidenceKind, type RasterEvidence } from "./raster-wall-mass.ts";
+import { assessSourceFidelity, withSourceFidelity } from "./source-fidelity.ts";
 import { stripJoineryRuns } from "./raster-vectorize.ts";
 import { classifyPlanPrimitives, type PrimitiveClassification } from "./primitive-classification.ts";
 import { roomsFromWalls } from "./rooms-from-walls.ts";
-import { diagnoseDocumentedSpaces, recoverPartitions } from "./partition-recovery.ts";
+import { diagnoseDocumentedSpaces, looksLikeSpaceLabel, recoverPartitions } from "./partition-recovery.ts";
 import type { RasterUnderstanding } from "./raster-understanding.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
   buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale, largestEnclosedRoom, enclosedRoomsFromWalls, VECTOR_CLOSURE,
-  scaleContradiction, scaleFromPrintedCotes,
-  type ScaleCheck, type ScaleContradiction, type VectorPlanGeometry,
+  scaleContradiction, scaleFromPrintedCotes, scaleFromDimensionChains,
+  type CoteScale, type ExtractedOpening, type ExtractedWall, type ScaleCheck, type ScaleContradiction, type VectorPlanGeometry,
 } from "./pdf-vector-walls.ts";
 
 /** Ce que la page est, du point de vue de la lecture. `pdf_vector` = les traits sont là et on les
@@ -157,6 +159,173 @@ export async function readVectorPlanPage(input: {
     }
     throw error;
   }
+}
+
+// UN PLAN IMAGE (PNG, JPEG, WEBP) SE MESURE, IL NE SE FAIT PAS REDESSINER (ticket « FIDÉLITÉ AU
+// PLAN SOURCE »). Jusqu'ici une image partait directement vers un modèle de vision qui produisait
+// les coordonnées des murs : mesuré sur un vrai RDC, une grille rectangulaire plausible, 29 murs,
+// aucune fenêtre de façade — déclarée cohérente. Désormais la géométrie vient du dessin, et le
+// modèle n'intervient plus qu'en aval pour nommer et classer ce qui a été mesuré.
+//
+// L'ÉCHELLE : une image ne porte aucune taille physique, et l'échelle écrite au cartouche décrit
+// une feuille inconnue. Elle est MESURÉE sur les chaînes de cotes (scaleFromDimensionChains) —
+// plusieurs valeurs indépendantes qui s'accordent. Sans cet accord, la lecture est refusée
+// (NO_SCALE) : l'utilisateur donne l'échelle, rien n'est deviné.
+export interface ImagePlanReading extends VectorPlanReading {
+  raster: RasterPage;
+  /** Ce que l'image montre, indépendamment de la lecture : la base du contrôle de fidélité. */
+  evidence: RasterEvidence;
+  metresPerPixel: number;
+  measuredScale: CoteScale | null;
+}
+
+/** Mètres par point de la page virtuelle : imposés par l'utilisateur, sinon MESURÉS sur les cotes. */
+function imageScale(page: RasterPage, scaleDenominator?: number): { perPoint: number; denominator: number; measured: CoteScale | null } | null {
+  if (scaleDenominator) return { perPoint: metresPerPoint(scaleDenominator), denominator: scaleDenominator, measured: null };
+  const measured = scaleFromDimensionChains(page.texts, page.segments);
+  return measured ? { perPoint: measured.metresPerPoint, denominator: measured.denominator, measured } : null;
+}
+
+/** Les boîtes des mots lus, ramenées aux pixels de l'image de travail. */
+const textBoxesOf = (page: RasterPage, pixelsPerPoint: number) => page.texts.map(({ bounds }) => ({ x0: bounds.x0 * pixelsPerPoint, y0: bounds.y0 * pixelsPerPoint, x1: bounds.x1 * pixelsPerPoint, y1: bounds.y1 * pixelsPerPoint }));
+
+const NO_IMAGE_SCALE ="Échelle non mesurable : l'image ne porte pas assez de cotes lisibles qui s'accordent. Indiquez l'échelle pour la lire.";
+
+/** Les PREUVES d'une image seules — pour juger une géométrie venue d'ailleurs (un modèle de vision)
+ *  sur ce que le dessin montre. `null` quand l'échelle n'est pas mesurable : sans elle, aucune
+ *  épaisseur ni longueur de mur ne peut être reconnue, et rien ne peut être vérifié. */
+export async function readRasterImageEvidence(input: { bytes: ArrayBuffer; scaleDenominator?: number }): Promise<{ evidence: RasterEvidence; metresPerPixel: number } | null> {
+  const image = await loadPlanImage(input.bytes);
+  const page = await extractImageRasterPage(input.bytes, image);
+  const scale = imageScale(page, input.scaleDenominator);
+  if (!scale) return null;
+  const metresPerPixel = scale.perPoint / image.scale;
+  return { evidence: readWallMass(image.pixels, image.width, image.height, metresPerPixel, { textBoxes: textBoxesOf(page, image.scale) }).evidence, metresPerPixel };
+}
+
+const OPENING_EVIDENCE_NOTE: Record<OpeningEvidenceKind, string> = {
+  swing: "battant de porte dessiné",
+  glazing: "vitrage dessiné dans la baie",
+  gap: "passage sans menuiserie dessinée",
+};
+
+/** Les noms de pièces écrits sur le plan : mots OCR recousus en lignes, puis retenus s'ils ont la
+ *  forme d'un nom de pièce (voir looksLikeSpaceLabel — aucune liste de pièces). Positions en points. */
+function spaceLabelLines(texts: RasterPage["texts"]): Array<{ text: string; x: number; y: number }> {
+  const words = [...texts].sort((a, b) => a.bounds.y0 - b.bounds.y0 || a.bounds.x0 - b.bounds.x0);
+  const lines: Array<{ words: RasterPage["texts"] }> = [];
+  for (const word of words) {
+    const height = word.bounds.y1 - word.bounds.y0;
+    const line = lines.find((candidate) => {
+      const last = candidate.words[candidate.words.length - 1];
+      return Math.abs((last.bounds.y0 + last.bounds.y1) / 2 - (word.bounds.y0 + word.bounds.y1) / 2) <= height * 0.6
+        && word.bounds.x0 - last.bounds.x1 >= -1 && word.bounds.x0 - last.bounds.x1 <= height * 1.2;
+    });
+    if (line) line.words.push(word); else lines.push({ words: [word] });
+  }
+  return lines.flatMap(({ words: members }) => {
+    const text = members.map((word) => word.text).join(" ");
+    if (!looksLikeSpaceLabel(text)) return [];
+    const x0 = Math.min(...members.map((word) => word.bounds.x0)), x1 = Math.max(...members.map((word) => word.bounds.x1));
+    const y0 = Math.min(...members.map((word) => word.bounds.y0)), y1 = Math.max(...members.map((word) => word.bounds.y1));
+    return [{ text, x: (x0 + x1) / 2, y: (y0 + y1) / 2 }];
+  });
+}
+
+/** LECTURE D'UN PLAN IMAGE : la géométrie vient des MURS DESSINÉS (raster-wall-mass.ts), l'échelle
+ *  des cotes imprimées, les natures d'ouvertures des symboles (battant, vitrage), les noms de pièces
+ *  du texte écrit. Aucun modèle n'intervient ici. */
+export async function readRasterImagePlan(input: {
+  bytes: ArrayBuffer;
+  levelId: string;
+  /** Échelle imposée par l'utilisateur, en dénominateur sur la page virtuelle. Jamais devinée. */
+  scaleDenominator?: number;
+}): Promise<ImagePlanReading> {
+  const image = await loadPlanImage(input.bytes);
+  const page = await extractImageRasterPage(input.bytes, image);
+  const measuredScale = imageScale(page, input.scaleDenominator);
+  if (!measuredScale) throw new VectorPlanError("NO_SCALE", NO_IMAGE_SCALE, "raster");
+  const perPoint = measuredScale.perPoint;
+  const metresPerPixel = perPoint / image.scale;
+  const mass = readWallMass(image.pixels, image.width, image.height, metresPerPixel, { textBoxes: textBoxesOf(page, image.scale) });
+  if (mass.walls.length < 3) throw new VectorPlanError("NO_GEOMETRY", `Aucune masse de murs mesurable dans l'image (${mass.walls.length} mur(s) dessiné(s) retrouvé(s)).`, "raster");
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+  const walls: ExtractedWall[] = mass.walls.map((wall, index) => ({
+    id: `${input.levelId}-w${index}`, start: wall.start, end: wall.end, thickness: wall.thickness,
+    axis: Math.abs(wall.end.x - wall.start.x) >= Math.abs(wall.end.y - wall.start.y) ? "h" : "v",
+  }));
+  const evidenceById = new Map<string, OpeningEvidenceKind>();
+  const openings: ExtractedOpening[] = mass.openings.flatMap((opening, index) => {
+    const host = walls[opening.hostIndex];
+    if (!host) return [];
+    const dx = host.end.x - host.start.x, dy = host.end.y - host.start.y, lengthSq = dx * dx + dy * dy;
+    const t = lengthSq === 0 ? 0.5 : Math.max(0, Math.min(1, ((opening.position.x - host.start.x) * dx + (opening.position.y - host.start.y) * dy) / lengthSq));
+    const id = `${input.levelId}-o${index}`;
+    evidenceById.set(id, opening.evidence);
+    return [{ id, hostWallId: host.id, positionOnWall: round(t), position: { x: round(host.start.x + dx * t), y: round(host.start.y + dy * t) }, width: opening.width }];
+  });
+  const xs = walls.flatMap((wall) => [wall.start.x, wall.end.x]), ys = walls.flatMap((wall) => [wall.start.y, wall.end.y]);
+  const geometry: VectorPlanGeometry = {
+    walls, facadeSpans: [], openings, refusedOpenings: [],
+    extent: { width: round(Math.max(...xs) - Math.min(...xs)), height: round(Math.max(...ys) - Math.min(...ys)) },
+    totalWallLength: round(walls.reduce((total, wall) => total + Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y), 0)),
+    strokeWidth: null,
+    layerLabel: "murs dessinés lus dans l'image (bandes pleines, hachurées ou colorées)",
+    dropped: { nonOrthogonal: 0, unpaired: 0, thinStrokes: mass.dropped.isolated },
+  };
+  const scale = verifyScale({
+    metresPerPoint: perPoint,
+    extent: geometry.extent,
+    thicknesses: walls.map((wall) => wall.thickness),
+    texts: page.texts.map((entry) => entry.text),
+    measured: measuredScale.measured,
+    minimumChecks: 1,
+  });
+  if (!scale.ok) throw new VectorPlanError("SCALE_UNVERIFIED", scale.reason ?? "Échelle non confirmée.", "raster");
+
+  const stairs = extractStairs(
+    page.segments.map((segment) => ({ ax: segment.ax * perPoint, ay: segment.ay * perPoint, bx: segment.bx * perPoint, by: segment.by * perPoint })),
+    page.texts.map((entry) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint })),
+    input.levelId,
+  );
+  const ceiling = plateCeilingHeight(page.texts);
+  const sills = readSillMarks(page.texts).map((mark) => ({ ...mark, x: mark.x * perPoint, y: mark.y * perPoint }));
+  const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, "image-raster", ceiling, sills, true);
+
+  // LA NATURE D'UNE OUVERTURE SE LIT SUR SON SYMBOLE : un battant dessiné est une porte, un vitrage
+  // tendu dans l'épaisseur du mur une fenêtre, un vide nu un passage. C'est dessiné, donc documenté.
+  const typed = plan.openings.map((opening) => {
+    const evidence = evidenceById.get(opening.id) ?? "gap";
+    return { opening: { ...opening, reconstructionStatus: "documented" as const, reconstructionNote: OPENING_EVIDENCE_NOTE[evidence] }, evidence };
+  });
+  plan.doors = typed.filter((entry) => entry.evidence === "swing").map((entry) => ({ ...entry.opening, type: "door" as const }));
+  plan.windows = typed.filter((entry) => entry.evidence === "glazing").map((entry) => ({ ...entry.opening, type: "window" as const }));
+  plan.openings = typed.filter((entry) => entry.evidence === "gap").map((entry) => entry.opening);
+
+  // LE NOM D'UNE PIÈCE EST CELUI QUI EST ÉCRIT DEDANS. Deux noms dans le même espace clos (un séjour
+  // ouvert sur sa cuisine) restent tous deux, rien n'est choisi à la place du dessin.
+  const labels = spaceLabelLines(page.texts).map((label) => ({ text: label.text, point: { x: label.x * perPoint, y: label.y * perPoint } }));
+  plan.rooms = plan.rooms.map((room) => {
+    const inside = room.polygon && room.polygon.length >= 3 ? labels.filter((label) => pointInPolygon(label.point, room.polygon!)) : [];
+    if (inside.length === 0) return room;
+    const names = [...new Set(inside.map((label) => label.text.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, "").trim()))].filter((name) => /\p{L}{3,}/u.test(name));
+    if (names.length === 0) return room;
+    return { ...room, name: names.join(" / "), reconstructionStatus: "documented" as const, reconstructionNote: "nom écrit sur le plan", provenance: { source: "imported" as const, provider: "image-raster:label" } };
+  });
+  plan.provenance = { source: "imported", provider: "image-raster" };
+
+  const findings = geometryFindings(plan, { levelId: input.levelId, habitable: true });
+  if (!reliabilityOf(findings).trustworthy) {
+    throw new VectorPlanError("IMPLAUSIBLE", findings.map((finding) => `${finding.message} (${finding.measured})`).join(" "), "raster");
+  }
+  // LA RECONSTRUCTION EST REPROJETÉE SUR L'IMAGE : même repère, aucun recalage.
+  const checked = withSourceFidelity(plan, assessSourceFidelity(plan, mass.evidence, { registration: "identity" }), "lecture de l'image à confirmer : la reconstruction ne couvre pas assez le dessin");
+  return {
+    sourceKind: "raster", plan: checked, geometry, scale,
+    scaleLabel: measuredScale.measured ? `mesurée sur ${measuredScale.measured.cotes.length} cotes imprimées` : `1/${measuredScale.denominator}`,
+    findings, page: { width: page.width, height: page.height, number: 1 },
+    raster: page, evidence: mass.evidence, metresPerPixel, measuredScale: measuredScale.measured,
+  };
 }
 
 /** Point dans un polygone (ray-casting) — en POINTS DE PAGE pour les zones désignées par la
@@ -610,6 +779,10 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
  *  qualifiera. */
 export const PREVIEW_WALL_HEIGHT_M = 2.5;
 
+/** Une lecture d'ENCRE — page scannée ou plan image — ne porte ni plume ni couche : ses pièces se
+ *  ferment par inondation et sa certitude n'est pas celle d'un trait vectoriel. */
+const scannedProvider = (provider: string) => provider === "pdf-raster" || provider === "image-raster";
+
 function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: number, page: { width: number; height: number }, stairs: ExtractedStair[] = [], provider = "pdf-vector", ceiling: PlateCeilingHeight | null = null, sills: SillMark[] = [], classifiedPrimitives = false): ProjectPlan {
   const provenance = { source: "imported" as const, provider };
   const claimed = new Set<SillMark>();
@@ -654,7 +827,7 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
     // interrompues) : il n'y a plus de jour de 60 cm à ponter, et la fermeture serrée suffit.
     // Mesuré sur Villa Oasis classée : 6 pièces pour 128 m² avec les rayons de scan, 16 pièces
     // pour 270 m² avec les rayons serrés — contre 376 m² imprimés sur la planche.
-    rooms: provider === "pdf-raster"
+    rooms: scannedProvider(provider)
       ? enclosedRoomsFromWalls(geometry.walls, levelId, "m", classifiedPrimitives ? VECTOR_CLOSURE : undefined)
       : exactOrFloodedRooms(geometry.walls, levelId),
     walls: geometry.walls.map((wall) => ({
@@ -672,7 +845,7 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
       // Un mur lu sur l'ENCRE d'un scan est mesuré, mais l'encre ne porte ni plume ni couche : la
       // certitude affichée n'est pas celle d'un trait vectoriel, et le panneau ne doit pas la
       // présenter comme telle.
-      confidence: provider === "pdf-raster" ? 0.85 : 1,
+      confidence: scannedProvider(provider) ? 0.85 : 1,
       // LE MOTIF SURVIT AU MUR. Une cloison récupérée porte la raison qui l'a fait retenir
       // (raccordement au gros œuvre, séparation d'espaces nommés, épaisseur de cloison) ; sans ce
       // report, seule la forme de son identifiant permettait encore de la reconnaître dans le plan
@@ -697,7 +870,7 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
         // commence. La HAUTEUR, elle, n'est pas sur un plan — c'est une coupe horizontale ; elle
         // viendra de l'altitude de linteau relevée sur les façades (voir accommodateLintel).
         ...(sill ? { elevationZ: sill.sill } : {}),
-        confidence: provider === "pdf-raster" ? 0.85 : 1,
+        confidence: scannedProvider(provider) ? 0.85 : 1,
         provenance,
       };
     }),
@@ -759,7 +932,7 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
     detectedElements: [],
     // La CONFIANCE D'EXTRACTION d'une page scannée : l'encre est mesurée, mais sans plume ni
     // couche vectorielle — jamais présentée comme la certitude d'un dossier vectoriel.
-    confidence: provider === "pdf-raster" ? 0.8 : 1,
+    confidence: scannedProvider(provider) ? 0.8 : 1,
     provenance,
   };
 }

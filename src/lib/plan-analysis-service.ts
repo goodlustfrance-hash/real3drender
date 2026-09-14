@@ -47,13 +47,29 @@ export interface PlanAnalysisRequest {
 export class PlanAnalysisService {
 	private readonly providerFactory: (userId?: string) => PlanAnalysisProvider | null;
 	constructor(providerFactory: (userId?: string) => PlanAnalysisProvider | null = getPlanAnalysisProvider) { this.providerFactory = providerFactory; }
-	async analyze(request: PlanAnalysisRequest): Promise<ProjectPlan> {
-		const file = request.file;
+	private async checkedBytes(file: File): Promise<Uint8Array<ArrayBuffer>> {
 		if (!(file instanceof File)) throw new PlanAnalysisError("MISSING_FILE", "Fichier manquant.");
 		if (!allowedTypes.has(file.type)) throw new PlanAnalysisError("UNSUPPORTED_TYPE", "Format refusé. Utilisez un PDF, PNG, JPG ou WEBP.");
 		if (file.size === 0 || file.size > PLAN_MAX_BYTES) throw new PlanAnalysisError("FILE_TOO_LARGE", "Le fichier doit peser moins de 20 MB.");
 		const bytes = new Uint8Array(await file.arrayBuffer());
 		if (!signatures[file.type as keyof typeof signatures](bytes)) throw new PlanAnalysisError("INVALID_SIGNATURE", "La signature du fichier ne correspond pas à son format déclaré.");
+		return bytes;
+	}
+	/** ENRICHIT un plan déjà mesuré (ticket « FIDÉLITÉ AU PLAN SOURCE ») : noms de pièces et nature
+	 *  des ouvertures, en un seul appel. La géométrie reste celle reçue ; un fournisseur qui ne sait
+	 *  pas enrichir rend le plan tel quel. */
+	async enrich(request: PlanAnalysisRequest & { plan: ProjectPlan }): Promise<ProjectPlan> {
+		const file = request.file;
+		const bytes = await this.checkedBytes(file);
+		const provider = this.providerFactory(request.userId);
+		if (!provider) throw new PlanAnalysisError("PROVIDER_NOT_CONFIGURED", "Analyse IA non configurée.");
+		if (!provider.enrich) return request.plan;
+		try { return await provider.enrich({ bytes: bytes.buffer as ArrayBuffer, mimeType: file.type, filename: "plan-upload", plan: request.plan }); }
+		catch (error) { throw toPlanAnalysisError(error); }
+	}
+	async analyze(request: PlanAnalysisRequest): Promise<ProjectPlan> {
+		const file = request.file;
+		const bytes = await this.checkedBytes(file);
 		const provider = this.providerFactory(request.userId);
 		if (!provider) throw new PlanAnalysisError("PROVIDER_NOT_CONFIGURED", "Analyse IA non configurée.");
 		try { return validateAndNormalizePlan(await provider.analyze({ bytes: bytes.buffer, mimeType: file.type, filename: "plan-upload", ...(request.page ? { page: request.page } : {}) })); }

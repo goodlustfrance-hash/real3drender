@@ -1818,6 +1818,11 @@ export function scaleFromPrintedCotes(texts: Array<{ text: string; x: number; y:
       pairs.push({ value: cote.value, metresPerPoint: ratio });
     }
   }
+  return coteFamily(pairs);
+}
+
+/** La famille de rapports la mieux portée : le plus de valeurs DISTINCTES qui s'accordent. */
+function coteFamily(pairs: Array<{ value: number; metresPerPoint: number }>): CoteScale | null {
   if (pairs.length === 0) return null;
   const sorted = [...pairs].sort((a, b) => a.metresPerPoint - b.metresPerPoint);
   let best: CoteScale | null = null;
@@ -1829,6 +1834,66 @@ export function scaleFromPrintedCotes(texts: Array<{ text: string; x: number; y:
     best = { metresPerPoint: median, denominator: Math.round(median / METRES_PER_POINT_AT_1_1 * 10) / 10, cotes: values, pairings: family.length };
   }
   return best && best.cotes.length >= MIN_COTES_FOR_SCALE ? best : null;
+}
+
+/** L'ÉCHELLE D'UN PLAN IMAGE, lue sur ses CHAÎNES DE COTES.
+ *
+ *  Sur un dessin rendu en pixels, le chiffre d'une cote est posé DANS sa ligne et l'interrompt
+ *  (mesuré sur un plan réel : « 18.90 » entre deux tronçons 222→570 et 595→937 pt), et une chaîne
+ *  de cotes est une ligne continue que seuls ses petits TRAITS DE REPÈRE découpent. La règle
+ *  vectorielle — une cote contre UN segment — mesure alors une moitié de ligne ou la chaîne
+ *  entière. Ici la ligne est recousue à travers le texte qui la coupe, puis mesurée entre les deux
+ *  repères qui encadrent le chiffre (à défaut, entre ses extrémités). Les deux lectures sont
+ *  proposées ; seule une famille de valeurs DISTINCTES qui s'accordent fait une échelle, exactement
+ *  comme pour une page vectorielle : un repère parasite (trame de terrasse, trait d'axe) ne produit
+ *  qu'un rapport isolé, écarté. Aucune géométrie n'est déduite, aucun dessin n'est redimensionné. */
+export function scaleFromDimensionChains(texts: Array<{ text: string; bounds: { x0: number; y0: number; x1: number; y1: number } }>, segments: VectorSegment[]): CoteScale | null {
+  const horizontals = segments.filter((segment) => Math.abs(segment.ay - segment.by) <= 0.6 && Math.abs(segment.bx - segment.ax) > 0);
+  const verticals = segments.filter((segment) => Math.abs(segment.ax - segment.bx) <= 0.6 && Math.abs(segment.by - segment.ay) > 0);
+  const lower = metresPerPoint(MIN_SCALE_DENOMINATOR), upper = metresPerPoint(MAX_SCALE_DENOMINATOR);
+  const pairs: Array<{ value: number; metresPerPoint: number }> = [];
+  for (const entry of texts) {
+    const raw = entry.text.trim();
+    const value = Number(raw.replace(",", "."));
+    if (!COTE_TEXT.test(raw) || !Number.isFinite(value) || value < MIN_COTE_M || value > MAX_COTE_M) continue;
+    const { x0, y0, x1, y1 } = entry.bounds;
+    const height = Math.max(1, y1 - y0);
+    // La ligne cotée passe DANS le texte ou juste dessous : jamais à plus d'une hauteur de chiffre.
+    const near = horizontals.filter((segment) => segment.ay >= y0 - height * 1.5 && segment.ay <= y1 + height * 0.5);
+    const rows = new Map<number, Array<[number, number]>>();
+    for (const segment of near) {
+      const key = [...rows.keys()].find((fixed) => Math.abs(fixed - segment.ay) <= 0.8) ?? segment.ay;
+      rows.set(key, [...(rows.get(key) ?? []), [Math.min(segment.ax, segment.bx), Math.max(segment.ax, segment.bx)]]);
+    }
+    const centre = (x0 + x1) / 2;
+    let chosen: { fixed: number; lo: number; hi: number } | null = null;
+    for (const [fixed, spans] of rows) {
+      spans.sort((a, b) => a[0] - b[0]);
+      const merged: Array<[number, number]> = [];
+      for (const span of spans) {
+        const last = merged[merged.length - 1];
+        // Recousue : un jour de plume, ou le trou exact que le chiffre découpe dans sa ligne.
+        const bridgesText = last && last[1] <= x0 + 2 && span[0] >= x1 - 2 && span[0] - last[1] <= (x1 - x0) + height * 2;
+        if (last && (span[0] - last[1] <= 3 || bridgesText)) last[1] = Math.max(last[1], span[1]);
+        else merged.push([span[0], span[1]]);
+      }
+      const carrying = merged.find(([lo, hi]) => lo <= centre && hi >= centre);
+      if (carrying && (!chosen || Math.abs(fixed - (y0 + y1) / 2) < Math.abs(chosen.fixed - (y0 + y1) / 2))) chosen = { fixed, lo: carrying[0], hi: carrying[1] };
+    }
+    if (!chosen || chosen.hi - chosen.lo < MIN_COTE_LINE_PT) continue;
+    const line = chosen;
+    const ticks = verticals
+      .filter((segment) => Math.min(segment.ay, segment.by) <= line.fixed + 1 && Math.max(segment.ay, segment.by) >= line.fixed - 1 && segment.ax >= line.lo - 6 && segment.ax <= line.hi + 6)
+      .map((segment) => segment.ax);
+    const left = Math.max(line.lo, ...ticks.filter((x) => x < x0 - 1));
+    const right = Math.min(line.hi, ...ticks.filter((x) => x > x1 + 1));
+    for (const length of new Set([right - left, line.hi - line.lo])) {
+      if (length < MIN_COTE_LINE_PT) continue;
+      const ratio = value / length;
+      if (ratio >= lower && ratio <= upper) pairs.push({ value, metresPerPoint: ratio });
+    }
+  }
+  return coteFamily(pairs);
 }
 
 /** Écart admis entre l'emprise mesurée des murs et une cote hors-tout imprimée. Même valeur que la
