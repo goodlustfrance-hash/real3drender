@@ -423,9 +423,9 @@ function narrowWidthOf(polygon: Array<{ x: number; y: number }> | undefined): nu
  *  textes : un WC ou un dégagement dont l'OCR n'a pas lu le nom existe quand même, sous
  *  `needs_confirmation` tant que rien n'est écrit. Sous 4 m², l'enclave doit encore mériter ce
  *  nom d'espace du bâtiment : assez LARGE pour y tenir. Le seuil porte sur la largeur du CONTOUR
- *  D'INONDATION, qui rogne l'épaisseur de murs et le rayon de rasterisation (~10 cm) : 65 cm y
- *  décrivent un dégagement de 75-80 cm au nu des murs, et rejettent un placard de 50. Une gaine,
- *  un jour d'épaisseur de mur sont étroits et restent ce qu'ils sont : pas des pièces. */
+ *  D'INONDATION, qui rogne l'épaisseur de murs, le rayon de rasterisation et les marches de son
+ *  contour (~10-15 cm) : 60 cm y décrivent un dégagement de 75-80 cm au nu des murs, et
+ *  rejettent un placard de 50 comme une gaine ou un jour d'épaisseur de mur. */
 const SMALL_ROOM_MIN_WIDTH_M = 0.6;
 
 /** Les pièces d'un plan image, depuis ses murs lus et ses étiquettes écrites. Testable hors

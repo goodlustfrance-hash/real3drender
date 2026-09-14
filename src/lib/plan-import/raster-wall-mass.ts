@@ -481,7 +481,7 @@ function swingReader(symbols: Uint8Array, mass: Uint16Array, width: number, heig
     const radiusSlack = lenient ? 0.3 / metresPerPixel : 0;
     const u = { x: (to.x - from.x) / span, y: (to.y - from.y) / span }, n = { x: -u.y, y: u.x };
     let best: SwingSymbol | null = null;
-    const ends: Array<readonly [Coordinate, Coordinate]> = hingeAtFrom ? [[from, u]] : [[to, scale(u, -1)], [from, u]];
+    const ends: Array<readonly [Coordinate, Coordinate]> = hingeAtFrom ? [[from, u]] : [[from, u], [to, scale(u, -1)]];
     for (const [end, toward] of ends) {
       for (let shift = -0.1 * span; shift <= 0.3 * span; shift += step) {
         const hinge = add(end, scale(toward, shift));
