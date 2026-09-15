@@ -496,7 +496,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     const base = level ? toMeters(level.elevationZ, level.unit) : 0;
     const height = room.ceilingHeight !== undefined ? toMeters(room.ceilingHeight, unit) : level ? toMeters(level.height, level.unit) : 2.7;
     const viewport = viewportRef.current?.getBoundingClientRect();
-    const outline = polygon.length >= 3 ? polygon : [room.position, {x:room.position.x+room.dimensions.width,y:room.position.y}, {x:room.position.x+room.dimensions.width,y:room.position.y+room.dimensions.height}, {x:room.position.x,y:room.position.y+room.dimensions.height}];
+    const outline = polygon.length >= 3 ? polygon : [room.position, {x:room.position.x+(room.dimensions?.width ?? convertUnit(2,"m",unit)),y:room.position.y}, {x:room.position.x+(room.dimensions?.width ?? convertUnit(2,"m",unit)),y:room.position.y+(room.dimensions?.height ?? convertUnit(2,"m",unit))}, {x:room.position.x,y:room.position.y+(room.dimensions?.height ?? convertUnit(2,"m",unit))}];
     const camera = roomCamera(outline.map(p=>({x:toMeters(p.x,unit),y:toMeters(p.y,unit)})), base, height, viewport ? viewport.width / viewport.height : 1, interior);
     setWorkshopRoomId(id); setActiveLevelId(room.levelId ?? ALL_LEVELS);
     setSelection({ entityId: id, entityType: "room", levelId: room.levelId });

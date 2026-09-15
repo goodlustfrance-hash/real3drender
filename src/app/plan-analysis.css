@@ -601,3 +601,9 @@
 
 .studio-inspector[hidden] { display: none; }
 .studio-history .studio-icon-button { width: auto; display: flex; gap: 4px; padding: 0 7px; }
+
+/* Reserve screen space for actions instead of covering the selected object's toolbar. */
+.studio-stage { display: flex; flex-direction: column; }
+.studio-stage > .real3d-scene { position: relative; flex: 1 1 auto; min-height: 180px; order: 0; }
+.studio-stage > .furniture-toolbar { position: relative; bottom: auto; left: auto; right: auto; transform: none; align-self: center; order: 1; flex-wrap: wrap; justify-content: center; max-width: 100%; }
+.studio-stage > .studio-presentation-actions { position: relative; left: auto; right: auto; bottom: auto; order: 2; flex: 0 0 auto; margin: 8px 14px; }
