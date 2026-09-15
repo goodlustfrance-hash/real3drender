@@ -1,0 +1,26 @@
+{
+  "proof": [
+    {
+      "kind": "kitchen",
+      "id": "5c57f28f-e171-4d9b-97fb-1178a3a8195a",
+      "existingAssetReused": true,
+      "illustratedInspector": true,
+      "dimensionsEditable": true,
+      "undoRedo": true,
+      "sourceAndEditsRestored": true,
+      "reloaded": true
+    },
+    {
+      "kind": "personal",
+      "id": "25032af7-01ca-43f8-bc3a-3d15493e741b",
+      "existingAssetReused": true,
+      "illustratedInspector": true,
+      "dimensionsEditable": true,
+      "undoRedo": true,
+      "sourceAndEditsRestored": true,
+      "reloaded": true
+    }
+  ],
+  "errors": [],
+  "paid": []
+}

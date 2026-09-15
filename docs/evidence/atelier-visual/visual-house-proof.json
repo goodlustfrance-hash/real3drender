@@ -1,0 +1,51 @@
+{
+  "kind": "house",
+  "id": "5c57f28f-e171-4d9b-97fb-1178a3a8195a",
+  "room": "level-0:cad-room-1",
+  "steps": [
+    "select",
+    "illustrated-catalogue",
+    "place",
+    "width-60cm",
+    "rotation-15degrees",
+    "wall-face-finish",
+    "undo",
+    "redo",
+    "done",
+    "saved",
+    "leave-and-reopen",
+    "direct-WebGL-export",
+    "mobile-dimensions",
+    "touch-done",
+    "whole-house"
+  ],
+  "sourcePlanUnchanged": true,
+  "editsExactAfterReopen": true,
+  "editsExactAfterViewChanges": true,
+  "metrics": {
+    "width": 390,
+    "overflow": false,
+    "canvas": {
+      "x": 0,
+      "y": 216,
+      "width": 390,
+      "height": 180,
+      "top": 216,
+      "right": 390,
+      "bottom": 396,
+      "left": 0
+    },
+    "inspector": {
+      "x": 0,
+      "y": 423,
+      "width": 390,
+      "height": 325,
+      "top": 423,
+      "right": 390,
+      "bottom": 748,
+      "left": 0
+    }
+  },
+  "errors": [],
+  "paidAttempts": []
+}

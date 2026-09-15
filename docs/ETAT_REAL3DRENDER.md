@@ -152,3 +152,10 @@ Essai proposé, non exécuté : même maison et même caméra, une image sans aj
 | Non-régression des deux DWG sur la géométrie examinée | démontré, limites du corpus décrites |
 | Documents privés complets Nighty/Mimoun/Oasis non fournis | non testé |
 | Résultat photoréaliste réel d'un fournisseur | non testé |
+
+
+## Retour visuel atelier — 15 septembre 2026 (local)
+
+Intégration de la vue par pièce et de l’inspecteur illustré, unités usuelles, matériaux de faces, commandes regroupées. Deux aménagements de démonstration séparés des essais de collision ; sauvegarde et réouverture contrôlées au navigateur. 81 tests ciblés réussis. Rendu WebGL simplifié, validation visuelle finale attendue ; réserves architecturales conservées. Aucun déploiement.
+
+Voir [rapport et limites](ATELIER_VISUEL_2026-09-15.md) et [galerie locale](http://localhost:3002/revue-livraison/atelier-visuel.html).

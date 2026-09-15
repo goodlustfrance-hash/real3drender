@@ -1,0 +1,178 @@
+{
+  "visual-opening-door-context.png": {
+    "bytes": 245167,
+    "sha256": "367c0ab546b1c196efe6cc1697c3fb0bd24023c74fdb152d7f2805b37726cd34"
+  },
+  "visual-manual-material-mobile-final.png": {
+    "bytes": 69762,
+    "sha256": "613f1d41f4c32a7e778676e9bdfbbf528d6b32d17faaa9ecbf018f6c69fd975d"
+  },
+  "visual-house-10-mobile-dimensions.png": {
+    "bytes": 69096,
+    "sha256": "0e723f04ee86f4e4fa6721ec42d0554d3e06e6b86ccb144f8a78c8db0a5514a5"
+  },
+  "visual-house-interior-composed-workshop.png": {
+    "bytes": 415867,
+    "sha256": "b706bccb6202dd81a051f03278507a2343e10d41ce17d6e1d4e3fd08d478ce4e"
+  },
+  "visual-house-camera-reopened.png": {
+    "bytes": 425433,
+    "sha256": "39eef70396799fb91107e6f0e15a74ba349f3eed40150c42f468fa555b1b4492"
+  },
+  "visual-house-08-workshop-1280.png": {
+    "bytes": 218109,
+    "sha256": "cdb638e737491b1d6f68b87bf1161d8dc5b1a45a9540ad90bc2a671d18875b84"
+  },
+  "visual-house-interior-composed.png": {
+    "bytes": 2326281,
+    "sha256": "bd5bd5ec9d138f09d80ba00e6af528836f570afc8d5917358fa40e292a9d701e"
+  },
+  "visual-house-01-select.png": {
+    "bytes": 254861,
+    "sha256": "86a7cebc16d693067e8432ae304563633bea9bdf3fd8553543ea0ab3f346f574"
+  },
+  "visual-personal-selected.png": {
+    "bytes": 272573,
+    "sha256": "5a265d09575546cda51f3215ddcdb9f9a39fa1ab43cfdf20893bbfab8398c3e0"
+  },
+  "visual-house-09-mobile.png": {
+    "bytes": 65572,
+    "sha256": "8bdd4d00854f5cd4f60e60a172d0ba870655b513570ab5f6bccb140a54372f48"
+  },
+  "visual-manual-05-done-saved.png": {
+    "bytes": 254627,
+    "sha256": "6a687da8adb311ad6fec04fb0cb243aac30e21b082a6c235d91ba15b92edbf36"
+  },
+  "visual-house-02-catalogue.png": {
+    "bytes": 245284,
+    "sha256": "05a1f0b51c28402d736710c1f3953f0e2e74d2e64e37082e0f352763392ed948"
+  },
+  "visual-manual-03-object-dimensions.png": {
+    "bytes": 260692,
+    "sha256": "321a5e2b07116a61986a3d2aca0ffa9a79e5ee399cc25ce475af43e8794dfceb"
+  },
+  "visual-house-05-done-saved.png": {
+    "bytes": 255486,
+    "sha256": "873307721a89cf57e17b7188e8f20b2c7e3d7c3c6c863f309b9663c4ac188ff7"
+  },
+  "visual-house-material-mobile-final.png": {
+    "bytes": 69414,
+    "sha256": "f1b89750905ac84c44b3efffd781634f8ae4350651d8cf6b7015df2647538dc6"
+  },
+  "visual-house-03-object-dimensions.png": {
+    "bytes": 242468,
+    "sha256": "ff2e2c55d4a33558dd4dbc62ec3d8eeca3a494bc0051aba4636831950134e789"
+  },
+  "visual-personal-reopened.png": {
+    "bytes": 272573,
+    "sha256": "5a265d09575546cda51f3215ddcdb9f9a39fa1ab43cfdf20893bbfab8398c3e0"
+  },
+  "visual-kitchen-selected.png": {
+    "bytes": 213139,
+    "sha256": "736ff1e899ff5aa3769dc073f2e59a12915069383a14f94fa0896ea6b28e75f4"
+  },
+  "visual-manual-06-reopened.png": {
+    "bytes": 260163,
+    "sha256": "901842b3c41f032f09f832cccd6dc776f543eb4cb3af531e0b1b67ce9539ec96"
+  },
+  "visual-manual-01-select.png": {
+    "bytes": 245921,
+    "sha256": "b9da052d6b51d006cefc265e20fe66b197902c12cb233596dc8232e323b09765"
+  },
+  "visual-kitchen-reopened.png": {
+    "bytes": 213294,
+    "sha256": "9798a7ec3bfebab1a89f0d21de86d90fe18cf762d70fbf2c4d7976d3a06ec64d"
+  },
+  "visual-manual-02-catalogue.png": {
+    "bytes": 264039,
+    "sha256": "bdf5bfa5ab31fa7a494fc4c19fefb0493d43bbf04bd90a913e5f7cf99d22a412"
+  },
+  "visual-house-06-reopened.png": {
+    "bytes": 241931,
+    "sha256": "2caf98e9ee8d70ccd56e20c95385b4a5704de5c2f5ccf0063a6b7746f633f29f"
+  },
+  "visual-manual-09-mobile.png": {
+    "bytes": 65471,
+    "sha256": "e74cc8b7bb96f72c867bc05104bcf7500005f086b82ce94f57f8d2148dc8da1a"
+  },
+  "visual-kitchen-variant.png": {
+    "bytes": 214202,
+    "sha256": "92339876aa352ddfced42a60179dc3513d1da32e9911a8813b26e06b4b3581cb"
+  },
+  "visual-opening-window-context.png": {
+    "bytes": 246084,
+    "sha256": "5192d18347a54f410cb561bab0f3273a89d4b26b86c403678241eac7055cd0bc"
+  },
+  "visual-manual-07-interior.png": {
+    "bytes": 351535,
+    "sha256": "4eaf1491cd035aeb6bc2f84002fe3420e335edd74462a96b1a58d4fd829e060a"
+  },
+  "visual-house-11-mobile-done.png": {
+    "bytes": 90751,
+    "sha256": "030c1cb535a6468fa27ebc063c4325d40265859e2f21dbcb64e54757e872be3f"
+  },
+  "visual-manual-export.png": {
+    "bytes": 1887982,
+    "sha256": "08df06cb05a935e0bb9b467d4c8b663e294ff136db800bc2429ab7dbefa0608f"
+  },
+  "visual-manual-04-finish.png": {
+    "bytes": 253448,
+    "sha256": "61c968f4410d12fc239584e6315d30a0d264dbd3e6becc5e58bffe2c9c91eeda"
+  },
+  "visual-house-04-finish.png": {
+    "bytes": 228780,
+    "sha256": "7b53f18ebecf58343cc8918cedfee685213b67ba6df0917d9ad181af0a07c44d"
+  },
+  "visual-manual-08-workshop-1280.png": {
+    "bytes": 236468,
+    "sha256": "fced95fb22092c1a5c136d4ef1b9225fa0500521c0e3e0aa2d592b8c835523c4"
+  },
+  "visual-manual-11-mobile-done.png": {
+    "bytes": 103801,
+    "sha256": "5b2c7ffcb604ac70caeded238553f64083e38dc2c84669f598b7d36fee0b3053"
+  },
+  "visual-manual-10-mobile-dimensions.png": {
+    "bytes": 68671,
+    "sha256": "5c94aa683b28c938ad973587e51cf00a2526edc5aeb2e4f6e021a5bfc4044c7a"
+  },
+  "visual-house-proof.json": {
+    "bytes": 945,
+    "sha256": "a634acd12471a67f3575cbe3c04236109049c597ef2e1b21884f036dfc10ed45"
+  },
+  "visual-responsive-final-proof.json": {
+    "bytes": 1815,
+    "sha256": "55de432e2e4754b0076994199422de1e3a5d7b12966ca7d4328b435155df8a59"
+  },
+  "visual-delivery-proof.json": {
+    "bytes": 738,
+    "sha256": "489335cefecb71954ff27eae5cc40200221a3a5fc7a3fd6c18036d9835dfd3bc"
+  },
+  "visual-manual-proof.json": {
+    "bytes": 1175,
+    "sha256": "ec17f33559f57a0085898148e5aeec46c5bc72d8f9c250925788651b62d989a3"
+  },
+  "visual-openings-proof.json": {
+    "bytes": 331,
+    "sha256": "6848d2684acf40ed1efd000c624084e2cefe07f789928b27d2d16a94769e47bc"
+  },
+  "visual-source-integrity-proof.json": {
+    "bytes": 333,
+    "sha256": "15e582667b1df19cb2769b39010968592632d6cb199db1c8eb976c0da0ff4722"
+  },
+  "visual-supplemental-proof.json": {
+    "bytes": 610,
+    "sha256": "3de2e66cb226bc4f488ca2c9b85ad4ae47a4a2f40ce2d2a2279f401027a188c9"
+  },
+  "visual-manual-journey.webm": {
+    "bytes": 10747904,
+    "sha256": "392b0d5e9b35a70b124e06052422a466fa92e2d5a644fd879300b3defde382a1"
+  },
+  "visual-house-journey.webm": {
+    "bytes": 14322278,
+    "sha256": "64f7f9c3be9d79a3180b3e1467433444276aa6cf0fc0b90d443567f737bda836"
+  },
+  "effective-scene-diagnosis.json": {
+    "bytes": 1608,
+    "sha256": "fe27cdc70b83e2c410e8bc5a0d4dd9b7da03e0dcb8a97a00535417e42afd9654"
+  }
+}

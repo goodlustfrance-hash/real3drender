@@ -1,0 +1,31 @@
+{
+  "buildId": "VT1Wd_9YBMQlmk0-OYUGL",
+  "buildExit": 0,
+  "sourceFiles": 676,
+  "sourceMismatches": [],
+  "sourceTreeSHA256": "7c3356037face8c1ddaa59e5b5add2c59af36e7d8fe1e3ca0919be9cfaa090d2",
+  "camera": {
+    "id": "camera-view-b0df92ec-dafd-456c-a3c0-6e805f4e72b1",
+    "name": "Vue personnalisée 6",
+    "position": {
+      "x": 1.7764170586427488,
+      "y": 1.600000000000001,
+      "z": 6.103363678258182
+    },
+    "target": {
+      "x": 7.843349841057772,
+      "y": 1,
+      "z": 2.6006184031754707
+    },
+    "fov": 70
+  },
+  "cameraSavedAndRestored": true,
+  "sourcePlanUnchanged": true,
+  "materialInspectorDoneAfterBottomScroll": [
+    1280,
+    390
+  ],
+  "mobileOverflow": false,
+  "errors": [],
+  "paidAttempts": []
+}

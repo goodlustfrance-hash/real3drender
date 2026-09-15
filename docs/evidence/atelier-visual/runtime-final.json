@@ -1,0 +1,7 @@
+{
+  "launcherPID": 2025355,
+  "launcher": "/tmp/real3d-atelier-visual-delivery/serve-review-ready.mjs",
+  "host": "127.0.0.1",
+  "port": 3002,
+  "dist": ".next-visual-review-ready"
+}

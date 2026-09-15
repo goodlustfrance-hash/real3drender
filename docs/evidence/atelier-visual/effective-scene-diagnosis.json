@@ -1,0 +1,59 @@
+{
+  "sourceProject": "faab6308-0d16-4856-b487-9abb60e55b58",
+  "roomId": "level-0:cad-room-1",
+  "sourceUnit": "m",
+  "lowerWallTops": [
+    2.5
+  ],
+  "previousVisibleSlabLevels": [
+    "level-0"
+  ],
+  "interiorVisibleSlabLevels": [
+    "level-0",
+    "level-1"
+  ],
+  "probes": [
+    {
+      "point": {
+        "x": 4,
+        "y": 4
+      },
+      "covers": [
+        {
+          "id": "cover-level-0-0",
+          "underside": 2.5,
+          "status": "inferred"
+        }
+      ],
+      "upperSlabs": []
+    },
+    {
+      "point": {
+        "x": 8,
+        "y": 4
+      },
+      "covers": [],
+      "upperSlabs": []
+    },
+    {
+      "point": {
+        "x": 12,
+        "y": 6
+      },
+      "covers": [],
+      "upperSlabs": [
+        {
+          "id": "slab-level-1-open-0",
+          "underside": 2.5,
+          "status": "needs_confirmation"
+        }
+      ]
+    }
+  ],
+  "diagnosis": {
+    "windows": "Unscheduled imported windows used a translucent box with no frame; add a labelled display-only perimeter, keeping ambiguous cuts unresolved.",
+    "lighting": "Near-ceiling point light caused a bright spot and hard shadow contrast. Rebalanced existing ambient, hemisphere and directional lights; removed the point source.",
+    "coverMaterial": "Brown cover display material darkened the ceiling; neutral presentation finish retains geometry and status.",
+    "ceilingVisibility": "The lower cover excludes areas occupied by upper floors, but the level filter also hid their existing slabs. Interior now restores only the next-floor slab; holes and uncertain geometry remain unchanged."
+  }
+}

@@ -1,0 +1,141 @@
+{
+  "gallery": "http://localhost:3002/revue-livraison/atelier-visuel.html",
+  "links": [
+    {
+      "file": "atelier-build-review-ready.log",
+      "status": 200
+    },
+    {
+      "file": "atelier-reprise.html",
+      "status": 200
+    },
+    {
+      "file": "atelier-tests-final.log",
+      "status": 200
+    },
+    {
+      "file": "atelier-visual-manifest.json",
+      "status": 200
+    },
+    {
+      "file": "effective-scene-diagnosis.json",
+      "status": 200
+    },
+    {
+      "file": "visual-delivery-proof.json",
+      "status": 200
+    },
+    {
+      "file": "visual-house-02-catalogue.png",
+      "status": 200
+    },
+    {
+      "file": "visual-house-03-object-dimensions.png",
+      "status": 200
+    },
+    {
+      "file": "visual-house-04-finish.png",
+      "status": 200
+    },
+    {
+      "file": "visual-house-05-done-saved.png",
+      "status": 200
+    },
+    {
+      "file": "visual-house-06-reopened.png",
+      "status": 200
+    },
+    {
+      "file": "visual-house-08-workshop-1280.png",
+      "status": 200
+    },
+    {
+      "file": "visual-house-09-mobile.png",
+      "status": 200
+    },
+    {
+      "file": "visual-house-interior-composed.png",
+      "status": 200
+    },
+    {
+      "file": "visual-house-journey.webm",
+      "status": 200
+    },
+    {
+      "file": "visual-house-proof.json",
+      "status": 200
+    },
+    {
+      "file": "visual-kitchen-variant.png",
+      "status": 200
+    },
+    {
+      "file": "visual-manual-02-catalogue.png",
+      "status": 200
+    },
+    {
+      "file": "visual-manual-03-object-dimensions.png",
+      "status": 200
+    },
+    {
+      "file": "visual-manual-04-finish.png",
+      "status": 200
+    },
+    {
+      "file": "visual-manual-05-done-saved.png",
+      "status": 200
+    },
+    {
+      "file": "visual-manual-06-reopened.png",
+      "status": 200
+    },
+    {
+      "file": "visual-manual-09-mobile.png",
+      "status": 200
+    },
+    {
+      "file": "visual-manual-export.png",
+      "status": 200
+    },
+    {
+      "file": "visual-manual-journey.webm",
+      "status": 200
+    },
+    {
+      "file": "visual-manual-material-mobile-final.png",
+      "status": 200
+    },
+    {
+      "file": "visual-manual-proof.json",
+      "status": 200
+    },
+    {
+      "file": "visual-opening-door-context.png",
+      "status": 200
+    },
+    {
+      "file": "visual-opening-window-context.png",
+      "status": 200
+    },
+    {
+      "file": "visual-openings-proof.json",
+      "status": 200
+    },
+    {
+      "file": "visual-personal-reopened.png",
+      "status": 200
+    },
+    {
+      "file": "visual-responsive-final-proof.json",
+      "status": 200
+    },
+    {
+      "file": "visual-source-integrity-proof.json",
+      "status": 200
+    },
+    {
+      "file": "visual-supplemental-proof.json",
+      "status": 200
+    }
+  ]
+}

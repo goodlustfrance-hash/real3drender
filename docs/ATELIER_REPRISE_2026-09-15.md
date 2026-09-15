@@ -1,3 +1,5 @@
+> Suite du retour visuel : [intégration et preuves du 15 septembre](ATELIER_VISUEL_2026-09-15.md), [galerie locale](http://localhost:3002/revue-livraison/atelier-visuel.html). Ce document conserve l’état précédent.
+
 # Reprise atelier et cadrage — 15 septembre 2026
 
 **Micro-ticket validé en preview ; conformité exhaustive au cahier : PARTIEL.**

@@ -1,0 +1,94 @@
+{
+  "buildId": "Gd1E_1ywu7L7uBCo4IIIX",
+  "sourceFiles": 676,
+  "sourceMismatches": [],
+  "sourceTreeSHA256": "280db3ed44d9f8ebe0eaadbcf764cf349f55734d1165335b4254dc3e39d2b2e0",
+  "buildExit": 0,
+  "metrics": [
+    {
+      "kind": "manual",
+      "width": 390,
+      "overflow": false,
+      "toolbar": {
+        "x": 65.5,
+        "y": 369,
+        "width": 259,
+        "height": 54,
+        "top": 369,
+        "right": 324.5,
+        "bottom": 423,
+        "left": 65.5
+      },
+      "inspector": {
+        "x": 0,
+        "y": 423,
+        "width": 390,
+        "height": 325,
+        "top": 423,
+        "right": 390,
+        "bottom": 748,
+        "left": 0
+      },
+      "buttons": [
+        {
+          "name": "Dupliquer",
+          "reachable": true
+        },
+        {
+          "name": "Remplacer",
+          "reachable": true
+        },
+        {
+          "name": "Supprimer",
+          "reachable": true
+        }
+      ]
+    },
+    {
+      "kind": "house",
+      "width": 390,
+      "overflow": false,
+      "toolbar": {
+        "x": 65.5,
+        "y": 369,
+        "width": 259,
+        "height": 54,
+        "top": 369,
+        "right": 324.5,
+        "bottom": 423,
+        "left": 65.5
+      },
+      "inspector": {
+        "x": 0,
+        "y": 423,
+        "width": 390,
+        "height": 325,
+        "top": 423,
+        "right": 390,
+        "bottom": 748,
+        "left": 0
+      },
+      "buttons": [
+        {
+          "name": "Dupliquer",
+          "reachable": true
+        },
+        {
+          "name": "Remplacer",
+          "reachable": true
+        },
+        {
+          "name": "Supprimer",
+          "reachable": true
+        }
+      ]
+    }
+  ],
+  "materialDoneAfterScroll": [
+    1280,
+    390
+  ],
+  "sourceAndEditsUnchanged": true,
+  "errors": [],
+  "paidAttempts": []
+}
