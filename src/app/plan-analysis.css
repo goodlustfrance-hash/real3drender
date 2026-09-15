@@ -675,9 +675,15 @@
  .studio-workshop-active .furniture-marker { font-size: 8px; padding: 3px 5px; max-width: 125px; white-space: normal; }
 }
 
-.studio-workshop-active .entity-panel > .entity-panel-head { position: sticky; top: -22px; z-index: 4; background: var(--background-elevated); }
-@media (max-width: 900px) { .studio-workshop-active .entity-panel > .entity-panel-head { top: -10px; } }
+.studio-workshop-active .entity-panel > .entity-panel-head { position: sticky; top: 0; z-index: 4; background: var(--background-elevated); }
 
 .context-opening-preview { margin: 12px 0; background: #ece9e3; border-radius: 10px; text-align: center; color: #514d46; }
 .context-opening-preview svg { height: 130px; width: 100%; }
 .context-opening-preview figcaption { padding: 6px; font-size: 11px; }
+
+/* Keep the complete object action row above the mobile inspector. */
+.studio-stage > .furniture-toolbar { flex-shrink: 0; }
+@media (max-width: 900px) {
+ .studio-workshop-active .studio-stage { min-height: min-content; }
+ .studio-workshop-active .studio-stage > .real3d-scene { min-height: 150px; }
+}
