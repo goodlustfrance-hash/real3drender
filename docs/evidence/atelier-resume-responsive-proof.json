@@ -1,0 +1,70 @@
+{
+  "base": "http://localhost:3002",
+  "commit": "39372b4",
+  "cssProbe": false,
+  "scenarios": [
+    {
+      "width": 1440,
+      "openCanvas": {
+        "x": 72,
+        "y": 52,
+        "width": 1020,
+        "height": 731
+      },
+      "closedCanvas": {
+        "x": 72,
+        "y": 52,
+        "width": 1368,
+        "height": 731
+      },
+      "inspectorBottomReached": true,
+      "done": true,
+      "touchActions": false,
+      "wholeHouse": true,
+      "horizontalOverflow": false
+    },
+    {
+      "width": 1280,
+      "openCanvas": {
+        "x": 72,
+        "y": 52,
+        "width": 860,
+        "height": 731
+      },
+      "closedCanvas": {
+        "x": 72,
+        "y": 52,
+        "width": 1208,
+        "height": 731
+      },
+      "inspectorBottomReached": true,
+      "done": true,
+      "touchActions": false,
+      "wholeHouse": true,
+      "horizontalOverflow": false
+    },
+    {
+      "width": 390,
+      "openCanvas": {
+        "x": 0,
+        "y": 83,
+        "width": 390,
+        "height": 288.359375
+      },
+      "closedCanvas": {
+        "x": 0,
+        "y": 83,
+        "width": 390,
+        "height": 567
+      },
+      "inspectorBottomReached": true,
+      "done": true,
+      "touchActions": true,
+      "wholeHouse": true,
+      "horizontalOverflow": false
+    }
+  ],
+  "errors": [],
+  "blockedPaidAttempts": 0,
+  "sourceAndEditsUnchanged": true
+}

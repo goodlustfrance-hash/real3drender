@@ -1,3 +1,9 @@
+## Reprise sur le nouvel ordinateur — clôture du micro-ticket atelier
+
+Preview actuel **3002**, code `39372b4`, build optimisé `.next-atelier-mobile-preview`. Le cadrage automatique était déjà validé à 13:11 ; cette reprise corrige le chevauchement mobile empêchant « Fait ». Validation finale 1440/1280/390 px, gestes tactiles, export WebGL et conservation exacte du plan/des éditions réussis. Aucun déploiement ni appel payant. **Conformité exhaustive au cahier : PARTIEL.**
+
+Voir [le rapport actualisé](ATELIER_REPRISE_2026-09-15.md) et [la galerie preview](http://localhost:3002/revue-livraison/atelier-reprise.html). Les indications historiques ci-dessous (ffdf5e7, 3013 ou cadrage encore en cours) ne décrivent plus le preview actif. Tous les anciens travaux sont conservés.
+
 ## Reprise de conformité atelier — 15 septembre 2026
 
 Références utilisateur intégralement lues et capture examinée. Copies stables dans ce worktree : [cahier](references/atelier3d/PROMPT_CODEX_Real3DRender_Atelier3D_par_piece.md), [capture](references/atelier3d/reference_ergonomie_piece.png), [empreintes](references/atelier3d/manifest.json). Archive extraite sans écrasement dans `/tmp/real3d-atelier-references-vlf0hpxy`.
