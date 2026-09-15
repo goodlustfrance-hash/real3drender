@@ -1,3 +1,9 @@
+## Reprise de conformité atelier — 15 septembre 2026
+
+Références utilisateur intégralement lues et capture examinée. Copies stables dans ce worktree : [cahier](references/atelier3d/PROMPT_CODEX_Real3DRender_Atelier3D_par_piece.md), [capture](references/atelier3d/reference_ergonomie_piece.png), [empreintes](references/atelier3d/manifest.json). Archive extraite sans écrasement dans `/tmp/real3d-atelier-references-vlf0hpxy`.
+
+Les indications 3002 et ffdf5e7 ci-dessous décrivent la livraison historique. L’atelier plus récent était testé sur 3013, copie `/tmp/real3d-atelier-browser`, build `.next-atelier-interaction`, changements locaux sur aa2a5ed. Le recadrage précédent a été réalisé à la souris dans le Studio, enregistré puis exporté directement, sans retouche externe. La conformité finale et le recadrage automatique sont en cours de vérification ; ne pas confondre la galerie historique avec cette application.
+
 # Livraison intégrée Real3DRender — preview uniquement
 
 **Statut global : partiel.** Le parcours local de correction, persistance et export est démontré. La correspondance architecturale complète du DWG et la génération photoréaliste ne sont pas déclarées validées.

@@ -1,0 +1,8 @@
+{
+  "archive": "Real3DRender_Atelier3D_Codex.zip",
+  "archiveSha256": "6bdb4cc200f51e92c8d7b707e3ca00b6344d08cf08a64b731fae81d9b008c9ad",
+  "files": {
+    "reference_ergonomie_piece.png": "4e9549a7358c09c4efbaddc0d1577c116e1bb9b7d8fac2f3deec0547736019c3",
+    "PROMPT_CODEX_Real3DRender_Atelier3D_par_piece.md": "d502c6264ce41eb34e4e04e0f357ad6a2d39068ea218fce362e8171047f14477"
+  }
+}
