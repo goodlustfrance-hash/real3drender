@@ -127,7 +127,7 @@ export interface ProjectArchitectureSaver {
 
 export interface ProjectStore extends ProjectPlanSaver, ProjectEditsSaver, ProjectPhotoSaver, ProjectDocumentSaver, ProjectArchitectureSaver {
   savePhotoSourceIfOwned(id: string, userId: string, photo: string): Promise<SavedProject>;
-  create(params: { userId: string; name: string; sourceType: ProjectSourceType }): Promise<SavedProject>;
+  create(params: { userId: string; name: string; sourceType: ProjectSourceType; plan?: ProjectPlan }): Promise<SavedProject>;
   getForUser(id: string, userId: string): Promise<SavedProject | null>;
   list(userId: string): Promise<SavedProject[]>;
   /** Lève ProjectNotFoundError si `id` n'existe pas ou n'appartient pas à `userId` — jamais de
@@ -278,9 +278,9 @@ export function createFileProjectStore(dataDir: string, duplicateAssets?: (sourc
   }
 
   return {
-    async create({ userId, name, sourceType }) {
+    async create({ userId, name, sourceType, plan }) {
       const now = new Date().toISOString();
-      const project: SavedProject = { id: randomUUID(), userId, name, sourceType, createdAt: now, updatedAt: now, plan: null, edits: null, photo: null, photoProposals: [], documents: [], architecture: null };
+      const project: SavedProject = { id: randomUUID(), userId, name, sourceType, createdAt: now, updatedAt: now, plan: plan ? reconstructBuilding(plan) : null, edits: null, photo: null, photoProposals: [], documents: [], architecture: null };
       await writeProject(project);
       return project;
     },

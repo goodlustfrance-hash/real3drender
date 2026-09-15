@@ -459,7 +459,7 @@ function rows(entity: ResolvedEntity): Array<[string, string]> {
   return candidates.filter((row): row is [string, string] => row[1] !== null && row[1] !== undefined);
 }
 
-export interface ProjectPlanSummary { projectId?: string; completeness?: import("@/lib/architecture/completeness").ArchitecturalCompleteness; rooms: Array<{ id: string; name: string; estimatedArea?: number }>; wallsCount: number; openingsCount: number; certainty: PlanCertainty; reliability?: PlanReliability | null; building?: import("@/lib/building/building-model").BuildingReconstruction | null }
+export interface ProjectPlanSummary { userDesigned?: boolean; projectId?: string; completeness?: import("@/lib/architecture/completeness").ArchitecturalCompleteness; rooms: Array<{ id: string; name: string; estimatedArea?: number }>; wallsCount: number; openingsCount: number; certainty: PlanCertainty; reliability?: PlanReliability | null; building?: import("@/lib/building/building-model").BuildingReconstruction | null }
 
 // Résumé + aide courte affichés quand rien n'est sélectionné (workspace plein écran, Phase 3) :
 // remplace la liste "Pièces détectées" qui vivait auparavant sous la scène (voir
@@ -468,6 +468,13 @@ export interface ProjectPlanSummary { projectId?: string; completeness?: import(
 // tutoriel intrusif : 4 lignes de texte, jamais affichées une fois qu'une entité est sélectionnée.
 function ProjectSummary({ summary, mode }: { summary: ProjectPlanSummary; mode: SceneEditMode }) {
   const coverage = planCoverage(summary.completeness);
+  if (summary.userDesigned) return <div data-testid="designed-room-summary">
+    <h2>Pièce créée par vos cotes</h2>
+    <p>{summary.rooms.length} pièce · {summary.wallsCount} murs · {summary.openingsCount} ouvertures découpées.</p>
+    <p>Les dimensions sont des saisies de conception. Elles ne proviennent pas d’un dossier importé.</p>
+    <p>La couverture neutre est un aperçu déduit, retirable dans Structure. Elle ne définit pas une toiture réelle.</p>
+    <p>Sélectionnez un mur pour ajouter une porte ou une fenêtre dans Structure. Décorer donne accès au mobilier et aux équipements de cuisine.</p>
+  </div>;
   return <>
     {/* C'est ICI que « 0 ouverture · 85 % de confiance » était affiché sur un dossier faux : le
         constat mesuré passe donc avant les chiffres, jamais après. */}

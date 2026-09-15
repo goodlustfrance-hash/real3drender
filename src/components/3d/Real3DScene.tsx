@@ -256,6 +256,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   const reviewedPlan = useMemo(() => plan ? effectivePlan(plan, history.present) : undefined, [plan, history.present]);
   const planSummary = useMemo(() => reviewedPlan ? {
     projectId,
+    userDesigned: reviewedPlan.provenance?.source === "user" && reviewedPlan.provenance?.provider === "room-dimensions",
     rooms: reviewedPlan.rooms.map((room) => ({ id: room.id, name: room.name, estimatedArea: room.estimatedArea })),
     wallsCount: reviewedPlan.walls.length,
     openingsCount: countCutOpenings(reviewedPlan),

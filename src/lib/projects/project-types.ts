@@ -19,9 +19,9 @@
 // SavedProject.model dans project-store.ts) — visualisation seule (caméra orbitale, pas de
 // ProjectPlan fabriqué à partir d'un maillage, voir la règle "ne prétends pas reconstruire un
 // ProjectPlan si la géométrie ne permet pas de le faire proprement").
-export type ProjectSourceType = "plan-analysis" | "photo" | "gltf" | "obj" | "ifc" | "sketchup" | "revit" | "3ds-max";
+export type ProjectSourceType = "room" | "plan-analysis" | "photo" | "gltf" | "obj" | "ifc" | "sketchup" | "revit" | "3ds-max";
 
-const SOURCE_TYPE_LABELS: Record<ProjectSourceType, string> = { "plan-analysis": "Plan analysé", photo: "Photo importée", gltf: "Modèle 3D (glTF/GLB)", obj: "Modèle 3D (OBJ)", ifc: "Import IFC", sketchup: "Import SketchUp", revit: "Import Revit", "3ds-max": "Import 3ds Max" };
+const SOURCE_TYPE_LABELS: Record<ProjectSourceType, string> = { room: "Pièce créée par ses cotes", "plan-analysis": "Plan analysé", photo: "Photo importée", gltf: "Modèle 3D (glTF/GLB)", obj: "Modèle 3D (OBJ)", ifc: "Import IFC", sketchup: "Import SketchUp", revit: "Import Revit", "3ds-max": "Import 3ds Max" };
 
 // Libellé produit d'un sourceType, partagé par la carte de la liste des projets et l'en-tête du
 // détail d'un projet — un seul endroit à faire évoluer si un futur import change de nom d'affichage.

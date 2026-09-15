@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { RoomDimensionsForm } from "./RoomDimensionsForm";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ProjectDocumentsPanel } from "@/components/projects/ProjectDocumentsPanel";
@@ -27,7 +28,7 @@ function defaultProjectName(kind: "Photo" | "Plan"): string {
 // "photo" est un parcours ENTIÈREMENT DISTINCT (import JPG/PNG/WebP -> redesign visuel, jamais
 // plan-analysis, voir project-types.ts ProjectSourceType "photo") — les deux ne se recouvrent à
 // aucun moment, ni dans les données envoyées au serveur ni dans le composant affiché.
-type StartMode = "choose" | "plan" | "photo";
+type StartMode = "choose" | "plan" | "photo" | "room";
 
 // Point 3 du ticket : les trois points de départ portaient un glyphe sur un aplat de couleur — ▦ et
 // ◈ — qui n'expliquaient rien et rendaient l'écran d'entrée du produit amateur. Chaque carte montre
@@ -150,9 +151,11 @@ export function NewProjectForm({ initialMode = "choose", initialInspiration = nu
 		if (photoProjectId && photoApi.status === "done" && photoApi.lastSaveSucceeded) router.push(`/projets/${photoProjectId}`);
 	}, [photoProjectId, photoApi.status, photoApi.lastSaveSucceeded, router]);
 
+	if (mode === "room") return <RoomDimensionsForm onBack={() => setMode("choose")} />;
 	if (mode === "choose") return <>
 		<header className="page-header"><div><p className="eyebrow">Étape 01 / Nouveau projet</p><h1>Comment souhaitez-<br />vous commencer ?</h1><p className="page-description">Choisissez le point de départ qui correspond à votre intention.</p></div></header>
 		<StartChoiceCards onChoose={setMode} />
+        <button type="button" className="button button-secondary" onClick={() => setMode("room")}>Créer une pièce par ses cotes</button>
 	</>;
 
 	if (mode === "photo") return <>
