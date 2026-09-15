@@ -42,7 +42,7 @@ function fakeRenders(behavior: "owned" | "not-found" = "owned") {
     async get(params: { userId: string; projectId: string; renderId: string }) {
       getCalls.push(params);
       if (behavior === "not-found" || params.userId !== "user-1") return null;
-      return { metadata: { id: params.renderId, projectId: params.projectId, userId: params.userId, createdAt: new Date().toISOString(), quality: "preview" as const, mimeType: "image/png" }, image: "data:image/png;base64,rendu-secret" };
+      return { metadata: { review:{status:"accepted" as const,decidedAt:new Date().toISOString(),reason:"Fixture explicitement vérifiée"}, id: params.renderId, projectId: params.projectId, userId: params.userId, createdAt: new Date().toISOString(), quality: "preview" as const, mimeType: "image/png" }, image: "data:image/png;base64,rendu-secret" };
     },
   };
 }
@@ -430,4 +430,13 @@ test('an old rejected architectural render cannot become a video source',async()
  const handler=createVideoGenerationHandler(baseDeps({renders:{get:async(params)=>{const r=await normal.get(params);return r?{...r,metadata:{...r.metadata,architectureValidation:{mode:'shadow',calibrated:false,status:'measured',potentialVerdict:'REJECTED',archiveErrors:[]}}}:null;}}}));
  const response=await handler(request('project-1',{...BODY_PRODUIT_MODE,source:{kind:'render',renderId:'render-1'}}),context('project-1'));
  assert.equal(response.status,404);
+});
+
+ test('sortie en attente ou rejetée : aucune vidéo, aucun quota et aucun fournisseur',async()=>{
+ for(const status of ['pending','rejected'] as const){let quotas=0,calls=0;const normal=fakeRenders(),jobs=fakeJobs();
+ const renders={get:async(params:Parameters<typeof normal.get>[0])=>{const r=await normal.get(params);return r?{...r,metadata:{...r.metadata,review:{status}}}:null;}};
+ const handler=createVideoGenerationHandler(baseDeps({renders,jobs,consumeQuota:async()=>{quotas++;return alwaysAllowQuota();},providerFactory:()=>{calls++;throw Error('forbidden');}}));
+ const response=await handler(request('project-1',{...BODY_PRODUIT_MODE,source:{kind:'render',renderId:'pending'}}),context('project-1'));
+ assert.equal(response.status,404);assert.equal(jobs.createCalls.length,0);assert.equal(quotas,0);assert.equal(calls,0);
+ }
 });

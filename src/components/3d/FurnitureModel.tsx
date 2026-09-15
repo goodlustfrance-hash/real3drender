@@ -1,6 +1,6 @@
 "use client";
-import { Component, useMemo, type ReactNode } from "react";
-import { Mesh } from "three";
+import { Component, useEffect, useMemo, type ReactNode } from "react";
+import { Mesh, MeshStandardMaterial } from "three";
 import { useGLTF } from "@react-three/drei";
 import { furnitureMaterialKind, furnitureVariantMaterial, sceneMaterial } from "@/components/3d/materials";
 import type { FurnitureNominalDimensions } from "@/lib/3d/types";
@@ -26,13 +26,27 @@ export function PlaceholderModel({ dimensions, isSelected, tintColor }: { dimens
  *  le Canvas, jamais rendu côté serveur. Le clone est mémoïsé — sans cela chaque render
  *  dupliquerait tout le graphe du modèle. La transformation (position, rotation, échelle) est
  *  portée par le groupe parent, identique au chemin placeholder. */
-export function GltfModel({ url }: { url: string }) {
+export function GltfModel({ url, cabinetColor }: { url: string; cabinetColor?: string }) {
   const { scene } = useGLTF(url);
   const model = useMemo(() => {
     const instance = scene.clone(true);
-    instance.traverse(node => { if (node instanceof Mesh) { node.castShadow = true; node.receiveShadow = true; } });
+    instance.traverse(node => { if (node instanceof Mesh) { node.castShadow = true; node.receiveShadow = true;
+      if (cabinetColor) {
+        const recolor = (material: import("three").Material) => {
+          if (!(material instanceof MeshStandardMaterial) || material.name !== "#c8d0c5") return material;
+          const copy = material.clone(); copy.color.set(cabinetColor); return copy;
+        };
+        node.material = Array.isArray(node.material) ? node.material.map(recolor) : recolor(node.material);
+      } } });
     return instance;
-  }, [scene]);
+  }, [scene, cabinetColor]);
+  useEffect(() => () => {
+    if (cabinetColor) model.traverse(node => {
+      if (node instanceof Mesh) for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+        if (material.name === "#c8d0c5") material.dispose();
+      }
+    });
+  }, [model, cabinetColor]);
   return <primitive object={model} />;
 }
 

@@ -3,7 +3,7 @@ import type { RoofDefinition } from './types.ts';
 
 const area = (ring: Coordinate[]) => Math.abs(ring.reduce((a,p,i)=>{const q=ring[(i+1)%ring.length];return a+p.x*q.y-q.x*p.y;},0)/2);
 const ringValid = (r: Coordinate[]) => Array.isArray(r) && r.length>=3 && r.length<=2048 && r.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)) && area(r)>1e-8;
-export function outlineProblem(roof:RoofDefinition):string|null {
+export function outlineProblem(roof:Pick<RoofDefinition, "outline" | "holes" | "overhang">):string|null {
   if (roof.holes !== undefined && !Array.isArray(roof.holes)) return "Liste des vides invalide";
   if (!roof.outline) return roof.holes?.length ? 'Un vide demande un contour extérieur' : null;
   if (!ringValid(roof.outline) || (roof.holes??[]).some(h=>!ringValid(h))) return 'Contour incomplet ou invalide';

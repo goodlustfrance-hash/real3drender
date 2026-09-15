@@ -1,0 +1,16 @@
+// Original, freely reusable test table with its checker texture embedded in the GLB.
+import {BoxGeometry} from 'three';
+import sharp from 'sharp';
+import {mkdirSync,writeFileSync} from 'node:fs';
+const g=new BoxGeometry(1,1,1), arrays=[g.attributes.position.array,g.attributes.normal.array,g.attributes.uv.array,g.index.array];
+const pixels=Buffer.alloc(8*8*3);for(let y=0;y<8;y++)for(let x=0;x<8;x++){const c=(x+y)%2?[153,77,43]:[240,211,159];c.forEach((v,i)=>pixels[(y*8+x)*3+i]=v);}
+const png=await sharp(pixels,{raw:{width:8,height:8,channels:3}}).png().toBuffer();
+const chunks=arrays.map(a=>Buffer.from(a.buffer,a.byteOffset,a.byteLength));const imageOffset=chunks.reduce((n,b)=>n+b.length,0);chunks.push(png);const raw=Buffer.concat(chunks),binary=Buffer.concat([raw,Buffer.alloc((4-raw.length%4)%4)]);
+let offset=0;const bufferViews=chunks.map((b,i)=>{const view={buffer:0,byteOffset:offset,byteLength:b.length,...(i<4?{target:i===3?34963:34962}:{})};offset+=b.length;return view;});
+const primitive=material=>({attributes:{POSITION:0,NORMAL:1,TEXCOORD_0:2},indices:3,material});
+const nodes=[{name:'Plateau damier',mesh:0,translation:[0,.72,0],scale:[.8,.06,.55]},...[-.32,.32].flatMap(x=>[-.2,.2].map(z=>({name:'Pied de table',mesh:1,translation:[x,.345,z],scale:[.05,.69,.05]})))];
+const json={asset:{version:'2.0',generator:'Real3DRender authorized original workshop test object'},scene:0,scenes:[{nodes:nodes.map((_,i)=>i)}],nodes,meshes:[{primitives:[primitive(0)]},{primitives:[primitive(1)]}],materials:[{name:'Damier terracotta embarqué',pbrMetallicRoughness:{baseColorTexture:{index:0},metallicFactor:0,roughnessFactor:.6}},{name:'Pieds foncés',pbrMetallicRoughness:{baseColorFactor:[.08,.06,.035,1],metallicFactor:0,roughnessFactor:.7}}],textures:[{source:0,sampler:0}],images:[{bufferView:4,mimeType:'image/png'}],samplers:[{magFilter:9728,minFilter:9728,wrapS:10497,wrapT:10497}],buffers:[{byteLength:binary.length}],bufferViews,accessors:[{bufferView:0,componentType:5126,count:24,type:'VEC3',min:[-.5,-.5,-.5],max:[.5,.5,.5]},{bufferView:1,componentType:5126,count:24,type:'VEC3'},{bufferView:2,componentType:5126,count:24,type:'VEC2'},{bufferView:3,componentType:5123,count:36,type:'SCALAR'}]};
+const j0=Buffer.from(JSON.stringify(json)),j=Buffer.concat([j0,Buffer.alloc((4-j0.length%4)%4,32)]),header=Buffer.alloc(12),jh=Buffer.alloc(8),bh=Buffer.alloc(8);header.writeUInt32LE(0x46546c67);header.writeUInt32LE(2,4);header.writeUInt32LE(28+j.length+binary.length,8);jh.writeUInt32LE(j.length);jh.writeUInt32LE(0x4e4f534a,4);bh.writeUInt32LE(binary.length);bh.writeUInt32LE(0x004e4942,4);
+mkdirSync(new URL('../tests/fixtures/workshop/',import.meta.url),{recursive:true});writeFileSync(new URL('../tests/fixtures/workshop/table-damier.glb',import.meta.url),Buffer.concat([header,jh,j,bh,binary]));
+writeFileSync(new URL('../tests/fixtures/workshop/LICENSE.txt',import.meta.url),'Original generic test table and checker texture authored locally for Real3DRender. Freely reusable for the authorized workshop tests. No external or proprietary model. Dimensions: 0.80 x 0.55 x 0.75 metres.\n');
+console.log('GLB original autonome créé, texture PNG embarquée à l’octet '+imageOffset+'.');

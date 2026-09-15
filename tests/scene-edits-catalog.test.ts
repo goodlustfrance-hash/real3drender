@@ -32,8 +32,9 @@ function newPlacement(id: string): FurniturePlacement {
 
 // --- Catalogue ---
 
-test("le catalogue d'assets réellement disponible contient les 17 placeholders et les 61 modèles GLTF réels du moteur", () => {
-  assert.equal(assetCatalog.length, 78);
+test("le catalogue d'assets réellement disponible contient les 17 placeholders, les 61 modèles GLTF existants et 7 modules de cuisine", () => {
+  assert.equal(assetCatalog.length, 85);
+  assert.equal(assetCatalog.filter(a=>a.id.startsWith("asset-kitchen-")&&!a.id.endsWith("placeholder")).length,7);
   assert.ok(assetCatalog.every((asset) => demoFurnitureCatalog.some((source) => source.id === asset.id)));
   // Ordre d'affichage (étape "AUTHORING 3D + BIBLIOTHÈQUE PRO", point 3) : la collection
   // contemporaine d'abord, les placeholders en dernier — vérifié sur le catalogue RÉEL, jamais sur

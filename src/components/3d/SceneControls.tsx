@@ -1,7 +1,7 @@
 "use client";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from "react";
 import { OrbitControls } from "@react-three/drei";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { clampAboveGround, navigationLimits } from "@/lib/3d/navigation";
 import type { CameraPreset, SceneFraming, WorldCoordinate } from "@/lib/3d/types";
@@ -25,8 +25,20 @@ interface CameraGoal { position: WorldCoordinate; target: WorldCoordinate; fov: 
  *  `recenterToken` (incrémenté par le bouton "Recentrer", voir ViewControls.tsx) force une animation
  *  vers le cadrage automatique MÊME si `activePreset` est déjà `null` et n'a donc pas changé de
  *  référence — un simple changement de dépendance ne suffirait pas à re-déclencher l'effet. */
-export const SceneControls = forwardRef<SceneControlsHandle, { framing: SceneFraming | null; activePreset?: CameraPreset | null; recenterToken?: number }>(function SceneControls({ framing, activePreset, recenterToken }, ref) {
+export const SceneControls = forwardRef<SceneControlsHandle, { framing: SceneFraming | null; activePreset?: CameraPreset | null; recenterToken?: number; interiorNavigation?: boolean }>(function SceneControls({ framing, activePreset, recenterToken, interiorNavigation = false }, ref) {
   const controls = useRef<OrbitControlsImpl>(null);
+  const { size } = useThree();
+  const previousAspect = useRef(size.width / size.height);
+  useEffect(() => {
+    const aspect = size.width / size.height, before = previousAspect.current;
+    previousAspect.current = aspect;
+    const camera = controls.current?.object;
+    if (!interiorNavigation || !camera || !("fov" in camera) || typeof camera.fov !== "number") return;
+    // Preserve the user's target, position and orbit when the inspector changes the canvas.
+    const factor = Math.min(1, before) / Math.min(1, aspect);
+    camera.fov = Math.min(110, Math.max(20, 2 * Math.atan(Math.tan(camera.fov * Math.PI / 360) * factor) * 180 / Math.PI));
+    (camera as unknown as { updateProjectionMatrix(): void }).updateProjectionMatrix();
+  }, [size.width, size.height, interiorNavigation]);
   const limits = framing ? navigationLimits(framing.radius) : null;
   const animation = useRef<{ from: CameraGoal; to: CameraGoal; startedAt: number } | null>(null);
 
@@ -98,5 +110,5 @@ export const SceneControls = forwardRef<SceneControlsHandle, { framing: SceneFra
   // controls `makeDefault` pendant un drag de TransformControls (événement interne
   // "dragging-changed", voir FurnitureGizmo.tsx) — dupliquer ce câblage recréerait une seconde
   // source de vérité pour le même état.
-  return <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={Math.PI / 2 - 0.02} minDistance={limits?.minDistance} maxDistance={limits?.maxDistance} onStart={cancelAnimation} onChange={keepAboveGround} target={framing ? [framing.target.x, framing.target.y, framing.target.z] : undefined} />;
+  return <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={interiorNavigation ? Math.PI * .95 : Math.PI / 2 - 0.02} minDistance={interiorNavigation ? .1 : limits?.minDistance} maxDistance={limits?.maxDistance} onStart={cancelAnimation} onChange={keepAboveGround} target={framing ? [framing.target.x, framing.target.y, framing.target.z] : undefined} />;
 });

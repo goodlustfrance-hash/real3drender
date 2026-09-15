@@ -1,9 +1,13 @@
 import { validReferences } from "../architecture/documented-presentation.ts";
 import type { Opening } from '../../types/index.ts';
-export interface JoineryRepresentation { width: number; height: number; profile: number; panelDepth: number; leaves: number; glazing: boolean; material: string; reference: string; }
+export interface JoineryRepresentation { generic?: boolean; width: number; height: number; profile: number; panelDepth: number; leaves: number; glazing: boolean; material: string; reference: string; }
 /** Inputs width/height are the already accepted cut in metres. Profile thickness is a display
  * convention, explicitly not a measured fabrication specification. No swing/handle is inferred. */
 export function joineryRepresentation(source: Opening, width: number, height: number): JoineryRepresentation|null {
+ if(source.provenance?.source==='user' && !source.joinery && source.type!=='opening' && source.canonical?.physicalStatus!=='ambiguous' && source.heightStatus!=='preview-default' && width>0 && height>0 && Number.isFinite(width+height)) {
+  const profile=Math.min(.045,width*.06,height*.04);
+  return {width,height,profile,panelDepth:.035,leaves:source.type==='window'&&width>=1?2:1,glazing:source.type==='window',material:source.type==='window'?'Aluminium générique':'Bois générique',reference:'Menuiserie générique — conception utilisateur',generic:true};
+ }
  if(!source.joinery?.documentId||(source.joinery.confidence<.8 && !(source.joinery.representationEvidence && validReferences(source.joinery.representationEvidence)))||source.type==='opening'||source.canonical?.physicalStatus==='ambiguous'||source.heightStatus==='preview-default'||!(width>0&&height>0)||!Number.isFinite(width+height))return null;
  const profile=Math.min(.04,width*.04,height*.04);
  const leaves=source.joinery.leaves;

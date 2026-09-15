@@ -1,0 +1,28 @@
+"use client";
+import type { Room, Level, PlanUnit, ProjectPlan } from "@/types";
+import { FurnishingZoneEditor } from "./FurnishingZoneEditor";
+import type { FurnishingZone } from "@/lib/3d/furnishing-zones";
+import type { LevelVisibility } from "@/lib/3d/types";
+import { ALL_LEVELS } from "@/lib/3d/level-visibility";
+import { toMeters } from "@/lib/3d/coordinates";
+
+export function RoomWorkshopPanel({ rooms, levels, activeLevelId, selectedId, activeId, unit, onSelect, onEnter, onWhole, onInterior, onWork, plan, onZone }: { rooms: Room[]; levels: Level[]; activeLevelId: LevelVisibility; selectedId?: string; activeId: string | null; unit: PlanUnit; onSelect: (id: string) => void; onEnter: (id: string) => void; onWhole: () => void; onInterior: () => void; onWork: () => void; plan: ProjectPlan; onZone: (zone: FurnishingZone) => boolean }) {
+  const visible = rooms.filter(r => activeLevelId === ALL_LEVELS || !r.levelId || r.levelId === activeLevelId);
+  const points = activeLevelId === ALL_LEVELS ? [] : visible.flatMap(r => r.polygon ?? []);
+  const minX = Math.min(0, ...points.map(p => p.x)), minY = Math.min(0, ...points.map(p => p.y));
+  const width = Math.max(1, ...points.map(p => p.x)) - minX, height = Math.max(1, ...points.map(p => p.y)) - minY;
+  const selected = rooms.find(r => r.id === selectedId), active = rooms.find(r => r.id === activeId);
+  return <details className="room-workshop">
+    <summary>Atelier par pièce{active ? ` · ${active.name} · ${levels.find(l => l.id === active.levelId)?.name ?? "Niveau non renseigné"}` : ""}</summary>
+    <label>Pièce et niveau<select aria-label="Pièce à aménager" value={selectedId ?? ""} onChange={e => onSelect(e.target.value)}><option value="">Sélectionner une pièce</option>{visible.map(r => <option key={r.id} value={r.id}>{levels.find(l => l.id === r.levelId)?.name ?? "Sans niveau"} — {r.name}</option>)}</select></label>
+    {!!points.length && <svg aria-label="Plan des pièces du niveau" viewBox={`${minX - width * .03} ${minY - height * .03} ${width * 1.06} ${height * 1.06}`} style={{ width: "100%", height: 100 }}>
+      {visible.map(r => r.polygon && <polygon key={r.id} points={r.polygon.map(p => `${p.x},${p.y}`).join(" ")} fill={r.id === selectedId ? "#a9c4ff" : "#e5e7eb"} stroke="#596579" strokeWidth={width / 180} role="button" tabIndex={0} aria-label={`Sélectionner ${r.name}`} onClick={() => onSelect(r.id)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") onSelect(r.id); }}><title>{r.name}</title></polygon>)}
+    </svg>}
+    {selected && <p>{selected.name} · {selected.estimatedArea !== undefined ? `${(selected.estimatedArea * toMeters(1, unit) ** 2).toFixed(2)} m²` : "Surface non renseignée"}</p>}
+    <button disabled={!selected} onClick={event => { if (selected) { onEnter(selected.id); const panel = event.currentTarget.closest("details"); if (panel) panel.open = false; } }}>Aménager cette pièce</button>
+    {active && <><button onClick={onWork}>Vue de travail ouverte</button><button onClick={onInterior}>Vue intérieure complète</button><p>La vue de travail masque les couvertures, sans les supprimer. Les périmètres et toitures provisoires restent à vérifier.</p></>}
+    {!active && <button onClick={onWhole}>Toute la maison</button>}
+    {activeLevelId && activeLevelId !== ALL_LEVELS && <FurnishingZoneEditor key={activeLevelId} plan={plan} levelId={activeLevelId} onSave={onZone}/>}
+    {activeLevelId === ALL_LEVELS && <p>Choisissez un niveau pour délimiter une zone non reconnue.</p>}
+  </details>;
+}

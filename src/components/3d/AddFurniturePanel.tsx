@@ -16,7 +16,8 @@ import { useDynamicFurnitureCatalog } from "@/components/3d/use-dynamic-furnitur
  *  inventée pour paraître plus riche. Chaque carte est glissable vers la scène (voir
  *  Real3DScene.tsx, handleAssetDrop) ET cliquable via "Ajouter" — le clic reste la seule voie sur
  *  tactile, où le glisser-déposer HTML5 natif n'est pas disponible. */
-export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = "", initialAssetId, projectId, onImported, onImportedToLibrary, libraryNotice }: {
+export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = "", initialAssetId, projectId, onImported, onImportedToLibrary, libraryNotice, projectAssets = [] }: {
+  projectAssets?: AssetDefinition[];
   mode: SceneEditMode; unit: PlanUnit; initialQuery?: string; initialAssetId?: string;
   onPick: (asset: AssetDefinition) => void; onClose: () => void;
   /** Projet auquel rattacher un fichier importé. Absent : la source « appareil » n'est pas
@@ -36,7 +37,8 @@ export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = 
   const [category, setCategory] = useState<AssetCategory | null>(null);
   const [requestedId, setRequestedId] = useState(initialAssetId);
   const [query, setQuery] = useState(initialQuery);
-  const { definitions: catalog } = useDynamicFurnitureCatalog();
+  const { definitions: libraryCatalog } = useDynamicFurnitureCatalog();
+  const catalog = useMemo(()=>[...libraryCatalog,...projectAssets.filter(a=>!libraryCatalog.some(b=>b.id===a.id))],[libraryCatalog,projectAssets]);
   const counts = useMemo(() => {
     const base = Object.fromEntries(ASSET_CATEGORIES.map((item) => [item, 0])) as Record<AssetCategory, number>;
     for (const asset of catalog) base[asset.category] += 1;

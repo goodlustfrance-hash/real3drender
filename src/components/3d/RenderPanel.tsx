@@ -1,6 +1,8 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- Authenticated comparison images and in-memory Studio captures must use their exact bytes. */
+import { RenderReviewCard } from "./RenderReviewCard";
+import { renderReviewStatus, usableFaithfulRender } from "@/lib/render/render-review";
 import { ProfessionalRenderControls } from "./ProfessionalRenderControls";
-import { fidelityLabel } from "@/lib/render/professional-presets";
 import { useCallback, useEffect, useState } from "react";
 import type { RenderQuality } from "@/lib/render/types";
 import type { RenderMetadata } from "@/lib/render/render-store";
@@ -15,8 +17,6 @@ import { PIPELINE_STEPS } from "@/lib/ui/operation-progress";
 
 export type RenderPanelStatus = "idle" | "loading" | "done" | "failed";
 
-const DATE_FORMATTER = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const QUALITY_LABEL: Record<RenderQuality, string> = { preview: "Aperçu", high: "Haute qualité" };
 const VIEW_GROUPS: Array<CameraPresetTemplate["group"]> = ["Vues générales", "Façades", "Intérieur", "Extérieur"];
 const AMBIANCE_GROUPS: Array<AmbianceChoice["group"]> = ["Intérieur", "Extérieur"];
 
@@ -117,7 +117,9 @@ export function RenderPanel({ onCancel, basePrompt, architectureValidation, evid
     setRefreshKey((key) => key + 1);
   }, [projectId]);
 
-  const latestRenderId = history?.[0]?.id ?? null;
+  const activeMetadata = history?.find(item=>item.id===activeRenderId);
+  const activeUsable = !!activeMetadata && usableFaithfulRender(activeMetadata);
+  const latestRenderId = activeRenderId ?? history?.[0]?.id ?? null;
 
   return <aside className="entity-panel" aria-label="Rendu réaliste">
     <div className="entity-panel-head">
@@ -229,8 +231,8 @@ export function RenderPanel({ onCancel, basePrompt, architectureValidation, evid
       </details>}
       {/* Résultat : grande image centrale + actions groupées (point 13). */}
       {status === "done" && image && <div className="render-result">
-        {/* eslint-disable-next-line @next/next/no-img-element -- data URL générée côté client, jamais une ressource statique du site */}
-        <img src={image} alt="Rendu photoréaliste généré" className="render-result-image" />
+        
+        <img src={image} alt="Sortie générée à vérifier" className="render-result-image" />
         {/* Origine RÉELLE de la clé utilisée, telle que rapportée par le serveur (point 2) : la
            preuve, à l'écran, qu'un rendu demandé avec « Ma clé API » n'est pas parti sur la clé
            plateforme. */}
@@ -241,18 +243,19 @@ export function RenderPanel({ onCancel, basePrompt, architectureValidation, evid
            rendu a été RÉELLEMENT sauvegardé (id présent dans l'historique), le lien pointe vers le
            fichier servi par notre route ; sinon il retombe sur la data URL affichée ci-dessus, qui
            est le seul exemplaire existant. */}
-        <div className="render-result-actions">
+        {!activeUsable && <p>Cette sortie attend une comparaison ou a été rejetée. Retrouvez sa décision dans l’historique ci-dessous.</p>}
+        {activeUsable && <div className="render-result-actions">
           <a className="button button-secondary" href={projectId && latestRenderId ? `/api/projects/${projectId}/renders/${latestRenderId}` : image} download={`rendu-real3drender-${latestRenderId ?? "apercu"}.png`}>Télécharger</a>
           {projectId && latestRenderId && <a className="button button-secondary" href={`/api/projects/${projectId}/renders/${latestRenderId}`} target="_blank" rel="noreferrer">Ouvrir en grand</a>}
           <button type="button" className="button button-secondary" onClick={() => onGenerate(finalPrompt)}>Variante</button>
           {onCreateVideo && <button type="button" className="button button-primary" onClick={onCreateVideo}>Créer une vidéo ↗</button>}
-        </div>
+        </div>}
 
         {/* « Modifier ce rendu » (point 18) : un rendu terminé n'est pas une image morte. On repart
            de CETTE image, on décrit ce qu'on veut ajouter ou changer, et le résultat devient une
            VERSION de plus — l'originale reste ouvrable (point 19). Le bâtiment, lui, ne bouge pas :
            le snapshot de la scène part avec la demande et verrouille l'architecture (point 20). */}
-        {latestRenderId && <div className="render-edit" data-section="edit-render">
+        {activeUsable && latestRenderId && <div className="render-edit" data-section="edit-render">
           <p className="structure-group-title">Modifier ce rendu</p>
           <textarea
             className="render-edit-input"
@@ -285,38 +288,26 @@ export function RenderPanel({ onCancel, basePrompt, architectureValidation, evid
                 aria-pressed={version.id === activeRenderId}
                 title={version.instruction ?? "Rendu initial"}
                 onClick={() => onSelectVersion(version)}>
-                {/* eslint-disable-next-line @next/next/no-img-element -- image en data URI déjà en mémoire, jamais une ressource distante à optimiser */}
+                
                 <img src={version.image} alt="" />
                 <span>V{index + 1}</span>
               </button>
             ))}
           </div>
-          <p className="edit-hint">Chaque modification crée une version : aucune n&apos;écrase la précédente. Choisissez-en une pour la rouvrir, la télécharger, la modifier à nouveau ou en faire une vidéo.</p>
+          <p className="edit-hint">Chaque modification crée une version : aucune n&apos;écrase la précédente. Chaque version exige sa propre comparaison avant utilisation.</p>
         </div>}
       </div>}
       <p className="edit-hint">Le contrôle de contours reste limité : « À vérifier » ne signifie pas « Conforme ». Les choix du preset précisent l’apparence demandée ; la scène reste la référence géométrique.</p>
       <p className="entity-panel-note">Le rendu est une image générée à partir de la vue actuelle : il ne modifie jamais l&apos;architecture, les matériaux, le mobilier ou la caméra du projet. La toiture, la terrasse, la piscine, la végétation, les revêtements extérieurs et la saison choisie sont transmis au moteur de rendu.</p>
 
-      {projectId && history && history.length > 0 && <div className="render-history" style={{ marginTop: 20 }}>
-        <p className="eyebrow">Historique de ce projet</p>
-        <ul className="render-history-list">
-          {history.map((item) => {
-            const fileUrl = `/api/projects/${projectId}/renders/${item.id}`;
-            return <li key={item.id} className="render-history-item">
-              {/* eslint-disable-next-line @next/next/no-img-element -- servie par notre propre route (octets bruts), jamais un asset statique */}
-              <img src={fileUrl} alt={`Rendu du ${DATE_FORMATTER.format(new Date(item.createdAt))}`} loading="lazy" />
-              <p className="render-history-meta">{DATE_FORMATTER.format(new Date(item.createdAt))} · {QUALITY_LABEL[item.quality]}</p>
-              <p data-architecture-verdict={item.architectureValidation?.potentialVerdict === "REJECTED" ? "ARCHITECTURE_DERIVED" : "UNVERIFIED"}>Fidélité architecture : {fidelityLabel(item.architectureValidation)}{item.architectureValidation?.mode === "shadow" ? " (shadow)" : ""}</p>
-              <div className="render-history-actions">
-                <a href={fileUrl} target="_blank" rel="noreferrer">Ouvrir</a>
-                <a href={fileUrl} download={`rendu-${item.id}`}>Télécharger</a>
-                {onUseForVideo && <button type="button" onClick={() => onUseForVideo(item.id)}>Vidéo</button>}
-                <button type="button" onClick={() => void deleteRender(item.id)} aria-label="Supprimer ce rendu">Supprimer</button>
-              </div>
-            </li>;
-          })}
-        </ul>
-      </div>}
+
     </>}
+
+    {projectId && history && history.length > 0 && <div className="render-history">
+      {(["pending","accepted","rejected"] as const).map(state=>{
+        const items=history.filter(item=>renderReviewStatus(item)===state);
+        return items.length ? <section key={state} aria-label={state==="pending"?"Sorties en attente":state==="accepted"?"Rendus validés par comparaison":"Sorties rejetées"}><h3>{state==="pending"?"En attente de vérification":state==="accepted"?"Validés par comparaison utilisateur":"Rejetés — preuves conservées"} ({items.length})</h3><ul>{items.map(item=><RenderReviewCard key={item.id} item={item} projectId={projectId} onChanged={()=>setRefreshKey(k=>k+1)} onVideo={onUseForVideo?()=>onUseForVideo(item.id):undefined} onDelete={()=>void deleteRender(item.id)}/>)}</ul></section>:null;
+      })}
+    </div>}
   </aside>;
 }

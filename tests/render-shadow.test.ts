@@ -1,3 +1,4 @@
+import { usableFaithfulRender } from "../src/lib/render/render-review.ts";
 import sharp from "sharp";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -43,7 +44,7 @@ test("faithful rendering without staging rejects altered architecture and preser
    for(const name of ["silhouette","building","upper","opening","pool","terrace","fence"])assert.ok(stored.comparison!.comparison!.groups.some(g=>g.name===name));
    assert.equal((await handler(request(source,`click-${shift}`),context)).status,409);assert.equal(counters.calls,1);
   }
-  const history=await renders.list({userId:"u",projectId:"p"});assert.equal(history.length,1);assert.ok(history.every(m=>m.renderJobId&&m.sourceHash&&m.architectureValidation?.mode==="enforced"));
+  const history=await renders.list({userId:"u",projectId:"p"});assert.equal(history.length,2);assert.equal(history.filter(usableFaithfulRender).length,0);assert.equal(history.filter(m=>m.review?.status==="rejected").length,1);assert.ok(history.every(m=>m.renderJobId&&m.sourceHash&&m.architectureValidation?.mode==="enforced"));
  }finally{await rm(dir,{recursive:true,force:true});}
 });
 
@@ -113,7 +114,7 @@ test("staging checks visible architecture individually, permits vegetation chang
   assert.ok(invisible.groups.every(g => g.samples === 0 && g.unmeasurableSamples! > 0));
 });
 
-test("staging rejection archives the real pair, logs cost once, cannot enter render history, and cannot retry silently", async () => {
+test("staging rejection archives the real pair, logs cost once, stays in rejected review history, and cannot retry silently", async () => {
   const dir = await mkdtemp(join(tmpdir(), "r3d-enforced-"));
   try {
     const evidence = createRenderEvidenceStore(dir), renders = createFileRenderStore(dir);
@@ -136,7 +137,8 @@ test("staging rejection archives the real pair, logs cost once, cannot enter ren
     assert.equal(messageForRenderResponse(response.status, body.code), body.error);
     assert.equal(body.architectureValidation.mode, "enforced");
     assert.equal(body.render, undefined);
-    assert.equal((await renders.list({ userId: "u", projectId: "p" })).length, 0);
+    assert.equal((await renders.list({ userId: "u", projectId: "p" })).filter(usableFaithfulRender).length, 0);
+    assert.equal((await renders.list({userId:"u",projectId:"p"}))[0]?.review?.status,"rejected");
     const archived = await evidence.read({ userId: "u", projectId: "p", jobId: body.renderJobId });
     assert.equal(archived.source.sourceRgb, source.referenceImage);
     assert.equal(archived.output!.image, output.referenceImage);
@@ -172,7 +174,7 @@ test("an unreadable staging output cannot bypass validation or enter usable hist
     const response = await handler(request(source, "corrupt-output"), context);
     assert.equal(response.status, 422);
     assert.equal((await response.json()).code, "RENDER_GEOMETRY_UNVERIFIED");
-    assert.equal((await renders.list({ userId: "u", projectId: "p" })).length, 0);
+    assert.equal((await renders.list({ userId: "u", projectId: "p" })).filter(usableFaithfulRender).length, 0);
     assert.deepEqual(counters, { calls: 1, commits: 1, releases: 0 });
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

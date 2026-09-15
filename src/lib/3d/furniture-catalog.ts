@@ -1,3 +1,4 @@
+import { kitchenCatalog } from "./kitchen-catalog.ts";
 import type { FurnitureAssetRef } from "./types";
 
 /** Catalogue de démonstration local + starter library réelle (étape "LAST FUNCTIONAL GAP", point
@@ -12,6 +13,7 @@ import type { FurnitureAssetRef } from "./types";
  *  couleur unie réelle appliquée au placeholder, pas une texture. `materialRef` reste un lien texte
  *  non résolu vers un futur catalogue de tissus/matières : il ne pilote aucun rendu. */
 export const demoFurnitureCatalog: FurnitureAssetRef[] = [
+  ...kitchenCatalog,
   { id: "asset-sofa-placeholder", kind: "placeholder", name: "Canapé", modelRef: "placeholder:sofa", category: "assise", nominalDimensions: { width: 2.1, depth: 0.9, height: 0.75 }, variants: [{ id: "lin-naturel", name: "Lin naturel", baseColor: "#e8ddc9", materialRef: "tissu-lin" }, { id: "velours-ocre", name: "Velours ocre", baseColor: "#b5762e", materialRef: "tissu-velours" }], metadata: { unit: "m", origine: "placeholder-local" } },
   { id: "asset-bed-placeholder", kind: "placeholder", name: "Lit double", modelRef: "placeholder:bed", category: "couchage", nominalDimensions: { width: 2, depth: 1.6, height: 0.55 }, variants: [{ id: "chene-clair", name: "Chêne clair", baseColor: "#c9a06a", materialRef: "bois-chene" }, { id: "noyer", name: "Noyer", baseColor: "#5b3d2b", materialRef: "bois-noyer" }], metadata: { unit: "m", origine: "placeholder-local" } },
   { id: "asset-table-placeholder", kind: "placeholder", name: "Table basse", modelRef: "placeholder:table", category: "table", nominalDimensions: { width: 1.2, depth: 0.6, height: 0.42 }, metadata: { unit: "m", origine: "placeholder-local" } },

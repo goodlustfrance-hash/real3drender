@@ -598,3 +598,6 @@
 .building-review-panel input, .building-review-panel select { padding:7px; border:1px solid var(--border); border-radius:5px; background:var(--background-elevated); color:var(--text-primary); }
 .building-review-panel ol { padding-left:20px; }
 .building-review-panel .source-issue { padding:10px; margin-top:12px; border:1px solid var(--accent); border-radius:8px; }
+
+.studio-inspector[hidden] { display: none; }
+.studio-history .studio-icon-button { width: auto; display: flex; gap: 4px; padding: 0 7px; }

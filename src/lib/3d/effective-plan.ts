@@ -1,3 +1,4 @@
+import { zoneRoom } from "./furnishing-zones.ts";
 import { calibrateDrawing } from "./drawing-calibration.ts";
 import type { ProjectPlan, Door, Window } from '../../types/index.ts';
 import type { SceneEdits } from './types.ts';
@@ -8,10 +9,13 @@ import { reconstructBuilding } from '../building/reconstruct.ts';
 /** Same local geometry for the review, Studio surfaces and capture. No source mutation or paid analysis. */
 const cache = new WeakMap<ProjectPlan, { dependencies: unknown[]; plan: ProjectPlan }>();
 export function effectivePlan(source: ProjectPlan, edits: SceneEdits): ProjectPlan {
-  const dependencies = [edits.drawingCalibration, edits.walls, edits.openings, edits.buildingReview, edits.addedWalls, edits.deletedWalls, edits.addedOpenings, edits.deletedOpenings, edits.levels, edits.addedLevels, edits.deletedLevels];
+  const dependencies = [edits.furnishingZones, edits.drawingCalibration, edits.walls, edits.openings, edits.buildingReview, edits.addedWalls, edits.deletedWalls, edits.addedOpenings, edits.deletedOpenings, edits.levels, edits.addedLevels, edits.deletedLevels];
   const previous = cache.get(source);
   if (previous && dependencies.every((d, i) => d === previous.dependencies[i])) return previous.plan;
-  const plan = buildEffectivePlan(source, edits);
+  const built = buildEffectivePlan(source, edits);
+  // Furnishing zones add only selectable floor regions after reconstruction: no walls, covers or architectural claims.
+  const zones = (edits.furnishingZones ?? []).filter(z => built.levels.some(l => l.id === z.levelId));
+  const plan = zones.length ? {...built, rooms:[...built.rooms,...zones.map(zoneRoom)]} : built;
   cache.set(source, { dependencies, plan });
   return plan;
 }

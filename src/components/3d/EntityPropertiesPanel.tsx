@@ -86,12 +86,18 @@ function FurnitureEditor({ entity, editing }: { entity: ResolvedEntity; editing:
     <div className="edit-grid">
       <NumberField id={`${entity.entityId}:px`} label="Position X" value={position.x} step={0.1} suffix={entity.unit} onCommit={(x) => editing.onTransform({ position: { x, y: position.y } })} />
       <NumberField id={`${entity.entityId}:py`} label="Position Y" value={position.y} step={0.1} suffix={entity.unit} onCommit={(y) => editing.onTransform({ position: { x: position.x, y } })} />
+      <NumberField id={`${entity.entityId}:elevation`} label="Hauteur de pose" value={entity.elevationZ ?? 0} step={0.05} suffix={entity.unit} onCommit={elevationZ => editing.onTransform({elevationZ})} />
       <NumberField id={`${entity.entityId}:rot`} label="Rotation" value={entity.rotationZ * 180 / Math.PI} step={5} suffix="°" onCommit={(degrees) => editing.onTransform({ rotationZ: degrees * Math.PI / 180 })} />
+      {entity.nominalDimensions && <>
+        <NumberField id={`${entity.entityId}:width`} label="Largeur du meuble" value={entity.nominalDimensions.width * scale.x} step={.01} suffix="m" onCommit={value=>editing.onTransform({scale:{...scale,x:value/entity.nominalDimensions!.width}})}/>
+        <NumberField id={`${entity.entityId}:depth`} label="Profondeur du meuble" value={entity.nominalDimensions.depth * scale.y} step={.01} suffix="m" onCommit={value=>editing.onTransform({scale:{...scale,y:value/entity.nominalDimensions!.depth}})}/>
+        <NumberField id={`${entity.entityId}:height`} label="Hauteur du meuble" value={entity.nominalDimensions.height * scale.z} step={.01} suffix="m" onCommit={value=>editing.onTransform({scale:{...scale,z:value/entity.nominalDimensions!.height}})}/>
+      </>}
       <NumberField id={`${entity.entityId}:sx`} label="Échelle X" value={scale.x} step={0.1} onCommit={(x) => editing.onTransform({ scale: { ...scale, x } })} />
       <NumberField id={`${entity.entityId}:sy`} label="Échelle Y" value={scale.y} step={0.1} onCommit={(y) => editing.onTransform({ scale: { ...scale, y } })} />
       <NumberField id={`${entity.entityId}:sz`} label="Échelle Z" value={scale.z} step={0.1} onCommit={(z) => editing.onTransform({ scale: { ...scale, z } })} />
     </div>
-    <p className="edit-hint">Position Y correspond à l&apos;axe Z du monde. Le déplacement vertical est désactivé : le meuble reste sur son niveau.</p>
+    <p className="edit-hint">Position Y est la coordonnée sur le plan. La hauteur de pose est mesurée au-dessus du sol du niveau actif.</p>
     <VariantPicker entity={entity} editing={editing} />
     <div className="edit-actions"><button type="button" onClick={editing.onDelete}>Supprimer</button></div>
     <HistoryActions editing={editing} onReset={editing.onReset} />
@@ -113,7 +119,7 @@ function OpeningEditor({ entity, editing }: { entity: ResolvedEntity; editing: O
       <NumberField id={`${entity.entityId}:height`} label="Hauteur" value={height} step={0.05} suffix={entity.unit} onCommit={(value) => editing.onTransform({ height: value })} />
       <NumberField id={`${entity.entityId}:elevation`} label="Élévation" value={elevationZ} step={0.05} suffix={entity.unit} onCommit={(value) => editing.onTransform({ elevationZ: value })} />
     </div>
-    <p className="edit-hint">Position sur le mur comprise entre 0 et 1. L&apos;ouverture doit rester entièrement contenue dans son mur hôte, sans chevaucher une autre ouverture.</p>
+    <p className="edit-hint">{entity.provenance?.source === "user" && !entity.joinery ? "Menuiserie générique de conception, ajustée au percement. " : ""}Position sur le mur comprise entre 0 et 1. L&apos;ouverture doit rester entièrement contenue dans son mur hôte, sans chevaucher une autre ouverture.</p>
     <HistoryActions editing={editing} onReset={editing.onReset} />
     <RejectedNotice reason={editing.rejected} />
     {editing.invalidatedNodes !== null && <p className="edit-invalidation">Dernière modification · {editing.invalidatedNodes} nœud{editing.invalidatedNodes > 1 ? "s" : ""} recalculé{editing.invalidatedNodes > 1 ? "s" : ""}</p>}
@@ -536,7 +542,7 @@ export function EntityPropertiesPanel({ entity, onClear, furnitureEditing, openi
   return <aside className="entity-panel" aria-label="Propriétés de l'entité sélectionnée">
     <div className="entity-panel-head">
       <p className="eyebrow">Propriétés</p>
-      {entity && <button type="button" className="entity-panel-clear" onClick={onClear}>Désélectionner</button>}
+      {entity && <button type="button" className="entity-panel-clear" onClick={onClear} title="Terminer les réglages et désélectionner">Fait</button>}
     </div>
     {!entity && !planSummary && <p className="entity-panel-empty">Cliquez un mur, une porte, une fenêtre, une pièce ou un meuble dans la scène pour afficher ses propriétés.</p>}
     {!entity && planSummary && <ProjectSummary summary={planSummary} mode={mode} />}
@@ -547,7 +553,7 @@ export function EntityPropertiesPanel({ entity, onClear, furnitureEditing, openi
       {mode === "pro" && furnitureEditable && <FurnitureEditor entity={entity} editing={furnitureEditing} />}
       {mode === "pro" && openingEditable && <OpeningEditor entity={entity} editing={openingEditing} />}
       {mode === "pro" && wallEditable && <WallEditor entity={entity} editing={wallEditing} />}
-      {mode === "simple" && furnitureEditable && <SimpleFurnitureEditor entity={entity} editing={furnitureEditing} />}
+      {mode === "simple" && furnitureEditable && <><SimpleFurnitureEditor entity={entity} editing={furnitureEditing} /><details><summary>Réglages numériques</summary><FurnitureEditor entity={entity} editing={furnitureEditing}/></details></>}
       {mode === "simple" && openingEditable && <SimpleOpeningEditor entity={entity} editing={openingEditing} />}
       {mode === "simple" && wallEditable && <SimpleWallEditor entity={entity} editing={wallEditing} heightEstimateLabel={view.heightEstimateLabel} thicknessEstimateLabel={view.thicknessEstimateLabel} />}
       {roofEditable && <RoofEditor entity={entity} editing={roofEditing} />}

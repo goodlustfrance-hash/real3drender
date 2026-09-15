@@ -17,11 +17,13 @@ export function useDynamicFurnitureCatalog(): { definitions: AssetDefinition[]; 
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/catalog/furniture-assets")
+    const refresh = () => { void fetch("/api/catalog/furniture-assets")
       .then((response) => (response.ok ? response.json() : null))
       .then((data: DynamicCatalogResponse | null) => { if (!cancelled && data) setDynamic(data); })
-      .catch(() => {});
-    return () => { cancelled = true; };
+      .catch(() => {}); };
+    refresh();
+    window.addEventListener("real3d:catalog-updated",refresh);
+    return () => { cancelled = true; window.removeEventListener("real3d:catalog-updated",refresh); };
   }, []);
 
   if (!dynamic) return { definitions: staticAssetDefinitions, refs: staticFurnitureRefs, materials: staticMaterials };

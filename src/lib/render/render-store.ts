@@ -1,3 +1,4 @@
+import type { RenderReview } from "./render-review.ts";
 import type { ArchitectureValidation } from "./shadow-validation.ts";
 type ValidationSummary = Omit<ArchitectureValidation, "comparison">;
 import { createRenderEvidenceStore } from "./render-evidence-store.ts";
@@ -16,7 +17,7 @@ import type { RenderQuality } from "./types";
  *  qui rend l'édition NON DESTRUCTIVE : chaque modification crée une version de plus, l'originale
  *  reste ouvrable et téléchargeable. Absent des rendus produits avant cette étape — lus comme des
  *  racines de lignage, jamais migrés. */
-export interface RenderMetadata { id: string; projectId: string; userId: string; createdAt: string; quality: RenderQuality; mimeType: string; providerName?: string; model?: string; basedOn?: string; renderJobId?: string; sourceHash?: string; architectureValidation?: ValidationSummary; }
+export interface RenderMetadata { review?: RenderReview; reviewHistory?: RenderReview[]; id: string; projectId: string; userId: string; createdAt: string; quality: RenderQuality; mimeType: string; providerName?: string; model?: string; basedOn?: string; renderJobId?: string; sourceHash?: string; architectureValidation?: ValidationSummary; }
 
 // Interfaces minimales (même principe que ProjectPlanSaver/ProjectEditsSaver/ProjectPhotoSaver,
 // project-store.ts) : render-handler.ts ne dépend que de RenderSaver (jamais get(), inchangé) ;
@@ -52,7 +53,8 @@ export interface RenderFileReader { getFile(params: { userId: string; projectId:
 // le rendu n'existait pas pour cet utilisateur/projet plutôt qu'une exception — userId/projectId
 // font déjà partie du chemin, même isolation que get()/deleteForProject.
 export interface RenderSingleDeleter { deleteOne(params: { userId: string; projectId: string; renderId: string }): Promise<boolean>; }
-export interface RenderStore extends RenderSaver, RenderReader, RenderDeleter, RenderLister, RenderFileReader, RenderSingleDeleter {}
+export interface RenderReviewWriter { setReview(params:{userId:string;projectId:string;renderId:string;review:RenderReview}):Promise<RenderMetadata|null>; }
+export interface RenderStore extends RenderReviewWriter, RenderSaver, RenderReader, RenderDeleter, RenderLister, RenderFileReader, RenderSingleDeleter {}
 
 const DATA_URL_PATTERN = /^data:(image\/(?:png|jpeg));base64,(.+)$/;
 
@@ -78,10 +80,20 @@ export function createFileRenderStore(dataDir: string): RenderStore {
       await mkdir(projectDir, { recursive: true });
       const id = randomUUID();
       const extension = EXTENSION_BY_MIME[mimeType] ?? "png";
-      const metadata: RenderMetadata = { id, projectId, userId, createdAt: new Date().toISOString(), quality, mimeType, ...(providerName ? { providerName } : {}), ...(model ? { model } : {}), ...(basedOn ? { basedOn } : {}), ...(renderJobId ? { renderJobId, sourceHash } : {}), ...(architectureValidation ? { architectureValidation } : {}) };
+      const metadata: RenderMetadata = { review:{status:architectureValidation?.potentialVerdict === "REJECTED"?"rejected":"pending"}, id, projectId, userId, createdAt: new Date().toISOString(), quality, mimeType, ...(providerName ? { providerName } : {}), ...(model ? { model } : {}), ...(basedOn ? { basedOn } : {}), ...(renderJobId ? { renderJobId, sourceHash } : {}), ...(architectureValidation ? { architectureValidation } : {}) };
       await writeAtomic(join(projectDir, `${id}.${extension}`), bytes);
       await writeAtomic(join(projectDir, `${id}.json`), JSON.stringify(metadata));
       return metadata;
+    },
+    async setReview({userId,projectId,renderId,review}) {
+      if(![userId,projectId,renderId].every(s=>/^[a-zA-Z0-9_-]{1,100}$/.test(s)))return null;
+      const path=join(dataDir,userId,projectId,`${renderId}.json`);
+      try {
+        const metadata=JSON.parse(await readFile(path,"utf8")) as RenderMetadata;
+        if(review.status==="accepted"&&(metadata.architectureValidation?.potentialVerdict==="REJECTED"||metadata.architectureValidation?.status==="unavailable"))return null;
+        const updated={...metadata,review,reviewHistory:[...(metadata.reviewHistory??[]),review]};
+        await writeAtomic(path,JSON.stringify(updated));return updated;
+      } catch{return null;}
     },
     async get({ userId, projectId, renderId }) {
       const projectDir = join(dataDir, userId, projectId);

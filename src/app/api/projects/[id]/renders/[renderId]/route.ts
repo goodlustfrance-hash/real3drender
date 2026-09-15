@@ -6,3 +6,7 @@ import { renderStore } from "../../../../../../lib/render/render-store.ts";
 // fait qu'assembler les implémentations réelles.
 export const GET = createRenderFileHandler({ requireUser, renders: renderStore });
 export const DELETE = createRenderDeleteHandler({ requireUser, renders: renderStore });
+
+import { createRenderReviewHandler } from "../../../../../../lib/render/render-review-handler.ts";
+import { renderEvidenceStore } from "../../../../../../lib/render/render-store.ts";
+export const PATCH = createRenderReviewHandler({requireUser,renders:renderStore,evidence:renderEvidenceStore});

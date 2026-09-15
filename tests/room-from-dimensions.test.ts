@@ -48,3 +48,18 @@ test("création atomique puis réouverture et sauvegarde des éditions, apparten
     assert.deepEqual(reopened?.plan, project.plan);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("pièce en L : surface nette, contour concave fermé et axes respectant les six cotes intérieures", () => {
+  const p = roomFromDimensions({ ...dimensions, shape: "l", notchWidth: 2, notchDepth: 2 });
+  assert.equal(p.rooms[0].estimatedArea, 16);
+  assert.equal(p.walls.length, 6);
+  assert.deepEqual(p.rooms[0].polygon, [{x:0,y:0},{x:4,y:0},{x:4,y:3},{x:2,y:3},{x:2,y:5},{x:0,y:5}]);
+  assert.deepEqual(p.walls.map(w => w.start), [{x:-.1,y:-.1},{x:4.1,y:-.1},{x:4.1,y:3.1},{x:2.1,y:3.1},{x:2.1,y:5.1},{x:-.1,y:5.1}]);
+  p.walls.forEach((wall, i) => assert.deepEqual(wall.end, p.walls[(i+1)%6].start));
+  assert.equal(p.rooms[0].position.x, 1);
+});
+test("unités cohérentes et retraits invalides refusés", () => {
+  assert.deepEqual(roomFromDimensions({width:400,length:500,height:270,thickness:20,unit:"cm"}), roomFromDimensions(dimensions));
+  assert.deepEqual(roomFromDimensions({width:4000,length:5000,height:2700,thickness:200,unit:"mm"}), roomFromDimensions(dimensions));
+  for (const patch of [{unit:"ft"}, {shape:"triangle"}, {shape:"l"}, {shape:"l",notchWidth:4,notchDepth:2}, {shape:"l",notchWidth:-1,notchDepth:2}]) assert.throws(() => roomFromDimensions({...dimensions,...patch}), /INVALID_ROOM_DIMENSIONS/);
+});

@@ -102,7 +102,7 @@ const CATEGORY_BY_ASSET_ID: Partial<Record<string, AssetCategory>> = {
 // `manufacturer: "Poly Haven (CC0)"` et un vrai `thumbnailRef`, voir furniture-catalog.ts) —
 // toujours undefined pour les 17 placeholders, jamais une valeur inventée.
 function toAssetDefinition(asset: FurnitureAssetRef): AssetDefinition | null {
-  const category = CATEGORY_BY_ASSET_ID[asset.id];
+  const category = CATEGORY_BY_ASSET_ID[asset.id] ?? (asset.metadata?.kitchenKind ? "Cuisine" : undefined);
   if (!category) return null;
   return { id: asset.id, name: asset.name, category, modelRef: asset.modelRef, thumbnailRef: asset.thumbnailRef, defaultDimensions: asset.nominalDimensions, brandId: asset.brandId, productId: asset.productId, manufacturer: asset.manufacturer, sku: asset.sku, ...(typeof asset.metadata?.style === "string" ? { style: asset.metadata.style } : {}), ...(asset.metadata?.premium === true ? { premium: true } : {}), ...(asset.metadata?.retired === true ? { retired: true } : {}) };
 }

@@ -21,7 +21,7 @@ import { hiddenLevelIds, isLevelShown, resolveLevels } from "@/lib/3d/levels";
 import { selectionWallId } from "@/lib/3d/selection";
 import { findSeasonPreset } from "@/lib/3d/season-catalog";
 
-export function ProjectPlanScene({ plan: sourcePlan, furniture, catalog, selection, activeLevelId, onSelect, edits, showOpeningMarkers = false, siteDebug = false, presentation = false }: { plan: ProjectPlan; furniture: FurniturePlacement[]; catalog: FurnitureAssetRef[]; selection: SceneSelection | null; activeLevelId: LevelVisibility; onSelect: (selection: SceneSelection) => void; edits: SceneEdits; showOpeningMarkers?: boolean; siteDebug?: boolean; presentation?: boolean }) {
+export function ProjectPlanScene({ plan: sourcePlan, furniture, catalog, selection, activeLevelId, onSelect, edits, showOpeningMarkers = false, siteDebug = false, presentation = false, workCut = false }: { plan: ProjectPlan; furniture: FurniturePlacement[]; catalog: FurnitureAssetRef[]; selection: SceneSelection | null; activeLevelId: LevelVisibility; onSelect: (selection: SceneSelection) => void; edits: SceneEdits; showOpeningMarkers?: boolean; siteDebug?: boolean; presentation?: boolean; workCut?: boolean }) {
   const plan = useMemo(() => effectivePlan(sourcePlan, edits), [sourcePlan, edits]);
   // Le bâtiment est mémoïsé indépendamment du mobilier : éditer un meuble conserve les
   // références des murs et des pièces, dont les composants mémoïsés ne se re-rendent pas.
@@ -51,12 +51,12 @@ export function ProjectPlanScene({ plan: sourcePlan, furniture, catalog, selecti
     <ReconciledOpeningJoinery plan={openingPlan} visibleLevelIds={visible.map(v => v.level.id)} onSelect={onSelect} />
     {!presentation && <ArchitecturalResolutionHighlight />}
     <CanonicalElements elements={resolvedPlanElements(plan).filter(e => !e.levelId || (isLevelVisible(e.levelId, activeLevelId) && isLevelShown(e.levelId, hidden)))} />
-    <DocumentedSurfaces surfaces={(plan.documentedSurfaces ?? []).filter(s => !s.levelId || (isLevelVisible(s.levelId, activeLevelId) && isLevelShown(s.levelId, hidden)))} unit={plan.unit} />
+    {!workCut && <DocumentedSurfaces surfaces={(plan.documentedSurfaces ?? []).filter(s => !s.levelId || (isLevelVisible(s.levelId, activeLevelId) && isLevelShown(s.levelId, hidden)))} unit={plan.unit} />}
     {/* Dalles et couvertures du bâtiment reconstruit. Une toiture posée ou retirée par
         l'utilisateur remplace la couverture déduite : ce qui a été décidé prime sur ce qui a été
         supposé. */}
-    <BuildingSurfaces plan={plan} visibleLevelIds={visibleLevelIds} showCovers={!edits.roof && !edits.roofDismissed} />
-    {edits.roof && roofVisible && <RoofMesh roof={edits.roof} unit={plan.unit} isSelected={selection?.entityType === "roof"} onSelect={onSelect} />}
+    <BuildingSurfaces plan={plan} visibleLevelIds={visibleLevelIds} showCovers={!workCut && !edits.roof && !edits.roofDismissed} />
+    {!workCut && edits.roof && roofVisible && <RoofMesh roof={edits.roof} unit={plan.unit} isSelected={selection?.entityType === "roof"} onSelect={onSelect} />}
     {/* L'aménagement extérieur LU SUR LE PLAN DE MASSE (ticket « PLAN DE MASSE / AMÉNAGEMENT ») :
         au sol, hors des niveaux, visible depuis n'importe quel étage — comme le jardin l'est
         réellement. Il ne remplace pas les objets extérieurs posés à la main ci-dessous : les deux

@@ -1,0 +1,1 @@
+Original generic test table and checker texture authored locally for Real3DRender. Freely reusable for the authorized workshop tests. No external or proprietary model. Dimensions: 0.80 x 0.55 x 0.75 metres.

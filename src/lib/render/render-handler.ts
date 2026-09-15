@@ -1,3 +1,4 @@
+import { usableFaithfulRender } from "./render-review.ts";
 import { validateGeometrySource } from "./geometry-validation.ts";
 import { inputFromEvidence, type RenderEvidenceStore, type RenderJobScope } from "./render-evidence-store.ts";
 // Logique de la route POST /api/projects/[id]/renders, même principe que
@@ -73,7 +74,7 @@ export interface RenderRouteDependencies {
   /** Lecture d'un rendu DÉJÀ produit, pour le reprendre comme point de départ (« Modifier ce
    *  rendu », points 18 et 19). Absent en test unitaire : la fonctionnalité se désactive alors
    *  proprement plutôt que d'inventer une image. */
-  readRender?: (params: { userId: string; projectId: string; renderId: string }) => Promise<{ metadata: { mimeType: string }; bytes: Buffer } | null>;
+  readRender?: (params: { userId: string; projectId: string; renderId: string }) => Promise<{ metadata: { mimeType: string; review?: import("./render-review").RenderReview; architectureValidation?: import("./render-store").RenderMetadata["architectureValidation"] }; bytes: Buffer } | null>;
 }
 
 export type RenderProviderResolution = { provider: ImageRenderProvider; source: "personal" | "platform" } | { error: "PERSONAL_KEY_MISSING" | "NOT_CONFIGURED" };
@@ -145,6 +146,7 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
           if (!deps.readRender) return Response.json({ error: "La reprise d'un rendu n'est pas disponible.", code: "RENDER_BASE_UNSUPPORTED" }, { status: 400 });
           const base = await deps.readRender({ userId: user.userId, projectId: id, renderId: body.baseRenderId });
           if (!base) return Response.json({ error: "Le rendu à modifier est introuvable.", code: "RENDER_BASE_NOT_FOUND" }, { status: 404 });
+          if(!usableFaithfulRender(base.metadata)) return Response.json({error:"Ce rendu attend une validation ou a été rejeté.",code:"RENDER_BASE_NOT_APPROVED"},{status:409});
           // A previous generated image must never replace the current Studio geometry source.
           basedOn = body.baseRenderId;
         }
@@ -227,11 +229,13 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
           // never as usable renders (history, edits or video). Record the paid call's real cost.
           if (result.architectureValidation &&
               (result.architectureValidation.potentialVerdict === "REJECTED" || result.architectureValidation.status === "unavailable")) {
+            // Keep the rejected proposal in the separate review history; normal use remains forbidden.
+            const rejectedMetadata = await deps.renders.save({userId:user.userId,projectId:id,image:result.image,quality,providerName:result.providerName,model:result.model,...evidenceIdentity,architectureValidation:{mode:result.architectureValidation.mode,potentialVerdict:result.architectureValidation.potentialVerdict,calibrated:result.architectureValidation.calibrated,status:result.architectureValidation.status,archiveErrors:result.architectureValidation.archiveErrors}}).catch(()=>null);
             const code = result.architectureValidation.potentialVerdict === "REJECTED" ? "RENDER_GEOMETRY_REJECTED" : "RENDER_GEOMETRY_UNVERIFIED";
             const timings = { ...result.timings, preparation: startedAt - requestAt, total: Date.now() - requestAt };
-            const { comparison, calibrated: _calibrated, ...validationSummary } = result.architectureValidation;
+            const { comparison, ...validationSummary } = result.architectureValidation;
             deps.log({ requestId: renderReference, ...(evidenceIdentity ? { renderJobId: evidenceIdentity.renderJobId } : {}), capability: AI_CAPABILITY, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: false, errorCode: code, costUsd: result.costUsd, timings, keySource: resolution.source, taskType: selection.taskType, architectureValidation: validationSummary });
-            return Response.json({ code, error: code === "RENDER_GEOMETRY_REJECTED" ? "Architecture modifiée — résultat rejeté" : "Rendu non validé — fidélité architecturale non démontrée", ...evidenceIdentity, comparison, architectureValidation: result.architectureValidation, timings, costUsd: result.costUsd }, { status: 422, headers: rateLimitHeaders(decision) });
+            return Response.json({ rejectedRenderId:rejectedMetadata?.id??null, code, error: code === "RENDER_GEOMETRY_REJECTED" ? "Architecture modifiée — résultat rejeté" : "Rendu non validé — fidélité architecturale non démontrée", ...evidenceIdentity, comparison, architectureValidation: result.architectureValidation, timings, costUsd: result.costUsd }, { status: 422, headers: rateLimitHeaders(decision) });
           }
           // Journalisation serveur uniquement : provider/modèle/durée/résolution/succès, et le
           // coût EXACT si le fournisseur le renvoie (voir image-render-provider.ts,
@@ -300,8 +304,9 @@ export function createRenderFileHandler(deps: { requireUser: () => Promise<Authe
       const { id, renderId } = await context.params;
       const found = await deps.renders.getFile({ userId: user.userId, projectId: id, renderId });
       if (!found) return Response.json({ error: "Rendu introuvable.", code: "RENDER_NOT_FOUND" }, { status: 404 });
+      if(!usableFaithfulRender(found.metadata)&&new URL(_request.url).searchParams.get("review")!=="1") return Response.json({error:"Cette image est réservée à la comparaison : validation en attente ou rejetée.",code:"RENDER_NOT_APPROVED"},{status:409});
       const extension = EXTENSION_BY_MIME[found.metadata.mimeType] ?? "png";
-      return new Response(new Uint8Array(found.bytes), { headers: { "Content-Type": found.metadata.mimeType, "Content-Disposition": `inline; filename="rendu-${renderId}.${extension}"`, "Cache-Control": "private, max-age=31536000, immutable" } });
+      return new Response(new Uint8Array(found.bytes), { headers: { "Content-Type": found.metadata.mimeType, "Content-Disposition": `inline; filename="rendu-${renderId}.${extension}"`, "Cache-Control": "private, no-store" } });
     } catch (error) {
       if (error instanceof AuthError) return Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 });
       return Response.json({ error: "Impossible de lire ce rendu.", code: "RENDER_READ_FAILED" }, { status: 500 });

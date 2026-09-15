@@ -21,7 +21,7 @@ import type { PlanUnit, Wall } from "@/types";
  *  seul (TransformControls écoute son propre événement interne "dragging-changed" et désactive les
  *  controls `makeDefault` pendant le drag, voir SceneControls.tsx) — un second câblage manuel du
  *  même état serait une deuxième source de vérité pour la même chose. */
-export function FurnitureGizmo({ placement, mode, unit, walls, onCommit }: { placement: FurniturePlacement; mode: GizmoMode; unit: PlanUnit; walls: Wall[]; onCommit: (patch: FurnitureTransformOverride) => boolean }) {
+export function FurnitureGizmo({ placement, mode, unit, walls, onCommit, onInteractionChange }: { onInteractionChange?: (dragging: boolean) => void; placement: FurniturePlacement; mode: GizmoMode; unit: PlanUnit; walls: Wall[]; onCommit: (patch: FurnitureTransformOverride) => boolean }) {
   const { scene } = useThree();
   const [target, setTarget] = useState<Object3D | null>(null);
 
@@ -66,6 +66,7 @@ export function FurnitureGizmo({ placement, mode, unit, walls, onCommit }: { pla
   // mouvement suivant, un magnétisme "live" fiable exigerait de recoder ce calcul en parallèle de
   // TransformControls. Snapper au relâchement reste "léger" et sans risque de tremblement.
   const handleMouseUp = () => {
+    onInteractionChange?.(false);
     const world = { position: { x: target.position.x, y: target.position.y, z: target.position.z }, rotationY: target.rotation.y, scale: { x: target.scale.x, y: target.scale.y, z: target.scale.z } };
     let transform = furnitureTransformFromWorld(world, unit);
     if (mode === "translate") {
@@ -94,6 +95,7 @@ export function FurnitureGizmo({ placement, mode, unit, walls, onCommit }: { pla
     showZ={axisVisibility.showZ}
     translationSnap={GIZMO_TRANSLATION_SNAP_METERS}
     rotationSnap={GIZMO_ROTATION_SNAP_RADIANS}
+    onMouseDown={() => onInteractionChange?.(true)}
     onMouseUp={handleMouseUp}
   />;
 }

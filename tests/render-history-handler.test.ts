@@ -36,11 +36,11 @@ test("GET liste : 401 sans authentification", async () => {
   assert.equal(response.status, 401);
 });
 
-test("GET fichier : sert les octets bruts avec le bon Content-Type, jamais un JSON", async () => {
+test("GET comparaison : sert les octets bruts en attente avec le bon Content-Type, jamais un JSON", async () => {
   const renders = await freshStore();
   const saved = await renders.save({ userId: "user-1", projectId: "project-1", image: PNG_DATA_URL, quality: "preview" });
   const handler = createRenderFileHandler({ requireUser: authenticated, renders });
-  const response = await handler(new Request("http://localhost"), context("project-1", saved.id));
+  const response = await handler(new Request("http://localhost?review=1"), context("project-1", saved.id));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Content-Type"), "image/png");
   const bytes = Buffer.from(await response.arrayBuffer());

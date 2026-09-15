@@ -2789,3 +2789,36 @@ html[data-intro="seen"] .brand-intro { display: none; }
   stroke-width: 3;
 }
 .assisted-review .catalog-filters { margin-top: 0.5rem; }
+
+.room-workshop { position: absolute; z-index: 15; left: 12px; top: 94px; width: min(290px, calc(100% - 24px)); max-height: 55%; overflow: auto; padding: 10px; background: #fffef9f5; color: #252c34; border: 1px solid #ccd3db; border-radius: 10px; box-shadow: 0 3px 18px #0002; font-size: 12px; }
+.room-workshop summary { cursor: pointer; font-weight: 650; }
+.room-workshop label { display: grid; gap: 5px; margin: 10px 0; }
+.room-workshop select { max-width: 100%; }
+.room-workshop button { border: 1px solid #bbc5d0; border-radius: 5px; padding: 5px 8px; margin: 3px; background: #f4f7fb; }
+.room-workshop button:disabled { opacity: .5; }
+.room-workshop p { color: #4b5563; }
+.kitchen-composer { padding: 14px; color: #ddd; background: #202731; border-bottom: 1px solid #596579; font-size: 12px; }
+.kitchen-composer summary { cursor: pointer; font-weight: 650; }
+.kitchen-composer p { font-size: 12px; }
+.kitchen-composer label { display: grid; margin: 8px 0; gap: 4px; }
+.kitchen-composer input, .kitchen-composer select { min-width: 0; width: 100%; color: #222; background: #f5f5f2; padding: 5px; border-radius: 4px; }
+.kitchen-composer button { border: 1px solid #8a97a5; padding: 6px; margin: 4px 3px 4px 0; border-radius: 4px; }
+.kitchen-composer [role="alert"] { color: #ffddb5; }
+.render-review-card { padding: 10px; margin: 12px 0; border: 1px solid #8292a1; border-radius: 8px; }
+.render-review-card > img { display: block; width: 100%; margin-bottom: 8px; }
+.render-review-card > strong { display: block; font-size: 12px; }
+.render-review-card button { margin: 6px 4px 6px 0; padding: 6px; border: 1px solid #8a97a5; border-radius: 4px; }
+.review-rejected { border-color: #b46b64; }
+.review-pending { border-color: #bba166; }
+.render-review-dialog { position: fixed; z-index: 1500; inset: 20px; overflow: auto; background: #18212b; padding: 20px; color: #eef1f3; box-shadow: 0 0 0 40px #000a; border-radius: 12px; }
+.render-review-dialog header { display: flex; align-items: center; justify-content: space-between; }
+.render-review-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.render-review-pair figure { margin: 0; }
+.render-review-pair img { width: 100%; max-height: 52vh; object-fit: contain; background: #0f141b; }
+.render-review-dialog fieldset { display: flex; gap: 12px; flex-wrap: wrap; margin: 15px 0; }
+.render-review-dialog fieldset label { display: flex; align-items: center; gap: 5px; }
+.render-review-dialog textarea { display: block; width: 100%; min-height: 65px; color: #18212b; background: #fff; padding: 8px; }
+.render-review-dialog button:disabled { opacity: .4; }
+@media(max-width:700px) { .render-review-dialog { inset: 8px; padding: 12px; } .render-review-pair { grid-template-columns: 1fr; } }
+
+.furniture-dimensions { display: block; margin-top: 4px; white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; }

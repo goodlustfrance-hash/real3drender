@@ -1,0 +1,1 @@
+Modules génériques originaux Real3DRender. Géométrie et vignettes générées par scripts/kitchen/build-modules.mjs. Aucun modèle propriétaire ni acquisition externe. Unités : mètres. Évier et appareil : représentations simplifiées.

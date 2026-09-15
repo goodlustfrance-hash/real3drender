@@ -1,3 +1,4 @@
+import { usableFaithfulRender } from "../render/render-review.ts";
 // Logique des routes /api/projects/[id]/videos (POST : générer ; GET : lister), même principe que
 // photo-redesign-handler.ts/render-handler.ts : aucune dépendance à next/headers, testable en Node
 // nu. route.ts se contente d'assembler les implémentations réelles.
@@ -96,7 +97,7 @@ async function resolveVideoSource(projectId: string, userId: string, rawSource: 
 
   if (raw.kind === "render" && typeof raw.renderId === "string") {
     const render = await deps.renders.get({ userId, projectId, renderId: raw.renderId });
-    if (!render || render.metadata.architectureValidation?.potentialVerdict === "REJECTED" || render.metadata.architectureValidation?.status === "unavailable") return null;
+    if (!render || !usableFaithfulRender(render.metadata)) return null;
     return { source: { kind: "render", projectId, renderId: raw.renderId }, referenceImage: render.image };
   }
 

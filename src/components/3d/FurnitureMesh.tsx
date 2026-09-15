@@ -35,8 +35,12 @@ function FurnitureMeshComponent({ placement, catalog, unit, isSelected, onSelect
   return <group name={placement.entityId} position={[world.position.x, world.position.y, world.position.z]} rotation={[0, world.rotationY, 0]} scale={[world.scale.x, world.scale.y, world.scale.z]} onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); select(); }} onPointerOver={(event: ThreeEvent<PointerEvent>) => { event.stopPropagation(); setPointerCursor(); }} onPointerOut={resetCursor} userData={userData}>
     {plan.mode === "missing" && <>{fallback}<Html center><span className="scene-warning">{plan.reason}</span></Html></>}
     {plan.mode === "placeholder" && fallback}
-    {plan.mode === "gltf" && <ModelErrorBoundary fallback={fallback}><Suspense fallback={fallback}><GltfModel url={plan.url} /></Suspense></ModelErrorBoundary>}
-    {plan.mode !== "missing" && (showMarkers || isSelected) && <Html center><button type="button" className={`furniture-marker${isSelected ? " is-selected" : ""}`} onClick={(event) => { event.stopPropagation(); event.nativeEvent.stopPropagation(); select(); }} aria-pressed={isSelected} aria-label={`Mobilier ${plan.asset.name}`}>{plan.asset.name}</button></Html>}
+    {plan.mode === "gltf" && <ModelErrorBoundary fallback={fallback}><Suspense fallback={fallback}><GltfModel url={plan.url} cabinetColor={plan.asset.metadata?.kitchenKind ? tintColor : undefined} /></Suspense></ModelErrorBoundary>}
+    {plan.mode !== "missing" && (showMarkers || isSelected) && <Html center><button type="button" className={`furniture-marker${isSelected ? " is-selected" : ""}`} onClick={(event) => { event.stopPropagation(); event.nativeEvent.stopPropagation(); select(); }} aria-pressed={isSelected} aria-label={`Mobilier ${plan.asset.name}`}>{plan.asset.name}{isSelected && plan.asset.nominalDimensions && <span className="furniture-dimensions">{[
+        plan.asset.nominalDimensions.width * placement.transform.scale.x,
+        plan.asset.nominalDimensions.depth * placement.transform.scale.y,
+        plan.asset.nominalDimensions.height * placement.transform.scale.z,
+      ].map(v => Number(v.toFixed(2))).join(" × ")} m · L × P × H</span>}</button></Html>}
   </group>;
 }
 

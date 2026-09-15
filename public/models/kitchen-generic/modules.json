@@ -1,0 +1,94 @@
+[
+  {
+    "key": "base-60",
+    "name": "Meuble bas 60",
+    "w": 0.6,
+    "d": 0.6,
+    "h": 0.9,
+    "kind": "base",
+    "dimensions": {
+      "width": 0.6,
+      "depth": 0.637,
+      "height": 0.9
+    }
+  },
+  {
+    "key": "upper-60",
+    "name": "Meuble haut 60",
+    "w": 0.6,
+    "d": 0.35,
+    "h": 0.72,
+    "kind": "upper",
+    "dimensions": {
+      "width": 0.6,
+      "depth": 0.37449999999999994,
+      "height": 0.72
+    }
+  },
+  {
+    "key": "tall-60",
+    "name": "Colonne 60",
+    "w": 0.6,
+    "d": 0.6,
+    "h": 2.1,
+    "kind": "tall",
+    "dimensions": {
+      "width": 0.6,
+      "depth": 0.6245,
+      "height": 2.0999999999999996
+    }
+  },
+  {
+    "key": "corner-90",
+    "name": "Angle en L 90",
+    "w": 0.9,
+    "d": 0.9,
+    "h": 0.9,
+    "kind": "corner",
+    "dimensions": {
+      "width": 0.9,
+      "depth": 0.8999999999999999,
+      "height": 0.8
+    }
+  },
+  {
+    "key": "sink-60",
+    "name": "Meuble évier 60",
+    "w": 0.6,
+    "d": 0.6,
+    "h": 0.9,
+    "kind": "sink",
+    "dimensions": {
+      "width": 0.6,
+      "depth": 0.637,
+      "height": 1.1225
+    }
+  },
+  {
+    "key": "oven-60",
+    "name": "Four et plaque 60",
+    "w": 0.6,
+    "d": 0.6,
+    "h": 0.9,
+    "kind": "oven",
+    "fixed": true,
+    "dimensions": {
+      "width": 0.6,
+      "depth": 0.655,
+      "height": 0.9115
+    }
+  },
+  {
+    "key": "worktop-60",
+    "name": "Plan de travail 60",
+    "w": 0.6,
+    "d": 0.6,
+    "h": 0.04,
+    "kind": "worktop",
+    "dimensions": {
+      "width": 0.6,
+      "depth": 0.6,
+      "height": 0.04
+    }
+  }
+]
