@@ -8,7 +8,7 @@
 // appel fournisseur payant déclenché silencieusement par un redémarrage/crash-loop PM2) ou laissé
 // bloqué indéfiniment côté client.
 export async function register(): Promise<void> {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  if (process.env.NEXT_RUNTIME === "nodejs") {
   const { videoJobStore } = await import("./lib/video/video-job-store.ts");
   const { sweepStuckVideoJobsOnStartup } = await import("./lib/video/video-job-processor.ts");
   // Les crédits retenus par un job interrompu reviennent au solde au même moment (ticket
@@ -44,4 +44,5 @@ export async function register(): Promise<void> {
   const media = await mediaLibraryStore.materializeLegacyPaths().catch(() => null);
   if (media && media.restored.length > 0) console.warn(`[media] ${media.restored.length} média(s) administré(s) rétabli(s) après déploiement : ${media.restored.join(", ")}`);
   if (media && media.adopted.length > 0) console.warn(`[media] ${media.adopted.length} média(s) téléversé(s) repris dans le stockage persistant.`);
+  }
 }
