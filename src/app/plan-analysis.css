@@ -607,3 +607,11 @@
 .studio-stage > .real3d-scene { position: relative; flex: 1 1 auto; min-height: 180px; order: 0; }
 .studio-stage > .furniture-toolbar { position: relative; bottom: auto; left: auto; right: auto; transform: none; align-self: center; order: 1; flex-wrap: wrap; justify-content: center; max-width: 100%; }
 .studio-stage > .studio-presentation-actions { position: relative; left: auto; right: auto; bottom: auto; order: 2; flex: 0 0 auto; margin: 8px 14px; }
+
+/* On narrow screens, the scene must reserve its canvas and wrapped action rows.
+   Let the scrolling inspector shrink so those rows never cover its controls. */
+@media (max-width: 900px) {
+  .studio-stage { min-height: min-content; }
+  .studio-stage > .real3d-scene { height: 0; flex-basis: 0; }
+  .studio-inspector { flex-shrink: 1; }
+}
