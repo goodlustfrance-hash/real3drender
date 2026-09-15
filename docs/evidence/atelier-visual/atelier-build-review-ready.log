@@ -1,0 +1,175 @@
+(node:2024159) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/real3d-atelier-visual-delivery/src/lib/auth/password.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /tmp/real3d-atelier-visual-delivery/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+▲ Next.js 16.3.3 (webpack)
+✓ Running next.config.ts took 57ms
+- Experiments (use with caution):
+  · proxyClientMaxBodySize: "30mb"
+  ✓ webpackMemoryOptimizations
+
+⚠ The "middleware" file convention is deprecated. Please use "proxy" instead.
+
+  To migrate automatically, run:
+  npx @next/codemod@canary middleware-to-proxy .
+
+  Learn more: https://nextjs.org/docs/messages/middleware-to-proxy
+  Creating an optimized production build ...
+✓ Compiled successfully in 82s
+  Running TypeScript ...
+
+  We detected TypeScript in your project and reconfigured your tsconfig.json file for you.
+  The following suggested values were added to your tsconfig.json. These values can be changed to fit your project's needs:
+
+  	- include was updated to add '.next-visual-review-ready/types/**/*.ts'
+  	- include was updated to add '.next-visual-review-ready/dev/types/**/*.ts'
+
+  Finished TypeScript in 30.1s ...
+  Collecting page data using 1 worker ...
+  Generating static pages using 1 worker (0/110) ...
+  Generating static pages using 1 worker (27/110) 
+  Generating static pages using 1 worker (54/110) 
+  Generating static pages using 1 worker (82/110) 
+✓ Generating static pages using 1 worker (110/110) in 2.1s
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (app)
+┌ ƒ /
+├ ƒ /_not-found
+├ ƒ /admin
+├ ƒ /admin/catalogue
+├ ƒ /admin/credits
+├ ƒ /admin/facturation
+├ ƒ /admin/mediatheque
+├ ƒ /admin/portfolio
+├ ƒ /admin/projets
+├ ƒ /admin/providers
+├ ƒ /admin/systeme
+├ ƒ /admin/testimonials
+├ ƒ /admin/usage-ia
+├ ƒ /admin/utilisateurs
+├ ƒ /aide
+├ ƒ /api/account/api-keys
+├ ƒ /api/account/api-keys/[capability]
+├ ƒ /api/account/api-keys/test
+├ ƒ /api/account/cabinet
+├ ƒ /api/account/cabinet/logo
+├ ƒ /api/account/credits
+├ ƒ /api/admin/billing
+├ ƒ /api/admin/billing/packs
+├ ƒ /api/admin/billing/packs/[id]
+├ ƒ /api/admin/common-catalog
+├ ƒ /api/admin/common-catalog/[id]
+├ ƒ /api/admin/common-catalog/[id]/files
+├ ƒ /api/admin/common-catalog/categories
+├ ƒ /api/admin/credits
+├ ƒ /api/admin/media
+├ ƒ /api/admin/media/[...key]
+├ ƒ /api/admin/overview
+├ ƒ /api/admin/platform-settings
+├ ƒ /api/admin/portfolio
+├ ƒ /api/admin/portfolio/[id]
+├ ƒ /api/admin/portfolio/[id]/media
+├ ƒ /api/admin/projects
+├ ƒ /api/admin/providers
+├ ƒ /api/admin/providers/[capability]
+├ ƒ /api/admin/testimonials
+├ ƒ /api/admin/testimonials/[id]
+├ ƒ /api/admin/testimonials/[id]/image
+├ ƒ /api/admin/users
+├ ƒ /api/admin/users/[id]
+├ ƒ /api/auth/logout
+├ ƒ /api/auth/session
+├ ƒ /api/billing/checkout
+├ ƒ /api/billing/packs
+├ ƒ /api/billing/purchases/[id]
+├ ƒ /api/billing/webhook
+├ ƒ /api/catalog/common
+├ ƒ /api/catalog/common/[id]/files/[filename]
+├ ƒ /api/catalog/furniture-assets
+├ ƒ /api/catalog/products
+├ ƒ /api/catalog/products/[id]
+├ ƒ /api/catalog/products/[id]/assets
+├ ƒ /api/catalog/products/[id]/files/[filename]
+├ ƒ /api/catalog/products/mine
+├ ƒ /api/contact
+├ ƒ /api/demo/[slug]/dupliquer
+├ ƒ /api/media/[...key]
+├ ƒ /api/plans/analyze
+├ ƒ /api/plans/import-geometry
+├ ƒ /api/portfolio
+├ ƒ /api/portfolio/[id]/[kind]
+├ ƒ /api/projects
+├ ƒ /api/projects/[id]
+├ ƒ /api/projects/[id]/architectural-resolution
+├ ƒ /api/projects/[id]/architecture
+├ ƒ /api/projects/[id]/assets
+├ ƒ /api/projects/[id]/assets/[assetId]
+├ ƒ /api/projects/[id]/assisted-review
+├ ƒ /api/projects/[id]/dat
+├ ƒ /api/projects/[id]/dat/[version]
+├ ƒ /api/projects/[id]/design-variants
+├ ƒ /api/projects/[id]/documents
+├ ƒ /api/projects/[id]/documents/[documentId]
+├ ƒ /api/projects/[id]/documents/[documentId]/geometrie
+├ ƒ /api/projects/[id]/documents/[documentId]/vues
+├ ƒ /api/projects/[id]/duplicate
+├ ƒ /api/projects/[id]/edits
+├ ƒ /api/projects/[id]/panoramas
+├ ƒ /api/projects/[id]/panoramas/[file]
+├ ƒ /api/projects/[id]/photo
+├ ƒ /api/projects/[id]/photo-products
+├ ƒ /api/projects/[id]/photo-redesign
+├ ƒ /api/projects/[id]/rebuild
+├ ƒ /api/projects/[id]/rebuild/jobs
+├ ƒ /api/projects/[id]/rebuild/jobs/[jobId]
+├ ƒ /api/projects/[id]/rebuild/preflight
+├ ƒ /api/projects/[id]/renders
+├ ƒ /api/projects/[id]/renders/[renderId]
+├ ƒ /api/projects/[id]/renders/jobs/[jobId]
+├ ƒ /api/projects/[id]/videos
+├ ƒ /api/projects/[id]/videos/[videoId]
+├ ƒ /api/projects/[id]/videos/jobs
+├ ƒ /api/testimonials
+├ ƒ /api/testimonials/[id]/image
+├ ƒ /bibliotheque
+├ ƒ /bibliotheque/[id]
+├ ƒ /bibliotheque/nouveau
+├ ƒ /cabinet
+├ ƒ /catalogue
+├ ƒ /catalogue/[id]
+├ ƒ /connexion
+├ ƒ /contact
+├ ƒ /credits/annule
+├ ƒ /credits/succes
+├ ƒ /dashboard
+├ ƒ /decouvrir/[slug]
+├ ƒ /demo/[slug]
+├ ƒ /diagnostic/gltf
+├ ƒ /inscription
+├ ƒ /inspirations
+├ ƒ /mentions-legales
+├ ƒ /mot-de-passe-oublie
+├ ƒ /outils
+├ ƒ /outils/[slug]
+├ ƒ /parametres
+├ ƒ /politique-confidentialite
+├ ƒ /portfolio
+├ ƒ /projects/[id]
+├ ƒ /projets
+├ ƒ /projets/[id]
+├ ƒ /projets/[id]/visite
+├ ƒ /projets/nouveau
+├ ƒ /reinitialiser-mot-de-passe
+├ ƒ /rendus
+├ ƒ /verification-requise
+├ ƒ /verifier-email
+└ ƒ /videos
+
+
+ƒ Proxy (Middleware)
+
+ƒ  (Dynamic)  server-rendered on demand
+
+BUILD_EXIT 0

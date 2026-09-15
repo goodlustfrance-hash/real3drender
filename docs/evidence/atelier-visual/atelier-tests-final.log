@@ -1,0 +1,541 @@
+TAP version 13
+# (node:2019158) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/real3d-integrated-review/tests/furniture-smart-placement.test.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /tmp/real3d-integrated-review/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: furniture-replace conserve position et rotation, et l'échelle si les deux assets sont structurellement comparables
+ok 1 - furniture-replace conserve position et rotation, et l'échelle si les deux assets sont structurellement comparables
+  ---
+  duration_ms: 3.400166
+  type: 'test'
+  ...
+# Subtest: furniture-replace vers un asset structurellement différent (gltf vs placeholder) réinitialise l'échelle, jamais la position ni la rotation
+ok 2 - furniture-replace vers un asset structurellement différent (gltf vs placeholder) réinitialise l'échelle, jamais la position ni la rotation
+  ---
+  duration_ms: 0.562932
+  type: 'test'
+  ...
+# Subtest: furniture-replace efface une variante devenue incompatible avec le nouvel asset
+ok 3 - furniture-replace efface une variante devenue incompatible avec le nouvel asset
+  ---
+  duration_ms: 0.23142
+  type: 'test'
+  ...
+# Subtest: furniture-replace refuse un asset inconnu (jamais inventé), sans modifier l'historique
+ok 4 - furniture-replace refuse un asset inconnu (jamais inventé), sans modifier l'historique
+  ---
+  duration_ms: 0.299181
+  type: 'test'
+  ...
+# Subtest: furniture-replace refuse un meuble inconnu
+ok 5 - furniture-replace refuse un meuble inconnu
+  ---
+  duration_ms: 0.245901
+  type: 'test'
+  ...
+# Subtest: remplacer par l'asset déjà actif est un no-op stable (même référence d'edits)
+ok 6 - remplacer par l'asset déjà actif est un no-op stable (même référence d'edits)
+  ---
+  duration_ms: 0.146361
+  type: 'test'
+  ...
+# Subtest: furniture-replace est undoable/redoable comme toute autre opération d'édition
+ok 7 - furniture-replace est undoable/redoable comme toute autre opération d'édition
+  ---
+  duration_ms: 0.279142
+  type: 'test'
+  ...
+# Subtest: dupliquer un meuble crée un placement avec un nouvel id, un léger décalage, et est undoable/redoable
+ok 8 - dupliquer un meuble crée un placement avec un nouvel id, un léger décalage, et est undoable/redoable
+  ---
+  duration_ms: 0.892774
+  type: 'test'
+  ...
+# Subtest: deux duplications successives obtiennent des ids uniques et coexistent toutes les deux
+ok 9 - deux duplications successives obtiennent des ids uniques et coexistent toutes les deux
+  ---
+  duration_ms: 0.522302
+  type: 'test'
+  ...
+# Subtest: dupliquer avec un id déjà utilisé est refusé (unicité déjà garantie par furniture-add)
+ok 10 - dupliquer avec un id déjà utilisé est refusé (unicité déjà garantie par furniture-add)
+  ---
+  duration_ms: 0.443642
+  type: 'test'
+  ...
+# Subtest: dupliquer un meuble ne modifie jamais le placement d'origine (équivalent du ProjectPlan), et le nouvel identifiant apparaît bien parmi les entités éditées (signal utilisé par l'autosave)
+ok 11 - dupliquer un meuble ne modifie jamais le placement d'origine (équivalent du ProjectPlan), et le nouvel identifiant apparaît bien parmi les entités éditées (signal utilisé par l'autosave)
+  ---
+  duration_ms: 0.407671
+  type: 'test'
+  ...
+# Subtest: snapPositionNearWalls ne change rien si aucun mur n'est à portée (même référence renvoyée)
+ok 12 - snapPositionNearWalls ne change rien si aucun mur n'est à portée (même référence renvoyée)
+  ---
+  duration_ms: 0.221781
+  type: 'test'
+  ...
+# Subtest: snapPositionNearWalls aligne perpendiculairement au mur quand la position est déjà proche, dans la limite du dégagement
+ok 13 - snapPositionNearWalls aligne perpendiculairement au mur quand la position est déjà proche, dans la limite du dégagement
+  ---
+  duration_ms: 0.17214
+  type: 'test'
+  ...
+# Subtest: snapPositionNearWalls ignore un mur si la position est hors du seuil
+ok 14 - snapPositionNearWalls ignore un mur si la position est hors du seuil
+  ---
+  duration_ms: 0.128682
+  type: 'test'
+  ...
+# Subtest: snapPositionNearWalls n'aligne jamais 'au coin' : une projection hors de l'étendue réelle du mur est ignorée
+ok 15 - snapPositionNearWalls n'aligne jamais 'au coin' : une projection hors de l'étendue réelle du mur est ignorée
+  ---
+  duration_ms: 0.1031
+  type: 'test'
+  ...
+# Subtest: snapPositionNearWalls est désactivable en passant un seuil <= 0
+ok 16 - snapPositionNearWalls est désactivable en passant un seuil <= 0
+  ---
+  duration_ms: 0.124801
+  type: 'test'
+  ...
+# Subtest: snapPositionNearWalls ignore un mur d'un autre niveau
+ok 17 - snapPositionNearWalls ignore un mur d'un autre niveau
+  ---
+  duration_ms: 0.17313
+  type: 'test'
+  ...
+# (node:2019181) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/real3d-integrated-review/tests/kitchen-composition.test.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /tmp/real3d-integrated-review/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: cuisines droite et L : modules ordinaires groupés, sauvegardables, sans collision entre caissons
+ok 18 - cuisines droite et L : modules ordinaires groupés, sauvegardables, sans collision entre caissons
+  ---
+  duration_ms: 16.810651
+  type: 'test'
+  ...
+# Subtest: appareil à taille fixe refuse une déformation et un remplacement d’objet déformé
+ok 19 - appareil à taille fixe refuse une déformation et un remplacement d’objet déformé
+  ---
+  duration_ms: 0.420091
+  type: 'test'
+  ...
+# Subtest: composition atomique entièrement annulable et rétablie
+ok 20 - composition atomique entièrement annulable et rétablie
+  ---
+  duration_ms: 0.348862
+  type: 'test'
+  ...
+# Subtest: conflits avec mur et passage expliqués sans modifier les objets
+ok 21 - conflits avec mur et passage expliqués sans modifier les objets
+  ---
+  duration_ms: 1.317266
+  type: 'test'
+  ...
+# Subtest: les conflits utilisent Y pour la profondeur et Z pour la hauteur
+ok 22 - les conflits utilisent Y pour la profondeur et Z pour la hauteur
+  ---
+  duration_ms: 0.297701
+  type: 'test'
+  ...
+# [Real3DRender] Ouverture ignorée au rendu — win-0 (mur wall-0) : hauteur manquante ou invalide.
+# [Real3DRender] Ouverture ignorée au rendu — door-0 (mur wall-0) : hauteur manquante ou invalide.
+# [Real3DRender] Ouverture ignorée au rendu — win-1 (mur wall-0) : largeur manquante ou invalide.
+# [Real3DRender] Ouverture ignorée au rendu — win-2 (mur wall-0) : positionOnWall hors limites.
+# [Real3DRender] Ouverture ignorée au rendu — win-9 (mur wall-0) : hauteur manquante ou invalide.
+# (node:2019188) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/real3d-integrated-review/tests/opening-height-safety.test.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /tmp/real3d-integrated-review/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: une ouverture sans hauteur ne fait plus tomber le rendu, et aucune hauteur n'est inventée
+ok 23 - une ouverture sans hauteur ne fait plus tomber le rendu, et aucune hauteur n'est inventée
+  ---
+  duration_ms: 10.314299
+  type: 'test'
+  ...
+# Subtest: les données valides sont inchangées, et le cache s'invalide quand la hauteur arrive
+ok 24 - les données valides sont inchangées, et le cache s'invalide quand la hauteur arrive
+  ---
+  duration_ms: 1.889109
+  type: 'test'
+  ...
+# Subtest: une ouverture écartée est diagnostiquée : quel mur, laquelle, pourquoi
+ok 25 - une ouverture écartée est diagnostiquée : quel mur, laquelle, pourquoi
+  ---
+  duration_ms: 0.536193
+  type: 'test'
+  ...
+# (node:2019195) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/real3d-integrated-review/tests/project-persistence-integration.test.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /tmp/real3d-integrated-review/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: parcours complet : créer un projet → l'analyser avec succès → le retrouver identique via getForUser (rouvrir /projets/[id])
+ok 26 - parcours complet : créer un projet → l'analyser avec succès → le retrouver identique via getForUser (rouvrir /projets/[id])
+  ---
+  duration_ms: 63.276493
+  type: 'test'
+  ...
+# Subtest: refus de remplacer un plan valide déjà sauvegardé lorsqu'une nouvelle analyse échoue
+ok 27 - refus de remplacer un plan valide déjà sauvegardé lorsqu'une nouvelle analyse échoue
+  ---
+  duration_ms: 9.138314
+  type: 'test'
+  ...
+# Subtest: mise à jour atomique après une nouvelle analyse valide : la seconde analyse remplace entièrement la première
+ok 28 - mise à jour atomique après une nouvelle analyse valide : la seconde analyse remplace entièrement la première
+  ---
+  duration_ms: 7.908817
+  type: 'test'
+  ...
+# Subtest: projet inexistant : getForUser renvoie null, comme le ferait /projets/[id] pour déclencher notFound()
+ok 29 - projet inexistant : getForUser renvoie null, comme le ferait /projets/[id] pour déclencher notFound()
+  ---
+  duration_ms: 0.888464
+  type: 'test'
+  ...
+# Subtest: isolation entre utilisateurs : une analyse envoyée par un autre utilisateur ne peut pas écrire sur le projet du premier
+ok 30 - isolation entre utilisateurs : une analyse envoyée par un autre utilisateur ne peut pas écrire sur le projet du premier
+  ---
+  duration_ms: 6.254631
+  type: 'test'
+  ...
+# Subtest: parcours complet : créer → analyser → modifier en 3D (SceneEdits) → rouvrir — le ProjectPlan ET les modifications sont restitués après refresh
+ok 31 - parcours complet : créer → analyser → modifier en 3D (SceneEdits) → rouvrir — le ProjectPlan ET les modifications sont restitués après refresh
+  ---
+  duration_ms: 8.942962
+  type: 'test'
+  ...
+# Subtest: le ProjectPlan reste strictement inchangé après une édition de scène
+ok 32 - le ProjectPlan reste strictement inchangé après une édition de scène
+  ---
+  duration_ms: 8.445319
+  type: 'test'
+  ...
+# Subtest: une erreur de sauvegarde des modifications (projet d'un autre utilisateur) n'efface pas les modifications déjà sauvegardées
+ok 33 - une erreur de sauvegarde des modifications (projet d'un autre utilisateur) n'efface pas les modifications déjà sauvegardées
+  ---
+  duration_ms: 14.76682
+  type: 'test'
+  ...
+# Subtest: list()/toProjectSummary : /projets n'affiche que les projets de l'utilisateur connecté, avec les champs minimaux attendus par une carte
+ok 34 - list()/toProjectSummary : /projets n'affiche que les projets de l'utilisateur connecté, avec les champs minimaux attendus par une carte
+  ---
+  duration_ms: 3.718778
+  type: 'test'
+  ...
+# (node:2019207) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/real3d-integrated-review/tests/room-camera.test.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /tmp/real3d-integrated-review/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: fits every vertex and wall top at portrait and landscape canvas sizes, translated and elevated
+ok 35 - fits every vertex and wall top at portrait and landscape canvas sizes, translated and elevated
+  ---
+  duration_ms: 3.830538
+  type: 'test'
+  ...
+# Subtest: interior camera remains inside concave room and looks through its interior, independent of world origin
+ok 36 - interior camera remains inside concave room and looks through its interior, independent of world origin
+  ---
+  duration_ms: 1265.239487
+  type: 'test'
+  ...
+# (node:2019216) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/real3d-integrated-review/tests/room-from-dimensions.test.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /tmp/real3d-integrated-review/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: les cotes sont intérieures, les murs les entourent sans ajouter d'ouverture
+ok 37 - les cotes sont intérieures, les murs les entourent sans ajouter d'ouverture
+  ---
+  duration_ms: 1.87869
+  type: 'test'
+  ...
+# Subtest: dimensions invalides refusées avant toute création
+ok 38 - dimensions invalides refusées avant toute création
+  ---
+  duration_ms: 31.225908
+  type: 'test'
+  ...
+# Subtest: création atomique puis réouverture et sauvegarde des éditions, appartenance préservée
+ok 39 - création atomique puis réouverture et sauvegarde des éditions, appartenance préservée
+  ---
+  duration_ms: 86.246662
+  type: 'test'
+  ...
+# Subtest: pièce en L : surface nette, contour concave fermé et axes respectant les six cotes intérieures
+ok 40 - pièce en L : surface nette, contour concave fermé et axes respectant les six cotes intérieures
+  ---
+  duration_ms: 0.580232
+  type: 'test'
+  ...
+# Subtest: unités cohérentes et retraits invalides refusés
+ok 41 - unités cohérentes et retraits invalides refusés
+  ---
+  duration_ms: 0.603623
+  type: 'test'
+  ...
+# (node:2019228) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/real3d-integrated-review/tests/room-view.test.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /tmp/real3d-integrated-review/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: isolation preserves original shared walls and cuts, excludes neighbour furniture and restores by dropping the view filter
+ok 42 - isolation preserves original shared walls and cuts, excludes neighbour furniture and restores by dropping the view filter
+  ---
+  duration_ms: 2.505583
+  type: 'test'
+  ...
+# Subtest: face finish survives serialization without repainting the reverse face or moving the shared wall
+ok 43 - face finish survives serialization without repainting the reverse face or moving the shared wall
+  ---
+  duration_ms: 1.713079
+  type: 'test'
+  ...
+# Subtest: clearance accounts for rotated footprint, finished wall thickness and centimetre source units
+ok 44 - clearance accounts for rotated footprint, finished wall thickness and centimetre source units
+  ---
+  duration_ms: 0.388582
+  type: 'test'
+  ...
+# Subtest: imported accepted windows gain only a presentation frame, ambiguous cuts remain unresolved
+ok 45 - imported accepted windows gain only a presentation frame, ambiguous cuts remain unresolved
+  ---
+  duration_ms: 0.995345
+  type: 'test'
+  ...
+# Subtest: interior restores only the existing next-floor slab; work and whole-house level sets stay unchanged
+ok 46 - interior restores only the existing next-floor slab; work and whole-house level sets stay unchanged
+  ---
+  duration_ms: 0.499633
+  type: 'test'
+  ...
+# (node:2019235) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/real3d-integrated-review/tests/scene-edits-catalog.test.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /tmp/real3d-integrated-review/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: le catalogue d'assets réellement disponible contient les 17 placeholders, les 61 modèles GLTF existants et 7 modules de cuisine
+ok 47 - le catalogue d'assets réellement disponible contient les 17 placeholders, les 61 modèles GLTF existants et 7 modules de cuisine
+  ---
+  duration_ms: 5.417406
+  type: 'test'
+  ...
+# Subtest: findAssetDefinition renvoie undefined pour un identifiant inconnu, jamais une exception
+ok 48 - findAssetDefinition renvoie undefined pour un identifiant inconnu, jamais une exception
+  ---
+  duration_ms: 0.23811
+  type: 'test'
+  ...
+# Subtest: le catalogue de matériaux contient des couleurs de peinture ET des matériaux texturés PBR réels
+ok 49 - le catalogue de matériaux contient des couleurs de peinture ET des matériaux texturés PBR réels
+  ---
+  duration_ms: 0.326362
+  type: 'test'
+  ...
+# Subtest: findMaterialDefinition renvoie undefined pour un identifiant inconnu, jamais une exception
+ok 50 - findMaterialDefinition renvoie undefined pour un identifiant inconnu, jamais une exception
+  ---
+  duration_ms: 0.169321
+  type: 'test'
+  ...
+# Subtest: furniture-add : un asset connu est accepté, apparaît dans addedFurniture et est undoable/redoable
+ok 51 - furniture-add : un asset connu est accepté, apparaît dans addedFurniture et est undoable/redoable
+  ---
+  duration_ms: 5.023904
+  type: 'test'
+  ...
+# Subtest: furniture-add : un meuble ajouté reste ensuite déplaçable (le contexte doit le reconnaître comme un placement connu)
+ok 52 - furniture-add : un meuble ajouté reste ensuite déplaçable (le contexte doit le reconnaître comme un placement connu)
+  ---
+  duration_ms: 0.433503
+  type: 'test'
+  ...
+# Subtest: furniture-add : un asset inconnu est refusé proprement, sans exception, sans modifier l'historique
+ok 53 - furniture-add : un asset inconnu est refusé proprement, sans exception, sans modifier l'historique
+  ---
+  duration_ms: 0.19966
+  type: 'test'
+  ...
+# Subtest: furniture-add : un identifiant déjà utilisé (collision) est refusé
+ok 54 - furniture-add : un identifiant déjà utilisé (collision) est refusé
+  ---
+  duration_ms: 3.506707
+  type: 'test'
+  ...
+# Subtest: furniture-add : une transformation non finie est refusée
+ok 55 - furniture-add : une transformation non finie est refusée
+  ---
+  duration_ms: 0.491693
+  type: 'test'
+  ...
+# Subtest: furniture-delete : un meuble existant (issu du plan) est masqué, undoable/redoable
+ok 56 - furniture-delete : un meuble existant (issu du plan) est masqué, undoable/redoable
+  ---
+  duration_ms: 0.513382
+  type: 'test'
+  ...
+# Subtest: furniture-delete : un meuble ajouté par l'utilisateur peut lui aussi être supprimé puis restauré par annuler
+ok 57 - furniture-delete : un meuble ajouté par l'utilisateur peut lui aussi être supprimé puis restauré par annuler
+  ---
+  duration_ms: 1.182325
+  type: 'test'
+  ...
+# Subtest: furniture-delete : un identifiant inconnu est refusé
+ok 58 - furniture-delete : un identifiant inconnu est refusé
+  ---
+  duration_ms: 0.158341
+  type: 'test'
+  ...
+# Subtest: furniture-delete : supprimer deux fois le même meuble est un no-op stable (même référence d'edits)
+ok 59 - furniture-delete : supprimer deux fois le même meuble est un no-op stable (même référence d'edits)
+  ---
+  duration_ms: 0.13257
+  type: 'test'
+  ...
+# Subtest: wall-material : appliquer un matériau connu à un mur, undoable/redoable
+ok 60 - wall-material : appliquer un matériau connu à un mur, undoable/redoable
+  ---
+  duration_ms: 0.276592
+  type: 'test'
+  ...
+# Subtest: wall-material : changer de matériau remplace la valeur précédente, sans affecter les autres murs
+ok 61 - wall-material : changer de matériau remplace la valeur précédente, sans affecter les autres murs
+  ---
+  duration_ms: 0.168972
+  type: 'test'
+  ...
+# Subtest: wall-material : materialId null retire l'assignation existante
+ok 62 - wall-material : materialId null retire l'assignation existante
+  ---
+  duration_ms: 0.729094
+  type: 'test'
+  ...
+# Subtest: wall-material : un mur inconnu est refusé
+ok 63 - wall-material : un mur inconnu est refusé
+  ---
+  duration_ms: 0.14953
+  type: 'test'
+  ...
+# Subtest: wall-material : un identifiant de matériau inconnu du catalogue est accepté au commit (forme valide) — le repli sûr a lieu au rendu, pas ici
+ok 64 - wall-material : un identifiant de matériau inconnu du catalogue est accepté au commit (forme valide) — le repli sûr a lieu au rendu, pas ici
+  ---
+  duration_ms: 0.12549
+  type: 'test'
+  ...
+# Subtest: room-material : appliquer un matériau connu au sol d'une pièce, undoable/redoable
+ok 65 - room-material : appliquer un matériau connu au sol d'une pièce, undoable/redoable
+  ---
+  duration_ms: 1.314987
+  type: 'test'
+  ...
+# Subtest: room-material : materialId null retire l'assignation existante, sans toucher wallMaterials
+ok 66 - room-material : materialId null retire l'assignation existante, sans toucher wallMaterials
+  ---
+  duration_ms: 0.169241
+  type: 'test'
+  ...
+# Subtest: room-material : une pièce inconnue est refusée
+ok 67 - room-material : une pièce inconnue est refusée
+  ---
+  duration_ms: 0.121651
+  type: 'test'
+  ...
+# Subtest: furniture-variant : appliquer une variante réelle de l'asset résolu, undoable/redoable
+ok 68 - furniture-variant : appliquer une variante réelle de l'asset résolu, undoable/redoable
+  ---
+  duration_ms: 0.206961
+  type: 'test'
+  ...
+# Subtest: furniture-variant : une variante qui n'existe pas réellement pour cet asset est refusée (jamais simulée)
+ok 69 - furniture-variant : une variante qui n'existe pas réellement pour cet asset est refusée (jamais simulée)
+  ---
+  duration_ms: 0.10264
+  type: 'test'
+  ...
+# Subtest: furniture-variant : un asset sans aucune variante (asset-table-placeholder) refuse toute valeur
+ok 70 - furniture-variant : un asset sans aucune variante (asset-table-placeholder) refuse toute valeur
+  ---
+  duration_ms: 0.14019
+  type: 'test'
+  ...
+# Subtest: furniture-variant : un meuble inconnu est refusé
+ok 71 - furniture-variant : un meuble inconnu est refusé
+  ---
+  duration_ms: 0.118991
+  type: 'test'
+  ...
+# Subtest: furniture-variant : variantId null retire l'assignation existante
+ok 72 - furniture-variant : variantId null retire l'assignation existante
+  ---
+  duration_ms: 0.11662
+  type: 'test'
+  ...
+# Subtest: ajout, suppression et matériau de mur ne modifient jamais les objets source (Wall/FurniturePlacement)
+ok 73 - ajout, suppression et matériau de mur ne modifient jamais les objets source (Wall/FurniturePlacement)
+  ---
+  duration_ms: 0.231372
+  type: 'test'
+  ...
+# (node:2019242) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/real3d-integrated-review/tests/scene-edits-engine.test.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /tmp/real3d-integrated-review/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: un déplacement (Mode Simple, nudgePosition) est accepté, apparaît dans l'historique, et peut être annulé puis rétabli
+ok 74 - un déplacement (Mode Simple, nudgePosition) est accepté, apparaît dans l'historique, et peut être annulé puis rétabli
+  ---
+  duration_ms: 2.931684
+  type: 'test'
+  ...
+# Subtest: une rotation (Mode Simple, rotateBy) est accumulable sur plusieurs commits successifs
+ok 75 - une rotation (Mode Simple, rotateBy) est accumulable sur plusieurs commits successifs
+  ---
+  duration_ms: 0.350012
+  type: 'test'
+  ...
+# Subtest: un agrandissement uniforme (Mode Simple, growScale) produit une transformation acceptée
+ok 76 - un agrandissement uniforme (Mode Simple, growScale) produit une transformation acceptée
+  ---
+  duration_ms: 0.271961
+  type: 'test'
+  ...
+# Subtest: le mur et le meuble d'origine (équivalents du ProjectPlan) ne sont jamais modifiés par une série d'éditions
+ok 77 - le mur et le meuble d'origine (équivalents du ProjectPlan) ne sont jamais modifiés par une série d'éditions
+  ---
+  duration_ms: 2.375091
+  type: 'test'
+  ...
+# Subtest: une position sur le mur hors bornes (0..1) est refusée quelle que soit l'interface qui l'a produite, sans modifier l'historique
+ok 78 - une position sur le mur hors bornes (0..1) est refusée quelle que soit l'interface qui l'a produite, sans modifier l'historique
+  ---
+  duration_ms: 0.273851
+  type: 'test'
+  ...
+# Subtest: undo puis redo restituent exactement le même état après plusieurs éditions différentes (mobilier, mur, ouverture)
+ok 79 - undo puis redo restituent exactement le même état après plusieurs éditions différentes (mobilier, mur, ouverture)
+  ---
+  duration_ms: 0.936834
+  type: 'test'
+  ...
+# (node:2019249) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///tmp/real3d-integrated-review/tests/user-joinery.test.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /tmp/real3d-integrated-review/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: menuiseries génériques seulement pour les percements explicitement créés par l’utilisateur
+ok 80 - menuiseries génériques seulement pour les percements explicitement créés par l’utilisateur
+  ---
+  duration_ms: 1.041635
+  type: 'test'
+  ...
+# Subtest: la menuiserie documentaire conserve son contrat et les faibles confiances restent refusées
+ok 81 - la menuiserie documentaire conserve son contrat et les faibles confiances restent refusées
+  ---
+  duration_ms: 4.965704
+  type: 'test'
+  ...
+1..81
+# tests 81
+# suites 0
+# pass 81
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5829.022624
