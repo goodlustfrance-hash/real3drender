@@ -29,6 +29,10 @@ import { documentedRoofFor } from "@/lib/3d/roof";
 import { ArchitecturalResolutionPanel } from "./ArchitecturalResolutionPanel";
 import { AssistedReviewPanel } from "./AssistedReviewPanel";
 import { PartitionSuggestionPanel } from "./PartitionSuggestionPanel";
+import { OpeningCatalog } from "./OpeningCatalog";
+import { RoomObjectList } from "./RoomObjectList";
+import { EntityPreview } from "./EntityPreview";
+import { furnitureWallDistances } from "@/lib/3d/room-view";
 import { EntityPropertiesPanel, type BoundaryEditingApi, type ExteriorEditingApi, type FurnitureEditingApi, type OpeningEditingApi, type RoofEditingApi, type WallEditingApi } from "@/components/3d/EntityPropertiesPanel";
 import { StructurePanel } from "@/components/3d/StructurePanel";
 import { TourPanel } from "@/components/3d/TourPanel";
@@ -479,12 +483,14 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
 
 
 
+  const inspectorRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{inspectorRef.current?.scrollTo({top:0});},[selection?.entityId,activeAction]);
   const gizmoSelectionGuard = useRef(0);
-  const select = useCallback((next: SceneSelection) => { if (performance.now() < gizmoSelectionGuard.current) return; setInspectorOpen(true); setReplacingFurniture(false); setSelection((current) => sameSelection(current, next) ? current : next); }, []);
+  const select = useCallback((next: SceneSelection) => { if (performance.now() < gizmoSelectionGuard.current) return; setInspectorOpen(true); setActiveAction(null); setReviewOpen(false); setReplacingFurniture(false); setSelection((current) => sameSelection(current, next) ? current : next); }, []);
   const clear = useCallback(() => { if (performance.now() < gizmoSelectionGuard.current) return; setReplacingFurniture(false); setSelection(null); }, []);
   const changeLevel = useCallback((next: LevelVisibility) => { setWorkshopRoomId(null); setWorkshopCamera(null); setActiveLevelId(next); setSelection((current) => retainSelection(current, next)); }, []);
 
-  const frameRoom = (id: string, interior = false) => {
+  const frameRoom = (id: string, interior = false, top = false) => {
     const room = reviewedPlan?.rooms.find(r => r.id === id);
     if (!room || !plan) return;
     if (!houseCamera.current) {
@@ -495,13 +501,16 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     const polygon = room.polygon ?? [];
     const base = level ? toMeters(level.elevationZ, level.unit) : 0;
     const height = room.ceilingHeight !== undefined ? toMeters(room.ceilingHeight, unit) : level ? toMeters(level.height, level.unit) : 2.7;
-    const viewport = viewportRef.current?.getBoundingClientRect();
     const outline = polygon.length >= 3 ? polygon : [room.position, {x:room.position.x+(room.dimensions?.width ?? convertUnit(2,"m",unit)),y:room.position.y}, {x:room.position.x+(room.dimensions?.width ?? convertUnit(2,"m",unit)),y:room.position.y+(room.dimensions?.height ?? convertUnit(2,"m",unit))}, {x:room.position.x,y:room.position.y+(room.dimensions?.height ?? convertUnit(2,"m",unit))}];
-    const camera = roomCamera(outline.map(p=>({x:toMeters(p.x,unit),y:toMeters(p.y,unit)})), base, height, viewport ? viewport.width / viewport.height : 1, interior);
     setWorkshopRoomId(id); setActiveLevelId(room.levelId ?? ALL_LEVELS);
-    setSelection({ entityId: id, entityType: "room", levelId: room.levelId });
+    if(workshopRoomId !== id) setSelection({ entityId: id, entityType: "room", levelId: room.levelId });
     setActiveAction(null); setPresentation(interior);
-    setWorkshopCamera({ id: `room-${id}-${interior}-${Date.now()}`, name: room.name, ...camera });
+    // Measure after the room chooser closes and React gives its space back to the canvas.
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      const viewport=viewportRef.current?.getBoundingClientRect();
+      const camera=roomCamera(outline.map(p=>({x:toMeters(p.x,unit),y:toMeters(p.y,unit)})),base,height,viewport?viewport.width/viewport.height:1,interior,top);
+      setWorkshopCamera({id:`room-${id}-${interior}-${Date.now()}`,name:room.name,...camera});
+    }));
   };
   const wholeHouse = () => {
     setWorkshopRoomId(null); setActiveLevelId(ALL_LEVELS); setSelection(null);
@@ -675,7 +684,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // désormais un mur OU le sol d'une pièce sélectionnée, jamais deux systèmes de matériaux
   // distincts — seule l'opération commitée diffère (wall-material / room-material).
   const pickMaterial = useCallback((material: MaterialDefinition) => {
-    if (selection?.entityType === "wall") commit({ kind: "wall-material", entityId: selection.entityId, materialId: material.id });
+    if (selection?.entityType === "wall") commit({ kind: "wall-material", entityId: selection.entityId, materialId: material.id, face: selection.wallFace });
     else if (selection?.entityType === "room") commit({ kind: "room-material", entityId: selection.entityId, materialId: material.id });
     // Toit et objets extérieurs réutilisent le MÊME catalogue de matériaux que les murs et les sols
     // (voir MaterialPickerPanel) : un seul système de matériaux dans tout le produit, jamais un
@@ -688,19 +697,20 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // Réglages fins de la surface sélectionnée (étape "FINAL PRODUCT PASS", point 14). Le matériau
   // courant est lu là où il est RÉELLEMENT stocké selon le type de surface — mur, sol, toit ou objet
   // extérieur — pour que le panneau montre toujours la matière effectivement posée.
+  const surfaceKey = selection?.entityType === "wall" && selection.wallFace ? `${selection.entityId}:face:${selection.wallFace}` : selection?.entityId;
   const currentSurfaceMaterialId = useMemo(() => {
     if (!selection) return null;
-    if (selection.entityType === "wall") return displayEdits.wallMaterials[selection.entityId] ?? null;
+    if (selection.entityType === "wall") return displayEdits.wallMaterials[surfaceKey!] ?? displayEdits.wallMaterials[selection.entityId] ?? null;
     if (selection.entityType === "room") return displayEdits.roomMaterials[selection.entityId] ?? null;
     if (selection.entityType === "roof") return displayEdits.roof?.materialId ?? null;
     if (selection.entityType === "exterior") return displayEdits.exterior.find((object) => object.entityId === selection.entityId)?.materialId ?? null;
     return null;
-  }, [selection, displayEdits]);
+  }, [selection, displayEdits, surfaceKey]);
 
   const setMaterialOverride = useCallback((patch: SurfaceMaterialOverride | null) => {
     if (!selection) return;
-    commit({ kind: "material-override", entityId: selection.entityId, patch });
-  }, [commit, selection]);
+    commit({ kind: "material-override", entityId: surfaceKey!, patch });
+  }, [commit, selection, surfaceKey]);
 
   // --- Structure (étape "AUTHORING 3D", point 1) ------------------------------------------------
   // Le niveau ciblé par un ajout est le niveau filtré, sinon le premier du plan — jamais `undefined`,
@@ -758,7 +768,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       const midX = host.start.x + (host.end.x - host.start.x) * positionOnWall;
       const midY = host.start.y + (host.end.y - host.start.y) * positionOnWall;
       const opening = { id, type, hostWallId: host.id, levelId: host.levelId, position: { x: midX, y: midY }, positionOnWall, width, height, elevationZ, ...(type === "window" ? { sillHeight: elevationZ } : {}), confidence: 1, provenance: { source: "user" as const } };
-      if (commit({ kind: "opening-add", opening })) { setSelection({ entityId: id, entityType: type, levelId: host.levelId }); return; }
+      if (commit({ kind: "opening-add", opening })) { setSelection({ entityId: id, entityType: type, levelId: host.levelId }); setActiveAction(null); return; }
     }
   }, [selection, committedWalls, levelWalls, commit, reviewedPlan, workshopRoomId, plan?.unit]);
 
@@ -1183,7 +1193,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     finally {setExportBusy(false);}
   };
 
-  return <div className="studio">
+  return <div className={`studio${workshopRoomId ? " studio-workshop-active" : ""}`}>
     {localExport&&<PresentationResult image={localExport} open={exportResultOpen} onClose={()=>setExportResultOpen(false)}/>}
     <header className="studio-topbar">
       <div className="studio-topbar-left">
@@ -1207,21 +1217,26 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
         <div className="studio-presentation-actions" role="group" aria-label="Présentation et export local">
           <button aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}>{inspectorOpen ? "Masquer les réglages" : "Afficher les réglages"}</button>
           {workshopRoomId && <button onClick={wholeHouse}>Toute la maison</button>}
-          <button aria-pressed={!presentation} onClick={()=>workshopRoomId ? frameRoom(workshopRoomId) : setPresentation(false)}>Travail</button>
-          <button aria-pressed={presentation} onClick={()=>workshopRoomId ? frameRoom(workshopRoomId, true) : setPresentation(true)}>Présentation</button>
+          {workshopRoomId && <button onClick={()=>frameRoom(workshopRoomId,false,true)}>Dessus</button>}
+          <button aria-pressed={!presentation} onClick={()=>workshopRoomId ? frameRoom(workshopRoomId) : setPresentation(false)}>Coupe</button>
+          <button aria-pressed={presentation} onClick={()=>workshopRoomId ? frameRoom(workshopRoomId, true) : setPresentation(true)}>Intérieur</button>
+          <button aria-pressed={dimensionsVisible} onClick={()=>setDimensionsVisible(v=>!v)}>Cotes</button>
+          <button onClick={()=>onSceneAction("add")}>Ajouter</button>
           <button disabled={exportBusy||!plan} onClick={()=>void exportLocal()}>{exportBusy?'Calcul de l’image…':`Exporter la 3D (${mobileQuality?1600:2560} px)`}</button>
           {localExport&&<button onClick={()=>setExportResultOpen(true)}>Voir l’image exportée</button>}
           {localExport&&<a href={localExport.dataUrl} download="real3drender-studio.png">Télécharger {localExport.width} × {localExport.height}</a>}
           {exportError&&<span role="alert">{exportError}</span>}
         </div>
-        {reviewedPlan && <RoomWorkshopPanel plan={reviewedPlan} onZone={zone => commit({kind:"zone-set",entityId:zone.id,zone})} rooms={reviewedPlan.rooms} levels={levels} activeLevelId={activeLevelId} selectedId={selection?.entityType === "room" ? selection.entityId : workshopRoomId ?? undefined} activeId={workshopRoomId} unit={reviewedPlan.unit} onSelect={id => { const room = reviewedPlan.rooms.find(r => r.id === id); if (room) select({ entityId: id, entityType: "room", levelId: room.levelId }); }} onEnter={id => frameRoom(id)} onWhole={wholeHouse} onInterior={() => workshopRoomId && frameRoom(workshopRoomId, true)} onWork={() => workshopRoomId && frameRoom(workshopRoomId)} />}
+        <div className="studio-room-navigation">
+        {reviewedPlan && <RoomWorkshopPanel plan={reviewedPlan} onZone={zone => commit({kind:"zone-set",entityId:zone.id,zone})} rooms={reviewedPlan.rooms} levels={levels} activeLevelId={activeLevelId} selectedId={selection?.entityType === "room" ? selection.entityId : workshopRoomId ?? undefined} activeId={workshopRoomId} unit={reviewedPlan.unit} onSelect={id => { const room = reviewedPlan.rooms.find(r => r.id === id); if (room) select({ entityId: id, entityType: "room", levelId: room.levelId }); }} onEnter={id => frameRoom(id)} onWhole={wholeHouse}  />}
         {plan && <LevelSwitcher levels={levels} active={activeLevelId} onChange={changeLevel} />}
+        </div>
         <div ref={viewportRef} className="real3d-scene" aria-label="Scène 3D interactive du plan" onDragOver={handleDragOverScene} onDrop={handleAssetDrop}>
           <Canvas shadows={presentation} dpr={[1, mobileQuality ? 1.25 : 1.5]} onPointerMissed={clear} gl={{ preserveDrawingBuffer: true }}>
             <color attach="background" args={[backgroundColor]} />
             <SceneCamera position={framing?.position} fieldOfView={FIELD_OF_VIEW} />
-            <ambientLight intensity={ambientIntensity * (interiorLight ? .25 : .4)} />
-            {interiorLight && <pointLight position={[interiorLight.x,interiorLight.y,interiorLight.z]} intensity={12} decay={2} color="#fff1da" castShadow shadow-mapSize={[1024,1024]} shadow-normalBias={.015} />}
+            <ambientLight intensity={ambientIntensity * (interiorLight ? 1.6 : .4)} />
+
             {/* Lumière du ciel (correction, étape "FINAL PRODUCT PASS") : une lumière ambiante pure
                éclaire toutes les faces de façon identique, ce qui laissait les grandes surfaces
                HORIZONTALES — pelouse, terrasse, dallage — nettement plus sombres que les volumes
@@ -1230,14 +1245,14 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
                d'ambiance RÉELLEMENT choisi (golden hour, nuit douce…), la couleur du sol reste une
                terre neutre. Une partie de l'ambiante lui est transférée plutôt qu'ajoutée, pour ne
                pas surexposer les scènes intérieures existantes. */}
-            <hemisphereLight args={[backgroundColor, "#8d8577", ambientIntensity * (interiorLight ? .6 : 2.6)]} />
-            <directionalLight castShadow={presentation} shadow-mapSize={[mobileQuality ? 1024 : 2048, mobileQuality ? 1024 : 2048]} shadow-camera-left={-40} shadow-camera-right={40} shadow-camera-top={40} shadow-camera-bottom={-40} shadow-camera-near={.5} shadow-camera-far={150} shadow-normalBias={.025} position={[30, 45, 25]} intensity={sunIntensity * 1.6} color={sunColor} />
-            <SceneRendererConfig exposure={exposure} />
+            <hemisphereLight args={[backgroundColor, "#8d8577", ambientIntensity * (interiorLight ? 1.1 : 2.6)]} />
+            <directionalLight castShadow={presentation} shadow-mapSize={[mobileQuality ? 1024 : 2048, mobileQuality ? 1024 : 2048]} shadow-camera-left={-40} shadow-camera-right={40} shadow-camera-top={40} shadow-camera-bottom={-40} shadow-camera-near={.5} shadow-camera-far={150} shadow-normalBias={.025} position={[30, 45, 25]} intensity={sunIntensity * (interiorLight ? .65 : 1.6)} color={sunColor} />
+            <SceneRendererConfig exposure={exposure} roomBounds={!presentation && interiorRoom?.polygon?.length ? {minX:Math.min(...interiorRoom.polygon.map(p=>toMeters(p.x,planUnit)))-.22,maxX:Math.max(...interiorRoom.polygon.map(p=>toMeters(p.x,planUnit)))+.22,minZ:Math.min(...interiorRoom.polygon.map(p=>toMeters(p.y,planUnit)))-.22,maxZ:Math.max(...interiorRoom.polygon.map(p=>toMeters(p.y,planUnit)))+.22} : undefined} />
             <SceneCapture ref={captureRef} />
             <SceneDropTarget ref={dropTargetRef} unit={plan?.unit ?? "m"} />
-            {!presentation && <SceneGrid />}
-            {plan && <ProjectPlanScene plan={plan} furniture={editedFurniture} catalog={catalog} selection={presentation ? null : selection} activeLevelId={activeLevelId} onSelect={select} edits={displayEdits} showOpeningMarkers={!presentation && (dimensionsVisible || activeAction === "structure" || activeAction === "add")} siteDebug={!presentation && siteDebug} presentation={presentation} workCut={!!workshopRoomId && !presentation} />}
-            {!presentation && plan && dimensionsVisible && <DimensionsOverlay plan={plan} walls={editedWalls} openings={editedOpenings} mode={mode} selection={selection} activeLevelId={activeLevelId} />}
+            {!presentation && !workshopRoomId && <SceneGrid />}
+            {plan && <ProjectPlanScene plan={plan} furniture={editedFurniture} catalog={catalog} selection={presentation ? null : selection} activeLevelId={activeLevelId} onSelect={select} edits={displayEdits} showOpeningMarkers={!presentation && !workshopRoomId && (dimensionsVisible || activeAction === "structure" || activeAction === "add")} siteDebug={!presentation && siteDebug} presentation={presentation} workCut={!!workshopRoomId && !presentation} workshopRoomId={workshopRoomId} />}
+            {!presentation && plan && dimensionsVisible && <DimensionsOverlay plan={interiorRoom ? {...plan,rooms:[interiorRoom]} : plan} walls={editedWalls} openings={editedOpenings} mode={mode} selection={selection} activeLevelId={activeLevelId} />}
             {/* Gizmo/barre contextuelle masqués pendant une prévisualisation Imagine : un meuble
                 SUGGÉRÉ (pas encore committé) resterait sinon sélectionnable/déplaçable alors qu'il
                 n'existe pas encore réellement dans editContext.placements — tout commit dessus
@@ -1249,12 +1264,12 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
             {!presentation && !previewVariant && gizmoSupported && selectedExteriorObject && <ExteriorGizmo object={selectedExteriorObject} mode={gizmoMode} unit={plan?.unit ?? "m"} onCommit={(patch) => commit({ kind: "exterior-transform", entityId: selectedExteriorObject.entityId, patch })} />}
             <SceneControls ref={controlsRef} framing={framing} interiorNavigation={!!workshopRoomId} activePreset={workshopCamera ?? tourPreview ?? activeCameraPreset} recenterToken={recenterToken} />
           </Canvas>
-          {plan && <ViewControls activeId={history.present.activeCameraViewId} onPerspective={() => selectCamera(null)} onTop={() => selectCamera("top")} onAxonometric={() => selectCamera("axonometric")} onRecenter={recenterCamera} dimensionsVisible={dimensionsVisible} onToggleDimensions={() => setDimensionsVisible((value) => !value)} />}
+          {plan && !workshopRoomId && <ViewControls activeId={history.present.activeCameraViewId} onPerspective={() => selectCamera(null)} onTop={() => selectCamera("top")} onAxonometric={() => selectCamera("axonometric")} onRecenter={recenterCamera} dimensionsVisible={dimensionsVisible} onToggleDimensions={() => setDimensionsVisible((value) => !value)} />}
         </div>
         {!previewVariant && selectedFurniturePlacement && furnitureEditing && <FurnitureContextToolbar mode={gizmoMode} onModeChange={setGizmoMode} gizmoSupported={gizmoSupported} onDuplicate={duplicateFurniture} onReplace={openReplace} onDelete={furnitureEditing.onDelete} />}
         {!previewVariant && selectedExteriorObject && <FurnitureContextToolbar label="Actions sur l'élément extérieur sélectionné" mode={gizmoMode} onModeChange={setGizmoMode} gizmoSupported={gizmoSupported} onDelete={() => deleteExterior(selectedExteriorObject.entityId)} />}
       </div>
-      <div className="studio-inspector" hidden={!inspectorOpen}>
+      <div ref={inspectorRef} className="studio-inspector" hidden={!inspectorOpen}>
         {videoSourceRenderId && projectId ? (
           <VideoCreatePanel projectId={projectId} sources={[{ id: "render", label: "Rendu", source: { kind: "render", projectId, renderId: videoSourceRenderId }, mode: "produit", previewUrl: renderImage ?? undefined }]} viewName={activeViewName} onClose={() => setVideoSourceRenderId(null)} />
         ) : replacingFurniture && selectedFurniturePlacement ? <ReplaceFurniturePanel projectId={projectId} onImported={importAssetToScene} onImportedToLibrary={(asset, file) => void addImportToLibrary(asset, file)} libraryNotice={libraryNotice} currentAssetId={selectedFurniturePlacement.assetId} mode={mode} unit={plan?.unit ?? "m"} onPick={replaceFurniture} onClose={() => setReplacingFurniture(false)} /> : <>
@@ -1289,8 +1304,8 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
                     ? <ReplaceFurniturePanel projectId={projectId} onImported={importAssetToScene} onImportedToLibrary={(asset, file) => void addImportToLibrary(asset, file)} libraryNotice={libraryNotice} key={decorIntent.productQuery} initialQuery={decorIntent.productQuery} currentAssetId={selectedFurniturePlacement.assetId} mode={mode} unit={plan?.unit ?? "m"} onPick={(asset) => { replaceFurniture(asset); setDecorIntent(null); setActiveAction(null); }} onClose={() => setDecorIntent(null)} />
                     : <aside className="entity-panel"><p>Supprimer le meuble sélectionné ?</p><button type="button" onClick={() => { if (commit({ kind: "furniture-delete", entityId: selectedFurniturePlacement.entityId })) { clear(); setDecorIntent(null); setActiveAction(null); } }}>Confirmer la suppression</button></aside>
                   : <aside className="entity-panel"><p>Sélectionnez le meuble à {decorIntent.furnitureAction === "replace" ? "remplacer" : "supprimer"} dans la scène.</p><button type="button" onClick={() => setDecorIntent(null)}>Annuler</button></aside>
-                : <><KitchenComposer key={workshopRoomId??activeLevelId??"all"} edits={history.present} placements={editedFurniture} catalog={catalog} unit={plan?.unit??"m"} levelId={(activeLevelId!==ALL_LEVELS?activeLevelId:levels[0]?.id)??undefined} roomId={workshopRoomId??undefined} origin={(() => {const r=reviewedPlan?.rooms.find(r=>r.id===workshopRoomId);const p=r?.polygon??[];const margin=convertUnit(.15,"m",plan?.unit??"m");return {x:(p.length?Math.min(...p.map(v=>v.x)):0)+margin,y:(p.length?Math.min(...p.map(v=>v.y)):0)+margin};})()} walls={committedWalls} openings={committedOpenings} onCommit={commit} onSelect={p=>{select({entityId:p.entityId,entityType:"furniture",levelId:p.levelId});setActiveAction(null);}}/><AddFurniturePanel projectAssets={importedAssets} projectId={projectId} onImported={importAssetToScene} onImportedToLibrary={(asset, file) => void addImportToLibrary(asset, file)} libraryNotice={libraryNotice} initialAssetId={decorIntent ? undefined : initialAssetId} key={decorIntent?.productQuery} initialQuery={decorIntent?.productQuery} mode={mode} unit={plan?.unit ?? "m"} onPick={addFurniture} onClose={() => setActiveAction(null)} /></>,
-              materials: <MaterialPickerPanel key={decorIntent?.materialId} suggestedMaterialId={decorIntent?.materialId} target={materialTarget} onPick={pickMaterial} onClose={() => setActiveAction(null)} currentMaterialId={currentSurfaceMaterialId} override={selection ? displayEdits.materialOverrides?.[selection.entityId] : undefined} onOverride={setMaterialOverride} />,
+                : <><OpeningCatalog walls={levelWalls} hostId={selection?.entityType==="wall"?selection.entityId:undefined} onHost={wall=>setSelection({entityId:wall.id,entityType:"wall",levelId:wall.levelId})} onAdd={addOpening}/><KitchenComposer key={workshopRoomId??activeLevelId??"all"} edits={history.present} placements={editedFurniture} catalog={catalog} unit={plan?.unit??"m"} levelId={(activeLevelId!==ALL_LEVELS?activeLevelId:levels[0]?.id)??undefined} roomId={workshopRoomId??undefined} origin={(() => {const r=reviewedPlan?.rooms.find(r=>r.id===workshopRoomId);const p=r?.polygon??[];const margin=convertUnit(.15,"m",plan?.unit??"m");return {x:(p.length?Math.min(...p.map(v=>v.x)):0)+margin,y:(p.length?Math.min(...p.map(v=>v.y)):0)+margin};})()} walls={committedWalls} openings={committedOpenings} onCommit={commit} onSelect={p=>{select({entityId:p.entityId,entityType:"furniture",levelId:p.levelId});setActiveAction(null);}}/><AddFurniturePanel projectAssets={importedAssets} projectId={projectId} onImported={importAssetToScene} onImportedToLibrary={(asset, file) => void addImportToLibrary(asset, file)} libraryNotice={libraryNotice} initialAssetId={decorIntent ? undefined : initialAssetId} key={decorIntent?.productQuery} initialQuery={decorIntent?.productQuery} mode={mode} unit={plan?.unit ?? "m"} onPick={addFurniture} onClose={() => setActiveAction(null)} /></>,
+              materials: <MaterialPickerPanel key={decorIntent?.materialId} suggestedMaterialId={decorIntent?.materialId} target={materialTarget} onPick={pickMaterial} onClose={() => setActiveAction(null)} currentMaterialId={currentSurfaceMaterialId} override={surfaceKey ? displayEdits.materialOverrides?.[surfaceKey] : undefined} onOverride={setMaterialOverride} />,
               exterior: <ExteriorPanel onClose={() => setActiveAction(null)} api={{ objects: history.present.exterior, selection, onAdd: addExterior, onAddAsset: addExteriorAsset, onSelect: (entityId) => setSelection({ entityId, entityType: "exterior" }), onDelete: deleteExterior, onPickGround: selectedExteriorObject ? (material) => { commit({ kind: "exterior-transform", entityId: selectedExteriorObject.entityId, patch: { materialId: material.id } }); } : null, selectedMaterialId: selectedExteriorObject?.materialId ?? null }} />,
               light: <LightingPanel activeAmbianceId={activeAmbianceId} onPick={pickAmbiance} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} onClose={() => setActiveAction(null)} />,
               style: <ImaginePanel rooms={imagineRooms} selectedRoomId={effectiveImagineRoomId} onSelectRoom={setImagineRoomId} prompt={imaginePrompt} onPromptChange={setImaginePrompt} status={designStatus} error={designError} disabledReason={imagineDisabledReason} variants={designVariants} previewingVariantId={previewVariantId} onGenerate={generateDesignVariants} onPreview={previewDesignVariant} onApply={applyDesignVariant} onCancelPreview={cancelPreviewVariant} onClose={closeImagine} />,
@@ -1335,7 +1350,13 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
             const point = wall ? { x: (wall.start.x + wall.end.x)/2, y: (wall.start.y + wall.end.y)/2 } : entry.position;
             if (point) { const factor = plan.unit === "mm" ? .001 : plan.unit === "cm" ? .01 : 1; const z = (levels.find(l => l.id === entry.levelId)?.elevationZ ?? 0)*factor; setTourPreview({id:"review-location",name:"Point à vérifier",position:{x:point.x*factor+5,y:z+6,z:point.y*factor+5},target:{x:point.x*factor,y:z+1,z:point.y*factor},fov:FIELD_OF_VIEW}); }
           }} />}
-          {activeAction === null && !reviewOpen && <EntityPropertiesPanel entity={resolved} onClear={clear} furnitureEditing={furnitureEditing} openingEditing={openingEditing} wallEditing={wallEditing} roofEditing={roofEditing} exteriorEditing={exteriorEditing} boundaryEditing={boundaryEditing} mode={mode} planSummary={resolved ? null : planSummary} />}
+          {activeAction === null && !reviewOpen && <EntityPropertiesPanel entity={resolved}
+            emptyState={interiorRoom && <RoomObjectList room={interiorRoom} placements={editedFurniture} catalog={catalog} walls={committedWalls} openings={committedOpenings} unit={planUnit} onSelect={select} onAdd={()=>onSceneAction("add")} onReview={()=>{setActiveAction(null);setReviewOpen(true);}}/>}
+            hostLength={resolved?.hostWallId ? (()=>{const w=committedWalls.find(w=>w.id===resolved.hostWallId);return w?Math.hypot(w.end.x-w.start.x,w.end.y-w.start.y):undefined;})():undefined}
+            preview={<EntityPreview placement={selectedFurniturePlacement??undefined} catalog={catalog} opening={committedOpenings.find(o=>o.id===selection?.entityId)} unit={planUnit} openingColor={selection?displayEdits.materialOverrides?.[selection.entityId]?.color:undefined} variant={selection?displayEdits.furnitureVariants[selection.entityId]:undefined}/>}
+            distances={resolved?.entityType === "furniture" && <section className="context-distances"><p className="eyebrow">Distances aux murs · faces finies</p><dl>{furnitureWallDistances(resolved,committedWalls).map((item,index)=><div key={item.id}><dt>Mur proche {index+1}</dt><dd>{Math.round(item.distance*100)} cm{item.distance<0?" · chevauchement":""}</dd></div>)}</dl></section>}
+            materials={materialTarget ? <MaterialPickerPanel key={surfaceKey} embedded target={materialTarget} onPick={pickMaterial} onClose={clear} currentMaterialId={currentSurfaceMaterialId} override={surfaceKey?displayEdits.materialOverrides?.[surfaceKey]:undefined} onOverride={setMaterialOverride}/> : (selection?.entityType === "door" || selection?.entityType === "window") ? <div className="edit-actions" aria-label="Finition de la menuiserie">{[["#72513a","Bois brun"],["#d8d8cf","Blanc cassé"],["#39434b","Anthracite"]].map(([color,label])=><button key={color} aria-pressed={displayEdits.materialOverrides?.[selection.entityId]?.color===color} onClick={()=>setMaterialOverride({color})}>{label}</button>)}</div> : undefined}
+ onClear={clear} furnitureEditing={furnitureEditing} openingEditing={openingEditing} wallEditing={wallEditing} roofEditing={roofEditing} exteriorEditing={exteriorEditing} boundaryEditing={boundaryEditing} mode={mode} planSummary={resolved ? null : planSummary} />}
         </>}
       </div>
     </div>

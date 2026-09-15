@@ -13,3 +13,12 @@ export function joineryRepresentation(source: Opening, width: number, height: nu
  const leaves=source.joinery.leaves;
  return {width,height,profile,panelDepth:profile*.5,leaves:leaves&&Number.isInteger(leaves)&&leaves>0&&leaves<=8?leaves:1,glazing:source.type==='window',material:source.joinery.material??'',reference:source.joinery.reference};
 }
+
+/** Neutral display frame for an accepted imported window cut, without inventing leaf counts,
+ * hardware, a joinery schedule or changing the opening. Architectural uncertainty stays intact. */
+export function openingDisplayFrame(source: Opening, width: number, height: number): JoineryRepresentation | null {
+ const documented=joineryRepresentation(source,width,height);
+ if(documented)return documented;
+ if(source.type!=="window" || source.canonical?.physicalStatus==="ambiguous" || source.heightStatus==="preview-default" || !(width>0&&height>0) || !Number.isFinite(width+height))return null;
+ return {width,height,profile:Math.min(.035,width*.04,height*.04),panelDepth:.008,leaves:1,glazing:true,material:"Cadre de présentation",reference:"Cadre de présentation — détail de menuiserie non documenté"};
+}

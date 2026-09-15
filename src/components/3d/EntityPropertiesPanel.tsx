@@ -5,7 +5,7 @@ import type { BoundaryOverride, ExteriorTransformOverride, FurnitureTransformOve
 import type { Coordinate, PlanReliability, PlanUnit, StairMeasureStatus } from "@/types";
 import { ReconstructionAlert } from "@/components/projects/ReconstructionAlert";
 import { TYPE_LABEL, buildEntityPanelView, type SceneEditMode } from "@/lib/3d/entity-panel-view";
-import { growScale, nudgePosition, rotateBy, shrinkScale, type NudgeDirection } from "@/lib/3d/simple-edit-actions";
+import { nudgePosition, rotateBy, type NudgeDirection } from "@/lib/3d/simple-edit-actions";
 import { findMaterialDefinition } from "@/lib/3d/material-catalog";
 import { findExteriorKind } from "@/lib/3d/exterior-catalog";
 import { certaintyGap, certaintyLabel, type PlanCertainty } from "@/lib/3d/plan-certainty";
@@ -323,13 +323,21 @@ const MOVE_BUTTONS: Array<{ direction: NudgeDirection; label: string; aria: stri
   { direction: "down", label: "↓", aria: "Déplacer vers le bas" },
 ];
 
-function SimpleFurnitureEditor({ entity, editing }: { entity: ResolvedEntity; editing: FurnitureEditingApi }) {
+function SimpleFurnitureEditor({ entity, editing, distances }: { entity: ResolvedEntity; editing: FurnitureEditingApi; distances?: React.ReactNode }) {
   const position = entity.position;
   const scale = entity.scale;
   const rotationZ = entity.rotationZ;
   if (!position || !scale || rotationZ === undefined) return null;
   return <section className="entity-edit" aria-label="Modifier ce mobilier">
     <p className="eyebrow">Modifier</p>
+    <div className="edit-grid">
+      {entity.nominalDimensions && ([['width','Largeur','x'],['depth','Profondeur','y'],['height','Hauteur','z']] as const).map(([dimension,label,axis]) => <NumberField key={axis} id={`${entity.entityId}:simple:${axis}`} label={label} value={entity.nominalDimensions![dimension]*scale[axis]*100} step={1} min={1} suffix="cm" onCommit={value=>editing.onTransform({scale:{...scale,[axis]:value/100/entity.nominalDimensions![dimension]}})}/>)}
+      <NumberField id={`${entity.entityId}:simple:rotation`} label="Rotation" value={rotationZ*180/Math.PI} step={5} suffix="°" onCommit={value=>editing.onTransform({rotationZ:value*Math.PI/180})}/>
+      <NumberField id={`${entity.entityId}:simple:elevation`} label="Hauteur de pose" value={entity.elevationZ ?? 0} step={.05} suffix={entity.unit} onCommit={elevationZ=>editing.onTransform({elevationZ})}/>
+    </div>
+    {distances}
+    <VariantPicker entity={entity} editing={editing} />
+    <details><summary>Déplacement fin et actions</summary>
     <label className="edit-field"><span>Déplacer</span>
       <div className="edit-actions">
         {MOVE_BUTTONS.map((button) => <button key={button.direction} type="button" aria-label={button.aria} onClick={() => editing.onTransform({ position: nudgePosition(position, button.direction) })}>{button.label}</button>)}
@@ -341,20 +349,14 @@ function SimpleFurnitureEditor({ entity, editing }: { entity: ResolvedEntity; ed
         <button type="button" onClick={() => editing.onTransform({ rotationZ: rotateBy(rotationZ, 15) })}>⟳ Droite</button>
       </div>
     </label>
-    <label className="edit-field"><span>Taille</span>
-      <div className="edit-actions">
-        <button type="button" onClick={() => editing.onTransform({ scale: shrinkScale(scale) })}>− Plus petit</button>
-        <button type="button" onClick={() => editing.onTransform({ scale: growScale(scale) })}>+ Plus grand</button>
-      </div>
-    </label>
-    <VariantPicker entity={entity} editing={editing} />
     <div className="edit-actions"><button type="button" onClick={editing.onDelete}>Supprimer</button></div>
     <HistoryActions editing={editing} onReset={editing.onReset} />
+    </details>
     <RejectedNotice reason={editing.rejected} />
   </section>;
 }
 
-function SimpleOpeningEditor({ entity, editing }: { entity: ResolvedEntity; editing: OpeningEditingApi }) {
+function SimpleOpeningEditor({ entity, editing, hostLength }: { entity: ResolvedEntity; editing: OpeningEditingApi; hostLength?: number }) {
   const { positionOnWall, width, height } = entity;
   if (positionOnWall === undefined || width === undefined || height === undefined) return null;
   return <section className="entity-edit" aria-label="Modifier cette ouverture">
@@ -362,9 +364,10 @@ function SimpleOpeningEditor({ entity, editing }: { entity: ResolvedEntity; edit
     <div className="edit-grid">
       <NumberField id={`${entity.entityId}:s:width`} label="Largeur" value={width} step={0.05} suffix={entity.unit} onCommit={(value) => editing.onTransform({ width: value })} />
       <NumberField id={`${entity.entityId}:s:height`} label="Hauteur" value={height} step={0.05} suffix={entity.unit} onCommit={(value) => editing.onTransform({ height: value })} />
-      <NumberField id={`${entity.entityId}:s:pos`} label="Position sur le mur" value={positionOnWall} step={0.05} min={0} max={1} onCommit={(value) => editing.onTransform({ positionOnWall: value })} />
+      {hostLength && <NumberField id={`${entity.entityId}:s:pos`} label="Distance au début du mur" value={positionOnWall*hostLength-width/2} step={.01} min={0} suffix={entity.unit} onCommit={value=>editing.onTransform({positionOnWall:(value+width/2)/hostLength})}/>}
+      <NumberField id={`${entity.entityId}:s:sill`} label={entity.entityType === "window" ? "Allège (au-dessus du sol)" : "Hauteur au-dessus du sol"} value={entity.elevationZ ?? 0} step={.01} suffix={entity.unit} onCommit={elevationZ=>editing.onTransform({elevationZ})}/>
     </div>
-    <p className="edit-hint">Position sur le mur : 0 correspond au début du mur, 1 à la fin.</p>
+    <p className="edit-hint">La distance se mesure du début du mur au bord de l’ouverture. Les percements incompatibles restent refusés.</p>
     <HistoryActions editing={editing} onReset={editing.onReset} />
     <RejectedNotice reason={editing.rejected} />
   </section>;
@@ -387,10 +390,6 @@ function SimpleWallEditor({ entity, editing, heightEstimateLabel, thicknessEstim
     </dl>
     {heightEstimateLabel && <p className="edit-hint">{heightEstimateLabel}</p>}
     {thicknessEstimateLabel && <p className="edit-hint">{thicknessEstimateLabel}</p>}
-    <label className="edit-field" style={{ marginTop: 11 }}><span>Matériau</span>
-      <div className="edit-actions"><button type="button" disabled>{materialName(entity.materialId)}</button></div>
-      <p className="edit-hint">Ouvrez « Décorer → Matériaux » pour le changer.</p>
-    </label>
     <HistoryActions editing={editing} onReset={editing.onReset} />
     <RejectedNotice reason={editing.rejected} />
   </section>;
@@ -402,7 +401,7 @@ function SimpleWallEditor({ entity, editing, heightEstimateLabel, thicknessEstim
 function SimpleRoomSummary({ entity }: { entity: ResolvedEntity }) {
   const area = entity.estimatedArea;
   const floorMaterial = entity.materialId ? materialName(entity.materialId) : null;
-  return <p className="entity-panel-empty">{area ? `Surface estimée : ${Number(area.toFixed(1))} m²` : "Surface non déterminée."} Les pièces ne sont pas modifiables directement : elles suivent les murs qui les délimitent. {floorMaterial ? `Matériau du sol : ${floorMaterial}.` : "Aucun matériau de sol assigné."} Ouvrez « Décorer → Matériaux » pour le changer.</p>;
+  return <p className="entity-panel-empty">{area ? `Surface estimée : ${Number(area.toFixed(1))} m²` : "Surface non déterminée."} Les pièces ne sont pas modifiables directement : elles suivent les murs qui les délimitent. {floorMaterial ? `Matériau du sol : ${floorMaterial}.` : "Aucun matériau de sol assigné."} </p>;
 }
 
 // --- Mode Pro : liste technique complète (identifiants, coordonnées, statuts, provenance...). ---
@@ -528,7 +527,7 @@ function ProjectSummary({ summary, mode }: { summary: ProjectPlanSummary; mode: 
 const JOINERY_KIND_LABELS: Record<string, string> = { porte: "Porte", fenetre: "Fenêtre", baie: "Baie vitrée" };
 const JOINERY_METHOD_LABELS: Record<string, string> = { "reference-mark": "Repère écrit sur le plan", "width-unique": "Largeur (une seule ouverture possible)" };
 
-export function EntityPropertiesPanel({ entity, onClear, furnitureEditing, openingEditing, wallEditing, roofEditing, exteriorEditing, boundaryEditing, mode = "simple", planSummary = null }: { entity: ResolvedEntity | null; onClear: () => void; furnitureEditing?: FurnitureEditingApi; openingEditing?: OpeningEditingApi; wallEditing?: WallEditingApi; roofEditing?: RoofEditingApi; exteriorEditing?: ExteriorEditingApi; boundaryEditing?: BoundaryEditingApi; mode?: SceneEditMode; planSummary?: ProjectPlanSummary | null }) {
+export function EntityPropertiesPanel({ entity, onClear, furnitureEditing, openingEditing, wallEditing, roofEditing, exteriorEditing, boundaryEditing, mode = "simple", planSummary = null, preview, materials, distances, hostLength, emptyState }: { entity: ResolvedEntity | null; onClear: () => void; furnitureEditing?: FurnitureEditingApi; openingEditing?: OpeningEditingApi; wallEditing?: WallEditingApi; roofEditing?: RoofEditingApi; exteriorEditing?: ExteriorEditingApi; boundaryEditing?: BoundaryEditingApi; mode?: SceneEditMode; planSummary?: ProjectPlanSummary | null; emptyState?: React.ReactNode; preview?: React.ReactNode; materials?: React.ReactNode; distances?: React.ReactNode; hostLength?: number }) {
   const furnitureEditable = entity?.entityType === "furniture" && entity.assetStatus === "résolu" && furnitureEditing;
   const openingEditable = (entity?.entityType === "door" || entity?.entityType === "window") && openingEditing;
   const wallEditable = entity?.entityType === "wall" && wallEditing;
@@ -544,17 +543,20 @@ export function EntityPropertiesPanel({ entity, onClear, furnitureEditing, openi
       <p className="eyebrow">Propriétés</p>
       {entity && <button type="button" className="entity-panel-clear" onClick={onClear} title="Terminer les réglages et désélectionner">Fait</button>}
     </div>
-    {!entity && !planSummary && <p className="entity-panel-empty">Cliquez un mur, une porte, une fenêtre, une pièce ou un meuble dans la scène pour afficher ses propriétés.</p>}
-    {!entity && planSummary && <ProjectSummary summary={planSummary} mode={mode} />}
+    {!entity && emptyState}
+    {!entity && !emptyState && !planSummary && <p className="entity-panel-empty">Cliquez un mur, une porte, une fenêtre, une pièce ou un meuble dans la scène pour afficher ses propriétés.</p>}
+    {!entity && !emptyState && planSummary && <ProjectSummary summary={planSummary} mode={mode} />}
     {entity && view && <>
       <h3 className="entity-panel-title">{view.title}</h3>
+      {preview}
+      {materials}
       {view.showTechnicalDetails && <dl className="entity-panel-list">{rows(entity).map(([label, value]) => <div key={label} className="entity-panel-row"><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
       {mode === "simple" && entity.entityType === "room" && <SimpleRoomSummary entity={entity} />}
       {mode === "pro" && furnitureEditable && <FurnitureEditor entity={entity} editing={furnitureEditing} />}
       {mode === "pro" && openingEditable && <OpeningEditor entity={entity} editing={openingEditing} />}
       {mode === "pro" && wallEditable && <WallEditor entity={entity} editing={wallEditing} />}
-      {mode === "simple" && furnitureEditable && <><SimpleFurnitureEditor entity={entity} editing={furnitureEditing} /><details><summary>Réglages numériques</summary><FurnitureEditor entity={entity} editing={furnitureEditing}/></details></>}
-      {mode === "simple" && openingEditable && <SimpleOpeningEditor entity={entity} editing={openingEditing} />}
+      {mode === "simple" && furnitureEditable && <><SimpleFurnitureEditor entity={entity} editing={furnitureEditing} distances={distances}/><details><summary>Réglages avancés · coordonnées et échelle</summary><FurnitureEditor entity={entity} editing={furnitureEditing}/></details></>}
+      {mode === "simple" && openingEditable && <><SimpleOpeningEditor entity={entity} editing={openingEditing} hostLength={hostLength} /><details><summary>Réglages avancés</summary><OpeningEditor entity={entity} editing={openingEditing}/></details></>}
       {mode === "simple" && wallEditable && <SimpleWallEditor entity={entity} editing={wallEditing} heightEstimateLabel={view.heightEstimateLabel} thicknessEstimateLabel={view.thicknessEstimateLabel} />}
       {roofEditable && <RoofEditor entity={entity} editing={roofEditing} />}
       {boundaryEditable && <BoundaryEditor entity={entity} editing={boundaryEditing} />}

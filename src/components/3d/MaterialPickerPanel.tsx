@@ -49,8 +49,9 @@ const SCALE_STEPS = [
  *  Les réglages n'apparaissent qu'une fois une matière posée : régler la rugosité d'une surface
  *  sans matériau n'aurait rien à modifier. `override` est l'état RÉEL de la surface sélectionnée
  *  (lu depuis SceneEdits), jamais un état local qui divergerait de la scène. */
-export function MaterialPickerPanel({ target, onPick, onClose, currentMaterialId, override, onOverride, suggestedMaterialId }: {
+export function MaterialPickerPanel({ target, onPick, onClose, currentMaterialId, override, onOverride, suggestedMaterialId, embedded = false }: {
   suggestedMaterialId?: string;
+  embedded?: boolean;
   target: "wall" | "room" | null;
   onPick: (material: MaterialDefinition) => void;
   onClose: () => void;
@@ -69,10 +70,10 @@ export function MaterialPickerPanel({ target, onPick, onClose, currentMaterialId
   const rotation = override?.rotationDegrees ?? 0;
   const textured = Boolean(current?.textures?.colorMapRef);
 
-  return <aside className="entity-panel" aria-label="Choisir un matériau">
+  return <section className={embedded ? "context-materials" : "entity-panel"} aria-label="Choisir un matériau">
     <div className="entity-panel-head">
       <p className="eyebrow">{label?.title ?? "Matériaux"}</p>
-      <button type="button" className="entity-panel-clear" onClick={onClose}>Fermer</button>
+      {!embedded && <button type="button" className="entity-panel-clear" onClick={onClose}>Fermer</button>}
     </div>
     {!target && <p className="entity-panel-empty">Sélectionnez un mur ou une pièce (son sol) dans la scène pour lui appliquer un matériau.</p>}
 
@@ -147,5 +148,5 @@ export function MaterialPickerPanel({ target, onPick, onClose, currentMaterialId
     </div>}
 
     {target && !current && <p className="edit-hint" style={{ marginTop: 12 }}>Choisissez une matière ci-dessus pour pouvoir régler sa couleur, sa finition et son échelle.</p>}
-  </aside>;
+  </section>;
 }

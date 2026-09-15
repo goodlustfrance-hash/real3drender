@@ -23,7 +23,7 @@ export function selectionFromUserData(userData: Record<string, unknown> | undefi
   return { entityId: userData.entityId, entityType, levelId };
 }
 
-export function sameSelection(first: SceneSelection | null, second: SceneSelection | null): boolean { if (!first || !second) return first === second; return first.entityId === second.entityId && first.entityType === second.entityType && first.levelId === second.levelId; }
+export function sameSelection(first: SceneSelection | null, second: SceneSelection | null): boolean { if (!first || !second) return first === second; return first.entityId === second.entityId && first.entityType === second.entityType && first.levelId === second.levelId && first.wallFace === second.wallFace; }
 
 const matchesLevel = (entityLevelId: string | undefined, selectionLevelId: string | undefined) => selectionLevelId === undefined || entityLevelId === undefined || entityLevelId === selectionLevelId;
 

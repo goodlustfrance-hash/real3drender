@@ -685,9 +685,11 @@ export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditO
   }
   if (operation.kind === "wall-material") {
     if (!context.walls.some((candidate) => candidate.id === operation.entityId)) return { ok: false, reason: "mur inconnu" };
-    if (operation.materialId === null) { if (!(operation.entityId in edits.wallMaterials)) return { ok: true, edits }; const wallMaterials = { ...edits.wallMaterials }; delete wallMaterials[operation.entityId]; return { ok: true, edits: { ...edits, wallMaterials } }; }
+    if (operation.face !== undefined && operation.face !== "front" && operation.face !== "back") return { ok: false, reason: "face de mur invalide" };
+    const key = operation.face ? `${operation.entityId}:face:${operation.face}` : operation.entityId;
+    if (operation.materialId === null) { if (!(key in edits.wallMaterials)) return { ok: true, edits }; const wallMaterials = { ...edits.wallMaterials }; delete wallMaterials[key]; return { ok: true, edits: { ...edits, wallMaterials } }; }
     if (typeof operation.materialId !== "string" || operation.materialId.length === 0) return { ok: false, reason: "identifiant de matériau invalide" };
-    return { ok: true, edits: { ...edits, wallMaterials: { ...edits.wallMaterials, [operation.entityId]: operation.materialId } } };
+    return { ok: true, edits: { ...edits, wallMaterials: { ...edits.wallMaterials, [key]: operation.materialId } } };
   }
   // room-material (Phase 4 — Asset & Material Foundation) : même mécanique que wall-material
   // ci-dessus, appliquée au sol d'une pièce plutôt qu'à un mur.

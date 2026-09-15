@@ -3,6 +3,7 @@ import { effectivePlan } from "@/lib/3d/effective-plan";
 import { useMemo } from "react";
 import type { ProjectPlan } from "@/types";
 import type { FurnitureAssetRef, FurniturePlacement, LevelVisibility, SceneEdits, SceneSelection } from "@/lib/3d/types";
+import { isolateRoomView } from "@/lib/3d/room-view";
 import { LevelGroup } from "@/components/3d/LevelGroup";
 import { resolvedFacadeElements } from "@/lib/architecture/documented-presentation";
 import { DocumentedFacadeElements } from "./DocumentedFacadeElements";
@@ -21,7 +22,7 @@ import { hiddenLevelIds, isLevelShown, resolveLevels } from "@/lib/3d/levels";
 import { selectionWallId } from "@/lib/3d/selection";
 import { findSeasonPreset } from "@/lib/3d/season-catalog";
 
-export function ProjectPlanScene({ plan: sourcePlan, furniture, catalog, selection, activeLevelId, onSelect, edits, showOpeningMarkers = false, siteDebug = false, presentation = false, workCut = false }: { plan: ProjectPlan; furniture: FurniturePlacement[]; catalog: FurnitureAssetRef[]; selection: SceneSelection | null; activeLevelId: LevelVisibility; onSelect: (selection: SceneSelection) => void; edits: SceneEdits; showOpeningMarkers?: boolean; siteDebug?: boolean; presentation?: boolean; workCut?: boolean }) {
+export function ProjectPlanScene({ plan: sourcePlan, furniture, catalog, selection, activeLevelId, onSelect, edits, showOpeningMarkers = false, siteDebug = false, presentation = false, workCut = false, workshopRoomId }: { plan: ProjectPlan; furniture: FurniturePlacement[]; catalog: FurnitureAssetRef[]; selection: SceneSelection | null; activeLevelId: LevelVisibility; onSelect: (selection: SceneSelection) => void; edits: SceneEdits; showOpeningMarkers?: boolean; siteDebug?: boolean; presentation?: boolean; workCut?: boolean; workshopRoomId?: string | null }) {
   const plan = useMemo(() => effectivePlan(sourcePlan, edits), [sourcePlan, edits]);
   // Le bâtiment est mémoïsé indépendamment du mobilier : éditer un meuble conserve les
   // références des murs et des pièces, dont les composants mémoïsés ne se re-rendent pas.
@@ -37,6 +38,8 @@ export function ProjectPlanScene({ plan: sourcePlan, furniture, catalog, selecti
   // masqués (décision persistée).
   const visible = useMemo(() => visibleLevelViews(model, activeLevelId).filter((view) => isLevelShown(view.level.id, hidden)), [model, activeLevelId, hidden]);
   const visibleLevelIds = useMemo(() => new Set(visible.map((view) => view.level.id)), [visible]);
+  const isolatedRoom = workCut ? plan.rooms.find(r=>r.id===workshopRoomId) : undefined;
+  const displayed = isolatedRoom ? visible.map(view=>isolateRoomView(view,isolatedRoom,plan.unit)) : visible;
   const selectedWallId = useMemo(() => selectionWallId(plan, selection), [plan, selection]);
   // Toit et extérieur vivent hors des niveaux : le toit suit la visibilité de SON niveau, tandis que
   // les objets extérieurs (terrain, piscine, végétation) sont au sol et restent visibles quel que
@@ -46,22 +49,22 @@ export function ProjectPlanScene({ plan: sourcePlan, furniture, catalog, selecti
   // tous les objets de la scène, et `season` reste ainsi une prop stable pour la mémoïsation.
   const season = useMemo(() => (edits.seasonId ? findSeasonPreset(edits.seasonId) ?? null : null), [edits.seasonId]);
   return <group name="project-plan" userData={{ schemaVersion: plan.schemaVersion }}>
-    {visible.map((view) => <LevelGroup key={view.level.id} view={view} unit={plan.unit} catalog={catalog} selection={selection} selectedWallId={selectedWallId} onSelect={onSelect} wallMaterials={edits.wallMaterials} roomMaterials={edits.roomMaterials} furnitureVariants={edits.furnitureVariants} showOpeningMarkers={showOpeningMarkers} materialOverrides={edits.materialOverrides} />)}
-    <DocumentedFacadeElements elements={resolvedFacadeElements(plan).filter(e => !e.levelId || (isLevelVisible(e.levelId, activeLevelId) && isLevelShown(e.levelId, hidden)))} finishes={plan.surfaceFinishes ?? []} unit={plan.unit} />
-    <ReconciledOpeningJoinery plan={openingPlan} visibleLevelIds={visible.map(v => v.level.id)} onSelect={onSelect} />
+    {displayed.map((view) => <LevelGroup cutRoom={isolatedRoom} key={view.level.id} view={view} unit={plan.unit} catalog={catalog} selection={selection} selectedWallId={selectedWallId} onSelect={onSelect} wallMaterials={edits.wallMaterials} roomMaterials={edits.roomMaterials} furnitureVariants={edits.furnitureVariants} showOpeningMarkers={showOpeningMarkers} materialOverrides={edits.materialOverrides} />)}
+    {!isolatedRoom && <DocumentedFacadeElements elements={resolvedFacadeElements(plan).filter(e => !e.levelId || (isLevelVisible(e.levelId, activeLevelId) && isLevelShown(e.levelId, hidden)))} finishes={plan.surfaceFinishes ?? []} unit={plan.unit} />}
+    {!isolatedRoom && <ReconciledOpeningJoinery plan={openingPlan} visibleLevelIds={visible.map(v => v.level.id)} onSelect={onSelect} />}
     {!presentation && <ArchitecturalResolutionHighlight />}
-    <CanonicalElements elements={resolvedPlanElements(plan).filter(e => !e.levelId || (isLevelVisible(e.levelId, activeLevelId) && isLevelShown(e.levelId, hidden)))} />
+    {!isolatedRoom && <CanonicalElements elements={resolvedPlanElements(plan).filter(e => !e.levelId || (isLevelVisible(e.levelId, activeLevelId) && isLevelShown(e.levelId, hidden)))} />}
     {!workCut && <DocumentedSurfaces surfaces={(plan.documentedSurfaces ?? []).filter(s => !s.levelId || (isLevelVisible(s.levelId, activeLevelId) && isLevelShown(s.levelId, hidden)))} unit={plan.unit} />}
     {/* Dalles et couvertures du bâtiment reconstruit. Une toiture posée ou retirée par
         l'utilisateur remplace la couverture déduite : ce qui a été décidé prime sur ce qui a été
         supposé. */}
-    <BuildingSurfaces plan={plan} visibleLevelIds={visibleLevelIds} showCovers={!workCut && !edits.roof && !edits.roofDismissed} />
+    {!isolatedRoom && <BuildingSurfaces showUpperSlabs={presentation && !!workshopRoomId} plan={plan} visibleLevelIds={visibleLevelIds} showCovers={!workCut && !edits.roof && !edits.roofDismissed} />}
     {!workCut && edits.roof && roofVisible && <RoofMesh roof={edits.roof} unit={plan.unit} isSelected={selection?.entityType === "roof"} onSelect={onSelect} />}
     {/* L'aménagement extérieur LU SUR LE PLAN DE MASSE (ticket « PLAN DE MASSE / AMÉNAGEMENT ») :
         au sol, hors des niveaux, visible depuis n'importe quel étage — comme le jardin l'est
         réellement. Il ne remplace pas les objets extérieurs posés à la main ci-dessous : les deux
         cohabitent, l'un vient du dossier, l'autre de l'utilisateur. */}
-    {plan.site && <SiteGroup site={plan.site} unit={plan.unit} debug={siteDebug} boundaryOverride={edits.boundary} selection={selection} onSelect={onSelect} />}
-    {edits.exterior.map((object) => <ExteriorMesh key={object.entityId} object={object} unit={plan.unit} isSelected={selection?.entityType === "exterior" && selection.entityId === object.entityId} season={season} onSelect={onSelect} catalog={catalog} materialOverride={edits.materialOverrides?.[object.entityId]} />)}
+    {!isolatedRoom && plan.site && <SiteGroup site={plan.site} unit={plan.unit} debug={siteDebug} boundaryOverride={edits.boundary} selection={selection} onSelect={onSelect} />}
+    {!isolatedRoom && edits.exterior.map((object) => <ExteriorMesh key={object.entityId} object={object} unit={plan.unit} isSelected={selection?.entityType === "exterior" && selection.entityId === object.entityId} season={season} onSelect={onSelect} catalog={catalog} materialOverride={edits.materialOverrides?.[object.entityId]} />)}
   </group>;
 }

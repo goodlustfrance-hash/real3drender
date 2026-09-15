@@ -3,7 +3,7 @@ import { MetricBox } from "./MetricBox";
 import { memo, useMemo, useEffect, type MouseEvent as ReactMouseEvent } from "react";
 import { MeshStandardMaterial } from "three";
 import { JoineryMesh } from "./JoineryMesh";
-import { joineryRepresentation } from "@/lib/3d/joinery-representation";
+import { openingDisplayFrame } from "@/lib/3d/joinery-representation";
 import { Html } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
 import { planToWorldCoordinate, toMeters } from "@/lib/3d/coordinates";
@@ -21,7 +21,7 @@ import type { Opening, PlanUnit, Wall } from "@/types";
 // indispensables pour éditer une ouverture — elles sont donc affichées quand l'utilisateur travaille
 // réellement dessus : repère « Cotes » actif, ou ouverture sélectionnée. Le clic direct sur le
 // vitrage (le mesh) sélectionne toujours l'ouverture, dans tous les cas : aucune interaction perdue.
-function WallMeshComponent({ wall, openings, unit, selection, onSelect, materialId, showOpeningMarkers = false, materialOverride }: { wall: Wall; openings: Opening[]; unit: PlanUnit; selection: SceneSelection | null; onSelect: (selection: SceneSelection) => void; materialId?: string; showOpeningMarkers?: boolean; materialOverride?: SurfaceMaterialOverride }) {
+function WallMeshComponent({ wall, openings, unit, selection, onSelect, materialId, showOpeningMarkers = false, materialOverride, faceMaterials, faceOverrides, openingOverrides }: { wall: Wall; openings: Opening[]; unit: PlanUnit; selection: SceneSelection | null; onSelect: (selection: SceneSelection) => void; materialId?: string; showOpeningMarkers?: boolean; materialOverride?: SurfaceMaterialOverride; openingOverrides?: Record<string,SurfaceMaterialOverride>; faceMaterials?: { front?: string; back?: string }; faceOverrides?: { front?: SurfaceMaterialOverride; back?: SurfaceMaterialOverride } }) {
   const dimensions = wallExtrusionDimensions(wall, unit);
   const segmented = cachedWallSegmentation(wall, openings, unit);
   const angle = segmentOrientation(wall.start, wall.end);
@@ -34,20 +34,22 @@ function WallMeshComponent({ wall, openings, unit, selection, onSelect, material
   const finishMaterial = useMemo(() => wall.documentaryFinish ? new MeshStandardMaterial({ color: wall.documentaryFinish.presentationColour, roughness: .8 }) : null, [wall.documentaryFinish]);
   useEffect(() => () => finishMaterial?.dispose(), [finishMaterial]);
   const wallMaterial = customDefinition ? surfaceMaterial(customDefinition, materialOverride) : wallSelected ? sceneMaterial("wall-selected") : finishMaterial ?? sceneMaterial("wall");
+  const faceMaterial = (face: "front" | "back") => { const definition = findMaterialDefinition(faceMaterials?.[face] ?? ""); return definition ? surfaceMaterial(definition, faceOverrides?.[face]) : wallMaterial; };
+  const materials = faceMaterials?.front || faceMaterials?.back ? [wallMaterial, wallMaterial, wallMaterial, wallMaterial, faceMaterial("front"), faceMaterial("back")] : wallMaterial;
   const selectedOpeningId = selection && selection.entityType !== "wall" ? selection.entityId : null;
-  const pickWall = (event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); onSelect({ entityId: wall.id, entityType: "wall", levelId: wall.levelId }); };
+  const pickWall = (event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); onSelect({ entityId: wall.id, entityType: "wall", levelId: wall.levelId, wallFace: event.face && Math.abs(event.face.normal.z) > .5 ? (event.face.normal.z > 0 ? "front" : "back") : undefined }); };
   return <group name={wall.id} userData={{ entityId: wall.id, entityType: "wall", levelId: wall.levelId, surfaceFinish: wall.documentaryFinish }}>
-    {segmented.segments.map((segment) => { const position = planToWorldCoordinate(segmentMidpoint(segment.start, segment.end), unit, base + dimensions.height / 2); return <mesh castShadow receiveShadow key={segment.id} name={segment.id} position={[position.x, position.y, position.z]} rotation={[0, -angle, 0]} material={wallMaterial} onClick={pickWall} userData={{ entityId: segment.id, sourceWallId: wall.id, entityType: "wall-segment", levelId: wall.levelId }}><MetricBox width={segment.length} height={dimensions.height} depth={dimensions.thickness} offset={Math.hypot(position.x-toMeters(wall.start.x,unit),position.z-toMeters(wall.start.y,unit))} /></mesh>; })}
-    {fillers.map((filler) => { const position = planToWorldCoordinate(filler.position, unit, base + filler.elevationZ + filler.height / 2); return <mesh castShadow receiveShadow key={filler.id} name={filler.id} position={[position.x, position.y, position.z]} rotation={[0, -angle, 0]} material={wallMaterial} onClick={pickWall} userData={{ entityId: filler.id, sourceWallId: wall.id, sourceOpeningId: filler.sourceOpeningId, entityType: filler.kind === "sill" ? "wall-sill" : "wall-lintel", levelId: wall.levelId }}><MetricBox width={filler.width} height={filler.height} depth={dimensions.thickness} offset={Math.hypot(position.x-toMeters(wall.start.x,unit),position.z-toMeters(wall.start.y,unit))} /></mesh>; })}
+    {segmented.segments.map((segment) => { const position = planToWorldCoordinate(segmentMidpoint(segment.start, segment.end), unit, base + dimensions.height / 2); return <mesh castShadow receiveShadow key={segment.id} name={segment.id} position={[position.x, position.y, position.z]} rotation={[0, -angle, 0]} material={materials} onClick={pickWall} userData={{ entityId: segment.id, sourceWallId: wall.id, entityType: "wall-segment", levelId: wall.levelId }}><MetricBox width={segment.length} height={dimensions.height} depth={dimensions.thickness} offset={Math.hypot(position.x-toMeters(wall.start.x,unit),position.z-toMeters(wall.start.y,unit))} /></mesh>; })}
+    {fillers.map((filler) => { const position = planToWorldCoordinate(filler.position, unit, base + filler.elevationZ + filler.height / 2); return <mesh castShadow receiveShadow key={filler.id} name={filler.id} position={[position.x, position.y, position.z]} rotation={[0, -angle, 0]} material={materials} onClick={pickWall} userData={{ entityId: filler.id, sourceWallId: wall.id, sourceOpeningId: filler.sourceOpeningId, entityType: filler.kind === "sill" ? "wall-sill" : "wall-lintel", levelId: wall.levelId }}><MetricBox width={filler.width} height={filler.height} depth={dimensions.thickness} offset={Math.hypot(position.x-toMeters(wall.start.x,unit),position.z-toMeters(wall.start.y,unit))} /></mesh>; })}
     {segmented.validOpenings.filter(opening => openings.find(o => o.id === opening.id)?.hostWallId === wall.id && !openings.find(o => o.id === opening.id)?.suppressJoinery).map((opening) => {
       const position = planToWorldCoordinate(opening.position, unit, base + opening.elevationZ + opening.height / 2);
       const source = openings.find(o => o.id === opening.id)!;
-      const joinery = joineryRepresentation(source, opening.width, opening.height);
+      const joinery = openingDisplayFrame(source, opening.width, opening.height);
       const isSelected = selectedOpeningId === opening.id;
       const select = () => onSelect({ entityId: opening.id, entityType: opening.type, levelId: wall.levelId });
       const selectFromMarker = (event: ReactMouseEvent<HTMLButtonElement>) => { event.stopPropagation(); event.nativeEvent.stopPropagation(); select(); };
       return <group key={opening.id} name={opening.id} position={[position.x, position.y, position.z]} rotation={[0, -angle, 0]} userData={{ entityId: opening.id, entityType: opening.type, hostWallId: opening.sourceWallId, levelId: wall.levelId }}>
-        {joinery ? <JoineryMesh model={joinery} selected={isSelected} onSelect={select} /> : <mesh name={`${opening.id}:pane`} material={sceneMaterial(openingMaterialKind(opening.type, isSelected))} onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); select(); }} userData={{ entityId: opening.id, entityType: opening.type, hostWallId: opening.sourceWallId, levelId: wall.levelId }}><boxGeometry args={[opening.width, opening.height, dimensions.thickness * 0.34]} /></mesh>}
+        {joinery ? <JoineryMesh color={openingOverrides?.[opening.id]?.color} model={joinery} selected={isSelected} onSelect={select} /> : <mesh name={`${opening.id}:pane`} material={sceneMaterial(openingMaterialKind(opening.type, isSelected))} onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); select(); }} userData={{ entityId: opening.id, entityType: opening.type, hostWallId: opening.sourceWallId, levelId: wall.levelId }}><boxGeometry args={[opening.width, opening.height, dimensions.thickness * 0.34]} />{openingOverrides?.[opening.id]?.color && <meshStandardMaterial color={openingOverrides[opening.id].color} transparent opacity={.2} depthWrite={false}/>}</mesh>}
         {(showOpeningMarkers || isSelected) && <Html center><button type="button" className={`opening-marker opening-${opening.type}${isSelected ? " is-selected" : ""}`} onClick={selectFromMarker} aria-pressed={isSelected} aria-label={`${opening.type === "door" ? "Porte" : "Fenêtre"} ${opening.id}`}>{opening.type === "door" ? "Porte" : "Fenêtre"}</button></Html>}
       </group>;
     })}

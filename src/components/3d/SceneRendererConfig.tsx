@@ -11,12 +11,18 @@ import * as THREE from "three";
 // `useStore()` renvoie le store zustand lui-même (jamais muté ici), `store.getState().gl` est lu à
 // l'intérieur de l'effet pour toujours obtenir le renderer courant, sans jamais muter une valeur
 // que le compilateur React considère comme un retour de hook.
-export function SceneRendererConfig({ exposure }: { exposure: number }) {
+export function SceneRendererConfig({ exposure, roomBounds }: { exposure: number; roomBounds?: {minX:number;maxX:number;minZ:number;maxZ:number} }) {
   const store = useStore();
   useEffect(() => {
     const { gl } = store.getState();
     gl.toneMapping = THREE.ACESFilmicToneMapping;
     gl.toneMappingExposure = exposure;
   }, [store, exposure]);
+  useEffect(()=>{
+    const {gl}=store.getState();
+    const before=gl.clippingPlanes;
+    gl.clippingPlanes=roomBounds ? [new THREE.Plane(new THREE.Vector3(1,0,0),-roomBounds.minX),new THREE.Plane(new THREE.Vector3(-1,0,0),roomBounds.maxX),new THREE.Plane(new THREE.Vector3(0,0,1),-roomBounds.minZ),new THREE.Plane(new THREE.Vector3(0,0,-1),roomBounds.maxZ)] : [];
+    return ()=>{gl.clippingPlanes=before;};
+  },[store,roomBounds]);
   return null;
 }

@@ -6,7 +6,7 @@ import type { LevelVisibility } from "@/lib/3d/types";
 import { ALL_LEVELS } from "@/lib/3d/level-visibility";
 import { toMeters } from "@/lib/3d/coordinates";
 
-export function RoomWorkshopPanel({ rooms, levels, activeLevelId, selectedId, activeId, unit, onSelect, onEnter, onWhole, onInterior, onWork, plan, onZone }: { rooms: Room[]; levels: Level[]; activeLevelId: LevelVisibility; selectedId?: string; activeId: string | null; unit: PlanUnit; onSelect: (id: string) => void; onEnter: (id: string) => void; onWhole: () => void; onInterior: () => void; onWork: () => void; plan: ProjectPlan; onZone: (zone: FurnishingZone) => boolean }) {
+export function RoomWorkshopPanel({ rooms, levels, activeLevelId, selectedId, activeId, unit, onSelect, onEnter, onWhole, plan, onZone }: { rooms: Room[]; levels: Level[]; activeLevelId: LevelVisibility; selectedId?: string; activeId: string | null; unit: PlanUnit; onSelect: (id: string) => void; onEnter: (id: string) => void; onWhole: () => void; plan: ProjectPlan; onZone: (zone: FurnishingZone) => boolean }) {
   const visible = rooms.filter(r => activeLevelId === ALL_LEVELS || !r.levelId || r.levelId === activeLevelId);
   const points = activeLevelId === ALL_LEVELS ? [] : visible.flatMap(r => r.polygon ?? []);
   const minX = Math.min(0, ...points.map(p => p.x)), minY = Math.min(0, ...points.map(p => p.y));
@@ -20,7 +20,7 @@ export function RoomWorkshopPanel({ rooms, levels, activeLevelId, selectedId, ac
     </svg>}
     {selected && <p>{selected.name} · {selected.estimatedArea !== undefined ? `${(selected.estimatedArea * toMeters(1, unit) ** 2).toFixed(2)} m²` : "Surface non renseignée"}</p>}
     <button disabled={!selected} onClick={event => { if (selected) { onEnter(selected.id); const panel = event.currentTarget.closest("details"); if (panel) panel.open = false; } }}>Aménager cette pièce</button>
-    {active && <><button onClick={onWork}>Vue de travail ouverte</button><button onClick={onInterior}>Vue intérieure complète</button><p>La vue de travail masque les couvertures, sans les supprimer. Les périmètres et toitures provisoires restent à vérifier.</p></>}
+
     {!active && <button onClick={onWhole}>Toute la maison</button>}
     {activeLevelId && activeLevelId !== ALL_LEVELS && <FurnishingZoneEditor key={activeLevelId} plan={plan} levelId={activeLevelId} onSave={onZone}/>}
     {activeLevelId === ALL_LEVELS && <p>Choisissez un niveau pour délimiter une zone non reconnue.</p>}

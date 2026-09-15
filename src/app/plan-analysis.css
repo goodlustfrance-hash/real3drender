@@ -615,3 +615,69 @@
   .studio-stage > .real3d-scene { height: 0; flex-basis: 0; }
   .studio-inspector { flex-shrink: 1; }
 }
+
+/* Room workshop: one view strip, an unobstructed canvas and one scrolling inspector. */
+.studio-room-navigation { order: -2; display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; background: var(--background-elevated); z-index: 16; }
+.studio-room-navigation .room-workshop { position: relative; inset: auto; width: auto; flex: 1; max-height: 260px; margin: 0; box-shadow: none; }
+.studio-room-navigation .level-switcher { position: static; flex-wrap: wrap; background: transparent; }
+.studio-stage > .studio-presentation-actions { order: -1; margin: 0; padding: 8px 12px; border-radius: 0; width: 100%; max-width: 100%; background: var(--background-elevated); border-bottom: 1px solid var(--border); }
+.studio-stage::after { display: none; }
+.studio-presentation-actions button[aria-pressed="true"] { background: var(--accent); color: #1b2028; }
+.context-preview { height: 174px; border-radius: 10px; overflow: hidden; background: #ece9e3; margin: 12px 0; }
+.context-preview canvas { touch-action: none; }
+.context-materials { margin: 12px 0; }
+.context-distances { padding: 12px 0; border-top: 1px solid var(--border); }
+.context-distances dl { display: grid; grid-template-columns: 1fr auto; gap: 6px; font-size: 12px; }
+.context-distances dd { margin: 0; }
+.studio-workshop-active .entity-panel-title { font-size: 20px; }
+.studio-workshop-active .edit-field > span { font-size: 12px; }
+@media (max-width: 900px) {
+ .studio-room-navigation { padding: 5px 8px; }
+ .studio-room-navigation .level-switcher { display: none; }
+ .studio-workshop-active .studio-stage { min-height: 340px; flex: 1 0 340px; }
+ .studio-presentation-actions button { min-height: 34px; }
+ .studio-stage > .studio-presentation-actions { padding: 5px 8px; gap: 4px; }
+ .context-preview { height: 130px; }
+ .studio-workshop-active .scene-tool-label { display: inline; font-size: 10px; }
+}
+
+.opening-catalog { padding: 12px; border-bottom: 1px solid var(--border); }
+.opening-catalog summary { cursor: pointer; font-weight: 600; }
+.opening-catalog-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+.opening-catalog-grid button { display:grid; gap:6px; padding:8px; border:1px solid var(--border); border-radius:8px; text-align:left; }
+.opening-catalog-grid svg { width:100%; max-height:110px; }
+.opening-catalog-grid span { font-size:11px; }
+
+.studio-workshop-active .studio-mode-switch { display: none; }
+.decor-stack > .entity-panel { flex: 1 0 auto; height: auto; overflow: visible; }
+.entity-panel > * { flex-shrink: 0; }
+.studio-inspector > .decor-stack { flex: 1 0 auto; }
+.context-preview { flex-shrink: 0; }
+
+.context-distances dl > div { display: contents; }
+.studio-workshop-active .entity-edit { padding-top: 12px; margin-top: 12px; }
+.studio-workshop-active .entity-edit > .eyebrow { margin-bottom: 10px; }
+
+.room-object-list > button, .room-object-list details button { padding: 8px; margin: 4px 0; border: 1px solid var(--border); border-radius: 6px; width: 100%; text-align: left; }
+.room-object-list .room-object { display: flex; gap: 10px; align-items: center; }
+.room-object-list .room-object img { object-fit: contain; background: #ece9e3; border-radius: 4px; }
+.room-object-list details { margin-top: 14px; }
+@media (max-width: 900px) {
+ .studio-workshop-active .entity-panel { padding: 10px 14px; }
+ .studio-workshop-active .entity-panel-head { padding-bottom: 6px; margin-bottom: 4px; }
+ .studio-workshop-active .entity-panel-title { margin: 6px 0; font-size: 16px; }
+ .studio-workshop-active .context-preview { height: 82px; margin: 4px 0; }
+ .studio-workshop-active .entity-edit { margin-top: 6px; padding-top: 6px; }
+ .studio-workshop-active .entity-edit > .eyebrow { display: none; }
+ .studio-workshop-active .edit-grid { gap: 6px; }
+ .studio-workshop-active .edit-field > span { font-size: 10px; }
+ .studio-workshop-active .edit-field input { padding: 5px 7px; }
+ .studio-workshop-active .furniture-marker { font-size: 8px; padding: 3px 5px; max-width: 125px; white-space: normal; }
+}
+
+.studio-workshop-active .entity-panel > .entity-panel-head { position: sticky; top: -22px; z-index: 4; background: var(--background-elevated); }
+@media (max-width: 900px) { .studio-workshop-active .entity-panel > .entity-panel-head { top: -10px; } }
+
+.context-opening-preview { margin: 12px 0; background: #ece9e3; border-radius: 10px; text-align: center; color: #514d46; }
+.context-opening-preview svg { height: 130px; width: 100%; }
+.context-opening-preview figcaption { padding: 6px; font-size: 11px; }
