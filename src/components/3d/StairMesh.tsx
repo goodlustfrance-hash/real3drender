@@ -69,7 +69,7 @@ function StairMeshComponent({ stair, unit, isSelected, onSelect }: { stair: Stai
       userData={{ entityId: stair.id, entityType: "stair", levelId: stair.levelId }}
     >
       <extrudeGeometry args={[slab.shape, { depth: slab.thickness, bevelEnabled: false }]} />
-      {stair.location === "exterior" && <Edges color="#68655f" />}
+      {stair.location === "exterior" && <Edges userData={{pathtracingOmit:"Traits de contour d’édition exclus ; la géométrie correspondante est conservée."}} color="#68655f" />}
     </mesh>)}
   </group>;
 }

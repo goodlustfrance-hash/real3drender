@@ -18,7 +18,7 @@ export function DocumentedFacadeElements({ elements, finishes, unit }: { element
         userData={{ entityId:element.id, entityType:element.kind, documentarySources:element.sources, surfaceFinish:finish, thicknessStatus:element.thicknessStatus }}>
         <boxGeometry args={[length,element.topZ-element.bottomZ,element.thickness]} />
         <meshStandardMaterial color={glass ? '#bbdce4' : finish?.presentationColour ?? '#ded9cf'} transparent={glass} opacity={glass ? .28 : 1} depthWrite={!glass} roughness={glass ? .12 : .8} side={DoubleSide} />
-        {glass && <Edges color="#94b7c0" />}
+        {glass && <Edges userData={{pathtracingOmit:"Traits de contour d’édition exclus ; la géométrie correspondante est conservée."}} color="#94b7c0" />}
       </mesh>;
     })}
   </group>;

@@ -1,12 +1,14 @@
 "use client";
 import type { Room, Level, PlanUnit, ProjectPlan } from "@/types";
+import { AddDimensionedRoom } from "./AddDimensionedRoom";
+import type { SceneEditOperation } from "@/lib/3d/types";
 import { FurnishingZoneEditor } from "./FurnishingZoneEditor";
 import type { FurnishingZone } from "@/lib/3d/furnishing-zones";
 import type { LevelVisibility } from "@/lib/3d/types";
 import { ALL_LEVELS } from "@/lib/3d/level-visibility";
 import { toMeters } from "@/lib/3d/coordinates";
 
-export function RoomWorkshopPanel({ rooms, levels, activeLevelId, selectedId, activeId, unit, onSelect, onEnter, onWhole, plan, onZone }: { rooms: Room[]; levels: Level[]; activeLevelId: LevelVisibility; selectedId?: string; activeId: string | null; unit: PlanUnit; onSelect: (id: string) => void; onEnter: (id: string) => void; onWhole: () => void; plan: ProjectPlan; onZone: (zone: FurnishingZone) => boolean }) {
+export function RoomWorkshopPanel({ rooms, levels, activeLevelId, selectedId, activeId, unit, onSelect, onEnter, onWhole, plan, onZone, onCommit }: { rooms: Room[]; levels: Level[]; activeLevelId: LevelVisibility; selectedId?: string; activeId: string | null; unit: PlanUnit; onSelect: (id: string) => void; onEnter: (id: string) => void; onWhole: () => void; plan: ProjectPlan; onZone: (zone: FurnishingZone) => boolean; onCommit:(op:SceneEditOperation)=>boolean }) {
   const visible = rooms.filter(r => activeLevelId === ALL_LEVELS || !r.levelId || r.levelId === activeLevelId);
   const points = activeLevelId === ALL_LEVELS ? [] : visible.flatMap(r => r.polygon ?? []);
   const minX = Math.min(0, ...points.map(p => p.x)), minY = Math.min(0, ...points.map(p => p.y));
@@ -23,6 +25,7 @@ export function RoomWorkshopPanel({ rooms, levels, activeLevelId, selectedId, ac
 
     {!active && <button onClick={onWhole}>Toute la maison</button>}
     {activeLevelId && activeLevelId !== ALL_LEVELS && <FurnishingZoneEditor key={activeLevelId} plan={plan} levelId={activeLevelId} onSave={onZone}/>}
+    {(activeLevelId || levels.length===1) && <AddDimensionedRoom key={`create-${activeLevelId}`} plan={plan} levelId={activeLevelId ?? levels[0].id} onCommit={onCommit}/>}
     {activeLevelId === ALL_LEVELS && <p>Choisissez un niveau pour délimiter une zone non reconnue.</p>}
   </details>;
 }

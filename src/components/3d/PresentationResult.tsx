@@ -9,6 +9,6 @@ export function PresentationResult({image,open,onClose}:{image:{dataUrl:string;w
    <p>{image.width} × {image.height} pixels · PNG · aucun coût fournisseur</p>
    {image.metadata&&<p>{image.metadata.mode} · {(image.metadata.calculationMs/1000).toFixed(1)} s de calcul</p>}
    <Image src={image.dataUrl} width={image.width} height={image.height} unoptimized alt="Rendu local de la scène éditée, sans outils de travail"/>
-   <div className="panel-actions"><a href={image.dataUrl} download="real3drender-studio.png">Télécharger le PNG</a><button autoFocus onClick={onClose}>Revenir à la scène et comparer</button></div>
+   <div className="panel-actions"><a href={image.dataUrl} download="real3drender-studio.png">Télécharger le PNG</a><button autoFocus onClick={onClose}>Modifier l’aménagement</button></div>
  </dialog>;
 }

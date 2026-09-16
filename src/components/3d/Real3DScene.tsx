@@ -14,6 +14,9 @@ import { BuildingReviewPanel } from "./BuildingReviewPanel";
 import { calibrateDrawing } from "@/lib/3d/drawing-calibration";
 import { effectivePlan } from "@/lib/3d/effective-plan";
 import { useRouter } from "next/navigation";
+import { PathTracingPanel, type PathResult } from "./PathTracingPanel";
+import {abortable} from "@/lib/3d/pathtracing/policy";
+import type { PathSettings, PathProgress } from "@/lib/3d/pathtracing/policy";
 import { PresentationResult } from "./PresentationResult";
 import { KitchenComposer } from "./KitchenComposer";
 import { roomCamera } from "@/lib/3d/room-camera";
@@ -147,6 +150,9 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   const [workshopCamera, setWorkshopCamera] = useState<CameraPreset | null>(null);
   const houseCamera = useRef<CameraPreset | null>(null);
   const [exportResultOpen,setExportResultOpen]=useState(false);
+  const [pathOpen,setPathOpen]=useState(false);
+  const [fullExport,setFullExport]=useState(false);
+  const exportLock=useRef(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [localExport, setLocalExport] = useState<{dataUrl:string;width:number;height:number;metadata?:{mode:string;calculationMs:number}}|null>(null);
   const [exportQuality,setExportQuality]=useState<"studio"|"presentation">("presentation");
@@ -1181,7 +1187,8 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   const interiorLevel = levels.find(l=>l.id===interiorRoom?.levelId);
   const interiorLight = interiorRoom && presentation ? {x:toMeters(interiorRoom.position.x,planUnit),z:toMeters(interiorRoom.position.y,planUnit),y:(interiorLevel?toMeters(interiorLevel.elevationZ,interiorLevel.unit):0)+Math.max(1.8,(interiorRoom.ceilingHeight!==undefined?toMeters(interiorRoom.ceilingHeight,planUnit):interiorLevel?toMeters(interiorLevel.height,interiorLevel.unit):2.7)-.25)} : null;
   const exportLocal = async () => {
-    if(exportBusy) return;
+    if(exportLock.current) return;
+    exportLock.current=true;
     const sourceEdits=currentEditsRef.current;
     setExportBusy(true);setExportError(null);
     setPresentation(true);
@@ -1193,11 +1200,35 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       if(!frame) throw new Error("Capture indisponible");
       setLocalExport(frame);setExportResultOpen(true);
     } catch {setExportError("Export impossible : vérifiez le chargement des matériaux puis réessayez.");}
-    finally {setExportBusy(false);}
+    finally {setExportBusy(false);exportLock.current=false;}
+  };
+
+  const startPath=async(canvas:HTMLCanvasElement,settings:PathSettings,signal:AbortSignal,progress:(p:PathProgress)=>void):Promise<PathResult>=>{
+    if(saveStatus === "saving" || saveStatus === "failed")throw new Error("Attendez l’enregistrement du projet ou réessayez sa sauvegarde avant le calcul.");
+    if(previewVariant || reviewPreview)throw new Error("Appliquez ou annulez la proposition en cours avant de calculer l’aménagement sauvegardé.");
+    if(exportLock.current)throw new Error("Un export est déjà en cours.");
+    exportLock.current=true;
+    const edits=currentEditsRef.current,wasPresentation=presentation;
+    setExportBusy(true);setPresentation(true);setFullExport(true);
+    try {
+      await abortable(new Promise(resolve=>setTimeout(resolve,650)),signal);
+      await abortable(new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))),signal);
+      if(signal.aborted)throw new DOMException('Annulé','AbortError');
+      const frame=await captureRef.current!.capturePath(canvas,settings,signal,progress,{color:backgroundColor,intensity:ambientIntensity});
+      if(currentEditsRef.current!==edits)throw new Error("L’aménagement a changé. Relancez l’export.");
+      const hash=async(value:unknown)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value))))).map(v=>v.toString(16).padStart(2,'0')).join('');
+      return {...frame,projectId,editHash:await hash(edits),planHash:await hash(plan)};
+    } finally {setFullExport(false);setPresentation(wasPresentation);setExportBusy(false);exportLock.current=false;}
   };
 
   return <div className={`studio${workshopRoomId ? " studio-workshop-active" : ""}`}>
-    {localExport&&<PresentationResult image={localExport} open={exportResultOpen} onClose={()=>setExportResultOpen(false)}/>}
+    {pathOpen&&<PathTracingPanel projectId={projectId} onStart={startPath} onInspect={async signal=>{
+      if(exportLock.current)throw new Error('Un export est déjà en cours.');
+      exportLock.current=true;const before=presentation;setPresentation(true);setFullExport(true);setExportBusy(true);
+      try{await abortable(new Promise(resolve=>setTimeout(resolve,650)),signal);if(signal.aborted)throw new DOMException('Annulé','AbortError');return await captureRef.current!.inspectPath(signal);}
+      finally{setPresentation(before);setFullExport(false);setExportBusy(false);exportLock.current=false;}
+    }} onClose={()=>setPathOpen(false)} onFallback={()=>void exportLocal()}/>}
+    {localExport&&<PresentationResult image={localExport} open={exportResultOpen} onClose={()=>{setExportResultOpen(false);setPresentation(false);}}/>}
     <header className="studio-topbar">
       <div className="studio-topbar-left">
         <Link href="/" className="studio-brand" aria-label="Real3DRender"><BrandTile size={34} /></Link>
@@ -1228,15 +1259,16 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
           <button onClick={()=>onSceneAction("add")}>Ajouter</button>
           <select aria-label="Qualité de l’export" value={exportQuality} disabled={exportBusy} onChange={e=>setExportQuality(e.target.value as "studio"|"presentation")}><option value="studio">Studio</option><option value="presentation">Présentation</option></select>
           <button disabled={exportBusy||!plan} onClick={()=>void exportLocal()}>{exportBusy?'Calcul de l’image…':`Exporter la 3D (${mobileQuality?1200:1600} px)`}</button>
+          {process.env.NEXT_PUBLIC_PATH_TRACING_PREVIEW === "1" && <button disabled={exportBusy||!plan||!projectId} onClick={()=>setPathOpen(true)}>Calculer l’image haute qualité</button>}
           <button disabled={!localExport} onClick={()=>setExportResultOpen(true)}>Voir l’image exportée</button>
           {exportError&&<span role="alert">{exportError}</span>}
         </div>
         <div className="studio-room-navigation">
-        {reviewedPlan && <RoomWorkshopPanel plan={reviewedPlan} onZone={zone => commit({kind:"zone-set",entityId:zone.id,zone})} rooms={reviewedPlan.rooms} levels={levels} activeLevelId={activeLevelId} selectedId={selection?.entityType === "room" ? selection.entityId : workshopRoomId ?? undefined} activeId={workshopRoomId} unit={reviewedPlan.unit} onSelect={id => { const room = reviewedPlan.rooms.find(r => r.id === id); if (room) select({ entityId: id, entityType: "room", levelId: room.levelId }); }} onEnter={id => frameRoom(id)} onWhole={wholeHouse}  />}
+        {reviewedPlan && <RoomWorkshopPanel onCommit={commit} plan={reviewedPlan} onZone={zone => commit({kind:"zone-set",entityId:zone.id,zone})} rooms={reviewedPlan.rooms} levels={levels} activeLevelId={activeLevelId} selectedId={selection?.entityType === "room" ? selection.entityId : workshopRoomId ?? undefined} activeId={workshopRoomId} unit={reviewedPlan.unit} onSelect={id => { const room = reviewedPlan.rooms.find(r => r.id === id); if (room) select({ entityId: id, entityType: "room", levelId: room.levelId }); }} onEnter={id => frameRoom(id)} onWhole={wholeHouse}  />}
         {plan && <LevelSwitcher levels={levels} active={activeLevelId} onChange={changeLevel} />}
         </div>
         <div ref={viewportRef} className="real3d-scene" aria-label="Scène 3D interactive du plan" onDragOver={handleDragOverScene} onDrop={handleAssetDrop}>
-          <Canvas shadows={presentation} dpr={[1, mobileQuality ? 1.25 : 1.5]} onPointerMissed={clear} gl={{ preserveDrawingBuffer: true }}>
+          <Canvas frameloop={fullExport ? "demand" : "always"} shadows={presentation} dpr={[1, mobileQuality ? 1.25 : 1.5]} onPointerMissed={clear} gl={{ preserveDrawingBuffer: true }}>
             <color attach="background" args={[backgroundColor]} />
             <SceneCamera position={framing?.position} fieldOfView={FIELD_OF_VIEW} />
             <ambientLight intensity={ambientIntensity * (interiorLight ? 1.6 : .4)} />
@@ -1250,12 +1282,12 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
                terre neutre. Une partie de l'ambiante lui est transférée plutôt qu'ajoutée, pour ne
                pas surexposer les scènes intérieures existantes. */}
             <hemisphereLight args={[backgroundColor, "#8d8577", ambientIntensity * (interiorLight ? 1.1 : 2.6)]} />
-            <directionalLight castShadow={presentation} shadow-mapSize={[mobileQuality ? 1024 : 2048, mobileQuality ? 1024 : 2048]} shadow-camera-left={-40} shadow-camera-right={40} shadow-camera-top={40} shadow-camera-bottom={-40} shadow-camera-near={.5} shadow-camera-far={150} shadow-normalBias={.025} position={[30, 45, 25]} intensity={sunIntensity * (interiorLight ? .65 : 1.6)} color={sunColor} />
+            <directionalLight userData={{chosenIntensity:sunIntensity}} castShadow={presentation} shadow-mapSize={[mobileQuality ? 1024 : 2048, mobileQuality ? 1024 : 2048]} shadow-camera-left={-40} shadow-camera-right={40} shadow-camera-top={40} shadow-camera-bottom={-40} shadow-camera-near={.5} shadow-camera-far={150} shadow-normalBias={.025} position={[30, 45, 25]} intensity={sunIntensity * (interiorLight ? .65 : 1.6)} color={sunColor} />
             <SceneRendererConfig exposure={exposure} roomBounds={!presentation && interiorRoom?.polygon?.length ? {minX:Math.min(...interiorRoom.polygon.map(p=>toMeters(p.x,planUnit)))-.22,maxX:Math.max(...interiorRoom.polygon.map(p=>toMeters(p.x,planUnit)))+.22,minZ:Math.min(...interiorRoom.polygon.map(p=>toMeters(p.y,planUnit)))-.22,maxZ:Math.max(...interiorRoom.polygon.map(p=>toMeters(p.y,planUnit)))+.22} : undefined} />
             <SceneCapture ref={captureRef} />
             <SceneDropTarget ref={dropTargetRef} unit={plan?.unit ?? "m"} />
             {!presentation && !workshopRoomId && <SceneGrid />}
-            {plan && <ProjectPlanScene plan={plan} furniture={editedFurniture} catalog={catalog} selection={presentation ? null : selection} activeLevelId={activeLevelId} onSelect={select} edits={displayEdits} showOpeningMarkers={!presentation && !workshopRoomId && (dimensionsVisible || activeAction === "structure" || activeAction === "add")} siteDebug={!presentation && siteDebug} presentation={presentation} workCut={!!workshopRoomId && !presentation} workshopRoomId={workshopRoomId} />}
+            {plan && <ProjectPlanScene fullExport={fullExport} plan={plan} furniture={editedFurniture} catalog={catalog} selection={presentation ? null : selection} activeLevelId={activeLevelId} onSelect={select} edits={displayEdits} showOpeningMarkers={!presentation && !workshopRoomId && (dimensionsVisible || activeAction === "structure" || activeAction === "add")} siteDebug={!presentation && siteDebug} presentation={presentation} workCut={!!workshopRoomId && !presentation} workshopRoomId={workshopRoomId} />}
             {!presentation && plan && dimensionsVisible && <DimensionsOverlay plan={interiorRoom ? {...plan,rooms:[interiorRoom]} : plan} walls={editedWalls} openings={editedOpenings} mode={mode} selection={selection} activeLevelId={activeLevelId} />}
             {/* Gizmo/barre contextuelle masqués pendant une prévisualisation Imagine : un meuble
                 SUGGÉRÉ (pas encore committé) resterait sinon sélectionnable/déplaçable alors qu'il
@@ -1317,6 +1349,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
             }}
           />}
           {activeAction === "camera" && <CameraPanel templates={cameraTemplates} savedViews={history.present.cameraViews} activeId={history.present.activeCameraViewId} onSelectTemplate={selectCamera} onSelectSaved={selectCamera} onDefault={() => selectCamera(null)} onSave={saveCurrentView} onClose={() => setActiveAction(null)} />}
+          {activeAction === "render" && process.env.NEXT_PUBLIC_PATH_TRACING_PREVIEW === "1" && <section><h3>Image exacte de cet aménagement</h3><button disabled={exportBusy||!plan||!projectId} onClick={()=>setPathOpen(true)}>Calculer l’image haute qualité</button><p>Calcul local sur votre GPU, sans IA. Retour au même projet éditable après export.</p></section>}
           {activeAction === "render" && <RenderPanel onCancel={cancelRender} basePrompt={plan && projectId ? buildRenderInstruction(buildRenderSnapshot({ projectId, plan, edits: history.present, furniture, framing, activeLevelId, defaultFov: FIELD_OF_VIEW }), undefined, stagingId ?? undefined) : ""} architectureValidation={renderArchitectureValidation} evidenceJobId={renderEvidenceJobId} comparison={renderComparison} projectId={projectId} status={renderStatus} quality={renderQuality} onQualityChange={setRenderQuality} onGenerate={(prompt) => void generateRender(undefined, undefined, prompt)} onEditRender={(baseId, instruction, prompt) => void generateRender(baseId, instruction, prompt)} versions={renderVersions} activeRenderId={renderId} onSelectVersion={(version) => { setRenderImage(version.image); setRenderId(version.id); setRenderComparison(null); setRenderArchitectureValidation(null); setRenderEvidenceJobId(null); }} image={renderImage} error={renderError} disabledReason={renderDisabledReason} views={cameraTemplates} activeViewId={history.present.activeCameraViewId} activeViewName={activeViewName} onSelectView={selectCamera} onRecenter={recenterCamera} onSaveView={saveCurrentView} onClose={() => setActiveAction(null)} onCreateVideo={projectId && renderId ? () => setVideoSourceRenderId(renderId) : undefined} onUseForVideo={projectId ? (id) => setVideoSourceRenderId(id) : undefined} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} activeAmbianceId={activeAmbianceId} onPickAmbiance={pickAmbiance} stagingId={stagingId} onStagingChange={setStagingId} mode={studioMode} ai={renderAi} onAiChange={setRenderAi} resultSource={renderResultSource} />}
           {activeAction === "tour" && <TourPanel onClose={() => { setActiveAction(null); setTourPreview(null); }} api={{
             points: tourPoints, levels, activeLevelId: tourLevelId,
