@@ -687,3 +687,29 @@
  .studio-workshop-active .studio-stage { min-height: min-content; }
  .studio-workshop-active .studio-stage > .real3d-scene { min-height: 150px; }
 }
+
+/* Compact touch editing: keep the object visible, with detailed properties retractable. */
+.inspector-retract { display:none; }
+@media(max-width:900px) {
+ .studio-workshop-active .inspector-retract { display:block; flex:0 0 auto; min-height:32px; background:var(--background-elevated); color:var(--text-primary); border:0; border-bottom:1px solid var(--border); }
+ .studio-workshop-active .studio-inspector { flex:0 1 260px; max-height:31dvh; }
+ .studio-workshop-active .studio-stage { flex:1 0 auto; }
+ .studio-workshop-active .studio-stage > .real3d-scene { min-height:230px; }
+ .studio-workshop-active .furniture-marker { width:14px; height:14px; min-width:0; padding:0; border-radius:50%; font-size:0; opacity:.7; }
+ .studio-workshop-active .furniture-marker .furniture-dimensions { display:none; }
+ .studio-workshop-active .furniture-toolbar { gap:2px; padding:3px; border-radius:10px; }
+ .studio-workshop-active .furniture-toolbar-button { min-height:32px; padding:0 8px; }
+ .studio-workshop-active .workflow-step { flex-direction:row; padding:5px; font-size:9px; }
+ .studio-workshop-active .workflow-bar { padding:3px; }
+ .studio-workshop-active .context-preview { height:58px; }
+}
+.studio-presentation-actions select { max-width:135px; padding:6px; background:var(--background-elevated); color:var(--text-primary); border:1px solid var(--border); }
+
+@media(max-width:900px) {
+ .studio-workshop-active .context-preview { height:40px; }
+ .studio-workshop-active .entity-panel-head { padding:0; margin:0; min-height:26px; }
+ .studio-workshop-active .entity-panel-clear { padding:4px 6px; min-height:24px; }
+ .studio-workshop-active .entity-panel-title { font-size:14px; margin:3px 0; line-height:1.2; }
+ .studio-workshop-active .furniture-toolbar-button { flex:1 1 28%; }
+ .studio-workshop-active .inspector-retract { min-height:24px; font-size:12px; }
+}

@@ -148,7 +148,8 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   const houseCamera = useRef<CameraPreset | null>(null);
   const [exportResultOpen,setExportResultOpen]=useState(false);
   const [exportBusy, setExportBusy] = useState(false);
-  const [localExport, setLocalExport] = useState<{dataUrl:string;width:number;height:number}|null>(null);
+  const [localExport, setLocalExport] = useState<{dataUrl:string;width:number;height:number;metadata?:{mode:string;calculationMs:number}}|null>(null);
+  const [exportQuality,setExportQuality]=useState<"studio"|"presentation">("presentation");
   const [exportError, setExportError] = useState<string|null>(null);
   const mobileQuality = useSyncExternalStore(subscribeMobileQuality, readMobileQuality, readSiteDebugOnServer);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -205,7 +206,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // plus fiables (voir FurnitureContextToolbar.tsx). Calculé une fois à l'état initial (pas dans un
   // effet) : le type de pointeur ne change pas en cours de session, ce n'est pas un système externe
   // à observer. `typeof window` protège le rendu serveur, où matchMedia n'existe pas.
-  const [gizmoSupported] = useState(() => typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches);
+  const gizmoSupported = true; // TransformControls supports pointer events, including touch.
   const [gizmoMode, setGizmoMode] = useState<GizmoMode>("translate");
   // Mini catalogue de remplacement (voir ReplaceFurniturePanel) : un état séparé de `activeAction`
   // — "Remplacer" n'est pas un outil de la barre principale (SceneActionBar), seulement une action
@@ -1181,12 +1182,14 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   const interiorLight = interiorRoom && presentation ? {x:toMeters(interiorRoom.position.x,planUnit),z:toMeters(interiorRoom.position.y,planUnit),y:(interiorLevel?toMeters(interiorLevel.elevationZ,interiorLevel.unit):0)+Math.max(1.8,(interiorRoom.ceilingHeight!==undefined?toMeters(interiorRoom.ceilingHeight,planUnit):interiorLevel?toMeters(interiorLevel.height,interiorLevel.unit):2.7)-.25)} : null;
   const exportLocal = async () => {
     if(exportBusy) return;
+    const sourceEdits=currentEditsRef.current;
     setExportBusy(true);setExportError(null);
     setPresentation(true);
     try {
       await new Promise(resolve => setTimeout(resolve, 650));
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-      const frame=await captureRef.current?.captureFrame(undefined,mobileQuality?1600:2560);
+      const frame=await captureRef.current?.captureFrame(undefined,mobileQuality?1200:1600,exportQuality,false);
+      if(currentEditsRef.current!==sourceEdits) throw new Error("La scène a changé pendant l’export");
       if(!frame) throw new Error("Capture indisponible");
       setLocalExport(frame);setExportResultOpen(true);
     } catch {setExportError("Export impossible : vérifiez le chargement des matériaux puis réessayez.");}
@@ -1216,15 +1219,16 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       <div className="studio-stage">
         <div className="studio-presentation-actions" role="group" aria-label="Présentation et export local">
           <button aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}>{inspectorOpen ? "Masquer les réglages" : "Afficher les réglages"}</button>
+          {!inspectorOpen && selection && <button onClick={clear}>Fait</button>}
           {workshopRoomId && <button onClick={wholeHouse}>Toute la maison</button>}
           {workshopRoomId && <button onClick={()=>frameRoom(workshopRoomId,false,true)}>Dessus</button>}
           <button aria-pressed={!presentation} onClick={()=>workshopRoomId ? frameRoom(workshopRoomId) : setPresentation(false)}>Coupe</button>
           <button aria-pressed={presentation} onClick={()=>workshopRoomId ? frameRoom(workshopRoomId, true) : setPresentation(true)}>Intérieur</button>
           <button aria-pressed={dimensionsVisible} onClick={()=>setDimensionsVisible(v=>!v)}>Cotes</button>
           <button onClick={()=>onSceneAction("add")}>Ajouter</button>
-          <button disabled={exportBusy||!plan} onClick={()=>void exportLocal()}>{exportBusy?'Calcul de l’image…':`Exporter la 3D (${mobileQuality?1600:2560} px)`}</button>
-          {localExport&&<button onClick={()=>setExportResultOpen(true)}>Voir l’image exportée</button>}
-          {localExport&&<a href={localExport.dataUrl} download="real3drender-studio.png">Télécharger {localExport.width} × {localExport.height}</a>}
+          <select aria-label="Qualité de l’export" value={exportQuality} disabled={exportBusy} onChange={e=>setExportQuality(e.target.value as "studio"|"presentation")}><option value="studio">Studio</option><option value="presentation">Présentation</option></select>
+          <button disabled={exportBusy||!plan} onClick={()=>void exportLocal()}>{exportBusy?'Calcul de l’image…':`Exporter la 3D (${mobileQuality?1200:1600} px)`}</button>
+          <button disabled={!localExport} onClick={()=>setExportResultOpen(true)}>Voir l’image exportée</button>
           {exportError&&<span role="alert">{exportError}</span>}
         </div>
         <div className="studio-room-navigation">
@@ -1270,6 +1274,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
         {!previewVariant && selectedExteriorObject && <FurnitureContextToolbar label="Actions sur l'élément extérieur sélectionné" mode={gizmoMode} onModeChange={setGizmoMode} gizmoSupported={gizmoSupported} onDelete={() => deleteExterior(selectedExteriorObject.entityId)} />}
       </div>
       <div ref={inspectorRef} className="studio-inspector" hidden={!inspectorOpen}>
+        {workshopRoomId && <button className="inspector-retract" onClick={()=>setInspectorOpen(false)}>Replier les propriétés</button>}
         {videoSourceRenderId && projectId ? (
           <VideoCreatePanel projectId={projectId} sources={[{ id: "render", label: "Rendu", source: { kind: "render", projectId, renderId: videoSourceRenderId }, mode: "produit", previewUrl: renderImage ?? undefined }]} viewName={activeViewName} onClose={() => setVideoSourceRenderId(null)} />
         ) : replacingFurniture && selectedFurniturePlacement ? <ReplaceFurniturePanel projectId={projectId} onImported={importAssetToScene} onImportedToLibrary={(asset, file) => void addImportToLibrary(asset, file)} libraryNotice={libraryNotice} currentAssetId={selectedFurniturePlacement.assetId} mode={mode} unit={plan?.unit ?? "m"} onPick={replaceFurniture} onClose={() => setReplacingFurniture(false)} /> : <>

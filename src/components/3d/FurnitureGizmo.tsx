@@ -22,7 +22,7 @@ import type { PlanUnit, Wall } from "@/types";
  *  controls `makeDefault` pendant le drag, voir SceneControls.tsx) — un second câblage manuel du
  *  même état serait une deuxième source de vérité pour la même chose. */
 export function FurnitureGizmo({ placement, mode, unit, walls, onCommit, onInteractionChange }: { onInteractionChange?: (dragging: boolean) => void; placement: FurniturePlacement; mode: GizmoMode; unit: PlanUnit; walls: Wall[]; onCommit: (patch: FurnitureTransformOverride) => boolean }) {
-  const { scene } = useThree();
+  const { scene, size } = useThree();
   const [target, setTarget] = useState<Object3D | null>(null);
 
   // Retrouvée par son nom (voir FurnitureMesh.tsx : `name={placement.entityId}`) plutôt que par une
@@ -89,7 +89,7 @@ export function FurnitureGizmo({ placement, mode, unit, walls, onCommit, onInter
   return <TransformControls
     object={target}
     mode={mode}
-    size={GIZMO_SIZE}
+    size={size.width < 600 ? 1.1 : GIZMO_SIZE}
     showX={axisVisibility.showX}
     showY={axisVisibility.showY}
     showZ={axisVisibility.showZ}

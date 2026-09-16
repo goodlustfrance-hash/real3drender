@@ -7,8 +7,8 @@ import { useProgress } from "@react-three/drei";
 import { capturePresentation } from "@/lib/3d/capture-presentation";
 import { useStore } from "@react-three/fiber";
 
-export interface CapturedFrame { dataUrl: string; width: number; height: number; geometryGuides?: GeometryGuides; }
-export interface SceneCaptureHandle { capturePanorama(position: { x: number; y: number; z: number }, signal: AbortSignal): string; captureFrame(named?: Record<string, keyof typeof GUIDE_CLASSES>, longEdge?: number): Promise<CapturedFrame | null>; }
+export interface CapturedFrame { dataUrl: string; width: number; height: number; geometryGuides?: GeometryGuides; metadata?: {mode:string;calculationMs:number}; }
+export interface SceneCaptureHandle { capturePanorama(position: { x: number; y: number; z: number }, signal: AbortSignal): string; captureFrame(named?: Record<string, keyof typeof GUIDE_CLASSES>, longEdge?: number, quality?: "studio" | "presentation", guides?: boolean): Promise<CapturedFrame | null>; }
 
 // Capture de référence pour le rendu photoréaliste (étape "ImageRenderProvider", point 6) :
 // gl.domElement.toDataURL() ne lit QUE les pixels déjà composités dans le framebuffer WebGL —
@@ -24,16 +24,16 @@ export const SceneCapture = forwardRef<SceneCaptureHandle, object>(function Scen
   const store = useStore();
   useImperativeHandle(ref, () => ({
     capturePanorama(position, signal) { const { gl, scene } = store.getState(); return capturePanorama(gl, scene, position, signal); },
-    async captureFrame(named, longEdge = 2048) {
+    async captureFrame(named, longEdge = 2048, quality = "studio", guides = true) {
       const deadline=Date.now()+15_000;
       while(useProgress.getState().active && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,50));
       if(useProgress.getState().active) throw new Error("Les matériaux sont encore en chargement");
       const { gl, scene, camera, size } = store.getState();
       if (size.width === 0 || size.height === 0) return null;
       await gl.compileAsync(scene,camera);
-      const capture=capturePresentation(gl,scene,camera,longEdge);
+      const capture=capturePresentation(gl,scene,camera,longEdge,quality);
       // Both passes run synchronously on this same scene and camera after assets are loaded.
-      const geometryGuides = captureGeometryGuides(gl, scene, camera, named);
+      const geometryGuides = guides ? captureGeometryGuides(gl, scene, camera, named) : undefined;
       return {...capture,geometryGuides};
     },
   }), [store]);
