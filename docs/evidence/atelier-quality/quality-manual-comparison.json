@@ -1,0 +1,128 @@
+{
+  "id": "568a7b42-2446-4d20-994c-e1283e53410a",
+  "room": "room-1",
+  "metadata": [
+    {
+      "mode": "WebGL Studio",
+      "width": 1600,
+      "height": 903,
+      "calculationMs": 1252,
+      "camera": {
+        "position": [
+          3.5454545454545454,
+          1.6000000000000003,
+          2.836363636363636
+        ],
+        "quaternion": [
+          -0.10134337137752258,
+          0.4965647057795658,
+          0.058510622745397034,
+          0.8600752996556968
+        ],
+        "projection": [
+          0.8062888581110282,
+          0,
+          0,
+          0,
+          0,
+          1.4281480067421146,
+          0,
+          0,
+          0,
+          0,
+          -1.001000500250125,
+          -1,
+          0,
+          0,
+          -0.2001000500250125,
+          0
+        ]
+      }
+    },
+    {
+      "mode": "WebGL · reflets locaux + occlusion GTAO",
+      "width": 1600,
+      "height": 903,
+      "calculationMs": 11879,
+      "camera": {
+        "position": [
+          3.5454545454545454,
+          1.6000000000000003,
+          2.836363636363636
+        ],
+        "quaternion": [
+          -0.10134337137752258,
+          0.4965647057795658,
+          0.058510622745397034,
+          0.8600752996556968
+        ],
+        "projection": [
+          0.8062888581110282,
+          0,
+          0,
+          0,
+          0,
+          1.4281480067421146,
+          0,
+          0,
+          0,
+          0,
+          -1.001000500250125,
+          -1,
+          0,
+          0,
+          -0.2001000500250125,
+          0
+        ]
+      },
+      "diagnostics": {
+        "lights": [
+          {
+            "type": "AmbientLight",
+            "intensity": 1.7600000000000002
+          },
+          {
+            "type": "DirectionalLight",
+            "intensity": 0.9750000000000001
+          },
+          {
+            "type": "HemisphereLight",
+            "intensity": 1.2100000000000002
+          }
+        ],
+        "materials": 27,
+        "textured": 8,
+        "normalMapped": 8,
+        "glass": 1,
+        "environmentBefore": false,
+        "reflectionProbeSize": 128,
+        "windowSamples": 2
+      }
+    }
+  ],
+  "sameCamera": true,
+  "sourceAndEditsUnchanged": true,
+  "editableAfterReopen": true,
+  "editingFrames": [
+    {
+      "medianMs": 166.69999999999982,
+      "p95Ms": 400
+    },
+    {
+      "medianMs": 150,
+      "p95Ms": 216.60000000000036
+    }
+  ],
+  "elapsed": [
+    {
+      "quality": "studio",
+      "clickToDownloadMs": 16534
+    },
+    {
+      "quality": "presentation",
+      "clickToDownloadMs": 25625
+    }
+  ],
+  "errors": [],
+  "paid": []
+}

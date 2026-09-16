@@ -1,0 +1,19 @@
+{
+  "roi": [
+    420,
+    190,
+    760,
+    410
+  ],
+  "luminance8bit": {
+    "studio": {
+      "mean": 218,
+      "p95MinusP05": 0
+    },
+    "presentation": {
+      "mean": 207.2,
+      "p95MinusP05": 15
+    }
+  },
+  "interpretation": "Variation locale sur le même mur sans texture, pas un score de photoréalisme."
+}

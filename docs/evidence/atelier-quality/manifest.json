@@ -1,0 +1,70 @@
+{
+  "quality-manual-studio.png": {
+    "bytes": 856019,
+    "sha256": "a8058d50309b30e0b7eebd6de357184b3fe77ec5cd5635fb083587052c13941f"
+  },
+  "quality-manual-presentation.png": {
+    "bytes": 2037563,
+    "sha256": "e9cf2b7a32938166999bcdeaffb179c35f548b2454d35b551a6bd481a49b1a1a"
+  },
+  "quality-manual-editable-after-reopen.png": {
+    "bytes": 246610,
+    "sha256": "f05f7134f1446b76ef1c61a8f7dda971537f0f8be6446fa44dbea9d1ea3a4a76"
+  },
+  "quality-manual-comparison.json": {
+    "bytes": 2611,
+    "sha256": "75f07eaecb7934f2f7f59e05c1fe4b902cc94ba4c6f0fb6d08c8f5b99366f58e"
+  },
+  "quality-house-studio.png": {
+    "bytes": 929393,
+    "sha256": "3b62618b5a85fd41cea6157f69e9fb7646ec8758675ab61ad09cedd9f6e8308f"
+  },
+  "quality-house-presentation.png": {
+    "bytes": 1843113,
+    "sha256": "ce3f1ee823a187344c764b7efda0adc90a1a5e1a3350c03c488af547147401a8"
+  },
+  "quality-house-editable-after-reopen.png": {
+    "bytes": 233874,
+    "sha256": "35ae5fe0125bba64db7aec0f5cc5663b6a52291d02c2a15b9ea1598c8b443cf0"
+  },
+  "quality-house-comparison.json": {
+    "bytes": 2644,
+    "sha256": "ca803f59afbc8dcfca18cc4589cb5858e26b92b8466e6d04cc4c23fc4f4e2cc6"
+  },
+  "quality-mobile-open.png": {
+    "bytes": 74969,
+    "sha256": "644af31309f3e947b43ad1ef1c8113453529b8fe5b6183214bdb9c992793e768"
+  },
+  "quality-mobile-open-moving.png": {
+    "bytes": 75385,
+    "sha256": "a4400fe5db7d785317c3551e56a7aa49a293308a5a238968e3cbaf9afd2a65ad"
+  },
+  "quality-mobile-collapsed.png": {
+    "bytes": 95081,
+    "sha256": "c5edcdc09cbf8a19de728a814edefeeb43dc232d75aeeda3fb811b35b53bf470"
+  },
+  "quality-mobile-collapsed-moving.png": {
+    "bytes": 95134,
+    "sha256": "d88e20479454c151b2003ced9efdef2cd8bb724fff081069b8c3fbbf8ae95fa3"
+  },
+  "quality-touch-final.webm": {
+    "bytes": 2657858,
+    "sha256": "f6759893c5d835d3601dc2de85a171c06ec0e71e044ab7b9f2778658379b2fab"
+  },
+  "quality-touch-proof.json": {
+    "bytes": 701,
+    "sha256": "faa39f902fb0779b11614c70512b90c932084b24ea16a8e68ce6fb909966fa9e"
+  },
+  "quality-runtime.json": {
+    "bytes": 208,
+    "sha256": "1837c356df91d23bdaa24faca4083d3a5484f72bba10a4183a922c6753faa259"
+  },
+  "quality-source-build-proof.json": {
+    "bytes": 346,
+    "sha256": "b29bbe7beee5d41a322b0b4c5a4a71e16e95b66adee6824172e01b5959494dfe"
+  },
+  "quality-wall-contrast.json": {
+    "bytes": 320,
+    "sha256": "2c8d9ef9450a12ba95635df4996a460323d9dc14fce75e7e87622742cc47a843"
+  }
+}

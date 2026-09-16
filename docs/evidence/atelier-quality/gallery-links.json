@@ -1,0 +1,78 @@
+[
+  {
+    "resource": "atelier-visuel.html",
+    "status": 200
+  },
+  {
+    "resource": "quality-build3.log",
+    "status": 200
+  },
+  {
+    "resource": "quality-gallery.css",
+    "status": 200
+  },
+  {
+    "resource": "quality-gallery.js",
+    "status": 200
+  },
+  {
+    "resource": "quality-house-comparison.json",
+    "status": 200
+  },
+  {
+    "resource": "quality-house-presentation.png",
+    "status": 200
+  },
+  {
+    "resource": "quality-house-studio.png",
+    "status": 200
+  },
+  {
+    "resource": "quality-manifest.json",
+    "status": 200
+  },
+  {
+    "resource": "quality-manual-comparison.json",
+    "status": 200
+  },
+  {
+    "resource": "quality-manual-presentation.png",
+    "status": 200
+  },
+  {
+    "resource": "quality-manual-studio.png",
+    "status": 200
+  },
+  {
+    "resource": "quality-mobile-collapsed-moving.png",
+    "status": 200
+  },
+  {
+    "resource": "quality-mobile-open-moving.png",
+    "status": 200
+  },
+  {
+    "resource": "quality-mobile-open.png",
+    "status": 200
+  },
+  {
+    "resource": "quality-source-build-proof.json",
+    "status": 200
+  },
+  {
+    "resource": "quality-targeted-tests.log",
+    "status": 200
+  },
+  {
+    "resource": "quality-touch-final.webm",
+    "status": 200
+  },
+  {
+    "resource": "quality-touch-proof.json",
+    "status": 200
+  },
+  {
+    "resource": "quality-wall-contrast.json",
+    "status": 200
+  }
+]

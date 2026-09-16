@@ -1,0 +1,12 @@
+{
+  "pid": 2032331,
+  "buildId": "tQL5l53ThjMDKp2ozJIE_",
+  "dist": ".next-quality-3",
+  "port": 3002,
+  "launcher": "/tmp/real3d-quality-build/serve3.mjs",
+  "cpuAffinity": [
+    0,
+    1
+  ],
+  "nice": 10
+}

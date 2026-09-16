@@ -1,0 +1,1 @@
+document.querySelectorAll("[data-compare]").forEach(input=>input.addEventListener("input",()=>document.querySelector("#"+input.dataset.compare+" .comparison").style.setProperty("--split",input.value+"%")));

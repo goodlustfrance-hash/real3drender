@@ -159,3 +159,10 @@ Essai proposé, non exécuté : même maison et même caméra, une image sans aj
 Intégration de la vue par pièce et de l’inspecteur illustré, unités usuelles, matériaux de faces, commandes regroupées. Deux aménagements de démonstration séparés des essais de collision ; sauvegarde et réouverture contrôlées au navigateur. 81 tests ciblés réussis. Rendu WebGL simplifié, validation visuelle finale attendue ; réserves architecturales conservées. Aucun déploiement.
 
 Voir [rapport et limites](ATELIER_VISUEL_2026-09-15.md) et [galerie locale](http://localhost:3002/revue-livraison/atelier-visuel.html).
+
+
+## Qualité de présentation — 16 septembre 2026, preview uniquement
+
+Atelier conservé. Manipulation tactile avec propriétés ouvertes/repliées ; export de présentation avec éclairage local, reflets et occlusion, retirés après le calcul. Comparaisons à caméra identique et réouverture modifiable pour les deux démonstrations. 33 tests ciblés et build isolé réussis. Résultat encore approché, photoréalisme non validé. Aucun déploiement.
+
+[Rapport, temps et limites](ATELIER_QUALITE_VISUELLE_2026-09-16.md).
