@@ -42,7 +42,8 @@ export async function exportPathTracing(input:{source:Scene;camera:Camera;studio
   const {width,height}=exportDimensions(size.x,size.y,settings.longEdge,renderer.capabilities.maxTextureSize);
   // Same camera and full building, direct current presentation export, before PT lighting adaptation.
   update('Image de comparaison — rendu actuel');await tick();
-  const reference=capturePresentation(input.studio,input.source,input.camera,settings.longEdge,'presentation');checkAbort(job);
+  const reference=capturePresentation(input.studio,input.source,snapshot.camera,settings.longEdge,'presentation');checkAbort(job);
+  if(reference.width!==width || reference.height!==height)throw new Error('Le cadrage a changé pendant la préparation. Relancez après stabilisation de la fenêtre.');
   if(!snapshot.scene.environment) {
    sky=new GradientEquirectTexture(128);sky.topColor.set(input.sky.color).multiplyScalar(input.sky.intensity);sky.bottomColor.copy(sky.topColor).multiplyScalar(.15);sky.exponent=1;sky.update();snapshot.scene.environment=sky;snapshot.scene.environmentIntensity=1;
   }

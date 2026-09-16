@@ -22,6 +22,7 @@ export async function snapshotScene(source: Scene, camera: Camera, signal: Abort
   return textures.get(t)!;
  }
  function material(m: Material, o: Object3D): Material {
+  if(!m.visible)throw new Error(`Matériau masqué non pris en charge : ${objectLabel(o)}.`);
   if(m instanceof MeshBasicMaterial && o.userData.entityType==='room') {
    const c=new MeshStandardMaterial({color:m.color,transparent:m.transparent,opacity:m.opacity,side:m.side,roughness:1});materials.add(c);warnings.add('Sols sans finition choisie : couleur de repérage conservée sur un matériau mat.');return c;
   }
@@ -63,6 +64,7 @@ export async function snapshotScene(source: Scene, camera: Camera, signal: Abort
    if(o instanceof Mesh) {
     if('isBatchedMesh' in o || 'isSkinnedMesh' in o || o.morphTargetInfluences?.some(v=>v!==0)) throw new Error(`Maillage animé ou groupé non pris en charge : ${objectLabel(o)}. Aucun objet n’a été retiré.`);
     const inst='isInstancedMesh' in o ? o as InstancedMesh : null;
+    if(inst?.morphTexture)throw new Error(`Instances avec morphologie animée non prises en charge : ${objectLabel(o)}.`);
     const count=inst?.count ?? 1;
     triangles+=(o.geometry.index?.count ?? o.geometry.attributes.position.count)/3*count;meshCount+=count;instances+=inst?count:0;
     if(triangles>PATH_BUDGET.maxTriangles || meshCount>PATH_BUDGET.maxMeshes) throw new Error(`Scène trop volumineuse : ${Math.round(triangles)} triangles, ${meshCount} maillages. Budget : 750 000 / 12 000.`);
