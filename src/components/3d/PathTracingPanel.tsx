@@ -7,17 +7,24 @@ export type PathResult=Awaited<ReturnType<typeof exportPathTracing>> & {projectI
 export function PathTracingPanel({onStart,onInspect,onClose,onFallback,projectId}:{onStart:(canvas:HTMLCanvasElement,settings:PathSettings,signal:AbortSignal,progress:(p:PathProgress)=>void)=>Promise<PathResult>;onInspect:(signal:AbortSignal)=>Promise<unknown>;onClose:()=>void;onFallback:()=>void;projectId?:string}) {
  const dialog=useRef<HTMLDialogElement>(null),canvas=useRef<HTMLCanvasElement>(null),controller=useRef<AbortController|null>(null);
  const [settings,setSettings]=useState<PathSettings>({longEdge:1200,samples:128}),[progress,setProgress]=useState<PathProgress|null>(null),[inspection,setInspection]=useState<unknown>(null),[error,setError]=useState(''),[result,setResult]=useState<PathResult|null>(null);
+ const [canvasGeneration,setCanvasGeneration]=useState(0);
  const busy=!!progress;
  useEffect(()=>{dialog.current?.showModal();return()=>controller.current?.abort();},[]);
  const close=()=>{controller.current?.abort();onClose();};
  async function start() {
   if(controller.current||!canvas.current)return;
   const c=new AbortController();controller.current=c;setResult(null);setError('');setProgress({phase:'Chargement du calcul',samples:0,target:settings.samples,elapsedMs:0});
-  try {const image=await onStart(canvas.current,settings,c.signal,setProgress);if(!c.signal.aborted)setResult(image);}
+  try {
+   // The previous export deliberately lost its owned GPU context during cleanup.
+   // A new DOM canvas guarantees a fresh context on every explicit retry.
+   setCanvasGeneration(n=>n+1);
+   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+   if(c.signal.aborted||!canvas.current)return;
+   const image=await onStart(canvas.current,settings,c.signal,setProgress);if(!c.signal.aborted)setResult(image);}
   catch(e){if(!c.signal.aborted)setError(e instanceof Error?e.message:'Calcul impossible.');}
   finally{controller.current=null;setProgress(null);}
  }
- return <dialog ref={dialog} className="pathtracing-panel presentation-result" aria-label="Export haute qualité" onCancel={e=>{e.preventDefault();close();}}>
+ return <dialog ref={dialog} data-project-id={projectId} className="pathtracing-panel presentation-result" aria-label="Export haute qualité" onCancel={e=>{e.preventDefault();close();}}>
   <h2>Calculer l’image haute qualité</h2>
   <p>Depuis votre aménagement courant · GPU de votre navigateur · aucun appel IA.</p>
   <p>Le bâtiment complet et votre aménagement sont conservés. Les couvertures déduites et les réserves du dossier restent à vérifier.</p>
@@ -26,7 +33,7 @@ export function PathTracingPanel({onStart,onInspect,onClose,onFallback,projectId
    <label>Échantillons par pixel<select value={settings.samples} onChange={e=>setSettings({...settings,samples:Number(e.target.value) as PathSettings['samples']})}>{[32,128,256].map(n=><option key={n} value={n}>{n}{n===32?' — essai court':''}</option>)}</select></label>
    <p>8 rebonds · textures 1 024 px · estimation mémoire ≤ 512 Mio · durée maximale 180 s. Image brute sans débruitage ; le bruit résiduel dépend de la scène et du GPU.</p>
   </>}
-  <canvas ref={canvas} hidden={!busy} aria-label="Aperçu progressif du calcul haute qualité"/>
+  <canvas key={canvasGeneration} ref={canvas} hidden={!busy} aria-label="Aperçu progressif du calcul haute qualité"/>
   {progress&&<div role="status"><p>{progress.phase} · {(progress.elapsedMs/1000).toFixed(1)} s</p><progress max={progress.target} value={progress.samples}/><p>{progress.samples.toFixed(1)} / {progress.target} échantillons par pixel{progress.preparationProgress!==undefined?` · géométrie ${Math.round(progress.preparationProgress*100)} %`:''}</p><p>Aperçu en cours — aucun résultat final disponible.</p></div>}
   {error&&<p role="alert">{error} L’export actuel reste disponible.</p>}
   {result&&<>
