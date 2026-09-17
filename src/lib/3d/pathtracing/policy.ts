@@ -1,5 +1,5 @@
 /** Deliberately bounded first release. No automatic retries or software override. */
-export const PATH_BUDGET = { maxTriangles: 750_000, maxMeshes: 12_000, maxTextures: 64, textureSize: 1024, maxBytes: 512 * 1024 ** 2, maxMs: 180_000, preparationMs: 30_000, probeMs: 8_000, bounces: 8 } as const;
+export const PATH_BUDGET = { maxTriangles: 750_000, maxMeshes: 12_000, maxTextures: 64, textureSize: 1024, maxBytes: 512 * 1024 ** 2, maxMs: 180_000, preparationMs: 30_000, compileMs: 30_000, probeMs: 8_000, bounces: 8, transmissiveBounces: 4 } as const;
 export type PathSettings = { longEdge: 800 | 1200 | 1600; samples: 32 | 128 | 256 };
 export type PathProgress = { phase: string; samples: number; target: number; elapsedMs: number; preparationProgress?: number };
 export type DeviceFacts = { renderer: string; webgl2: boolean; floatTarget: boolean; floatLinear: boolean; maxTextureSize: number; maxArrayLayers: number; memoryGB?: number };

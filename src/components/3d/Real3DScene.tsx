@@ -519,6 +519,14 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       setWorkshopCamera({id:`room-${id}-${interior}-${Date.now()}`,name:room.name,...camera});
     }));
   };
+  // « Coupe »/« Intérieur » cadrent la pièce sélectionnée même quand l'atelier n'a pas encore été
+  // ouvert par onEnter : sans cadrage, le simple mode présentation laisse la caméra extérieure et
+  // montre le bâtiment comme une boîte fermée. Aucune géométrie n'est modifiée, seulement la vue.
+  const selectedRoomId = workshopRoomId ?? (selection?.entityType === "room" ? selection.entityId : null);
+  const focusSelectedRoom = (interior: boolean) => {
+    if (selectedRoomId && reviewedPlan?.rooms.some(r => r.id === selectedRoomId)) frameRoom(selectedRoomId, interior, false);
+    else setPresentation(interior);
+  };
   const wholeHouse = () => {
     setWorkshopRoomId(null); setActiveLevelId(ALL_LEVELS); setSelection(null);
     setWorkshopCamera(houseCamera.current); houseCamera.current=null; setPresentation(false);
@@ -1253,8 +1261,8 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
           {!inspectorOpen && selection && <button onClick={clear}>Fait</button>}
           {workshopRoomId && <button onClick={wholeHouse}>Toute la maison</button>}
           {workshopRoomId && <button onClick={()=>frameRoom(workshopRoomId,false,true)}>Dessus</button>}
-          <button aria-pressed={!presentation} onClick={()=>workshopRoomId ? frameRoom(workshopRoomId) : setPresentation(false)}>Coupe</button>
-          <button aria-pressed={presentation} onClick={()=>workshopRoomId ? frameRoom(workshopRoomId, true) : setPresentation(true)}>Intérieur</button>
+          <button aria-pressed={!presentation} onClick={()=>focusSelectedRoom(false)}>Coupe</button>
+          <button aria-pressed={presentation} onClick={()=>focusSelectedRoom(true)}>Intérieur</button>
           <button aria-pressed={dimensionsVisible} onClick={()=>setDimensionsVisible(v=>!v)}>Cotes</button>
           <button onClick={()=>onSceneAction("add")}>Ajouter</button>
           <select aria-label="Qualité de l’export" value={exportQuality} disabled={exportBusy} onChange={e=>setExportQuality(e.target.value as "studio"|"presentation")}><option value="studio">Studio</option><option value="presentation">Présentation</option></select>

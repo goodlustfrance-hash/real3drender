@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Scene,Mesh,BoxGeometry,MeshStandardMaterial,MeshBasicMaterial,InstancedMesh,Matrix4,PerspectiveCamera,Texture,AmbientLight,DirectionalLight,Group,Color} from 'three';
 import {snapshotScene,assertTextureReady} from '../src/lib/3d/pathtracing/snapshot.ts';
-import {bindContextLoss,capabilityProblem,abortable,validatePathSettings} from '../src/lib/3d/pathtracing/policy.ts';
+import {bindContextLoss,capabilityProblem,abortable,validatePathSettings,PATH_BUDGET} from '../src/lib/3d/pathtracing/policy.ts';
 import {roomAddition} from '../src/lib/3d/room-addition.ts';
 import {roomFromDimensions} from '../src/lib/projects/room-from-dimensions.ts';
 const signal=()=>new AbortController().signal;
@@ -11,6 +11,11 @@ test('software, unknown GPU, missing float support and low resources are refused
  assert.equal(capabilityProblem(facts),null);
  for(const patch of [{renderer:'ANGLE SwiftShader'},{renderer:'llvmpipe'},{renderer:'WebKit WebGL'},{floatTarget:false},{floatLinear:false},{webgl2:false},{memoryGB:2},{maxArrayLayers:16}])assert.ok(capabilityProblem({...facts,...patch}));
  assert.throws(()=>validatePathSettings({longEdge:8000,samples:999} as never));
+});
+test('shader compilation gets its own larger budget, never the per-sample probe bound',()=>{
+ assert.ok(PATH_BUDGET.compileMs>PATH_BUDGET.probeMs);
+ assert.ok(PATH_BUDGET.transmissiveBounces>=2 && PATH_BUDGET.transmissiveBounces<=PATH_BUDGET.bounces);
+ assert.ok(PATH_BUDGET.compileMs<=PATH_BUDGET.preparationMs);
 });
 test('abort immediately settles preparation even when a worker never responds',async()=>{
  const c=new AbortController();const result=abortable(new Promise(()=>{}),c.signal);c.abort();await assert.rejects(result,{name:'AbortError'});
