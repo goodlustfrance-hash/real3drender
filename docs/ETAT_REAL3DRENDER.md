@@ -171,3 +171,9 @@ Atelier conservé. Manipulation tactile avec propriétés ouvertes/repliées ; e
 ## Export path tracing intégré — 16 septembre 2026, preview uniquement
 
 Action explicite dans le même projet, copie du bâtiment complet, calcul progressif limité au GPU matériel du navigateur et repli vers l’export actuel. Création cotée dans le projet via les opérations existantes. 76 tests ciblés. Le navigateur serveur est SwiftShader : aucun calcul PT lancé, validation matérielle/visuelle encore attendue. Aucun déploiement ni appel payant. [Rapport et statut PARTIEL](ATELIER_PATH_TRACING_2026-09-16.md).
+
+## Reprise GLM — 17 septembre 2026, alignement du preview sur le dernier code
+
+Aucun code fonctionnel réécrit. Constat de reprise : les correctifs `be0f61e` (recréation du canvas d’export à chaque relance) et `edd1325` (caméra de comparaison fixe, refus des matériaux masqués et instances morphées) avaient été buildés dans `.next-path-5/6` mais le preview 3002 servait encore `.next-path-4`, démarré avant ces commits. Le process vérifié sur 3002 a été arrêté puis relancé sur `.next-path-6` depuis `/tmp/real3d-path-build` avec `NEXT_PUBLIC_PATH_TRACING_PREVIEW=1` ; le chunk path tracing servi (`8253.028f3e9ec4a626a2.js`) contient bien les refus d’`edd1325`. Docs et preuves path tracing commitées en `37f91df` (base `edd1325`, branche `fix/integrated-review`).
+
+Constat matériel : ce VPS n’a aucun GPU (`/dev/dri` absent, pas de périphérique VGA). La validation du calcul PT ne peut donc pas être faite depuis le serveur ; elle doit passer par un navigateur utilisateur via `/validation-rendu` ou un projet du preview (tunnel `127.0.0.1:3002`). Le refus SwiftShader/llvmpipe et le repli export raster restent le comportement attendu sur ce serveur.
