@@ -1,0 +1,138 @@
+{
+  "reports": [
+    {
+      "projectId": "568a7b42-2446-4d20-994c-e1283e53410a",
+      "name": "manual",
+      "inspection": {
+        "triangles": 26438,
+        "meshes": 33,
+        "instances": 0,
+        "textures": 18,
+        "estimatedBytes": 320122544,
+        "warnings": [
+          "Ambiante et hémisphérique du Studio remplacées par un seul ciel ; aucun éclairage artificiel de fenêtre.",
+          "Occlusion précalculée désactivée : les contacts sont calculés par les rayons.",
+          "Vitrage de menuiserie : transmission 0,92, épaisseur 8 mm, IOR 1,5 sur la copie de rendu."
+        ],
+        "device": {
+          "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+          "webgl2": true,
+          "floatTarget": true,
+          "floatLinear": true,
+          "maxTextureSize": 8192,
+          "maxArrayLayers": 2048,
+          "memoryGB": 8
+        },
+        "capabilityProblem": "Rendu logiciel détecté (ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)). Le calcul haute qualité est réservé au GPU de votre appareil.",
+        "camera": {
+          "position": [
+            3.5454545454545454,
+            1.6000000000000003,
+            2.836363636363636
+          ],
+          "quaternion": [
+            -0.10134337137752258,
+            0.4965647057795658,
+            0.058510622745397034,
+            0.8600752996556968
+          ],
+          "projection": [
+            1.072771642273728,
+            0,
+            0,
+            0,
+            0,
+            1.4281480067421146,
+            0,
+            0,
+            0,
+            0,
+            -1.001000500250125,
+            -1,
+            0,
+            0,
+            -0.2001000500250125,
+            0
+          ]
+        }
+      },
+      "inspectionError": null,
+      "gate": "Rendu logiciel détecté (ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)). Le calcul haute qualité est réservé au GPU de votre appareil. L’export actuel reste disponible.",
+      "unchangedAfterReopen": true,
+      "editableAfterReopen": true
+    },
+    {
+      "projectId": "5c57f28f-e171-4d9b-97fb-1178a3a8195a",
+      "name": "house",
+      "inspection": {
+        "triangles": 32100,
+        "meshes": 440,
+        "instances": 0,
+        "textures": 21,
+        "estimatedBytes": 340129312,
+        "warnings": [
+          "Ambiante et hémisphérique du Studio remplacées par un seul ciel ; aucun éclairage artificiel de fenêtre.",
+          "Occlusion précalculée désactivée : les contacts sont calculés par les rayons.",
+          "Sols sans finition choisie : couleur de repérage conservée sur un matériau mat.",
+          "Vitrage de menuiserie : transmission 0,92, épaisseur 8 mm, IOR 1,5 sur la copie de rendu."
+        ],
+        "device": {
+          "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+          "webgl2": true,
+          "floatTarget": true,
+          "floatLinear": true,
+          "maxTextureSize": 8192,
+          "maxArrayLayers": 2048,
+          "memoryGB": 8
+        },
+        "capabilityProblem": "Rendu logiciel détecté (ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)). Le calcul haute qualité est réservé au GPU de votre appareil.",
+        "camera": {
+          "position": [
+            1.7764170586427488,
+            1.600000000000001,
+            6.103363678258182
+          ],
+          "quaternion": [
+            -0.03698474952946124,
+            -0.49954383468061403,
+            -0.021353155096745235,
+            0.8652353022746152
+          ],
+          "projection": [
+            1.054504632885166,
+            0,
+            0,
+            0,
+            0,
+            1.4281480067421146,
+            0,
+            0,
+            0,
+            0,
+            -1.001000500250125,
+            -1,
+            0,
+            0,
+            -0.2001000500250125,
+            0
+          ]
+        }
+      },
+      "inspectionError": null,
+      "gate": "Rendu logiciel détecté (ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)). Le calcul haute qualité est réservé au GPU de votre appareil. L’export actuel reste disponible.",
+      "unchangedAfterReopen": true,
+      "editableAfterReopen": true
+    },
+    {
+      "projectId": "25032af7-01ca-43f8-bc3a-3d15493e741b",
+      "name": "personal-model",
+      "inspection": null,
+      "inspectionError": "Filtrage de texture non pris en charge : Plateau_damier / map. L’export actuel reste disponible.",
+      "gate": "Rendu logiciel détecté (ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)). Le calcul haute qualité est réservé au GPU de votre appareil. L’export actuel reste disponible.",
+      "unchangedAfterReopen": true,
+      "editableAfterReopen": false
+    }
+  ],
+  "errors": [],
+  "paid": []
+}

@@ -1,0 +1,29 @@
+{
+  "sourceCommit": "c898c835e5ae4d0c04c6fb3d2da610acaf8860dd",
+  "sourceSha256": "d1968a2f8fc8cc12e2b67c07671cc1c4845acd415c8194df8c69eecf522a348d",
+  "sourceFiles": 684,
+  "buildId": "SFvoY1R3jdZl7rvl0L6VI",
+  "dist": "/tmp/real3d-path-build/.next-path-4",
+  "url": "http://localhost:3002",
+  "rendererTested": "Chromium / ANGLE SwiftShader (software)",
+  "pathTracingSamplesOnServer": 0,
+  "hardwareComparison": "pending",
+  "builds": [
+    {
+      "dist": ".next-path-1",
+      "exit": 0
+    },
+    {
+      "dist": ".next-path-2",
+      "exit": 0
+    },
+    {
+      "dist": ".next-path-3",
+      "exit": 1
+    },
+    {
+      "dist": ".next-path-4",
+      "exit": 0
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "cancelDuringPreparation": true,
+  "relaunchRefusedSoftware": true,
+  "unchangedAfterReopen": true,
+  "errors": [],
+  "paid": []
+}

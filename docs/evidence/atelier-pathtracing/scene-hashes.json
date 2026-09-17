@@ -1,0 +1,20 @@
+[
+  {
+    "id": "568a7b42-2446-4d20-994c-e1283e53410a",
+    "name": "Démonstration visuelle — séjour 400 × 320 cm",
+    "sourceType": "room",
+    "planHash": "0db0e7faf457a5f71d29a899f8207390219b7ada6d1140168556bc4e864ac915",
+    "editHash": "f6a526af2ec163f2746efcba28914306552a45a31139469e6d9c21a7a7737041",
+    "walls": 4,
+    "openings": 0
+  },
+  {
+    "id": "5c57f28f-e171-4d9b-97fb-1178a3a8195a",
+    "name": "Démonstration visuelle — maison importée",
+    "sourceType": "plan-analysis",
+    "planHash": "f5f619fbdce56bd9bdfe325f7a3519ea7c49746ab2e661902e5952acca29063b",
+    "editHash": "baf8d63a62c00773b089956794d0e75a16792a34b0cdc542d09886295c424004",
+    "walls": 90,
+    "openings": 63
+  }
+]

@@ -1,3 +1,5 @@
+> Suite autorisée : [export path tracing intégré, contrôles et validation matérielle](ATELIER_PATH_TRACING_2026-09-16.md). Les images de ce rapport restent des rendus raster.
+
 # Atelier — qualité visuelle, 16 septembre 2026
 
 Preview locale uniquement. Interface conservée ; pas de nouveau catalogue, cuisine, import ou fournisseur. Le photoréalisme n’est pas déclaré validé.

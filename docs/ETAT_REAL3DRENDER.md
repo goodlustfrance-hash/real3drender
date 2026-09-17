@@ -166,3 +166,8 @@ Voir [rapport et limites](ATELIER_VISUEL_2026-09-15.md) et [galerie locale](http
 Atelier conservé. Manipulation tactile avec propriétés ouvertes/repliées ; export de présentation avec éclairage local, reflets et occlusion, retirés après le calcul. Comparaisons à caméra identique et réouverture modifiable pour les deux démonstrations. 33 tests ciblés et build isolé réussis. Résultat encore approché, photoréalisme non validé. Aucun déploiement.
 
 [Rapport, temps et limites](ATELIER_QUALITE_VISUELLE_2026-09-16.md).
+
+
+## Export path tracing intégré — 16 septembre 2026, preview uniquement
+
+Action explicite dans le même projet, copie du bâtiment complet, calcul progressif limité au GPU matériel du navigateur et repli vers l’export actuel. Création cotée dans le projet via les opérations existantes. 76 tests ciblés. Le navigateur serveur est SwiftShader : aucun calcul PT lancé, validation matérielle/visuelle encore attendue. Aucun déploiement ni appel payant. [Rapport et statut PARTIEL](ATELIER_PATH_TRACING_2026-09-16.md).
