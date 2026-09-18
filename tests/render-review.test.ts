@@ -31,7 +31,7 @@ test('attente → comparaison explicite → acceptation → rejet persistant, ac
 });
 test('un rejet architectural automatique ne peut pas être levé par les cases de comparaison',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'r3d-review-'));try{
-  const renders=createFileRenderStore(dir),saved=await renders.save({...scope,image,quality:'preview',renderJobId:'job',sourceHash,architectureValidation:{mode:'enforced',potentialVerdict:'REJECTED',status:'measured'}});
+  const renders=createFileRenderStore(dir),saved=await renders.save({...scope,image,quality:'preview',renderJobId:'job',sourceHash,architectureValidation:{mode:'enforced',potentialVerdict:'REJECTED',calibrated:false,status:'measured',archiveErrors:[]}});
   const handler=createRenderReviewHandler({requireUser:user,renders,evidence});assert.equal(saved.review?.status,'rejected');
   assert.equal((await handler(request({status:'accepted',reason:'Belle image',checks:RENDER_REVIEW_CHECKS,sourceHash}),{params:Promise.resolve({id:scope.projectId,renderId:saved.id})})).status,409);
  }finally{await rm(dir,{recursive:true,force:true});}

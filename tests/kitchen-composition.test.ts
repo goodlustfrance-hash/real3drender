@@ -29,7 +29,7 @@ test('composition atomique entièrement annulable et rétablie',()=>{
 test('conflits avec mur et passage expliqués sans modifier les objets',()=>{
  const result=applySceneEditOperation(createSceneEdits(),kitchenComposition({shape:'straight',origin:{x:0,y:0},levelId:'rdc',unit:'m',id:'group-test'}),context);assert.ok(result.ok);if(!result.ok)return;
  const placements=result.edits.addedFurniture,before=structuredClone(placements);
- const wall={id:'host',start:{x:0,y:0},end:{x:4,y:0},height:2.7,thickness:.2,levelId:'rdc',confidence:1};
+ const wall={id:'host',start:{x:0,y:0},end:{x:4,y:0},height:2.7,thickness:.2,levelId:'rdc',confidence:1,thicknessStatus:'known' as const,baseElevationZ:0};
  const door={id:'door',type:'door' as const,hostWallId:'host',positionOnWall:.25,width:.9,height:2.1,elevationZ:0,position:{x:1,y:0},confidence:1};
  const warnings=kitchenConflicts(placements,kitchenCatalog,[wall],[door],'m');
  assert.ok(warnings.some(w=>w.message.includes('traverse le mur')));assert.ok(warnings.some(w=>w.message.includes('passage de la porte')));assert.deepEqual(placements,before);

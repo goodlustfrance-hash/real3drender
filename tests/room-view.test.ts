@@ -10,7 +10,7 @@ import type {ResolvedEntity,LevelView} from '../src/lib/3d/types.ts';
 test('isolation preserves original shared walls and cuts, excludes neighbour furniture and restores by dropping the view filter',()=>{
  const plan=roomFromDimensions({width:4,length:3.2,height:2.6,thickness:.2});
  const room=plan.rooms[0], baseline=structuredClone(plan);
- const view:LevelView={level:plan.levels[0],walls:plan.walls.map(wall=>({wall,openings:[]})),rooms:[room,{...room,id:'neighbour'}],furniture:[{entityId:'mine',assetId:'a',roomId:room.id,levelId:room.levelId,transform:{position:{x:2,y:2},rotationZ:0,scale:{x:1,y:1,z:1}},confidence:1},{entityId:'theirs',assetId:'a',roomId:'neighbour',transform:{position:{x:2,y:2},rotationZ:0,scale:{x:1,y:1,z:1}},confidence:1}],facadeSpans:[],stairs:[]};
+ const view:LevelView={level:plan.levels[0],walls:plan.walls.map(wall=>({wall,openings:[]})),rooms:[room,{...room,id:'neighbour'}],furniture:[{entityId:'mine',entityType:'furniture' as const,assetId:'a',roomId:room.id,levelId:room.levelId,transform:{position:{x:2,y:2},elevationZ:0,rotationZ:0,scale:{x:1,y:1,z:1}},confidence:1},{entityId:'theirs',entityType:'furniture' as const,assetId:'a',roomId:'neighbour',transform:{position:{x:2,y:2},elevationZ:0,rotationZ:0,scale:{x:1,y:1,z:1}},confidence:1}],facadeSpans:[],stairs:[]};
  const isolated=isolateRoomView(view,room,'m');
  assert.equal(isolated.rooms.length,1);assert.equal(isolated.furniture.length,1);assert.equal(isolated.walls.length,4);
  assert.equal(isolated.walls[0],view.walls[0]);assert.equal(view.furniture.length,2);assert.deepEqual(plan,baseline);
