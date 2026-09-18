@@ -1,6 +1,7 @@
 "use client";
 import { effectivePlan } from "@/lib/3d/effective-plan";
 import { useMemo } from "react";
+import { countRender } from "./StudioProbe";
 import type { ProjectPlan } from "@/types";
 import type { FurnitureAssetRef, FurniturePlacement, LevelVisibility, SceneEdits, SceneSelection } from "@/lib/3d/types";
 import { isolateRoomView } from "@/lib/3d/room-view";
@@ -23,6 +24,7 @@ import { selectionWallId } from "@/lib/3d/selection";
 import { findSeasonPreset } from "@/lib/3d/season-catalog";
 
 export function ProjectPlanScene({ plan: sourcePlan, furniture, catalog, selection, activeLevelId, onSelect, edits, showOpeningMarkers = false, siteDebug = false, presentation = false, workCut = false, workshopRoomId, fullExport=false }: { plan: ProjectPlan; furniture: FurniturePlacement[]; catalog: FurnitureAssetRef[]; selection: SceneSelection | null; activeLevelId: LevelVisibility; onSelect: (selection: SceneSelection) => void; edits: SceneEdits; showOpeningMarkers?: boolean; siteDebug?: boolean; presentation?: boolean; workCut?: boolean; workshopRoomId?: string | null; fullExport?: boolean }) {
+  countRender("ProjectPlanScene");
   const plan = useMemo(() => effectivePlan(sourcePlan, edits), [sourcePlan, edits]);
   // Le bâtiment est mémoïsé indépendamment du mobilier : éditer un meuble conserve les
   // références des murs et des pièces, dont les composants mémoïsés ne se re-rendent pas.
@@ -38,8 +40,11 @@ export function ProjectPlanScene({ plan: sourcePlan, furniture, catalog, selecti
   // masqués (décision persistée).
   const visible = useMemo(() => visibleLevelViews(model, fullExport ? null : activeLevelId).filter((view) => isLevelShown(view.level.id, hidden)), [model, activeLevelId, hidden,fullExport]);
   const visibleLevelIds = useMemo(() => new Set(visible.map((view) => view.level.id)), [visible]);
-  const isolatedRoom = workCut ? plan.rooms.find(r=>r.id===workshopRoomId) : undefined;
-  const displayed = isolatedRoom ? visible.map(view=>isolateRoomView(view,isolatedRoom,plan.unit)) : visible;
+  const isolatedRoom = useMemo(() => workCut ? plan.rooms.find(r=>r.id===workshopRoomId) : undefined, [workCut, plan.rooms, workshopRoomId]);
+  // L'isolation filtrait murs, meubles et escaliers À CHAQUE RENDU, et rendait à chaque fois des
+  // objets neufs : `LevelGroup` est mémoïsé sur sa vue, donc TOUTE la géométrie du niveau était
+  // reconstruite dès qu'un état sans rapport changeait dans le Studio.
+  const displayed = useMemo(() => isolatedRoom ? visible.map(view=>isolateRoomView(view,isolatedRoom,plan.unit)) : visible, [isolatedRoom, visible, plan.unit]);
   const selectedWallId = useMemo(() => selectionWallId(plan, selection), [plan, selection]);
   // Toit et extérieur vivent hors des niveaux : le toit suit la visibilité de SON niveau, tandis que
   // les objets extérieurs (terrain, piscine, végétation) sont au sol et restent visibles quel que

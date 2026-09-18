@@ -6,6 +6,8 @@ import { countCutOpenings } from "@/lib/3d/opening-cut-count";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import Link from "next/link";
 import { Canvas } from "@react-three/fiber";
+import { AdaptiveDpr, AdaptiveEvents } from "@react-three/drei";
+import { countRender, StudioProbe, STUDIO_PROBE } from "./StudioProbe";
 import { Icon } from "@/components/ui/Icon";
 import { BrandTile } from "@/components/ui/Brand";
 import { SceneCamera } from "@/components/3d/SceneCamera";
@@ -155,6 +157,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // d'attraper un meuble une fois à l'intérieur. `presentation` reste réservé à l'export et au
   // rendu ; `roomView` est la vue de TRAVAIL dans la pièce — Dessus, Coupe ou Intérieur, un seul
   // état pour trois boutons qui décrivent le même choix.
+  countRender("Real3DScene");
   const [roomView, setRoomView] = useState<"top" | "cut" | "interior">("cut");
   const [roomChooserOpen, setRoomChooserOpen] = useState(false);
   const houseCamera = useRef<CameraPreset | null>(null);
@@ -1254,10 +1257,20 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   const closeImagine = useCallback(() => { setActiveAction(null); setPreviewVariantId(null); setDesignVariants([]); setDesignStatus("idle"); setDesignError(null); }, []);
 
   const interiorRoom = activeRoom ?? undefined;
+  // LES PLANS DE COUPE DE LA VUE DE TRAVAIL SONT UNE VALEUR, PAS UN OBJET NEUF À CHAQUE RENDU.
+  // Recréé en ligne dans le JSX, cet objet changeait d'identité à chaque rendu du Studio : l'effet
+  // de SceneRendererConfig se rejouait, et quatre Plane THREE étaient alloués et réinstallés sur le
+  // renderer — pour des bornes rigoureusement identiques.
+  const roomBounds = useMemo(() => {
+    if (presentation || !interiorRoom?.polygon?.length) return undefined;
+    const xs = interiorRoom.polygon.map(p => toMeters(p.x, planUnit)), zs = interiorRoom.polygon.map(p => toMeters(p.y, planUnit));
+    return { minX: Math.min(...xs) - .22, maxX: Math.max(...xs) + .22, minZ: Math.min(...zs) - .22, maxZ: Math.max(...zs) + .22 };
+  }, [presentation, interiorRoom, planUnit]);
   const interiorLevel = levels.find(l=>l.id===interiorRoom?.levelId);
   // La lumière intérieure suit la VUE intérieure, pas seulement la présentation : on travaille aussi
   // dans la pièce, et une pièce de travail plongée dans le noir n'est pas utilisable.
-  const interiorLight = interiorRoom && (presentation || roomView === "interior") ? {x:toMeters(interiorRoom.position.x,planUnit),z:toMeters(interiorRoom.position.y,planUnit),y:(interiorLevel?toMeters(interiorLevel.elevationZ,interiorLevel.unit):0)+Math.max(1.8,(interiorRoom.ceilingHeight!==undefined?toMeters(interiorRoom.ceilingHeight,planUnit):interiorLevel?toMeters(interiorLevel.height,interiorLevel.unit):2.7)-.25)} : null;
+  const interiorAnchor = interiorRoom ? roomAnchor(interiorRoom) : null;
+  const interiorLight = interiorRoom && interiorAnchor && (presentation || roomView === "interior") ? {x:toMeters(interiorAnchor.x,planUnit),z:toMeters(interiorAnchor.y,planUnit),y:(interiorLevel?toMeters(interiorLevel.elevationZ,interiorLevel.unit):0)+Math.max(1.8,(interiorRoom.ceilingHeight!==undefined?toMeters(interiorRoom.ceilingHeight,planUnit):interiorLevel?toMeters(interiorLevel.height,interiorLevel.unit):2.7)-.25)} : null;
   const exportLocal = async () => {
     if(exportLock.current) return;
     exportLock.current=true;
@@ -1345,7 +1358,17 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
         {plan && <LevelSwitcher levels={levels} active={activeLevelId} onChange={changeLevel} />}
         </div>
         <div ref={viewportRef} className="real3d-scene" aria-label="Scène 3D interactive du plan" onDragOver={handleDragOverScene} onDrop={handleAssetDrop}>
-          <Canvas frameloop={fullExport ? "demand" : "always"} shadows={presentation} dpr={[1, mobileQuality ? 1.25 : 1.5]} onPointerMissed={clear} gl={{ preserveDrawingBuffer: true }}>
+          {/* PENDANT QU'ON MANIPULE, ON REND MOINS — et on retrouve la pleine définition dès que le
+             geste s'arrête. `performance` fait entrer R3F en régression le temps d'un mouvement de
+             caméra ou de gizmo ; AdaptiveDpr baisse alors la définition de rendu (le coût d'une
+             image est proportionnel au CARRÉ de ce facteur, c'est ce qui tient une vue intérieure
+             fluide sur un GPU intégré), AdaptiveEvents suspend le lancer de rayons de survol qui
+             n'a aucun sens au milieu d'un glisser. Aucune donnée, aucun matériau, aucun export
+             n'est dégradé : seule la définition de l'image à l'écran, et seulement pendant le
+             geste. L'export et le mode Présentation gardent la qualité pleine (`fullExport` rend à
+             la demande, hors de ce mécanisme). */}
+          <Canvas frameloop={fullExport ? "demand" : "always"} shadows={presentation} dpr={[1, mobileQuality ? 1.25 : 1.5]} performance={fullExport ? undefined : { min: .55, max: 1, debounce: 180 }} onPointerMissed={clear} gl={{ preserveDrawingBuffer: true }}>
+            {!fullExport && <><AdaptiveDpr /><AdaptiveEvents /></>}
             <color attach="background" args={[backgroundColor]} />
             <SceneCamera position={framing?.position} fieldOfView={FIELD_OF_VIEW} />
             <ambientLight intensity={ambientIntensity * (interiorLight ? 1.6 : .4)} />
@@ -1360,7 +1383,8 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
                pas surexposer les scènes intérieures existantes. */}
             <hemisphereLight args={[backgroundColor, "#8d8577", ambientIntensity * (interiorLight ? 1.1 : 2.6)]} />
             <directionalLight userData={{chosenIntensity:sunIntensity}} castShadow={presentation} shadow-mapSize={[mobileQuality ? 1024 : 2048, mobileQuality ? 1024 : 2048]} shadow-camera-left={-40} shadow-camera-right={40} shadow-camera-top={40} shadow-camera-bottom={-40} shadow-camera-near={.5} shadow-camera-far={150} shadow-normalBias={.025} position={[30, 45, 25]} intensity={sunIntensity * (interiorLight ? .65 : 1.6)} color={sunColor} />
-            <SceneRendererConfig exposure={exposure} roomBounds={!presentation && interiorRoom?.polygon?.length ? {minX:Math.min(...interiorRoom.polygon.map(p=>toMeters(p.x,planUnit)))-.22,maxX:Math.max(...interiorRoom.polygon.map(p=>toMeters(p.x,planUnit)))+.22,minZ:Math.min(...interiorRoom.polygon.map(p=>toMeters(p.y,planUnit)))-.22,maxZ:Math.max(...interiorRoom.polygon.map(p=>toMeters(p.y,planUnit)))+.22} : undefined} />
+            <SceneRendererConfig exposure={exposure} roomBounds={roomBounds} />
+            {STUDIO_PROBE && <StudioProbe />}
             <SceneCapture ref={captureRef} />
             <SceneDropTarget ref={dropTargetRef} unit={plan?.unit ?? "m"} />
             {!presentation && !workshopRoomId && <SceneGrid />}
@@ -1393,9 +1417,10 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
             <button type="button" aria-pressed={activeAction === "decor" && decorSection === "furniture"} onClick={openCatalog}>Catalogue</button>
           </nav>}
         {roomChooserOpen ? <>
-          <RoomChooser rooms={chooserRooms} levels={levels} activeLevelId={chooserLevelId} unit={planUnit}
+          <RoomChooser rooms={chooserRooms} levels={levels} activeLevelId={chooserLevelId} unit={planUnit} plan={reviewedPlan ?? undefined}
             hint={activeRoom ? undefined : "Chaque pièce s'ouvre dans l'atelier : vue intérieure, catalogue, cotes et enregistrement du projet."}
-            onChooseLevel={(levelId) => changeLevel(levelId)} onEnter={(id) => frameRoom(id, true)} onWhole={workshopRoomId ? wholeHouse : undefined} />
+            onChooseLevel={(levelId) => changeLevel(levelId)} onEnter={(id) => frameRoom(id, true)} onWhole={workshopRoomId ? wholeHouse : undefined}
+            onFixBoundary={() => { setRoomChooserOpen(false); selectCamera("top"); setActiveAction("structure"); }} />
           {reviewedPlan && <RoomWorkshopPanel onCommit={commit} plan={reviewedPlan} onZone={zone => commit({kind:"zone-set",entityId:zone.id,zone})} rooms={reviewedPlan.rooms} levels={levels} activeLevelId={activeLevelId} selectedId={selection?.entityType === "room" ? selection.entityId : workshopRoomId ?? undefined} activeId={workshopRoomId} unit={reviewedPlan.unit} onSelect={id => { const room = reviewedPlan.rooms.find(r => r.id === id); if (room) select({ entityId: id, entityType: "room", levelId: room.levelId }); }} onEnter={id => frameRoom(id, true)} onWhole={wholeHouse} />}
         </> : videoSourceRenderId && projectId ? (
           <VideoCreatePanel projectId={projectId} sources={[{ id: "render", label: "Rendu", source: { kind: "render", projectId, renderId: videoSourceRenderId }, mode: "produit", previewUrl: renderImage ?? undefined }]} viewName={activeViewName} onClose={() => setVideoSourceRenderId(null)} />

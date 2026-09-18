@@ -90,6 +90,23 @@ export function furnitureInRoom(placement: FurniturePlacement, room: Room, rooms
 /** Les pièces réellement proposables à l'aménagement pour un niveau donné, dans un ordre stable.
  *  Une « pièce » sans polygone exploitable n'en est pas une : on ne la propose pas plutôt que
  *  d'ouvrir un atelier vide. */
+/** LES OUVERTURES QUI DONNENT SUR LA PIÈCE : celles dont la position touche son contour. Deux
+ *  portes et trois fenêtres suffisent à reconnaître un séjour d'un dégagement dans une liste, sans
+ *  avoir à entrer dedans. Aucune géométrie n'est modifiée ; on compte ce que le plan porte. */
+export function roomOpeningCount(room: Room, plan: ProjectPlan | undefined): { doors: number; windows: number } {
+  const polygon = room.polygon ?? [];
+  if (!plan || polygon.length < 3) return { doors: 0, windows: 0 };
+  const reach = 0.4;
+  const touches = (point: Coordinate) => insideRoom(point, polygon) || polygon.some((a, index) => {
+    const b = polygon[(index + 1) % polygon.length], dx = b.x - a.x, dy = b.y - a.y, lengthSq = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSq));
+    return Math.hypot(point.x - (a.x + dx * t), point.y - (a.y + dy * t)) <= reach;
+  });
+  const onLevel = (levelId: string | undefined) => !levelId || !room.levelId || levelId === room.levelId;
+  const count = (list: Array<{ position: Coordinate; levelId?: string }>) => list.filter((item) => onLevel(item.levelId) && touches(item.position)).length;
+  return { doors: count(plan.doors), windows: count(plan.windows) + count(plan.openings) };
+}
+
 export function furnishableRooms(plan: ProjectPlan | undefined, levelId: string | null): Room[] {
   if (!plan) return [];
   return plan.rooms

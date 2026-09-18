@@ -14,8 +14,6 @@
 // qui garantit qu'enregistrer puis recharger conserve exactement la reconstruction.
 import type { Door, Opening, ProjectPlan, Room, Wall, Window } from "../../types";
 import { toMeters } from "../3d/coordinates.ts";
-import { enclosedRoomsFromWalls, VECTOR_CLOSURE } from "../plan-import/pdf-vector-walls.ts";
-import { roomsFromWalls } from "../plan-import/rooms-from-walls.ts";
 import { BUILDING_RECONSTRUCTION_VERSION, emptyStatusCount, type BuildingReconstruction, type StageReport, type StatusCount, type UnresolvedElement } from "./building-model.ts";
 import { completeOpenings } from "./opening-completion.ts";
 import { buildCovers, buildSlabs, documentedRoofLevel, exteriorWallIds, isOpenTerrace, levelFootprints } from "./surfaces.ts";
@@ -24,11 +22,35 @@ import { FIDELITY_MISMATCH_MESSAGE } from "../plan-import/source-fidelity.ts";
 import { wallGroups } from "./wall-groups.ts";
 import { reconnectWalls } from "./wall-topology.ts";
 import { cadRoomCandidates } from "../cad/cad-perimeter.ts";
+import { roomCellsFromWalls, type SpaceLabel } from "./room-cells.ts";
+import { refreshDocumentedSpaces } from "../plan-import/partition-recovery.ts";
 import { geometryFindings, withReliability } from "../projects/plan-plausibility.ts";
 
 /** Écart maximal entre le haut des murs et la sablière cotée pour que les murs montent la
  *  rejoindre : au-delà, la cote décrit un autre corps de bâtiment. */
 const EAVES_REACH_M = 1;
+
+/** Distance d'un point au contour, nulle à l'intérieur. */
+function distanceToPolygon(point: { x: number; y: number }, polygon: Array<{ x: number; y: number }>): number {
+  if (pointInPolygon(point, polygon)) return 0;
+  let best = Infinity;
+  for (let index = 0; index < polygon.length; index += 1) {
+    const a = polygon[index], b = polygon[(index + 1) % polygon.length];
+    const dx = b.x - a.x, dy = b.y - a.y, lengthSq = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSq));
+    best = Math.min(best, Math.hypot(point.x - (a.x + dx * t), point.y - (a.y + dy * t)));
+  }
+  return best;
+}
+
+function pointInPolygon(point: { x: number; y: number }, polygon: Array<{ x: number; y: number }>): boolean {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
+    const p = polygon[i], q = polygon[j];
+    if ((p.y > point.y) !== (q.y > point.y) && point.x < ((q.x - p.x) * (point.y - p.y)) / (q.y - p.y) + p.x) inside = !inside;
+  }
+  return inside;
+}
 
 const finitePoint = (point: { x: number; y: number } | undefined) => Boolean(point) && Number.isFinite(point!.x) && Number.isFinite(point!.y);
 
@@ -84,21 +106,80 @@ export function reconstructBuilding(input: ProjectPlan, options: { excludedSurfa
   // 4. EMPRISES ET PIÈCES.
   const footprints = levelFootprints(plan);
   const cadLevels = new Set(plan.levels.filter(level => plan.walls.some(w => (!w.levelId || w.levelId === level.id) && w.provenance?.provider === "cad-walls")).map(level => level.id));
-  const rooms: Room[] = plan.rooms.filter(room => !(room.provenance?.source === "computed" && (room.levelId ? cadLevels.has(room.levelId) : cadLevels.size === 1))).map((room) => ({ ...room, reconstructionStatus: room.reconstructionStatus ?? (room.provenance?.source === "computed" ? "inferred" : "documented") }));
+  // CE QUI EST GARDÉ, ET CE QUI EST REDÉDUIT. Une pièce posée par l'utilisateur ou nommée par le
+  // dessin est une donnée : elle traverse la reconstruction intacte. Une pièce simplement CALCULÉE
+  // par un moteur antérieur n'en est pas une — la garder, c'est figer pour toujours le découpage
+  // qu'un ancien détecteur avait produit, et c'est exactement ce qui laissait un dossier réel avec
+  // trois « pièces » dont une bande d'épaisseur de mur. Le marqueur est le fournisseur, pas un
+  // numéro de version : une pièce déjà déduite par le moteur courant n'est pas recalculée.
+  //
+  // L'EMPREINTE D'UN ANCIEN DÉTECTEUR EST PRÉCISE, et elle seule est redéduite : une provenance
+  // `computed` d'un autre fournisseur que le moteur courant, ou — les pièces que l'ancienne
+  // reconstruction tirait de l'inondation ne portaient aucune provenance — le statut `inferred`
+  // accompagné de la note exacte que cette reconstruction leur posait. Une pièce SANS provenance
+  // venue d'une analyse (« Salon », « Chambre ») n'a pas cette empreinte : elle est gardée. La règle
+  // précédente, plus large, la supprimait — une perte de données que les tests de persistance ont
+  // attrapée.
+  const LEGACY_DERIVED_NOTE = "pièce déduite des murs qui la ferment";
+  // `roomsFromWalls` posait `{ source: "computed" }` sans fournisseur ; les pièces calculées d'un
+  // fournisseur NOMMÉ (supports CAO, moteur courant) suivent leurs propres règles et restent.
+  const staleDerived = (room: Room) => (room.provenance?.source === "computed" && !room.provenance.provider)
+    || (!room.provenance && room.reconstructionStatus === "inferred" && room.reconstructionNote === LEGACY_DERIVED_NOTE);
+  const authoritative = (room: Room) => !staleDerived(room);
+  const rooms: Room[] = plan.rooms
+    .filter(room => !(room.provenance?.source === "computed" && (room.levelId ? cadLevels.has(room.levelId) : cadLevels.size === 1)))
+    .filter(room => authoritative(room) || (room.levelId ? cadLevels.has(room.levelId) : false))
+    .map((room) => ({ ...room, reconstructionStatus: room.reconstructionStatus ?? (room.provenance?.source === "computed" ? "inferred" : "documented") }));
+  // LES NOMS ÉCRITS SUR LA PLANCHE. Ils ne fabriquent aucune géométrie : ils nomment les contours
+  // que les murs referment, et rien d'autre. Une fiche sans niveau vaut pour tous les niveaux — sa
+  // position tranchera, puisqu'elle ne peut tomber que dans une pièce d'un seul d'entre eux.
+  // UN NOM POSÉ SUR UN OUVRAGE NOMME L'OUVRAGE, PAS LA PIÈCE. « Escalier » écrit contre l'emprise de
+  // l'escalier ne rebaptise pas le séjour qui l'entoure en « Salon / Escalier », et n'a pas non plus
+  // à réclamer un espace clos à lui. L'emprise est celle que le plan porte déjà ; le jeu accepté est
+  // celui d'une annotation posée au bord de ce qu'elle désigne, pas une liste de mots. Un escalier
+  // traverse les niveaux : sa trémie occupe le même XY à l'étage, donc aucun filtre par niveau.
+  // Deux conditions, toutes deux vérifiables : le texte REPREND le nom que le plan donne déjà à
+  // l'ouvrage, et il est posé CONTRE lui. Ni l'une ni l'autre seule ne suffirait — une chambre
+  // voisine de la trémie n'est pas un escalier, et un « Escalier » écrit à dix mètres nomme
+  // autre chose.
+  const ANNOTATION_REACH_M = 2;
+  const sameWord = (a: string, b: string) => {
+    const normalise = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    return normalise(a).split(/\s+/)[0] === normalise(b).split(/\s+/)[0];
+  };
+  const namesAnOuvrage = (label: string, point: { x: number; y: number }) => plan.stairs.some((stair) =>
+    stair.name && sameWord(label, stair.name)
+    && stair.footprint && stair.footprint.length >= 3 && distanceToPolygon(point, stair.footprint) <= ANNOTATION_REACH_M);
+  const spaceLabels = (plan.documentedSpaces ?? []).filter((space) => !namesAnOuvrage(space.label, space.point));
+  const labelsOfLevel = (levelId: string): SpaceLabel[] => spaceLabels
+    .filter((space) => !space.levelId || space.levelId === levelId)
+    .map((space) => ({ text: space.label, point: space.point }));
   let roomsAdded = 0;
   for (const level of plan.levels) {
     if (level.role === "roof" || isOpenTerrace(level) || rooms.some((room) => !room.levelId || room.levelId === level.id)) continue;
     const levelWalls = plan.walls.filter((wall) => !wall.levelId || wall.levelId === level.id);
     if (levelWalls.length < 3) continue;
-    const exact = roomsFromWalls(levelWalls, level.id);
     const cad = cadLevels.has(level.id) ? cadRoomCandidates(levelWalls, level.id, { unit: plan.unit, openings: allOpenings }) : undefined;
     if (cad) unresolved.push(...cad.unresolved);
-    const found = (cad ? cad.rooms : exact.length > 0 ? exact : enclosedRoomsFromWalls(levelWalls, level.id, plan.unit, VECTOR_CLOSURE) as unknown as Room[])
-      .map((room, index) => ({ ...room, id: cad ? room.id : `${level.id}:room-${index + 1}`, levelId: level.id, reconstructionStatus: room.reconstructionStatus ?? "inferred" as const, reconstructionNote: room.reconstructionNote ?? "pièce déduite des murs qui la ferment" }));
+    const found = cad
+      ? cad.rooms.map((room) => ({ ...room, levelId: level.id, reconstructionStatus: room.reconstructionStatus ?? "inferred" as const, reconstructionNote: room.reconstructionNote ?? "pièce déduite des murs qui la ferment" }))
+      : roomCellsFromWalls(levelWalls, level.id, plan.unit, labelsOfLevel(level.id), (plan.facadeSpans ?? []).filter((span) => !span.levelId || span.levelId === level.id));
     rooms.push(...found);
     roomsAdded += found.length;
   }
   plan = { ...plan, rooms };
+  // CE QUE CHAQUE NOM ÉCRIT EST DEVENU. Une pièce que la géométrie ne referme pas n'est pas tue :
+  // sa fiche dit qu'aucun espace ne la porte, et l'atelier peut la proposer à la correction.
+  if (spaceLabels.length > 0) {
+    // CHAQUE NOM EST CONFRONTÉ AUX PIÈCES DE SON NIVEAU. Un étage se superpose au rez-de-chaussée :
+    // confronté à toutes les pièces, « Suite parentale » tombait dans le coin feu du dessous et
+    // deux pièces parfaitement représentées étaient annoncées confondues.
+    const roomsOfLevel = (levelId: string | undefined) => (levelId ? rooms.filter((room) => room.levelId === levelId) : rooms);
+    const byLevel = new Map<string | undefined, typeof spaceLabels>();
+    for (const space of spaceLabels) byLevel.set(space.levelId, [...(byLevel.get(space.levelId) ?? []), space]);
+    plan = { ...plan, documentedSpaces: [...byLevel].flatMap(([levelId, spaces]) =>
+      refreshDocumentedSpaces(spaces, roomsOfLevel(levelId)).map((space) => ({ ...space, levelId }))) };
+  }
   stages.push({ stage: "rooms", label: "Pièces", summary: `${rooms.length} pièce(s)${roomsAdded > 0 ? `, dont ${roomsAdded} déduite(s) des murs` : ""}.`, data: { rooms: rooms.length, added: roomsAdded } });
 
   // 4 bis. TERRASSES : sur un niveau à ciel ouvert, les murs du pourtour sont des garde-corps. Sans

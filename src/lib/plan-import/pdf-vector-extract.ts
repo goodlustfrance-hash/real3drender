@@ -27,8 +27,38 @@ export interface PdfVectorPage {
    *  ne doit PAS être traitée comme vectorielle. */
   images: number;
   /** Textes de la page avec leur position en points — servent à vérifier l'échelle sur les cotes
-   *  réellement imprimées, jamais à deviner la géométrie. */
-  texts: Array<{ text: string; x: number; y: number }>;
+   *  réellement imprimées, et à NOMMER les espaces que les murs referment ; jamais à deviner la
+   *  géométrie. La position est celle du COIN du texte ; `width`/`height` permettent d'en déduire
+   *  le centre, seul point qui tombe réellement dans la pièce où le nom est écrit. */
+  texts: Array<{ text: string; x: number; y: number; width?: number; height?: number }>;
+}
+
+/** LES SEULS TEXTES DE LA PAGE, sans rejouer ses chemins. Une planche de maçonnerie porte 27 000
+ *  segments : les reconstruire pour lire dix noms de pièces coûte des secondes pour rien. */
+export async function extractPdfPageTexts(bytes: ArrayBuffer, pageNumber: number): Promise<PdfVectorPage["texts"]> {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const pdf = await pdfjs.getDocument({ data: new Uint8Array(bytes.slice(0)) }).promise;
+  const target = Math.min(Math.max(1, Math.trunc(pageNumber)), pdf.numPages);
+  const page = await pdf.getPage(target);
+  const viewport = page.getViewport({ scale: 1 });
+  return readTexts(await page.getTextContent(), viewport.height);
+}
+
+/** Textes d'un contenu pdfjs, ramenés dans le repère de la page (y vers le bas, comme les traits). */
+function readTexts(content: { items: unknown[] }, pageHeight: number): PdfVectorPage["texts"] {
+  const texts: PdfVectorPage["texts"] = [];
+  for (const entry of content.items) {
+    const item = entry as { str?: unknown; transform?: unknown; width?: unknown; height?: unknown };
+    if (typeof item.str !== "string" || item.str.trim().length === 0) continue;
+    const transform = item.transform as number[] | undefined;
+    if (!Array.isArray(transform) || transform.length < 6) continue;
+    texts.push({
+      text: item.str.trim(), x: transform[4], y: pageHeight - transform[5],
+      ...(typeof item.width === "number" ? { width: item.width } : {}),
+      ...(typeof item.height === "number" ? { height: item.height } : {}),
+    });
+  }
+  return texts;
 }
 
 /** Produit des deux matrices affines PDF [a b c d e f]. */
@@ -133,15 +163,7 @@ export async function extractPdfVectorPage(bytes: ArrayBuffer, pageNumber: numbe
     if (points.length > 1) pushPolyline(points, paint, width);
   }
 
-  const content = await page.getTextContent();
-  const texts: PdfVectorPage["texts"] = [];
-  for (const entry of content.items) {
-    const item = entry as { str?: unknown; transform?: unknown };
-    if (typeof item.str !== "string" || item.str.trim().length === 0) continue;
-    const transform = item.transform as number[] | undefined;
-    if (!Array.isArray(transform) || transform.length < 6) continue;
-    texts.push({ text: item.str.trim(), x: transform[4], y: viewport.height - transform[5] });
-  }
+  const texts = readTexts(await page.getTextContent(), viewport.height);
 
   return { width: viewport.width, height: viewport.height, segments, images, texts };
 }

@@ -77,6 +77,9 @@ export type SpaceGapReason =
 export interface DocumentedSpace {
   label: string;
   point: Coordinate;
+  /** Niveau où ce nom est écrit. Absent sur les fiches d'avant le relevé par niveau : la position
+   *  suffit alors à trancher, un nom ne tombant que dans les pièces d'un seul niveau. */
+  levelId?: string;
   /** Espace clos qui contient ce nom, `null` quand il n'y en a aucun. */
   spaceId: string | null;
   /** Vrai quand ce nom est SEUL dans son espace : la pièce est réellement représentée. */

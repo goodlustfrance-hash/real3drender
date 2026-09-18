@@ -110,5 +110,7 @@ export const SceneControls = forwardRef<SceneControlsHandle, { framing: SceneFra
   // controls `makeDefault` pendant un drag de TransformControls (événement interne
   // "dragging-changed", voir FurnitureGizmo.tsx) — dupliquer ce câblage recréerait une seconde
   // source de vérité pour le même état.
-  return <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08} maxPolarAngle={interiorNavigation ? Math.PI * .95 : Math.PI / 2 - 0.02} minDistance={interiorNavigation ? .1 : limits?.minDistance} maxDistance={limits?.maxDistance} onStart={cancelAnimation} onChange={keepAboveGround} target={framing ? [framing.target.x, framing.target.y, framing.target.z] : undefined} />;
+  // `regress` signale chaque mouvement de caméra à R3F : sans lui, AdaptiveDpr (Real3DScene) ne
+  // sait jamais qu'un geste est en cours, et la définition ne baisse jamais.
+  return <OrbitControls ref={controls} makeDefault regress enableDamping dampingFactor={0.08} maxPolarAngle={interiorNavigation ? Math.PI * .95 : Math.PI / 2 - 0.02} minDistance={interiorNavigation ? .1 : limits?.minDistance} maxDistance={limits?.maxDistance} onStart={cancelAnimation} onChange={keepAboveGround} target={framing ? [framing.target.x, framing.target.y, framing.target.z] : undefined} />;
 });

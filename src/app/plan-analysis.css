@@ -765,7 +765,16 @@
 .room-chooser-grid svg { width: 100%; height: 76px; background: #ece9e3; border-radius: 6px; }
 .room-chooser-grid polygon { fill: #d6d9de; stroke: #8d94a3; }
 .room-chooser-grid polygon.is-target { fill: var(--accent, #a9c4ff); stroke: #394456; }
-.room-chooser-name { font-weight: 600; font-size: 14px; }
+.room-chooser-name { font-weight: 600; font-size: 14px; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.room-chooser-name em { font-style: normal; font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; background: #dfe8ff; color: #2f4f9e; }
+.room-chooser-name em.is-unsure { background: #f6e6c8; color: #7a5a16; }
+.room-chooser-grid > li > button.is-unsure { border-style: dashed; }
+.room-chooser-level + .room-chooser-level { margin-top: 16px; }
+.room-chooser-level h4 { margin: 0 0 8px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--foreground-muted, #5b6170); }
+.room-chooser-unsure { margin-top: 14px; }
+.room-chooser-unsure > summary { cursor: pointer; font-size: 12px; font-weight: 600; padding: 6px 0; }
+.room-chooser-orphans { margin-top: 12px; padding: 10px; border: 1px dashed var(--border); border-radius: 8px; }
+.room-chooser-orphans button { margin-top: 6px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); font-size: 12px; font-weight: 600; }
 .room-chooser-meta { font-size: 11px; color: var(--foreground-muted, #5b6170); }
 .room-chooser-action { margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--accent-strong, #2f6df6); }
 .room-chooser-whole { margin-top: 14px; width: 100%; padding: 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); }

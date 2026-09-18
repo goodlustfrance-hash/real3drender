@@ -21,33 +21,62 @@ export function roomCamera(polygon: Coordinate[], base: number, height: number, 
     }
     return {fov,position:{x:center.x+dx*distance,y:target.y+dy*distance,z:center.y+dz*distance},target};
   }
-  // Sample the actual interior, not the room label or its bounding-box centre (which may be outside).
-  const points:Coordinate[]=[];
+  // LA VUE DE TRAVAIL D'UNE PIÈCE — §5 du ticket « pièces incompréhensibles + studio trop lent ».
+  //
+  // Elle échantillonne l'intérieur RÉEL (ni l'étiquette de la pièce, ni le centre de son englobant,
+  // qui peut être dehors sur un L). Deux exigences, mesurées, pas supposées :
+  //
+  //  · SE TENIR DANS L'ESPACE, pas contre un mur. Le seuil de dégagement d'origine — 30 cm — laissait
+  //    l'œil au coin d'un séjour de 82 m², le nez dans l'angle : ce qu'on voyait alors était un pan
+  //    de mur, pas la pièce. Le dégagement visé est celui d'une personne debout qui recule pour
+  //    embrasser la pièce, ramené à ce que la pièce permet vraiment.
+  //  · REGARDER DE LA SURFACE LIBRE, et le plus loin possible sans traverser un mur.
+  //
+  // Et elle doit être RAPIDE : la version précédente comparait chaque point échantillonné à tous les
+  // autres, 36 fois — 400 ms par pièce sur un CPU de serveur, à chaque changement de pièce, sur le
+  // fil principal. Les candidats d'œil et les points de visée sont donc deux grilles bornées : le
+  // coût ne dépend plus de la taille de la pièce.
   const clearance=(p:Coordinate)=>Math.min(...polygon.map((a,i)=>{
     const b=polygon[(i+1)%polygon.length],dx=b.x-a.x,dy=b.y-a.y;
     const t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)));
     return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);
   }));
-  for(let i=0;i<22;i++)for(let j=0;j<22;j++) {
-    const p={x:minX+(maxX-minX)*(i+.5)/22,y:minY+(maxY-minY)*(j+.5)/22};
-    if(insideRoom(p,polygon))points.push(p);
-  }
+  /** Grille régulière des points intérieurs, au plus `budget` points quelle que soit la pièce. */
+  const sample=(budget:number):Coordinate[]=>{
+    const span=Math.max(maxX-minX,1e-3)*Math.max(maxY-minY,1e-3);
+    const step=Math.max(.25,Math.sqrt(span/Math.max(1,budget)));
+    const points:Coordinate[]=[];
+    for(let x=minX+step/2;x<maxX;x+=step)for(let y=minY+step/2;y<maxY;y+=step){
+      const p={x,y};
+      if(insideRoom(p,polygon))points.push(p);
+    }
+    return points.length?points:[center];
+  };
+  const targets=sample(260);
   const cross=(a:Coordinate,b:Coordinate,c:Coordinate)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
   const visible=(a:Coordinate,b:Coordinate)=>!polygon.some((c,i)=>{
     const d=polygon[(i+1)%polygon.length];
     return cross(a,b,c)*cross(a,b,d)<-1e-10 && cross(c,d,a)*cross(c,d,b)<-1e-10;
   });
+  // Dégagement recherché : 1,10 m quand la pièce le permet, sinon le meilleur qu'elle offre. Une
+  // salle d'eau de 1,40 m de large n'a pas 1,10 m à donner, et n'est pas pour autant sans vue.
+  const STANDING_CLEARANCE_M=1.1;
+  const withClearance=sample(160).map(p=>({p,clear:clearance(p)})).sort((a,b)=>b.clear-a.clear);
+  const reachable=Math.min(STANDING_CLEARANCE_M,withClearance[0]?.clear??0);
+  const eyes=withClearance.filter(entry=>entry.clear>=reachable*.85).slice(0,28);
   const fov=70, halfAngle=Math.atan(Math.tan(fov*Math.PI/360)*safeAspect)*.92;
-  let best=-Infinity, eye=points[0]??center, aim=points[Math.floor(points.length/2)]??center;
-  for(const p of points) {
-    if(clearance(p)<Math.min(.3,(maxX-minX)/8,(maxY-minY)/8))continue;
-    const seen=points.filter(q=>visible(p,q));
+  let best=-Infinity, eye=eyes[0]?.p??center, aim=targets[Math.floor(targets.length/2)]??center;
+  for(const {p,clear} of eyes) {
+    const seen=targets.filter(q=>visible(p,q));
+    if(!seen.length)continue;
     for(let angle=0;angle<Math.PI*2;angle+=Math.PI/18) {
       const ux=Math.cos(angle),uy=Math.sin(angle);
       const inView=seen.filter(q=>{const dx=q.x-p.x,dy=q.y-p.y;return (dx*ux+dy*uy)/Math.max(.001,Math.hypot(dx,dy))>Math.cos(halfAngle);});
-      // Maximise visible floor area, prefer depth over a close wall. No furniture is moved.
-      const score=inView.reduce((s,q)=>s+Math.min(1,Math.hypot(q.x-p.x,q.y-p.y)/2),0)+(p.y-minY)*1e-6+(p.x-minX)*1e-7;
-      if(score>best && inView.length) {
+      if(!inView.length)continue;
+      // Surface libre visible, la profondeur comptant davantage qu'un mur proche, plus le confort
+      // du recul réellement disponible. Aucun meuble n'est déplacé, aucune géométrie touchée.
+      const score=inView.reduce((s,q)=>s+Math.min(1,Math.hypot(q.x-p.x,q.y-p.y)/2),0)*(1+Math.min(clear,STANDING_CLEARANCE_M)/4)+(p.y-minY)*1e-6+(p.x-minX)*1e-7;
+      if(score>best) {
         best=score;eye=p;
         const distance=inView.reduce((s,q)=>s+Math.hypot(q.x-p.x,q.y-p.y),0)/inView.length;
         let reach=distance;

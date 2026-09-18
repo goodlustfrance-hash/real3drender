@@ -23,6 +23,9 @@ import type { PlanUnit, Wall } from "@/types";
  *  même état serait une deuxième source de vérité pour la même chose. */
 export function FurnitureGizmo({ placement, mode, unit, walls, onCommit, onInteractionChange }: { onInteractionChange?: (dragging: boolean) => void; placement: FurniturePlacement; mode: GizmoMode; unit: PlanUnit; walls: Wall[]; onCommit: (patch: FurnitureTransformOverride) => boolean }) {
   const { scene, size } = useThree();
+  // Un glisser d'objet est un geste comme un mouvement de caméra : il met R3F en régression le temps
+  // du geste (voir AdaptiveDpr dans Real3DScene), puis la pleine définition revient.
+  const regress = useThree((state) => state.performance.regress);
   const [target, setTarget] = useState<Object3D | null>(null);
 
   // Retrouvée par son nom (voir FurnitureMesh.tsx : `name={placement.entityId}`) plutôt que par une
@@ -112,5 +115,6 @@ export function FurnitureGizmo({ placement, mode, unit, walls, onCommit, onInter
     rotationSnap={GIZMO_ROTATION_SNAP_RADIANS}
     onMouseDown={() => onInteractionChange?.(true)}
     onMouseUp={handleMouseUp}
+    onObjectChange={regress}
   />;
 }

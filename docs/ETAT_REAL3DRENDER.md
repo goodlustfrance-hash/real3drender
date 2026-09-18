@@ -1,3 +1,20 @@
+## Pièces réelles et Studio fluide — 18 septembre 2026, preview uniquement
+
+Sur une copie de Villa Mimoun, l'atelier proposait « Pièce 1, 2, 3 » : une épaisseur de mur de
+0,89 m², deux chambres refermées par hasard, et à l'étage le vide sur rez-de-chaussée. Salon,
+Cuisine, Coin feu, Chambre 1 et la Suite parentale n'étaient tout simplement pas détectés, alors que
+la planche du dossier écrit leurs noms. Trois causes mesurées : la reconstruction préférait le
+parcours de faces exact dès qu'il rendait une seule face, sans jamais le comparer à l'inondation de
+grille ; l'enveloppe ne comptait que la maçonnerie, en ignorant les baies de façade documentées qui
+ferment réellement un séjour ; et les noms lus dans le PDF étaient utilisés pour vérifier l'échelle,
+puis jetés. Côté fluidité, le cadrage d'une pièce coûtait 392 à 452 ms sur le fil principal, et
+l'isolation de la pièce comme les plans de coupe étaient recalculés à chaque rendu.
+
+Résultat sur le dossier réel : **29 pièces au lieu de 6, dont 12 portant le nom écrit dans le
+dossier**, invariants du dossier inchangés (137 murs, 39 ouvertures, 3 FacadeSpan, escaliers,
+dalles). [Rapport, mesures et limites](PIECES_REELLES_ET_PERFORMANCE_2026-09-18.md). Aucun
+déploiement, aucun appel IA, aucune écriture dans les données de production.
+
 ## Atelier sur les projets déjà importés — 18 septembre 2026, preview uniquement
 
 Sur une copie de Villa Mimoun créée par la duplication du produit, « Aménager » ouvrait DÉCORER et

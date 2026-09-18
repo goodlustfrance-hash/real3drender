@@ -10,6 +10,8 @@ import { getSession } from "@/lib/auth/session";
 import { isAdminUser } from "@/lib/auth/users";
 import { projectStore } from "@/lib/projects/project-store";
 import { hasCurrentReconstruction } from "@/lib/building/reconstruct";
+import { readSpaceLabels } from "@/lib/plan-import/space-label-reader";
+import { projectDocumentFileStore } from "@/lib/projects/project-document-store";
 import { sourceTypeLabel } from "@/lib/projects/project-types";
 import { getAppNavigation } from "@/config/navigation";
 import { getFeatureStatus } from "@/lib/feature-status";
@@ -36,7 +38,23 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
 	// UN PLAN ENREGISTRÉ AVANT LE MOTEUR DE RECONSTRUCTION (ou avec une version plus ancienne) est
 	// reconstruit une fois, puis enregistré : la scène ne lit jamais un plan non reconstruit, et
 	// les ouvertures suivantes relisent exactement la même reconstruction.
-	const saved = found.plan && !hasCurrentReconstruction(found.plan) ? await projectStore.savePlanIfOwned(found.id, user.userId, found.plan) : found;
+	// LES NOMS QUE LE DOSSIER ÉCRIT sont relus UNE FOIS, sur la couche texte des planches déjà
+	// enregistrées, quand le plan n'en porte encore aucun : un projet importé avant ce relevé n'a
+	// aucune raison de rester avec « Pièce 1, 2, 3 » alors que sa propre planche dit « Salon ».
+	// Aucune géométrie n'est relue, aucune IA appelée ; la reconstruction qui suit s'en sert pour
+	// nommer les contours que les murs referment, et rien d'autre.
+	const needsLabels = Boolean(found.plan && !found.plan.documentedSpaces && found.documents.some((document) => document.type === "floor_plan"));
+	const withLabels = needsLabels && found.plan
+		? await readSpaceLabels({
+			plan: found.plan,
+			documents: found.documents,
+			bytesOf: (documentId) => projectDocumentFileStore.get({ userId: user.userId, projectId: found.id, documentId }),
+		}).catch(() => null)
+		: null;
+	// Une lecture qui ne trouve RIEN est enregistrée comme telle (liste vide) : sans cela, un dossier
+	// dont les planches ne portent aucun nom rouvrirait ses PDF à chaque ouverture du projet.
+	const plan = needsLabels && found.plan ? { ...found.plan, documentedSpaces: withLabels?.spaces ?? [] } : found.plan;
+	const saved = plan && (needsLabels || !hasCurrentReconstruction(plan)) ? await projectStore.savePlanIfOwned(found.id, user.userId, plan) : found;
 
 	// Un projet "photo" (étape "Photo → Imagine") n'a et n'aura JAMAIS de ProjectPlan — ce
 	// branchement doit précéder `if (saved.plan)` ci-dessous, qui ne le concerne jamais (voir
