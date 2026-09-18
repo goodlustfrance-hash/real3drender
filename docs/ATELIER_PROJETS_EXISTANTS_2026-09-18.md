@@ -71,8 +71,35 @@ Aucun correctif « si Villa Mimoun ». Aucun moteur réécrit, aucune IA relanc�
 
 ## Vérifié au navigateur, sur une copie de Villa Mimoun
 
+Galerie du preview : **http://localhost:3012/revue-atelier/index.html** (captures avant/après et
+mesures brutes). Le port 3002 est resté occupé par le preview path tracing précédent, qui n'a pas
+été arrêté.
+
+| Critère | Mesure |
+|---|---|
+| Choisir une pièce | 6 pièces proposées, RDC et Étage 1 |
+| « Intérieur » RDC | œil (42,42 ; 1,60 ; 23,88) **dans `level-0:room-1`**, 1,60 m au-dessus du sol |
+| « Intérieur » Étage 1 | œil (31,23 ; 6,05 ; 22,19) **dans `level-1:room-3`**, 1,60 m au-dessus du plancher |
+| Catalogue | 62 objets, 13 catégories, visible au clic sur « Ajouter » |
+| Canapé posé | (40,05 ; 21,34), `roomId = level-0:room-1` |
+| Déplacement à la souris | **1,90 m**, sélection conservée (« Canapé 2 places ») |
+| Rotation à la souris | −5° puis 65° et 80° sur les essais précédents, même geste |
+| Taille | échelle X 1 → 1,25 |
+| Finition | module de cuisine « Bleu nuit et bois » ; menuiserie en anthracite |
+| Fenêtre existante du dossier | 4,10 m → 4,00 m, finition `#39434b`, retour à la pièce possible |
+| Cuisine | « Cuisine droite », 5 modules, tous rattachés à la pièce |
+| Annuler / Refaire | `blue` → `null` → `blue` |
+| Enregistrer / recharger | éditions **identiques**, plan **identique**, pièce rouverte |
+| Changer de pièce, changer d'étage | Pièce 2 vide, Étage 1 vide, premier aménagement intact |
+| GLB personnel | importé, posé dans la pièce, conservé après rechargement |
+| Rectangle / L | atelier, intérieur, catalogue, drag (1,75 m / 2,05 m), cuisine, save/reload |
+| DWG | `accept=".pdf,.png,.jpg,.jpeg,.webp,.svg,.dxf,.dwg,.ifc"`, DWG annoncé à l'écran |
+
+Zéro erreur console, page ou HTTP sur le parcours complet.
+
 Voir `browser/parcours-preuve.json`, `browser/non-regression-preuve.json`,
-`browser/objet-personnel-preuve.json` et les captures `browser/parcours-*.png`.
+`browser/dwg-et-L-preuve.json`, `browser/objet-personnel-preuve.json`,
+`browser/tactile-preuve.json` et les captures `browser/parcours-*.png`.
 
 ## Limites conservées
 
@@ -82,4 +109,16 @@ Voir `browser/parcours-preuve.json`, `browser/non-regression-preuve.json`,
 - Le cadrage intérieur choisit un point de vue dégagé ; sur une petite pièce il reste proche d'un
   angle. `roomCamera` n'a pas été retouché.
 - Les réserves architecturales du dossier Mimoun (10 éléments à confirmer) restent des réserves.
+- **Tactile : non prouvé ici.** L'atelier, le sélecteur de pièces, le catalogue et le placement
+  sont vérifiés à 390 px avec émulation tactile, et les poignées de manipulation sont bien présentes
+  en vue intérieure sur mobile (`browser/mobile-03-ajout.png`) — ce qui était impossible avant ce
+  ticket. Le glisser d'une poignée AU DOIGT n'a pas été reproduit par le harnais : dans le
+  navigateur sans GPU du serveur, les gestes synthétisés atteignent la caméra et non la flèche de
+  ~10 px. À rejouer sur un vrai téléphone.
+- Un objet peut être envoyé à 999 m du plan par le champ « Position X » sans aucun message. Défaut
+  **antérieur** à ce ticket, hors périmètre : `validateFurnitureEdit` ne borne pas la position au
+  plan. Le chevauchement d'un mur, lui, est bien annoncé (« Mur proche 1 : −77 cm · chevauchement »).
+- `tests/plan-analysis.test.ts` échoue sur 7 assertions **sur le commit de base lui-même**
+  (`85 !== 78` : le catalogue commun réel contient plus de produits que le compte figé dans le
+  test). Vérifié à l'identique dans `/var/www/real3drender` sans aucune de ces modifications.
 - Le path tracing n'a pas été touché.
