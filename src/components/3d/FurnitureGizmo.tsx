@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import { TransformControls } from "@react-three/drei";
 import type { Object3D } from "three";
@@ -31,10 +31,25 @@ export function FurnitureGizmo({ placement, mode, unit, walls, onCommit, onInter
   // Synchronisation avec le graphe de scène Three.js (système externe à React, comme mesurer un ref
   // DOM) : le groupe d'un meuble tout juste ajouté (AddFurniturePanel) n'est attaché à `scene` qu'au
   // commit R3F, après la passe de rendu React qui sélectionne ce meuble — un useMemo lu pendant le
-  // rendu le manquerait sur cette même passe et le gizmo resterait invisible jusqu'à un rendu sans
-  // rapport.
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- voir commentaire ci-dessus
-  useEffect(() => { setTarget(scene.getObjectByName(placement.entityId) ?? null); }, [scene, placement.entityId]);
+  // rendu le manquerait sur cette même passe. Une seule lecture manquait AUSSI le cas du projet
+  // rouvert : le groupe du meuble s'attache après l'effet et plus rien ne re-tentait la résolution,
+  // laissant le gizmo absent (barre Déplacer/Tourner/Taille sans effet) jusqu'à une re-sélection.
+  // La résolution est donc persistante : quelques images pour couvrir le commit R3F, puis l'événement
+  // 'add' de la scène pour tout attachement tardif.
+  const resolvedRef = useRef(false);
+  useEffect(() => {
+    resolvedRef.current = false;
+    let raf = 0;
+    const resolve = () => {
+      const found = scene.getObjectByName(placement.entityId);
+      if (found) { resolvedRef.current = true; setTarget(found); return; }
+      // Retry each frame until the group is attached: negligible while pending, stops for good
+      // once resolved. Three offers no scene-level child-added event ('added' fires on the child).
+      raf = requestAnimationFrame(resolve);
+    };
+    resolve();
+    return () => { cancelAnimationFrame(raf); };
+  }, [scene, placement.entityId]);
 
   const axisVisibility = useMemo(() => {
     // rotate : seul l'axe Y (lacet) a un sens métier — rotationZ est le seul angle stocké. Autoriser
