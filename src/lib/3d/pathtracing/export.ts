@@ -11,6 +11,10 @@ export function deviceFacts(renderer: WebGLRenderer): DeviceFacts {
  return { renderer: info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER)), webgl2:typeof WebGL2RenderingContext!=='undefined' && gl instanceof WebGL2RenderingContext, floatTarget:!!gl.getExtension('EXT_color_buffer_float'),floatLinear:!!gl.getExtension('OES_texture_float_linear'),maxTextureSize:gl.getParameter(gl.MAX_TEXTURE_SIZE),maxArrayLayers:gl.getParameter((gl as WebGL2RenderingContext).MAX_ARRAY_TEXTURE_LAYERS),memoryGB:(navigator as Navigator & {deviceMemory?:number}).deviceMemory };
 }
 let occupied=false;
+/** Runtime-verified engine state missing from the 0.0.24 typings: the engine exposes
+ *  `isCompiling` (async shader compilation in progress) and renders nothing while it is set. */
+type PathTracerWithCompileState=WebGLPathTracer&{readonly isCompiling:boolean};
+const withCompileState=(t:WebGLPathTracer):PathTracerWithCompileState=>{if(typeof (t as PathTracerWithCompileState).isCompiling!=='boolean')throw new Error('Version du moteur de calcul non supportée (état de compilation indisponible).');return t as PathTracerWithCompileState;};
 /** Timings of every preparation step, reported in the result metadata for diagnosis. */
 type StepMs={contextMs:number;snapshotMs:number;scenePreparationMs:number;shaderCompileMs:number;probeMs:number;referenceRasterMs:number};
 export async function exportPathTracing(input:{source:Scene;camera:Camera;studio:WebGLRenderer;canvas:HTMLCanvasElement;settings:PathSettings;signal:AbortSignal;progress:(p:PathProgress)=>void;sky:{color:string;intensity:number}}) {
@@ -64,6 +68,7 @@ export async function exportPathTracing(input:{source:Scene;camera:Camera;studio
   snapshot.scene.traverse(o=>{if('intensity' in o && typeof o.userData.chosenIntensity==='number')o.intensity=o.userData.chosenIntensity;});
   update('Préparation de la géométrie');await tick();
   tracer=new WebGLPathTracer(renderer);worker=new GenerateMeshBVHWorker();tracer.setBVHWorker(worker);
+  const engine=withCompileState(tracer);
   tracer.textureSize.set(PATH_BUDGET.textureSize,PATH_BUDGET.textureSize);tracer.bounces=PATH_BUDGET.bounces;tracer.transmissiveBounces=PATH_BUDGET.transmissiveBounces;tracer.multipleImportanceSampling=true;
   tracer.rasterizeScene=false;tracer.dynamicLowRes=false;tracer.renderDelay=0;tracer.minSamples=1;tracer.fadeDuration=0;tracer.filterGlossyFactor=0;tracer.tiles.set(2,2);
   const preparationLimit=setTimeout(()=>controller.abort(new Error('Préparation trop longue (30 s). Utilisez l’export actuel sur cet appareil.')),PATH_BUDGET.preparationMs);
@@ -73,34 +78,49 @@ export async function exportPathTracing(input:{source:Scene;camera:Camera;studio
   checkAbort(job);
   steps.scenePreparationMs=performance.now()-preparationStart;
   journal.succeed('scene-preparation',`${steps.scenePreparationMs.toFixed(0)} ms`);
-  // The first renderSample compiles the whole path-tracing shader pipeline. That call is
-  // synchronous by nature (driver-side compilation), so it is announced to the user BEFORE it
-  // runs — the awaited frame above guarantees the message is painted — and only bounded
-  // afterwards: a healthy long compilation is never interrupted mid-call, it is rejected
-  // cleanly before the final calculation starts.
+  // The engine compiles its path-tracing shader pipeline ASYNCHRONOUSLY (renderer.compileAsync
+  // behind engine.isCompiling) and renderSample() deliberately renders NOTHING while a
+  // compilation is pending — samples stay at 0. A rejected compilation is never caught by the
+  // library: isCompiling stays true forever and the sample loop would spin silently. So the
+  // compilation is awaited EXPLICITLY here, with a live progress phase (the main thread stays
+  // free), and an explicit failure when it never settles.
   journal.begin('shader-compile');
-  update('Compilation des shaders de calcul — plusieurs secondes possibles sur GPU intégré, brève absence de réponse');await tick();
+  update('Compilation des shaders de calcul — le calcul démarre dès qu’elle termine');await tick();await tick();
   checkAbort(job);
-  const compileStart=performance.now();
-  tracer.renderSample();
+  const compileStart=performance.now();let compileSeen=false,lastCompileAnnounce=0;
+  while(true){
+   checkAbort(job);
+   if(engine.isCompiling)compileSeen=true;
+   if(compileSeen&&!engine.isCompiling)break;
+   const compileElapsed=performance.now()-compileStart;
+   if(compileElapsed>PATH_BUDGET.compileMs) throw new Error(`La compilation des shaders n’a pas abouti sur ce GPU après ${(PATH_BUDGET.compileMs/1000).toFixed(0)} s (pilote ou GPU incompatible). Utilisez l’export actuel ; le diagnostic copiable décrit l’étape exacte.`);
+   if(performance.now()-lastCompileAnnounce>250){update(`Compilation des shaders de calcul — ${(compileElapsed/1000).toFixed(0)} s`);lastCompileAnnounce=performance.now();}
+   if(!compileSeen)tracer.renderSample(); // ask again until the engine starts compiling
+   await tick();
+  }
   steps.shaderCompileMs=performance.now()-compileStart;
-  if(steps.shaderCompileMs>PATH_BUDGET.compileMs) throw new Error(`La compilation des shaders a pris ${(steps.shaderCompileMs/1000).toFixed(1)} s (maximum ${PATH_BUDGET.compileMs/1000} s). Utilisez l’export actuel sur cet appareil.`);
-  journal.succeed('shader-compile',`${steps.shaderCompileMs.toFixed(0)} ms · premier échantillon atteint`);
-  // Progress guard, not a fixed deadline: two real 32×32 samples measure how long one finished
-  // image takes on this GPU. A slow-but-progressing preparation is never cut here anymore.
+  journal.succeed('shader-compile',`${(steps.shaderCompileMs/1000).toFixed(1)} s`);
+  // Progress guard: real finished 32×32 samples measure how long one image takes on this GPU.
+  // renderSample is only called when the engine is NOT compiling, so samples always advance
+  // here — otherwise the phase budget fails explicitly instead of spinning at zero.
   journal.begin('probe');
   update('Vérification initiale — 32 × 32 pixels');
-  const probeStart=performance.now();
-  tracer.renderSample();tracer.renderSample();
+  const probeStart=performance.now();let probeSamples=0;
+  while(probeSamples<3){
+   checkAbort(job);
+   if(engine.isCompiling){await tick();if(performance.now()-probeStart>PATH_BUDGET.compileMs)throw new Error('Le moteur recompile ses shaders sans finir. Utilisez l’export actuel sur cet appareil.');continue;}
+   tracer.renderSample();probeSamples=tracer.samples;
+   if(probeSamples<3){await tick();if(performance.now()-probeStart>PATH_BUDGET.probeMs)throw new Error(`Les premières images de test de 32×32 pixels n’ont pas pu être calculées en ${PATH_BUDGET.probeMs/1000} s sur ce GPU. Aucun calcul final lancé ; utilisez l’export actuel.`);}
+  }
   renderer.getContext().finish();checkGraphics();
   steps.probeMs=performance.now()-probeStart;
-  const perSampleMs=steps.probeMs/2;
-  if(perSampleMs>PATH_BUDGET.probeMs) throw new Error(`Une image test de 32×32 pixels prend ${(perSampleMs/1000).toFixed(1)} s sur ce GPU : le calcul final serait interminable. Aucun calcul lancé ; utilisez l’export actuel.`);
-  journal.succeed('probe',`${perSampleMs.toFixed(0)} ms par image test`);
+  const perSampleMs=steps.probeMs/Math.max(1,probeSamples);
+  journal.succeed('probe',`${perSampleMs.toFixed(0)} ms par image test · ${probeSamples} échantillons`);
   // Reference raster AFTER the heavy preparation: the snapshot adaptations never touch the
   // Studio scene, and a preparation failure no longer wastes a full-resolution raster pass.
   journal.begin('reference-raster');
-  update('Image de comparaison — rendu actuel');await tick();
+  // Two frames before the one remaining synchronous GPU pass: the announcement is painted.
+  update('Image de comparaison — rendu actuel');await tick();await tick();
   const referenceStart=performance.now();
   const reference=capturePresentation(input.studio,input.source,snapshot.camera,settings.longEdge,'presentation');checkAbort(job);
   steps.referenceRasterMs=performance.now()-referenceStart;
@@ -108,17 +128,27 @@ export async function exportPathTracing(input:{source:Scene;camera:Camera;studio
   journal.succeed('reference-raster',`${steps.referenceRasterMs.toFixed(0)} ms`);
   const preparationMs=steps.contextMs+steps.snapshotMs+steps.scenePreparationMs+steps.shaderCompileMs+steps.probeMs+steps.referenceRasterMs;
   renderer.setSize(width,height,false);tracer.tiles.set(4,4);tracer.reset();
-  const calculationStart=performance.now();let lastUpdate=0;
+  const calculationStart=performance.now();let lastUpdate=0,lastSampleAdvance=performance.now();
   journal.begin('calculation');
   while(tracer.samples<settings.samples) {
-   await tick();checkAbort(job);tracer.renderSample();
+   checkAbort(job);
+   if(engine.isCompiling){ // surprise recompilation mid-calculation: wait it out, bounded
+    await tick();
+    if(performance.now()-calculationStart>PATH_BUDGET.compileMs)throw new Error('Le moteur recompile ses shaders pendant le calcul sans terminer. Utilisez l’export actuel sur cet appareil.');
+    continue;
+   }
+   const before=tracer.samples;
+   tracer.renderSample();
+   if(tracer.samples>before)lastSampleAdvance=performance.now();
+   else if(performance.now()-lastSampleAdvance>PATH_BUDGET.probeMs*2)throw new Error(`Le calcul n’a plus progressé pendant ${PATH_BUDGET.probeMs*2/1000} s (dernier échantillon : ${tracer.samples}/${settings.samples}). Annulé proprement ; utilisez l’export actuel.`);
    if(performance.now()-lastUpdate>200){checkGraphics();update('Calcul progressif',tracer.samples);lastUpdate=performance.now();}
+   await tick();
   }
   renderer.getContext().finish();checkGraphics();
   if(performance.now()-started>PATH_BUDGET.maxMs)throw new Error("Budget de calcul dépassé. Aucun résultat final produit.");
   checkAbort(job);const calculationMs=performance.now()-calculationStart;
   journal.succeed('calculation',`${tracer.samples} échantillons · ${calculationMs.toFixed(0)} ms`);
-  journal.begin('encoding');update('Encodage PNG',tracer.samples);await tick();
+  journal.begin('encoding');update('Encodage PNG',tracer.samples);await tick();await tick();
   const encodingStart=performance.now();
   const blob=await abortable(new Promise<Blob>((resolve,reject)=>input.canvas.toBlob(b=>b?resolve(b):reject(new Error('Encodage PNG impossible.')),'image/png')),job);
   const dataUrl=await abortable(new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Lecture PNG impossible.'));reader.readAsDataURL(blob);}),job);

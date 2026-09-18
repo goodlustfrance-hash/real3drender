@@ -54,7 +54,7 @@ export function PathTracingPanel({onStart,onInspect,onClose,onFallback,projectId
   {!busy&&!result&&<>
    <label>Résolution maximale<select value={settings.longEdge} onChange={e=>setSettings({...settings,longEdge:Number(e.target.value) as PathSettings['longEdge']})}>{[800,1200,1600].map(n=><option key={n} value={n}>{n} px</option>)}</select></label>
    <label>Échantillons par pixel<select value={settings.samples} onChange={e=>setSettings({...settings,samples:Number(e.target.value) as PathSettings['samples']})}>{[32,128,256].map(n=><option key={n} value={n}>{n}{n===32?' — essai court':''}</option>)}</select></label>
-   <p>8 rebonds · textures 1 024 px · estimation mémoire ≤ 512 Mio · durée maximale 180 s. Image brute sans débruitage ; le bruit résiduel dépend de la scène et du GPU.</p>
+   <p>6 rebonds de lumière · textures 1 024 px · estimation mémoire ≤ 512 Mio · durée maximale 180 s. Image brute sans débruitage ; le bruit résiduel dépend de la scène et du GPU.</p>
   </>}
   <canvas key={canvasGeneration} ref={canvas} hidden={!busy} aria-label="Aperçu progressif du calcul haute qualité"/>
   {progress&&<div role="status"><p>{progress.phase} · {(progress.elapsedMs/1000).toFixed(1)} s</p><progress max={progress.target} value={progress.samples}/><p>{progress.samples.toFixed(1)} / {progress.target} échantillons par pixel{progress.preparationProgress!==undefined?` · géométrie ${Math.round(progress.preparationProgress*100)} %`:''}</p><p>Aperçu en cours — aucun résultat final disponible.</p></div>}
