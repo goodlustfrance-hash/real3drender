@@ -60,13 +60,15 @@ test("furnitureTransformFromWorld rejette une position monde non finie, comme fu
 
 test("un déplacement au gizmo (Déplacer) produit un seul commit accepté, undoable et redoable", () => {
   const history = createEditHistory();
-  const dragged: FurnitureTransform = { ...PLACEMENT.transform, position: { x: 1.6, y: 0.4 } };
+  // Cible hors du mur : à y = 0,4 la table tournée de 30° dépassait de 0,31 m la face du mur, ce que
+  // le contrat de placement refuse désormais (le gizmo la ramène contre la face avant de valider).
+  const dragged: FurnitureTransform = { ...PLACEMENT.transform, position: { x: 1.6, y: 1.4 } };
   const patch = worldPatchFor(dragged, "translate");
   const commit = commitSceneEdit(history, { kind: "furniture-transform", entityId: "f1", patch }, context());
   assert.equal(commit.rejected, null);
   assert.equal(hasSceneEdits(commit.history.present), true);
   assert.ok(Math.abs(commit.history.present.furniture.f1.position!.x - 1.6) < 1e-9);
-  assert.ok(Math.abs(commit.history.present.furniture.f1.position!.y - 0.4) < 1e-9);
+  assert.ok(Math.abs(commit.history.present.furniture.f1.position!.y - 1.4) < 1e-9);
   // Un seul geste = une seule entrée d'historique : un undo suffit à tout annuler.
   assert.equal(canUndo(commit.history), true);
   const undone = undo(commit.history);

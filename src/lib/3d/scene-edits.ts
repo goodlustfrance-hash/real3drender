@@ -3,7 +3,7 @@ import { validFurnishingZone } from "./furnishing-zones.ts";
 import { resolveLevels } from "./levels.ts";
 import { validDrawingCalibration } from "./drawing-calibration.ts";
 import { reviewOpening, reviewWall, isBuildingReviewDecision } from "./building-review.ts";
-import type { Level, Opening, Wall } from "../../types";
+import type { Coordinate, Level, Opening, Wall } from "../../types";
 import type { TourPoint, CameraPreset, DesignVariant, LevelOverride, ExteriorEditValidation, ExteriorObject, ExteriorTransformOverride, FurniturePlacement, FurnitureEditValidation, FurnitureTransform, FurnitureTransformOverride, OpeningCreationValidation, OpeningEditValidation, OpeningTransformOverride, RoofDefinition, SceneEditContext, SceneEditOperation, SceneEditResult, SceneEdits, SceneEditsVersion, WallCreationValidation, WallEditValidation, WallTransformOverride } from "./types";
 import { describeTourPointProblem, moveTourPoint, nextTourOrder, renumberTourPoints, TOUR_LIMITS, clampPitch, normalizeYaw } from "./tour.ts";
 import { findFurnitureAsset, isFurnitureTransformValid, resolveFurnitureAsset } from "./furniture.ts";
@@ -16,6 +16,8 @@ import { describeRoofProblem } from "./roof.ts";
 import { describeLevelOverrideProblem, describeLevelProblem } from "./levels.ts";
 import { describeExteriorProblem } from "./exterior-catalog.ts";
 import { toMeters } from "./coordinates.ts";
+import { resolveFurniturePlacement } from "./furniture-placement.ts";
+import { resolveWorkshopRoom } from "./workshop-room.ts";
 
 // Décalage entre deux meubles suggérés par la même DesignVariant (Imagine), dans la même unité
 // brute que DUPLICATE_OFFSET (simple-edit-actions.ts) — même principe : juste assez pour que
@@ -134,17 +136,23 @@ export function describeTransformProblem(transform: FurnitureTransform): string 
   return null;
 }
 
-export function validateFurnitureEdit(context: SceneEditContext, entityId: string, override: FurnitureTransformOverride): FurnitureEditValidation {
+export function validateFurnitureEdit(context: SceneEditContext, entityId: string, override: FurnitureTransformOverride, assetId?: string, room?: { name: string; polygon: Coordinate[]; levelId?: string } | null): FurnitureEditValidation {
   const placement = context.placements.find((candidate) => candidate.entityId === entityId);
   if (!placement) return { ok: false, reason: "meuble inconnu" };
   if (placement.levelId !== undefined && !context.levelIds.includes(placement.levelId)) return { ok: false, reason: "niveau inconnu" };
-  const asset = resolveFurnitureAsset(context.catalog, placement);
+  const asset = resolveFurnitureAsset(context.catalog, assetId ? { ...placement, assetId } : placement);
   if (!asset.asset) return { ok: false, reason: asset.reason ?? "asset invalide" };
   const merged = defined(override);
   const transform = mergeFurnitureTransform(placement.transform, merged);
   const problem = describeTransformProblem(transform);
   if (problem) return { ok: false, reason: problem };
   if (!isFurnitureTransformValid(transform)) return { ok: false, reason: "transformation invalide" };
+  // LE CONTRAT DE PLACEMENT (furniture-placement.ts), en mode STRICT : une valeur qui ferait entrer
+  // l'objet dans un mur, le sortirait du bâtiment ou le passerait sous le sol est refusée avec sa
+  // raison — jamais appliquée en silence. Le geste libre, lui, a déjà été ramené contre la face
+  // avant d'arriver ici (voir FurnitureGizmo.tsx).
+  const placed = resolveFurniturePlacement({ transform, asset: asset.asset, walls: context.walls, levelId: placement.levelId, levels: context.levels, unit: context.unit, correct: false, room: room && (!room.levelId || room.levelId === placement.levelId) ? room : null });
+  if (!placed.ok) return { ok: false, reason: placed.reason };
   return { ok: true, transform, override: merged };
 }
 
@@ -782,7 +790,9 @@ export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditO
     const actualAsset = findFurnitureAsset(context.catalog, edits.furnitureAssets[operation.entityId]??placement.assetId);
     const fixedProblem = fixedSizeProblem(actualAsset, operation.patch.scale??edits.furniture[operation.entityId]?.scale??placement.transform.scale);
     if(fixedProblem) return {ok:false,reason:fixedProblem};
-    const validation = validateFurnitureEdit(context, operation.entityId, { ...(edits.furniture[operation.entityId] ?? {}), ...defined(operation.patch) });
+    // Dans l'atelier, l'objet reste dans la pièce ouverte (résolue par sa géométrie, comme partout).
+    const workshopRoom = edits.workshop ? resolveWorkshopRoom(context.rooms, edits.workshop) : null;
+    const validation = validateFurnitureEdit(context, operation.entityId, { ...(edits.furniture[operation.entityId] ?? {}), ...defined(operation.patch) }, edits.furnitureAssets[operation.entityId], workshopRoom?.polygon ? { name: workshopRoom.name, polygon: workshopRoom.polygon, levelId: workshopRoom.levelId } : null);
     if (!validation.ok) return { ok: false, reason: validation.reason };
     return { ok: true, edits: { ...edits, furniture: { ...edits.furniture, [operation.entityId]: validation.override } } };
   }

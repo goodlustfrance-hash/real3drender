@@ -21,7 +21,7 @@ import type { Opening, PlanUnit, Wall } from "@/types";
 // indispensables pour éditer une ouverture — elles sont donc affichées quand l'utilisateur travaille
 // réellement dessus : repère « Cotes » actif, ou ouverture sélectionnée. Le clic direct sur le
 // vitrage (le mesh) sélectionne toujours l'ouverture, dans tous les cas : aucune interaction perdue.
-function WallMeshComponent({ wall, openings, unit, selection, onSelect, materialId, showOpeningMarkers = false, materialOverride, faceMaterials, faceOverrides, openingOverrides }: { wall: Wall; openings: Opening[]; unit: PlanUnit; selection: SceneSelection | null; onSelect: (selection: SceneSelection) => void; materialId?: string; showOpeningMarkers?: boolean; materialOverride?: SurfaceMaterialOverride; openingOverrides?: Record<string,SurfaceMaterialOverride>; faceMaterials?: { front?: string; back?: string }; faceOverrides?: { front?: SurfaceMaterialOverride; back?: SurfaceMaterialOverride } }) {
+function WallMeshComponent({ wall, openings, unit, selection, onSelect, materialId, showOpeningMarkers = false, materialOverride, faceMaterials, faceOverrides, openingOverrides, interiorFace = null }: { wall: Wall; openings: Opening[]; unit: PlanUnit; selection: SceneSelection | null; onSelect: (selection: SceneSelection) => void; materialId?: string; showOpeningMarkers?: boolean; materialOverride?: SurfaceMaterialOverride; openingOverrides?: Record<string,SurfaceMaterialOverride>; faceMaterials?: { front?: string; back?: string }; faceOverrides?: { front?: SurfaceMaterialOverride; back?: SurfaceMaterialOverride }; /** Vue de travail d'une pièce : la face tournée vers elle. Le parement de façade documenté habille l'EXTÉRIEUR ; vu de l'intérieur, il faisait d'une chambre une boîte rouge. */ interiorFace?: "front" | "back" | null }) {
   const dimensions = wallExtrusionDimensions(wall, unit);
   const segmented = cachedWallSegmentation(wall, openings, unit);
   const angle = segmentOrientation(wall.start, wall.end);
@@ -34,8 +34,11 @@ function WallMeshComponent({ wall, openings, unit, selection, onSelect, material
   const finishMaterial = useMemo(() => wall.documentaryFinish ? new MeshStandardMaterial({ color: wall.documentaryFinish.presentationColour, roughness: .8 }) : null, [wall.documentaryFinish]);
   useEffect(() => () => finishMaterial?.dispose(), [finishMaterial]);
   const wallMaterial = customDefinition ? surfaceMaterial(customDefinition, materialOverride) : wallSelected ? sceneMaterial("wall-selected") : finishMaterial ?? sceneMaterial("wall");
-  const faceMaterial = (face: "front" | "back") => { const definition = findMaterialDefinition(faceMaterials?.[face] ?? ""); return definition ? surfaceMaterial(definition, faceOverrides?.[face]) : wallMaterial; };
-  const materials = faceMaterials?.front || faceMaterials?.back ? [wallMaterial, wallMaterial, wallMaterial, wallMaterial, faceMaterial("front"), faceMaterial("back")] : wallMaterial;
+  // La face intérieure d'un mur à parement de façade reçoit l'enduit intérieur neutre — seulement
+  // quand ni l'utilisateur ni un matériau propre au mur n'en décide autrement.
+  const interiorPlain = interiorFace && finishMaterial && !customDefinition && !wallSelected ? interiorFace : null;
+  const faceMaterial = (face: "front" | "back") => { const definition = findMaterialDefinition(faceMaterials?.[face] ?? ""); return definition ? surfaceMaterial(definition, faceOverrides?.[face]) : face === interiorPlain ? sceneMaterial("wall") : wallMaterial; };
+  const materials = faceMaterials?.front || faceMaterials?.back || interiorPlain ? [wallMaterial, wallMaterial, wallMaterial, wallMaterial, faceMaterial("front"), faceMaterial("back")] : wallMaterial;
   const selectedOpeningId = selection && selection.entityType !== "wall" ? selection.entityId : null;
   const pickWall = (event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); onSelect({ entityId: wall.id, entityType: "wall", levelId: wall.levelId, wallFace: event.face && Math.abs(event.face.normal.z) > .5 ? (event.face.normal.z > 0 ? "front" : "back") : undefined }); };
   return <group name={wall.id} userData={{ entityId: wall.id, entityType: "wall", levelId: wall.levelId, surfaceFinish: wall.documentaryFinish }}>

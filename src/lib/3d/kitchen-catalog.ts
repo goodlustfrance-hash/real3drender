@@ -56,6 +56,8 @@ export const kitchenCatalog: FurnitureAssetRef[] = [
       "depth": 0.37449999999999994,
       "height": 0.72
     },
+    "mount": "wall",
+    "mountHeight": 1.45,
     "manufacturer": "Real3DRender · module paramétrique générique",
     "metadata": {
       "unit": "m",

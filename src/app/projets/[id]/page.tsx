@@ -11,6 +11,8 @@ import { isAdminUser } from "@/lib/auth/users";
 import { projectStore } from "@/lib/projects/project-store";
 import { hasCurrentReconstruction } from "@/lib/building/reconstruct";
 import { readSpaceLabels } from "@/lib/plan-import/space-label-reader";
+import { remapRoomReferences } from "@/lib/3d/workshop-room";
+import { loadEditsDocument } from "@/lib/3d/edit-persistence";
 import { projectDocumentFileStore } from "@/lib/projects/project-document-store";
 import { sourceTypeLabel } from "@/lib/projects/project-types";
 import { getAppNavigation } from "@/config/navigation";
@@ -54,7 +56,16 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
 	// Une lecture qui ne trouve RIEN est enregistrée comme telle (liste vide) : sans cela, un dossier
 	// dont les planches ne portent aucun nom rouvrirait ses PDF à chaque ouverture du projet.
 	const plan = needsLabels && found.plan ? { ...found.plan, documentedSpaces: withLabels?.spaces ?? [] } : found.plan;
-	const saved = plan && (needsLabels || !hasCurrentReconstruction(plan)) ? await projectStore.savePlanIfOwned(found.id, user.userId, plan) : found;
+	const rebuilt = plan && (needsLabels || !hasCurrentReconstruction(plan)) ? await projectStore.savePlanIfOwned(found.id, user.userId, plan) : found;
+	// LES RÉFÉRENCES SUIVENT LA GÉOMÉTRIE. Si la reconstruction a remplacé les pièces, ou si un meuble
+	// porte l'identifiant d'une autre pièce que celle où il est posé (identifiants d'avant les
+	// identifiants stables), ses références sont recalées sur la géométrie — une fois : un projet
+	// cohérent ne réécrit rien.
+	// Le document d'éditions est relu par le MÊME chemin que le Studio (migrations de version
+	// comprises) : un document illisible n'est jamais réécrit.
+	const loadedEdits = rebuilt.edits ? loadEditsDocument(JSON.stringify(rebuilt.edits)) : null;
+	const remapped = rebuilt.plan && loadedEdits?.ok ? remapRoomReferences(loadedEdits.document.edits, found.plan?.rooms ?? rebuilt.plan.rooms, rebuilt.plan.rooms) : null;
+	const saved = remapped ? await projectStore.saveEditsIfOwned(found.id, user.userId, remapped) : rebuilt;
 
 	// Un projet "photo" (étape "Photo → Imagine") n'a et n'aura JAMAIS de ProjectPlan — ce
 	// branchement doit précéder `if (saved.plan)` ci-dessous, qui ne le concerne jamais (voir

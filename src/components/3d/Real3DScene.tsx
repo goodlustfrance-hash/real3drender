@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import Link from "next/link";
 import { Canvas } from "@react-three/fiber";
 import { AdaptiveDpr, AdaptiveEvents } from "@react-three/drei";
-import { countRender, StudioProbe, STUDIO_PROBE } from "./StudioProbe";
+import { countRender, StudioDiagnosticPanel, StudioProbe, STUDIO_PROBE } from "./StudioProbe";
 import { Icon } from "@/components/ui/Icon";
 import { BrandTile } from "@/components/ui/Brand";
 import { SceneCamera } from "@/components/3d/SceneCamera";
@@ -26,6 +26,7 @@ import { RoomWorkshopPanel } from "./RoomWorkshopPanel";
 import { RoomChooser } from "./RoomChooser";
 import { WorkshopBar } from "./WorkshopBar";
 import { furnishableRooms, resolveWorkshopRoom, roomAnchor, workshopRefFor } from "@/lib/3d/workshop-room";
+import { furnitureMount, mountOnNearestWall, resolveFurniturePlacement } from "@/lib/3d/furniture-placement";
 import { SceneGrid } from "@/components/3d/SceneGrid";
 import { SceneRendererConfig } from "@/components/3d/SceneRendererConfig";
 import { SceneCapture, type SceneCaptureHandle } from "@/components/3d/SceneCapture";
@@ -83,7 +84,7 @@ import { planFraming } from "@/lib/3d/geometry";
 import { ALL_LEVELS, retainSelection } from "@/lib/3d/level-visibility";
 import { resolveSelection, sameSelection } from "@/lib/3d/selection";
 import { applyFurnitureEdits, applyOpeningEdits, applySceneEditOperation, applyWallEdits } from "@/lib/3d/scene-edits";
-import { resolveFurnitureAsset } from "@/lib/3d/furniture";
+import { findFurnitureAsset, resolveFurnitureAsset } from "@/lib/3d/furniture";
 import { planOpenings } from "@/lib/3d/scene-model";
 import { normalizeInitialEdits } from "@/lib/3d/edit-persistence";
 import { canRedo, canUndo, commitSceneEdit, createEditHistory, redo, undo } from "@/lib/3d/edit-history";
@@ -160,6 +161,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   countRender("Real3DScene");
   const [roomView, setRoomView] = useState<"top" | "cut" | "interior">("cut");
   const [roomChooserOpen, setRoomChooserOpen] = useState(false);
+  const diagnosticPanel = useRef<HTMLPreElement | null>(null);
   const houseCamera = useRef<CameraPreset | null>(null);
   const [exportResultOpen,setExportResultOpen]=useState(false);
   const [pathOpen,setPathOpen]=useState(false);
@@ -610,7 +612,18 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
 
   const furnitureEditing: FurnitureEditingApi | undefined = selection?.entityType === "furniture" ? {
     ...historyControls,
-    onTransform: (patch: FurnitureTransformOverride) => commit({ kind: "furniture-transform", entityId: selection.entityId, patch }),
+    onTransform: (patch: FurnitureTransformOverride) => {
+      // Un objet MURAL déplacé par ses champs reste sur un mur : sa nouvelle position est reposée
+      // sur la face la plus proche, tournée vers la pièce. Tout le reste passe tel quel à la
+      // validation, qui refuse avec sa raison ce qui entrerait dans un mur ou sortirait du bâtiment.
+      const placement = selectedFurniturePlacement;
+      const asset = placement ? findFurnitureAsset(catalog, history.present.furnitureAssets[placement.entityId] ?? placement.assetId) : null;
+      if (placement && patch.position && furnitureMount(asset) === "wall" && asset?.nominalDimensions) {
+        const mounted = mountOnNearestWall({ near: patch.position, dimensions: asset.nominalDimensions, scale: patch.scale ?? placement.transform.scale, walls: editContext.walls, openings: editContext.openings, levelId: placement.levelId, unit: plan?.unit ?? "m" });
+        if (mounted) return commit({ kind: "furniture-transform", entityId: selection.entityId, patch: { ...patch, position: mounted.position, rotationZ: mounted.rotationZ } });
+      }
+      return commit({ kind: "furniture-transform", entityId: selection.entityId, patch });
+    },
     onReset: () => commit({ kind: "furniture-reset", entityId: selection.entityId }),
     onDelete: () => commit({ kind: "furniture-delete", entityId: selection.entityId }),
     onVariantChange: (variantId: string | null) => commit({ kind: "furniture-variant", entityId: selection.entityId, variantId }),
@@ -634,6 +647,21 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // position proposée au centre de la vue, dans les unités du plan.
 
 
+  // TOUTE POSE PASSE PAR LE CONTRAT DE PLACEMENT (furniture-placement.ts) — ajout depuis le
+  // catalogue, import, duplication. Un objet mural est posé sur la face du mur le plus proche,
+  // tourné vers la pièce, à sa hauteur de catalogue ; tout objet est ramené hors des murs. Ce qui ne
+  // tient pas est posé quand même, mais DIT : la raison s'affiche dans l'inspecteur de l'objet.
+  const settlePlacement = useCallback((placement: FurniturePlacement, asset: { nominalDimensions?: { width: number; depth: number; height: number }; mount?: "floor" | "wall" | "ceiling"; mountHeight?: number; name: string } | null | undefined): { placement: FurniturePlacement; problem: string | null } => {
+    const unit = plan?.unit ?? "m";
+    let transform = placement.transform;
+    if (furnitureMount(asset) === "wall" && asset?.nominalDimensions) {
+      const mounted = mountOnNearestWall({ near: transform.position, dimensions: asset.nominalDimensions, scale: transform.scale, walls: editContext.walls, openings: editContext.openings, levelId: placement.levelId, unit });
+      if (mounted) transform = { ...transform, position: mounted.position, rotationZ: mounted.rotationZ, elevationZ: transform.elevationZ || convertUnit(asset.mountHeight ?? 1.1, "m", unit) };
+    }
+    const placed = resolveFurniturePlacement({ transform, asset, walls: editContext.walls, levelId: placement.levelId, levels: editContext.levels, unit, openings: editContext.openings, correct: true, room: activeRoom?.polygon && activeRoom.levelId === placement.levelId ? { name: activeRoom.name, polygon: activeRoom.polygon } : null });
+    return placed.ok ? { placement: { ...placement, transform: placed.transform }, problem: null } : { placement: { ...placement, transform }, problem: `${asset?.name ?? "L'objet"} : ${placed.reason}` };
+  }, [editContext, plan?.unit, activeRoom]);
+
   const addFurniture = useCallback((asset: AssetDefinition, dropPosition?: Coordinate) => {
     // Niveau cible : le niveau actuellement filtré, sinon le premier niveau du plan — jamais
     // `levelId` indéfini, qui ferait apparaître le meuble sur TOUS les niveaux à la fois (voir
@@ -649,13 +677,14 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     // partir de là collait l'objet au mur. `roomAnchor` rend un point franchement intérieur.
     const position = dropPosition ?? (room ? roomAnchor(room) : undefined) ?? (viewTarget ? { x: convertUnit(viewTarget.x, "m", plan?.unit ?? "m"), y: convertUnit(viewTarget.z, "m", plan?.unit ?? "m") } : plan?.rooms.find((room) => !room.levelId || room.levelId === levelId)?.position ?? { x: 0, y: 0 });
     const placement: FurniturePlacement = { entityId: `furniture-${crypto.randomUUID()}`, entityType: "furniture", levelId, roomId: room?.id, assetId: asset.id, transform: { position, elevationZ: convertUnit(Number(catalog.find(a=>a.id===asset.id)?.metadata?.defaultElevation??0),"m",plan?.unit??"m"), rotationZ: 0, scale: { x: 1, y: 1, z: 1 } }, provenance: { source: "user" } };
-    const result = commitSceneEdit(history, { kind: "furniture-add", placement }, editContext);
-    setRejected(result.rejected);
+    const settled = settlePlacement(placement, catalog.find((entry) => entry.id === asset.id) ?? { name: asset.name, nominalDimensions: (asset as { defaultDimensions?: { width: number; depth: number; height: number } }).defaultDimensions });
+    const result = commitSceneEdit(history, { kind: "furniture-add", placement: settled.placement }, editContext);
+    setRejected(result.rejected ?? settled.problem);
     if (result.rejected) return;
     setHistory(result.history);
     setActiveAction(null);
     setSelection({ entityId: placement.entityId, entityType: "furniture", levelId: placement.levelId });
-  }, [history, editContext, activeLevelId, levels, plan?.rooms, plan?.unit, framing, reviewedPlan, workshopRoomId, catalog]);
+  }, [history, editContext, activeLevelId, levels, plan?.rooms, plan?.unit, framing, reviewedPlan, workshopRoomId, catalog, settlePlacement]);
 
   // Glisser-déposer catalogue -> scène : réutilise EXACTEMENT addFurniture/furniture-add ci-dessus
   // (même validation, même historique, même autosave) — la seule différence avec un clic "Ajouter"
@@ -695,8 +724,9 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       variant: effectiveVariant,
       provenance: { source: "user" },
     };
-    if (commit({ kind: "furniture-add", placement })) setSelection({ entityId: placement.entityId, entityType: "furniture", levelId: placement.levelId });
-  }, [commit, selectedFurniturePlacement, history.present.furnitureVariants]);
+    const settled = settlePlacement(placement, findFurnitureAsset(catalog, history.present.furnitureAssets[selectedFurniturePlacement.entityId] ?? placement.assetId));
+    if (commit({ kind: "furniture-add", placement: settled.placement })) { setSelection({ entityId: placement.entityId, entityType: "furniture", levelId: placement.levelId }); if (settled.problem) setRejected(settled.problem); }
+  }, [commit, selectedFurniturePlacement, history.present.furnitureVariants, history.present.furnitureAssets, catalog, settlePlacement]);
 
   /** IMPORT DEPUIS L'APPAREIL → SCÈNE (ticket « IMPORT LOCAL », points 5C/5E/5I).
    *  Deux éditions enchaînées, un seul geste pour l'utilisateur : l'objet est d'abord DÉCLARÉ dans
@@ -740,8 +770,9 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       entityId: `furniture-${crypto.randomUUID()}`, entityType: "furniture", levelId, roomId:room?.id, assetId: asset.id,
       transform: { position, elevationZ: 0, rotationZ: 0, scale: { x: 1, y: 1, z: 1 } }, provenance: { source: "user" },
     };
-    if(commit({ kind: "asset-import", asset, placement })) {setSelection({entityId:placement.entityId,entityType:"furniture",levelId});setActiveAction(null); }
-  }, [commit, activeLevelId, levels, framing, plan, reviewedPlan, workshopRoomId]);
+    const settled = settlePlacement(placement, { name: asset.name, nominalDimensions: imported.dimensions });
+    if(commit({ kind: "asset-import", asset, placement: settled.placement })) {setSelection({entityId:placement.entityId,entityType:"furniture",levelId});setActiveAction(null); if (settled.problem) setRejected(settled.problem); }
+  }, [commit, activeLevelId, levels, framing, plan, reviewedPlan, workshopRoomId, settlePlacement]);
 
   const openReplace = useCallback(() => { setActiveAction(null); setReplacingFurniture(true); }, []);
 
@@ -1384,7 +1415,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
             <hemisphereLight args={[backgroundColor, "#8d8577", ambientIntensity * (interiorLight ? 1.1 : 2.6)]} />
             <directionalLight userData={{chosenIntensity:sunIntensity}} castShadow={presentation} shadow-mapSize={[mobileQuality ? 1024 : 2048, mobileQuality ? 1024 : 2048]} shadow-camera-left={-40} shadow-camera-right={40} shadow-camera-top={40} shadow-camera-bottom={-40} shadow-camera-near={.5} shadow-camera-far={150} shadow-normalBias={.025} position={[30, 45, 25]} intensity={sunIntensity * (interiorLight ? .65 : 1.6)} color={sunColor} />
             <SceneRendererConfig exposure={exposure} roomBounds={roomBounds} />
-            {STUDIO_PROBE && <StudioProbe />}
+            {STUDIO_PROBE && <StudioProbe panel={diagnosticPanel} />}
             <SceneCapture ref={captureRef} />
             <SceneDropTarget ref={dropTargetRef} unit={plan?.unit ?? "m"} />
             {!presentation && !workshopRoomId && <SceneGrid />}
@@ -1395,12 +1426,13 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
                 n'existe pas encore réellement dans editContext.placements — tout commit dessus
                 serait rejeté ("meuble inconnu"), une confusion évitée en amont plutôt que corrigée
                 après coup. */}
-            {!presentation && !previewVariant && gizmoSupported && selectedFurniturePlacement && <FurnitureGizmo onInteractionChange={dragging => { gizmoSelectionGuard.current = dragging ? Infinity : performance.now() + 150; }} placement={selectedFurniturePlacement} mode={gizmoMode} unit={plan?.unit ?? "m"} walls={editedWalls} onCommit={(patch) => commit({ kind: "furniture-transform", entityId: selectedFurniturePlacement.entityId, patch })} />}
+            {!presentation && !previewVariant && gizmoSupported && selectedFurniturePlacement && <FurnitureGizmo onInteractionChange={dragging => { gizmoSelectionGuard.current = dragging ? Infinity : performance.now() + 150; }} placement={selectedFurniturePlacement} asset={findFurnitureAsset(catalog, displayEdits.furnitureAssets[selectedFurniturePlacement.entityId] ?? selectedFurniturePlacement.assetId)} openings={editedOpenings} levels={levels} room={activeRoom?.polygon ? { name: activeRoom.name, polygon: activeRoom.polygon } : null} mode={gizmoMode} unit={plan?.unit ?? "m"} walls={editedWalls} onCommit={(patch) => commit({ kind: "furniture-transform", entityId: selectedFurniturePlacement.entityId, patch })} />}
             {/* Même règle que pour le mobilier : aucun gizmo pendant une prévisualisation Imagine,
                 et uniquement sur un pointeur fin (le gizmo 3D n'est pas utilisable au doigt). */}
             {!presentation && !previewVariant && gizmoSupported && selectedExteriorObject && <ExteriorGizmo object={selectedExteriorObject} mode={gizmoMode} unit={plan?.unit ?? "m"} onCommit={(patch) => commit({ kind: "exterior-transform", entityId: selectedExteriorObject.entityId, patch })} />}
             <SceneControls ref={controlsRef} framing={framing} interiorNavigation={!!workshopRoomId} activePreset={workshopCamera ?? tourPreview ?? activeCameraPreset} recenterToken={recenterToken} />
           </Canvas>
+          {STUDIO_PROBE && <StudioDiagnosticPanel panel={diagnosticPanel} />}
           {plan && !workshopRoomId && <ViewControls activeId={history.present.activeCameraViewId} onPerspective={() => selectCamera(null)} onTop={() => selectCamera("top")} onAxonometric={() => selectCamera("axonometric")} onRecenter={recenterCamera} dimensionsVisible={dimensionsVisible} onToggleDimensions={() => setDimensionsVisible((value) => !value)} />}
         </div>
         {!previewVariant && selectedFurniturePlacement && furnitureEditing && <FurnitureContextToolbar mode={gizmoMode} onModeChange={setGizmoMode} gizmoSupported={gizmoSupported} onDuplicate={duplicateFurniture} onReplace={openReplace} onDelete={furnitureEditing.onDelete} />}

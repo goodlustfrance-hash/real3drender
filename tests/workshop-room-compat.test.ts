@@ -81,11 +81,15 @@ test("un meuble dont le roomId est ORPHELIN reste rattaché à la pièce qui le 
     transform: { position: { x: 12, y: 22 }, elevationZ: 0, rotationZ: 0, scale: { x: 1, y: 1, z: 1 } },
   } as FurniturePlacement;
   assert.equal(furnitureInRoom(placement, room, rooms), true);
-  // Un roomId qui désigne une pièce EXISTANTE fait toujours foi : pas de rattachement par
-  // proximité qui volerait un meuble à la pièce voisine.
   assert.equal(furnitureInRoom({ ...placement, roomId: "level-0:room-3" }, room, rooms), true);
+  // L'ENDROIT OÙ LE MEUBLE EST POSÉ fait foi, même si son roomId désigne une autre pièce existante :
+  // c'est exactement ce qui listait des modules posés dans une chambre sous le nom du séjour, après
+  // une renumérotation. Seul un meuble posé HORS de toute pièce est rattaché par son roomId.
   const other = rectangle("level-0:room-4", 100, 100);
-  assert.equal(furnitureInRoom({ ...placement, roomId: "level-0:room-4" }, room, [room, other]), false);
+  assert.equal(furnitureInRoom({ ...placement, roomId: "level-0:room-4" }, room, [room, other]), true);
+  const outside = { ...placement, roomId: "level-0:room-4", transform: { ...placement.transform, position: { x: 50, y: 50 } } };
+  assert.equal(furnitureInRoom(outside, room, [room, other]), false);
+  assert.equal(furnitureInRoom(outside, other, [room, other]), true);
 });
 
 test("isolateRoomView garde un meuble au roomId orphelin posé dans la pièce", () => {

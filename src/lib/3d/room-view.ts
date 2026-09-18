@@ -15,7 +15,26 @@ export function isolateRoomView(view: LevelView, room: Room, unit: PlanUnit): Le
   const polygon=room.polygon;
   if (!polygon || polygon.length<3) return view;
   const near=(p:Coordinate)=>insideRoom(p,polygon)||polygon.some((a,i)=>toMeters(pointSegmentDistance(p,a,polygon[(i+1)%polygon.length]),unit)<.25);
-  return {...view,rooms:view.rooms.filter(r=>r.id===room.id),walls:view.walls.filter(({wall:w})=>polygon.some(p=>toMeters(pointSegmentDistance(p,w.start,w.end),unit)<=toMeters(w.thickness??w.estimatedThickness??0,unit)/2+.15)||near({x:(w.start.x+w.end.x)/2,y:(w.start.y+w.end.y)/2})),furniture:view.furniture.filter(p=>furnitureInRoom(p,room,view.rooms)),stairs:view.stairs.filter(s=>near(s.position)),facadeSpans:[]};
+  const bounds=(segment:{start:Coordinate;end:Coordinate;thickness?:number;estimatedThickness?:number})=>polygon.some(p=>toMeters(pointSegmentDistance(p,segment.start,segment.end),unit)<=toMeters(segment.thickness??segment.estimatedThickness??0,unit)/2+.15)||near({x:(segment.start.x+segment.end.x)/2,y:(segment.start.y+segment.end.y)/2});
+  // Les BAIES DE FAÇADE qui bordent la pièce restent visibles : elles la ferment. Les retirer toutes
+  // montrait le séjour, le coin feu et la suite parentale comme des boîtes à trois murs, ouvertes
+  // sur le vide du côté de leur baie vitrée.
+  return {...view,rooms:view.rooms.filter(r=>r.id===room.id),walls:view.walls.filter(({wall:w})=>bounds(w)),furniture:view.furniture.filter(p=>furnitureInRoom(p,room,view.rooms)),stairs:view.stairs.filter(s=>near(s.position)),facadeSpans:view.facadeSpans.filter(span=>bounds(span))};
+}
+
+/** LA FACE D'UN MUR TOURNÉE VERS LA PIÈCE : « front » (normale gauche du segment départ → fin, la
+ *  face +Z de WallMesh) ou « back ». `null` quand le mur ne borde pas la pièce d'un seul côté.
+ *  Même test que la découpe côté caméra (RoomCutWall.tsx). */
+export function roomFacingSide(wall: Pick<Wall,'start'|'end'|'thickness'|'estimatedThickness'>, room: Room, unit: PlanUnit): 'front'|'back'|null {
+  if (!room.polygon || room.polygon.length < 3) return null;
+  const mid={x:(wall.start.x+wall.end.x)/2,y:(wall.start.y+wall.end.y)/2};
+  const dx=wall.end.x-wall.start.x,dy=wall.end.y-wall.start.y,len=Math.hypot(dx,dy)||1;
+  const nx=-dy/len,ny=dx/len;
+  const step=(wall.thickness??wall.estimatedThickness??0)/2+.12/toMeters(1,unit);
+  const left=insideRoom({x:mid.x+nx*step,y:mid.y+ny*step},room.polygon);
+  const right=insideRoom({x:mid.x-nx*step,y:mid.y-ny*step},room.polygon);
+  if (left===right) return null;
+  return left ? 'front' : 'back';
 }
 /** Distance from a rotated furniture footprint to the finished face, in metres. */
 export function furnitureWallDistances(entity: ResolvedEntity, walls: Wall[]) {

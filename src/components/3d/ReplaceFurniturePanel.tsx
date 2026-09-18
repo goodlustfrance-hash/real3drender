@@ -44,7 +44,8 @@ export function ReplaceFurniturePanel({ currentAssetId, mode, unit, onPick, onCl
   // Même catégorie, comme avant — une substitution doit rester raisonnable. Le tri place les
   // modèles porteurs d'une vraie miniature devant, exactement comme « Ajouter ».
   const alternatives = useMemo(() => (current
-    ? filterAssets(definitions.filter((asset) => asset.id !== currentAssetId), { category: current.category, query })
+    // Un vrai produit remplace un produit : jamais une boîte générique sans modèle (voir « Ajouter »).
+    ? filterAssets(definitions.filter((asset) => asset.id !== currentAssetId && !asset.modelRef?.startsWith("placeholder:")), { category: current.category, query })
       .sort((a, b) => Number(Boolean(b.thumbnailRef)) - Number(Boolean(a.thumbnailRef)))
     : []), [definitions, current, currentAssetId, query]);
   return <aside className="entity-panel" aria-label="Remplacer ce mobilier">

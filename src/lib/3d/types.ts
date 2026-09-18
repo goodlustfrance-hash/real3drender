@@ -60,7 +60,7 @@ export interface FurnitureAssetVariant { id: string; name: string; baseColor?: s
 // (voir furniture-catalog.ts). `thumbnailRef` prépare une vraie miniature produit (voir
 // AddFurniturePanel.tsx, AssetThumb) ; comme `modelRef`, elle doit toujours être une référence
 // locale (voir isLocalModelRef, réutilisée pour les deux dans describeAssetRefProblem).
-interface FurnitureAssetBase { id: string; name: string; modelRef: string; category?: string; thumbnailRef?: string; nominalDimensions?: FurnitureNominalDimensions; variants?: FurnitureAssetVariant[]; brandId?: string; productId?: string; manufacturer?: string; sku?: string; metadata?: Record<string, string | number | boolean>; }
+interface FurnitureAssetBase { id: string; name: string; modelRef: string; category?: string; thumbnailRef?: string; nominalDimensions?: FurnitureNominalDimensions; /** Comment l'objet se pose : au sol (défaut), contre un mur (miroir, applique, meuble haut) ou au plafond. Un objet mural se pose sur la face finie d'un mur, tourné vers la pièce, à `mountHeight` mètres au-dessus du sol fini (bas de l'objet) — voir furniture-placement.ts. */ mount?: "floor" | "wall" | "ceiling"; mountHeight?: number; variants?: FurnitureAssetVariant[]; brandId?: string; productId?: string; manufacturer?: string; sku?: string; metadata?: Record<string, string | number | boolean>; }
 export interface PlaceholderAssetRef extends FurnitureAssetBase { kind: "placeholder"; }
 export interface GltfAssetRef extends FurnitureAssetBase { kind: "gltf"; format: FurnitureAssetFormat; }
 /** Union discriminée : le renderer est obligé par le type de traiter les deux chemins. */

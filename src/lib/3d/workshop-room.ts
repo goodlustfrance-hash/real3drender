@@ -1,5 +1,5 @@
 import type { Coordinate, ProjectPlan, Room } from '../../types/index.ts';
-import type { FurniturePlacement, WorkshopRoomRef } from './types.ts';
+import type { FurniturePlacement, SceneEdits, WorkshopRoomRef } from './types.ts';
 import { insideRoom } from './furnishing-zones.ts';
 
 // IDENTITÉ D'UNE PIÈCE ENTRE DEUX OUVERTURES DU MÊME PROJET.
@@ -78,13 +78,64 @@ export function resolveWorkshopRoom(rooms: readonly Room[], reference: WorkshopR
 
 /** Ce meuble appartient-il à cette pièce ?
  *
- *  `roomId` fait foi quand il désigne une pièce qui existe encore. Un `roomId` ORPHELIN (pièce
- *  renumérotée depuis que le meuble a été posé) ne doit pas exclure le meuble de la pièce où il se
- *  trouve réellement : on retombe alors sur sa position, comme pour un meuble sans `roomId`. */
+ *  L'ENDROIT OÙ IL SE TROUVE FAIT FOI. `roomId` est un identifiant stocké au moment de la pose ; il
+ *  a déjà changé de sens une fois (les identifiants étaient des rangs, renumérotés par la
+ *  reconstruction), et il laissait alors sept modules de cuisine posés dans la Chambre 3 apparaître
+ *  dans la liste du Salon. La position, elle, ne se renumérote pas. `roomId` ne tranche que lorsque
+ *  le centre de l'objet n'est dans aucune pièce du niveau — un miroir dans l'épaisseur d'un
+ *  doublage, un meuble à cheval sur un seuil. */
 export function furnitureInRoom(placement: FurniturePlacement, room: Room, rooms: readonly Room[]): boolean {
   if (room.levelId && placement.levelId && placement.levelId !== room.levelId) return false;
+  const containing = rooms.filter((candidate) => (!candidate.levelId || !placement.levelId || candidate.levelId === placement.levelId) && contains(candidate, placement.transform.position));
+  if (containing.length === 1) return containing[0].id === room.id;
+  // Plusieurs pièces superposées (zone d'aménagement dans une pièce, relevé ambigu) : le roomId
+  // départage — mais seulement parmi celles qui contiennent réellement l'objet.
+  if (containing.length > 1 && placement.roomId && containing.some((candidate) => candidate.id === placement.roomId)) return placement.roomId === room.id;
+  if (containing.length > 1) return containing[0].id === room.id;
   if (placement.roomId && rooms.some((candidate) => candidate.id === placement.roomId)) return placement.roomId === room.id;
-  return contains(room, placement.transform.position);
+  return false;
+}
+
+/** LES RÉFÉRENCES D'UN PROJET APRÈS UN CHANGEMENT DE PIÈCES.
+ *
+ *  Quand la reconstruction remplace les pièces d'un projet (nouveau moteur, identifiants stables),
+ *  tout ce qui les désignait par identifiant doit suivre la GÉOMÉTRIE, jamais le numéro : une pièce
+ *  ancienne devient la nouvelle pièce qui contient son point intérieur, un meuble appartient à la
+ *  pièce où il est posé. Une référence qu'aucune géométrie ne permet de rattacher n'est pas
+ *  devinée : un meuble perd son `roomId` (sa position décide alors), un sol choisi garde sa clé.
+ *  Pure ; rend `null` quand rien ne change. */
+export function remapRoomReferences(edits: SceneEdits, before: readonly Room[], after: readonly Room[]): SceneEdits | null {
+  const sameLevel = (a: Room, levelId: string | undefined) => !a.levelId || !levelId || a.levelId === levelId;
+  const successor = (oldId: string | undefined): string | undefined => {
+    if (!oldId) return undefined;
+    const old = before.find((room) => room.id === oldId);
+    if (!old) return after.some((room) => room.id === oldId) ? oldId : undefined;
+    const anchor = roomAnchor(old);
+    return after.find((room) => sameLevel(room, old.levelId) && contains(room, anchor))?.id;
+  };
+  let changed = false;
+  const addedFurniture = edits.addedFurniture.map((placement) => {
+    const position = edits.furniture[placement.entityId]?.position ?? placement.transform.position;
+    const here = after.find((room) => sameLevel(room, placement.levelId) && contains(room, position))?.id;
+    const next = here ?? successor(placement.roomId);
+    if (next === placement.roomId) return placement;
+    changed = true;
+    const { roomId: _stale, ...rest } = placement;
+    void _stale;
+    return next ? { ...rest, roomId: next } : rest;
+  });
+  const roomMaterials: Record<string, string> = {};
+  for (const [roomId, materialId] of Object.entries(edits.roomMaterials)) {
+    const next = successor(roomId) ?? roomId;
+    if (next !== roomId) changed = true;
+    roomMaterials[next] = materialId;
+  }
+  let workshop = edits.workshop;
+  if (workshop) {
+    const next = after.find((room) => sameLevel(room, workshop!.levelId) && contains(room, workshop!.anchor))?.id ?? successor(workshop.roomId);
+    if (next && next !== workshop.roomId) { changed = true; workshop = { ...workshop, roomId: next }; }
+  }
+  return changed ? { ...edits, addedFurniture, roomMaterials, workshop } : null;
 }
 
 /** Les pièces réellement proposables à l'aménagement pour un niveau donné, dans un ordre stable.

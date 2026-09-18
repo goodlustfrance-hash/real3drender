@@ -90,6 +90,22 @@ const areaOf = (polygon: Coordinate[]): number => {
   return Math.abs(total) / 2;
 };
 
+/** Identifiant d'une pièce déduite : son niveau et le barycentre de sa surface, au pas de 5 cm. Il ne
+ *  dépend que de la cellule elle-même — ni de son rang, ni des autres pièces du niveau. */
+export function stableRoomId(levelId: string, polygon: Coordinate[]): string {
+  let area = 0, cx = 0, cy = 0;
+  for (let i = 0; i < polygon.length; i += 1) {
+    const a = polygon[i], b = polygon[(i + 1) % polygon.length];
+    const cross = a.x * b.y - b.x * a.y;
+    area += cross; cx += (a.x + b.x) * cross; cy += (a.y + b.y) * cross;
+  }
+  if (Math.abs(area) < 1e-9) {
+    cx = polygon.reduce((total, p) => total + p.x, 0) / polygon.length;
+    cy = polygon.reduce((total, p) => total + p.y, 0) / polygon.length;
+  } else { cx /= 3 * area; cy /= 3 * area; }
+  return `${levelId}:room-${Math.round(cx * 20)}-${Math.round(cy * 20)}`;
+}
+
 /** Un nom propre, débarrassé de la ponctuation que l'extraction de texte laisse aux bords. */
 const cleanLabel = (text: string): string => text.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, "").trim();
 
@@ -148,13 +164,25 @@ export function roomCellsFromWalls(walls: Wall[], levelId: string, unit: "m" | "
   const chosen = habitableArea(flooded) > habitableArea(faces) ? flooded : faces;
   // Les rangs des détecteurs ne veulent plus rien dire une fois les résidus écartés et les pièces
   // triées : une pièce sans nom écrit est renumérotée dans l'ordre où l'utilisateur la voit.
+  //
+  // L'IDENTIFIANT, LUI, N'EST PAS UN RANG. `${level}:room-${rang}` changeait de sens dès qu'une
+  // cellule apparaissait ou disparaissait ailleurs sur le niveau : un meuble posé dans
+  // « level-1:room-2 » se retrouvait dans une autre pièce après la reconstruction suivante. Il est
+  // tiré du barycentre de la cellule, arrondi à 5 cm : la même pièce garde le même identifiant, quoi
+  // qu'il arrive aux autres.
   let unnamed = 0;
+  const taken = new Set<string>();
   return chosen
     .sort((first, second) => (second.estimatedArea ?? 0) - (first.estimatedArea ?? 0))
-    .map((cell, index) => ({
-      ...cell,
-      id: `${levelId}:room-${index + 1}`,
-      name: cell.reconstructionStatus === "documented" ? cell.name : `Pièce ${(unnamed += 1)}`,
-      levelId,
-    })) as Room[];
+    .map((cell) => {
+      let id = stableRoomId(levelId, cell.polygon!);
+      for (let suffix = 2; taken.has(id); suffix += 1) id = `${stableRoomId(levelId, cell.polygon!)}-${suffix}`;
+      taken.add(id);
+      return {
+        ...cell,
+        id,
+        name: cell.reconstructionStatus === "documented" ? cell.name : `Pièce ${(unnamed += 1)}`,
+        levelId,
+      };
+    }) as Room[];
 }

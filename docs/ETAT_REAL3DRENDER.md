@@ -1,3 +1,12 @@
+## Livraison atelier : pièces, placement, objets muraux — 18 septembre 2026, preview uniquement
+
+Les pièces déduites ont un identifiant tiré de leur géométrie (plus de rang renuméroté) et les
+références d'un projet sont recalées une fois à l'ouverture ; la Suite parentale s'affiche fermée par
+sa baie B-2, face intérieure neutre. Un contrat de placement unique empêche tout objet d'entrer dans
+un mur (glisser ramené contre la face, saisie refusée avec sa raison, « X = 999 » refusé) et pose les
+objets muraux sur la face d'un mur, à leur hauteur. Recette complète sur une copie neuve de Villa
+Mimoun, zéro erreur. [Rapport](LIVRAISON_ATELIER_2026-09-18.md). Aucun déploiement.
+
 ## Pièces réelles et Studio fluide — 18 septembre 2026, preview uniquement
 
 Sur une copie de Villa Mimoun, l'atelier proposait « Pièce 1, 2, 3 » : une épaisseur de mur de

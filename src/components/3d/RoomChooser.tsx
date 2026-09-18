@@ -21,6 +21,10 @@ import { roomOpeningCount } from "@/lib/3d/workshop-room";
 
 /** Une pièce dont la géométrie n'est pas établie ne se mélange pas aux autres. */
 const toConfirm = (room: Room) => room.reconstructionStatus === "needs_confirmation";
+/** UN VIDE N'EST PAS UNE PIÈCE. Quand le dossier écrit « Vide sur RDC », « Trémie » ou « Double
+ *  hauteur », il dit qu'il n'y a pas de plancher : y poser un canapé le ferait flotter au-dessus du
+ *  séjour. La dalle déduite ne le sait pas (elle couvre tout l'étage) — le nom écrit, si. */
+const isVoid = (room: Room) => room.reconstructionStatus === "documented" && /^(vide|tr[ée]mie|double[- ]hauteur)\b/i.test(room.name.trim());
 
 export function RoomChooser({ rooms, levels, activeLevelId, unit, plan, title, onChooseLevel, onEnter, onWhole, onFixBoundary, hint }: {
   rooms: Room[];
@@ -37,8 +41,9 @@ export function RoomChooser({ rooms, levels, activeLevelId, unit, plan, title, o
   onFixBoundary?: () => void;
 }) {
   const shown = rooms.filter((room) => !activeLevelId || !room.levelId || room.levelId === activeLevelId);
-  const sure = shown.filter((room) => !toConfirm(room));
-  const unsure = shown.filter(toConfirm);
+  const voids = shown.filter(isVoid);
+  const sure = shown.filter((room) => !toConfirm(room) && !isVoid(room));
+  const unsure = shown.filter((room) => toConfirm(room) && !isVoid(room));
   // Miniature : les pièces RÉELLES du niveau, celle de la carte en évidence. Aucun dessin inventé —
   // ce sont les polygones du plan, dans le repère du plan.
   const points = shown.flatMap((room) => room.polygon ?? []);
@@ -96,6 +101,7 @@ export function RoomChooser({ rooms, levels, activeLevelId, unit, plan, title, o
       <p className="entity-panel-note">Fermés par la géométrie mais sans nom lu sur le plan, et trop petits pour être une pièce à coup sûr : placard, gaine ou dégagement. Vous pouvez les aménager, leur contour reste à vérifier.</p>
       <ul className="room-chooser-grid">{unsure.map(card)}</ul>
     </details>}
+    {voids.length > 0 && <p className="entity-panel-note room-chooser-voids"><strong>Sans plancher :</strong> {voids.map((room) => `${room.name} (${room.estimatedArea !== undefined ? `${(room.estimatedArea * squareMetre).toFixed(1)} m²` : "surface inconnue"})`).join(", ")} — le dossier le nomme comme un vide ; rien ne s&rsquo;y pose.</p>}
     {orphans.length > 0 && <div className="room-chooser-orphans">
       <p className="entity-panel-note"><strong>Nommés sur le plan, sans limite fermée :</strong> {[...new Set(orphans.map((space) => space.label))].join(", ")}. Le dossier écrit ce nom, mais aucun mur ni aucune baie n&rsquo;y referme d&rsquo;espace — tracez la limite manquante pour pouvoir y entrer.</p>
       {onFixBoundary && <button type="button" onClick={onFixBoundary}>Corriger la limite</button>}

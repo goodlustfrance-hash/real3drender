@@ -38,7 +38,11 @@ export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = 
   const [requestedId, setRequestedId] = useState(initialAssetId);
   const [query, setQuery] = useState(initialQuery);
   const { definitions: libraryCatalog } = useDynamicFurnitureCatalog();
-  const catalog = useMemo(()=>[...libraryCatalog,...projectAssets.filter(a=>!libraryCatalog.some(b=>b.id===a.id))],[libraryCatalog,projectAssets]);
+  // UN PRODUIT PROPOSÉ EST UN VRAI PRODUIT : un modèle 3D et sa miniature. Les « placeholders » — des
+  // boîtes génériques sans vignette — restaient listés comme des produits (« Tapis (1) » n'offrait
+  // qu'une boîte). Ils ne sont plus proposés à l'ajout ; ceux déjà posés dans un projet restent
+  // rendus tels quels (le rendu lit le catalogue complet, pas cette liste).
+  const catalog = useMemo(()=>[...libraryCatalog,...projectAssets.filter(a=>!libraryCatalog.some(b=>b.id===a.id))].filter(asset=>!asset.modelRef?.startsWith("placeholder:")),[libraryCatalog,projectAssets]);
   const counts = useMemo(() => {
     const base = Object.fromEntries(ASSET_CATEGORIES.map((item) => [item, 0])) as Record<AssetCategory, number>;
     for (const asset of catalog) base[asset.category] += 1;
@@ -68,7 +72,7 @@ export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = 
     </div>
     <div className="catalog-filters" role="group" aria-label="Filtrer par catégorie">
       <button type="button" className={`catalog-filter${category === null ? " is-active" : ""}`} onClick={() => { setRequestedId(undefined); setCategory(null); }}>Toutes ({catalog.length})</button>
-      {ASSET_CATEGORIES.map((item) => <button key={item} type="button" className={`catalog-filter${category === item ? " is-active" : ""}`} disabled={counts[item] === 0} onClick={() => { setRequestedId(undefined); setCategory(item); }}>{item} ({counts[item]})</button>)}
+      {ASSET_CATEGORIES.filter((item) => counts[item] > 0).map((item) => <button key={item} type="button" className={`catalog-filter${category === item ? " is-active" : ""}`} onClick={() => { setRequestedId(undefined); setCategory(item); }}>{item} ({counts[item]})</button>)}
     </div>
     {results.length === 0 && <p className="entity-panel-empty">{query.trim() ? `Aucun résultat pour « ${query.trim()} ».` : "Aucun objet disponible dans cette catégorie pour le moment."}</p>}
     {results.length > 0 && <div className="panel-catalog-grid">
