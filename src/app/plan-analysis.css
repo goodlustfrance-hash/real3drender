@@ -734,3 +734,49 @@
 .pathtracing-panel details { margin: .75rem 0; padding: .6rem; background: #edf2f7; border-radius: 8px; }
 .pathtracing-panel pre { font-size: 12px; max-height: 38dvh; overflow: auto; }
 .pathtracing-panel summary { cursor: pointer; font-weight: 600; }
+
+/* ------------------------------------------------------------------ ATELIER PAR PIÈCE
+   Choisir une pièce était enfoui dans un `<details>` replié contenant une liste déroulante : sur un
+   projet importé à plusieurs niveaux, personne n'y entrait. Le choix devient un vrai écran, et la
+   pièce en cours un repère permanent. Aucune couleur nouvelle : les jetons existants du Studio. */
+.workshop-open { flex: 1; min-height: 40px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); font-weight: 600; text-align: left; }
+.workshop-open:hover { border-color: var(--accent); }
+
+.workshop-bar { flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.workshop-bar-path { margin: 0; min-width: 0; font-size: 13px; color: var(--foreground-muted, #5b6170); overflow: hidden; text-overflow: ellipsis; }
+.workshop-bar-project { font-weight: 600; }
+.workshop-bar-room { color: var(--foreground); font-size: 15px; }
+.workshop-bar-save { margin-left: 10px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
+.workshop-bar-actions { display: flex; gap: 6px; }
+.workshop-bar-actions button { padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--background); font-size: 12px; }
+
+.workshop-return { display: flex; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; background: var(--background-elevated); }
+.workshop-return button { flex: 1; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); font-size: 13px; }
+.workshop-return button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: #1b2028; }
+
+.room-chooser { padding: 16px 14px; }
+.room-chooser h3 { margin: 0 0 12px; font-size: 17px; }
+.room-chooser-levels { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.room-chooser-levels button { padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--background); font-size: 12px; }
+.room-chooser-levels button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: #1b2028; }
+.room-chooser-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.room-chooser-grid > li > button { display: grid; gap: 4px; width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--background); text-align: left; }
+.room-chooser-grid > li > button:hover { border-color: var(--accent); }
+.room-chooser-grid svg { width: 100%; height: 76px; background: #ece9e3; border-radius: 6px; }
+.room-chooser-grid polygon { fill: #d6d9de; stroke: #8d94a3; }
+.room-chooser-grid polygon.is-target { fill: var(--accent, #a9c4ff); stroke: #394456; }
+.room-chooser-name { font-weight: 600; font-size: 14px; }
+.room-chooser-meta { font-size: 11px; color: var(--foreground-muted, #5b6170); }
+.room-chooser-action { margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--accent-strong, #2f6df6); }
+.room-chooser-whole { margin-top: 14px; width: 100%; padding: 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); }
+@media (max-width: 900px) {
+  .workshop-bar-path { flex: 1 0 100%; font-size: 12px; }
+  .room-chooser-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+  .room-chooser-grid svg { height: 60px; }
+}
+
+/* `RoomWorkshopPanel` (créer une pièce cotée, délimiter une zone) a quitté la barre flottante pour
+   le panneau contextuel, sous le sélecteur de pièces : il y coule dans le flux comme les autres
+   sections, au lieu de se poser en surimpression sur la scène. */
+.studio-inspector .room-workshop { position: static; inset: auto; width: auto; max-height: none; margin: 0 14px 18px; padding: 12px; box-shadow: none; }
+.studio-inspector .room-workshop svg { background: #ece9e3; border-radius: 6px; }

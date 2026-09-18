@@ -2,12 +2,14 @@
 import Image from 'next/image';
 import type { Room, Wall, Opening } from '@/types';
 import type { FurnitureAssetRef, FurniturePlacement, SceneSelection } from '@/lib/3d/types';
-import { insideRoom } from '@/lib/3d/furnishing-zones';
+import { furnitureInRoom } from '@/lib/3d/workshop-room';
 import { pointSegmentDistance } from '@/lib/3d/room-view';
 import { toMeters } from '@/lib/3d/coordinates';
 import type { PlanUnit } from '@/types';
-export function RoomObjectList({room,placements,catalog,walls,openings,unit,onSelect,onAdd,onReview}:{room:Room;placements:FurniturePlacement[];catalog:FurnitureAssetRef[];walls:Wall[];openings:Opening[];unit:PlanUnit;onSelect:(s:SceneSelection)=>void;onAdd:()=>void;onReview:()=>void}) {
- const members=placements.filter(p=>(!room.levelId||p.levelId===room.levelId)&&(p.roomId?p.roomId===room.id:room.polygon&&insideRoom(p.transform.position,room.polygon)));
+export function RoomObjectList({room,rooms,placements,catalog,walls,openings,unit,onSelect,onAdd,onReview}:{room:Room;rooms:Room[];placements:FurniturePlacement[];catalog:FurnitureAssetRef[];walls:Wall[];openings:Opening[];unit:PlanUnit;onSelect:(s:SceneSelection)=>void;onAdd:()=>void;onReview:()=>void}) {
+ // `rooms` sert à distinguer un `roomId` VALIDE d'un `roomId` orphelin : un meuble posé avant une
+ // renumérotation des pièces doit rester rattaché à la pièce où il se trouve (voir workshop-room.ts).
+ const members=placements.filter(p=>furnitureInRoom(p,room,rooms));
  const boundary=walls.filter(w=>(!room.levelId||w.levelId===room.levelId)&&room.polygon?.some(p=>toMeters(pointSegmentDistance(p,w.start,w.end),unit)<toMeters(w.thickness??w.estimatedThickness??0,unit)/2+.15));
  const cuts=openings.filter(o=>boundary.some(w=>w.id===o.hostWallId));
  return <section className="room-object-list"><h3>{room.name}</h3><p>Sélectionnez dans la pièce ou dans cette liste.</p>

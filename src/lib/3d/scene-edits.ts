@@ -37,7 +37,7 @@ export function hasWallEdits(edits: SceneEdits): boolean { return Object.keys(ed
 // wallMaterials/roomMaterials sont volontairement à part de hasWallEdits : ils ne passent jamais par
 // applyWallEdits/mergeWallTransform (ni Wall ni Room n'ont de champ matériau) et ne doivent donc pas
 // faire perdre la stabilité de référence qu'applyWallEdits garantit pour les murs non touchés.
-export function hasSceneEdits(edits: SceneEdits): boolean { return !!edits.furnitureGroups?.length || !!edits.furnishingZones?.length || !!edits.drawingCalibration || Object.keys(edits.buildingReview ?? {}).length > 0 || Object.keys(edits.furniture).length > 0 || hasOpeningEdits(edits) || hasWallEdits(edits) || edits.addedFurniture.length > 0 || edits.deletedFurniture.length > 0 || edits.addedWalls.length > 0 || edits.deletedWalls.length > 0 || edits.addedOpenings.length > 0 || edits.deletedOpenings.length > 0 || edits.roof !== null || edits.exterior.length > 0 || Object.keys(edits.wallMaterials).length > 0 || Object.keys(edits.roomMaterials).length > 0 || Object.keys(edits.furnitureVariants).length > 0 || Object.keys(edits.furnitureAssets).length > 0 || edits.environmentId !== null || edits.lightingId !== null || edits.cameraViews.length > 0 || edits.activeCameraViewId !== null || Object.keys(edits.levels).length > 0 || edits.addedLevels.length > 0 || edits.deletedLevels.length > 0; }
+export function hasSceneEdits(edits: SceneEdits): boolean { return !!edits.workshop || !!edits.furnitureGroups?.length || !!edits.furnishingZones?.length || !!edits.drawingCalibration || Object.keys(edits.buildingReview ?? {}).length > 0 || Object.keys(edits.furniture).length > 0 || hasOpeningEdits(edits) || hasWallEdits(edits) || edits.addedFurniture.length > 0 || edits.deletedFurniture.length > 0 || edits.addedWalls.length > 0 || edits.deletedWalls.length > 0 || edits.addedOpenings.length > 0 || edits.deletedOpenings.length > 0 || edits.roof !== null || edits.exterior.length > 0 || Object.keys(edits.wallMaterials).length > 0 || Object.keys(edits.roomMaterials).length > 0 || Object.keys(edits.furnitureVariants).length > 0 || Object.keys(edits.furnitureAssets).length > 0 || edits.environmentId !== null || edits.lightingId !== null || edits.cameraViews.length > 0 || edits.activeCameraViewId !== null || Object.keys(edits.levels).length > 0 || edits.addedLevels.length > 0 || edits.deletedLevels.length > 0; }
 
 export function editedEntityIds(edits: SceneEdits): string[] {
   const ids = new Set<string>([...Object.keys(edits.furniture), ...Object.keys(edits.openings), ...Object.keys(edits.walls), ...edits.addedFurniture.map((item) => item.entityId), ...edits.deletedFurniture, ...edits.addedWalls.map((wall) => wall.id), ...edits.deletedWalls, ...edits.addedOpenings.map((opening) => opening.id), ...edits.deletedOpenings, ...edits.exterior.map((object) => object.entityId), ...Object.keys(edits.wallMaterials), ...Object.keys(edits.roomMaterials), ...Object.keys(edits.furnitureVariants), ...Object.keys(edits.furnitureAssets), ...edits.cameraViews.map((view) => view.id), ...Object.keys(edits.levels), ...edits.addedLevels.map((level) => level.id), ...edits.deletedLevels]);
@@ -412,6 +412,19 @@ export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditO
     // Retirer la saison ne touche PAS à l'ambiance : l'utilisateur qui revient à une végétation
     // neutre n'a aucune raison de perdre l'éclairage qu'il a choisi entre-temps.
     return { ok: true, edits: { ...edits, seasonId: season.id, environmentId: season.defaultEnvironmentId, lightingId: season.defaultLightingId } };
+  }
+  // ATELIER : la pièce ouverte est une décision de l'utilisateur, enregistrée avec le projet comme
+  // l'est déjà la vue caméra active — c'est ce qui permet de rouvrir le projet DANS la pièce qu'on
+  // était en train d'aménager. Annulable comme toute autre opération. `null` = retour au bâtiment.
+  if (operation.kind === "workshop-room") {
+    if (operation.room !== null) {
+      const room = operation.room;
+      if (!room || typeof room !== "object") return { ok: false, reason: "pièce d'atelier invalide" };
+      if (typeof room.roomId !== "string" || room.roomId.length === 0) return { ok: false, reason: "pièce d'atelier invalide" };
+      if (room.levelId !== undefined && (typeof room.levelId !== "string" || room.levelId.length === 0)) return { ok: false, reason: "niveau de la pièce invalide" };
+      if (!room.anchor || !Number.isFinite(room.anchor.x) || !Number.isFinite(room.anchor.y)) return { ok: false, reason: "repère de la pièce invalide" };
+    }
+    return { ok: true, edits: { ...edits, workshop: operation.room } };
   }
   if (operation.kind === "camera-select") {
     if (operation.presetId !== null && (typeof operation.presetId !== "string" || operation.presetId.length === 0)) return { ok: false, reason: "identifiant de vue invalide" };
@@ -934,6 +947,16 @@ export function isSceneEdits(value: unknown): value is SceneEdits {
   if (candidate.seasonId !== null && typeof candidate.seasonId !== "string") return false;
   if (!Array.isArray(candidate.cameraViews) || !(candidate.cameraViews as unknown[]).every((item) => isCameraPreset(item))) return false;
   if (candidate.activeCameraViewId !== null && typeof candidate.activeCameraViewId !== "string") return false;
+  // `workshop` est facultatif : absent pour tout projet enregistré avant l'atelier intégré. Présent,
+  // il doit être complet — une référence bancale rouvrirait le projet sur une pièce inexistante.
+  if (candidate.workshop !== undefined && candidate.workshop !== null) {
+    const workshop = candidate.workshop as Record<string, unknown>;
+    if (typeof workshop !== "object" || Array.isArray(workshop)) return false;
+    if (typeof workshop.roomId !== "string" || workshop.roomId.length === 0) return false;
+    if (workshop.levelId !== undefined && (typeof workshop.levelId !== "string" || workshop.levelId.length === 0)) return false;
+    const anchor = workshop.anchor as Record<string, unknown> | undefined;
+    if (!anchor || typeof anchor !== "object" || typeof anchor.x !== "number" || typeof anchor.y !== "number" || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) return false;
+  }
   return true;
 }
 

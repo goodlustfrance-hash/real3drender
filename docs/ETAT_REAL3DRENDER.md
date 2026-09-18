@@ -1,3 +1,18 @@
+## Atelier sur les projets déjà importés — 18 septembre 2026, preview uniquement
+
+Sur une copie de Villa Mimoun créée par la duplication du produit, « Aménager » ouvrait DÉCORER et
+« Intérieur » laissait la caméra à ~95 m du bâtiment, dans aucune pièce : aucune pièce n'était
+jamais active, et la vue caméra extérieure enregistrée du projet restait en place. La pièce ouverte
+vit désormais dans les éditions (`SceneEdits.workshop`, facultatif, sans migration) et se résout par
+sa géométrie quand la reconstruction renumérote les pièces ; « Aménager » et « Intérieur » ouvrent
+le sélecteur de pièces au lieu de basculer dehors ; « Intérieur » n'est plus le mode présentation,
+donc on édite réellement depuis l'intérieur. Parcours complet rejoué au navigateur sur la copie
+Mimoun (RDC et étage, drag souris 1,90 m, fenêtre 4,10 m éditée, cuisine, GLB personnel,
+save/reload identique) ; rectangle et L non régressés ; DWG toujours proposé à l'import.
+
+[Rapport, preuves et limites](ATELIER_PROJETS_EXISTANTS_2026-09-18.md). Aucun déploiement, aucun
+appel IA, aucune écriture dans les données de production.
+
 ## Reprise sur le nouvel ordinateur — clôture du micro-ticket atelier
 
 Preview actuel **3002**, code `39372b4`, build optimisé `.next-atelier-mobile-preview`. Le cadrage automatique était déjà validé à 13:11 ; cette reprise corrige le chevauchement mobile empêchant « Fait ». Validation finale 1440/1280/390 px, gestes tactiles, export WebGL et conservation exacte du plan/des éditions réussis. Aucun déploiement ni appel payant. **Conformité exhaustive au cahier : PARTIEL.**

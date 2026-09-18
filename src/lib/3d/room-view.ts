@@ -2,6 +2,7 @@ import type { Coordinate, PlanUnit, Room, Wall, Level } from '../../types/index.
 import type { LevelView, ResolvedEntity } from './types.ts';
 import { toMeters } from './coordinates.ts';
 import { insideRoom } from './furnishing-zones.ts';
+import { furnitureInRoom } from './workshop-room.ts';
 
 export function pointSegmentDistance(p: Coordinate, a: Coordinate, b: Coordinate): number {
   const dx=b.x-a.x, dy=b.y-a.y;
@@ -14,7 +15,7 @@ export function isolateRoomView(view: LevelView, room: Room, unit: PlanUnit): Le
   const polygon=room.polygon;
   if (!polygon || polygon.length<3) return view;
   const near=(p:Coordinate)=>insideRoom(p,polygon)||polygon.some((a,i)=>toMeters(pointSegmentDistance(p,a,polygon[(i+1)%polygon.length]),unit)<.25);
-  return {...view,rooms:view.rooms.filter(r=>r.id===room.id),walls:view.walls.filter(({wall:w})=>polygon.some(p=>toMeters(pointSegmentDistance(p,w.start,w.end),unit)<=toMeters(w.thickness??w.estimatedThickness??0,unit)/2+.15)||near({x:(w.start.x+w.end.x)/2,y:(w.start.y+w.end.y)/2})),furniture:view.furniture.filter(p=>p.roomId?p.roomId===room.id:insideRoom(p.transform.position,polygon)),stairs:view.stairs.filter(s=>near(s.position)),facadeSpans:[]};
+  return {...view,rooms:view.rooms.filter(r=>r.id===room.id),walls:view.walls.filter(({wall:w})=>polygon.some(p=>toMeters(pointSegmentDistance(p,w.start,w.end),unit)<=toMeters(w.thickness??w.estimatedThickness??0,unit)/2+.15)||near({x:(w.start.x+w.end.x)/2,y:(w.start.y+w.end.y)/2})),furniture:view.furniture.filter(p=>furnitureInRoom(p,room,view.rooms)),stairs:view.stairs.filter(s=>near(s.position)),facadeSpans:[]};
 }
 /** Distance from a rotated furniture footprint to the finished face, in metres. */
 export function furnitureWallDistances(entity: ResolvedEntity, walls: Wall[]) {
