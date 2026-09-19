@@ -43,6 +43,9 @@ export interface LevelSource {
   plan: ProjectPlan;
 }
 
+/** Où un niveau était dessiné sur sa PLANCHE CAD (voir SourceDrawing.sheet) ; absent hors CAD. */
+const sheetOf = (source: LevelSource) => source.plan.sourceDrawings?.find((drawing) => drawing.sheet)?.sheet;
+
 const shift = (point: Coordinate, by: Coordinate): Coordinate => ({ x: point.x + by.x, y: point.y + by.y });
 
 /** Hauteur réelle d'un niveau si le plan la porte, sinon la valeur par défaut — jamais une moyenne
@@ -95,7 +98,7 @@ const axisReport = (registration: AxisRegistration | null): AlignmentAxisReport 
 export interface AssembledPlan { plan: ProjectPlan; levels: Level[]; alignment: Array<{ levelId: string; offset: Coordinate;
   /** « axes » : recalage sur les murs communs des deux niveaux. « bounds » : repli sur les centres
    *  d'emprise, avec sa raison. « none » : niveau de référence, rien à recaler. */
-  alignedOn: "axes" | "bounds" | "none"; reason?: string; anchors?: { x: AlignmentAxisReport | null; y: AlignmentAxisReport | null };
+  alignedOn: "axes" | "bounds" | "sheet" | "none"; reason?: string; anchors?: { x: AlignmentAxisReport | null; y: AlignmentAxisReport | null };
   /** CONTRÔLE INDÉPENDANT : de combien les deux lectures d'un même escalier restent séparées après
    *  recalage. Il n'entre pas dans le calcul — c'est ce qui lui donne sa valeur. */
   stairControl?: number }>;
@@ -155,10 +158,20 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
     // désormais la translation qui superpose le plus de MURS COMMUNS possible — façades, refends,
     // axes porteurs. Voir level-registration.ts.
     let offset: Coordinate = { x: 0, y: 0 };
-    let alignedOn: "axes" | "bounds" | "none" = "none";
+    let alignedOn: "axes" | "bounds" | "sheet" | "none" = "none";
     let entry: AssembledPlan["alignment"][number] = { levelId, offset, alignedOn };
     if (index > 0 && placed && placed.length > 0 && source.plan.walls.length > 0) {
-      const registration = registerLevel(placed, source.plan.walls);
+      // DEUX DESSINS DE LA MÊME PLANCHE, disposés en ligne (même hauteur) ou en colonne (même
+      // abscisse) : cette disposition vaut pour l'axe que les murs laissent ambigu.
+      const previous = sheetOf(sources[index - 1]), own = sheetOf(source), placedOffset = alignment[index - 1]?.offset ?? { x: 0, y: 0 };
+      const sheetPrior: { x?: number; y?: number } = {};
+      if (previous && own) {
+        const overlapX = Math.min(previous.bounds.maxX, own.bounds.maxX) - Math.max(previous.bounds.minX, own.bounds.minX);
+        const overlapY = Math.min(previous.bounds.maxY, own.bounds.maxY) - Math.max(previous.bounds.minY, own.bounds.minY);
+        if (overlapY > 0 && overlapX <= 0) sheetPrior.y = own.origin.y - previous.origin.y + placedOffset.y;
+        if (overlapX > 0 && overlapY <= 0) sheetPrior.x = own.origin.x - previous.origin.x + placedOffset.x;
+      }
+      const registration = registerLevel(placed, source.plan.walls, sheetPrior);
       offset = registration.offset;
       alignedOn = registration.method;
       // UNE PLANCHE, UNE MISE EN PAGE : quand les emprises des deux niveaux se superposent DÉJÀ
@@ -267,6 +280,13 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
     elevation += height + slab;
   });
 
+  // LE REZ-DE-CHAUSSÉE EST AU SOL. L'empilement part du niveau le plus bas ; quand c'est un
+  // sous-sol, c'est lui qui descend sous le terrain, jamais la maison qui monte d'un étage
+  // (mesuré : un sous-sol posé à l'altitude 0 et tout le rez-de-chaussée à +2,75 m).
+  const groundIndex = sources.findIndex((source) => source.level === 0);
+  const groundElevation = groundIndex > 0 ? levels[groundIndex].elevationZ : 0;
+  if (groundElevation !== 0) for (const level of levels) level.elevationZ = Math.round((level.elevationZ - groundElevation) * 1000) / 1000;
+
   // LE MÊME ESCALIER, LU SUR DEUX PLANS, EST UN SEUL OUVRAGE. Il est réuni ici et pas avant :
   // c'est seulement après recalage que ses deux lectures tombent au même endroit, et seulement
   // après empilement qu'on connaît la hauteur qu'il franchit (voir architecture/stairs.ts).
@@ -299,8 +319,16 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
   };
   // LA FIDÉLITÉ AU PLAN SOURCE SUIT LE BÂTIMENT : un seul niveau lu sur une image qui ne suit pas
   // son dessin suffit à ce que l'ensemble reste à confirmer.
-  const fidelities = sources.flatMap((source) => (source.plan.sourceFidelity ? [source.plan.sourceFidelity] : []));
-  const fidelity = fidelities.find((entry) => entry.status === "mismatch") ?? fidelities[0];
+  const fidelities = sources.flatMap((source) => (source.plan.sourceFidelity ? [{ name: source.name, fidelity: source.plan.sourceFidelity }] : []));
+  const judged = fidelities.find((entry) => entry.fidelity.status === "mismatch") ?? fidelities[0];
+  // Le verdict dit DE QUEL NIVEAU il parle : « 3 îlots de murs » ne veut rien dire sans lui.
+  const fidelity = judged && fidelities.length > 1
+    ? {
+      ...judged.fidelity,
+      reasons: judged.fidelity.reasons.map((reason) => `${judged.name} : ${reason}`),
+      ...(judged.fidelity.status === "faithful" && fidelities.every((entry) => entry.fidelity.summary) ? { summary: fidelities.map((entry) => `${entry.name} : ${entry.fidelity.summary}`).join(" · ") } : {}),
+    }
+    : judged?.fidelity;
   if (fidelity) assembled.sourceFidelity = fidelity; else delete assembled.sourceFidelity;
 
   // VRAISEMBLANCE DU BÂTIMENT ASSEMBLÉ (ticket « RECONSTRUCTION 3D FAUSSE », points 7 et 8).

@@ -14,6 +14,12 @@ type Point = { x: number; y: number };
 const cross = (a: Point, b: Point) => a.x * b.y - a.y * b.x;
 const sub = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y });
 const area = (p: Point[]) => p.reduce((a, q, i) => a + cross(q, p[(i + 1) % p.length]), 0) / 2;
+/** Emprise d'une liste de points, par boucle : `Math.min(...)` déborde la pile sur un grand plan. */
+const boundsOfPoints = (points: Point[]) => {
+  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const p of points) { if (p.x < bounds.minX) bounds.minX = p.x; if (p.x > bounds.maxX) bounds.maxX = p.x; if (p.y < bounds.minY) bounds.minY = p.y; if (p.y > bounds.maxY) bounds.maxY = p.y; }
+  return bounds;
+};
 
 /** Inspect the exterior face of the main connected wall component, in metres.
  * Supports remain continuous through their hosted openings. Reuse the building's
@@ -126,7 +132,7 @@ export function cadPerimeter(input: Wall[]): CadPerimeter {
   const exact = axisPerimeter(input);
   if (exact.status === "resolved" || input.length < 3) return exact;
   const points = input.flatMap(w => [w.start, w.end]);
-  const grid = createGrid({ minX: Math.min(...points.map(p => p.x)), minY: Math.min(...points.map(p => p.y)), maxX: Math.max(...points.map(p => p.x)), maxY: Math.max(...points.map(p => p.y)) }, 0.02, 2);
+  const grid = createGrid(boundsOfPoints(points), 0.02, 2);
   const ink = new Uint8Array(grid.cols * grid.rows);
   const polygons = input.map(w => {
     const dx = w.end.x - w.start.x, dy = w.end.y - w.start.y, length = Math.hypot(dx, dy);
@@ -176,7 +182,7 @@ export function cadRoomCandidates(walls: Wall[], levelId: string, options: { uni
   const rooms: Room[] = [], unresolved: UnresolvedElement[] = [];
   if (input.length < 3) return { rooms, unresolved };
   const points = input.flatMap(w => [w.start, w.end]);
-  const grid = createGrid({ minX: Math.min(...points.map(p => p.x)), minY: Math.min(...points.map(p => p.y)), maxX: Math.max(...points.map(p => p.x)), maxY: Math.max(...points.map(p => p.y)) }, 0.02, 2);
+  const grid = createGrid(boundsOfPoints(points), 0.02, 2);
   const ink = new Uint8Array(grid.cols * grid.rows);
   for (const w of input) {
     const dx = w.end.x - w.start.x, dy = w.end.y - w.start.y, length = Math.hypot(dx, dy);

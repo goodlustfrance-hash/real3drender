@@ -43,13 +43,17 @@ export interface CadWall { id: string; start: CADPoint; end: CADPoint; thickness
 export interface CadOpening { id: string; kind: "door" | "window" | "opening"; hostWallId: string; position: CADPoint; width: number; positionOnWall: number; evidence: string }
 export interface CadWallExtraction {
   walls: CadWall[];
+  /** Les traits de murs COUPÉS dont les murs sont tirés (traits vus libres exclus) : c'est contre eux
+   *  que la reconstruction est jugée (voir cad-fidelity.ts). */
+  faces: Array<{ a: CADPoint; b: CADPoint }>;
   openings: CadOpening[];
   unresolvedGeometry: Array<{ sourceId: string; position: CADPoint; reason: string }>;
   unresolvedSymbols: Array<{ sourceIds: string[]; position: CADPoint; width: number }>;
-  report: { wallSegments: number; pairedFaces: number; unpairedFaces: number; bands: number; walls: number; lowWalls: number; glazedWalls: number; doors: number; windows: number; passages: number };
+  /** `projectedLines` : traits des calques de murs écartés comme traits VUS libres (voir freeProjectedInk). */
+  report: { wallSegments: number; pairedFaces: number; unpairedFaces: number; bands: number; walls: number; lowWalls: number; glazedWalls: number; doors: number; windows: number; passages: number; projectedLines: number };
 }
 
-interface RawSegment { id: string; a: CADPoint; b: CADPoint; layer: string; block?: string }
+interface RawSegment { id: string; a: CADPoint; b: CADPoint; layer: string; block?: string; weight?: number }
 interface Face { sourceId: string; layer: string; low: boolean; offset: number; t0: number; t1: number }
 interface Band { centre: number; thickness: number; t0: number; t1: number; low: boolean; layers: Set<string> }
 interface Group { ux: number; uy: number; faces: Face[] }
@@ -57,12 +61,12 @@ interface Group { ux: number; uy: number; faces: Face[] }
 
 function segmentsOfDocument(document: CanonicalCADDocument, accept: (layer: string) => boolean, withArcs: boolean): RawSegment[] {
   const result: RawSegment[] = [];
-  for (const line of document.lines) if (accept(line.layer)) result.push({ id: line.id, a: line.start, b: line.end, layer: line.layer, block: line.block });
+  for (const line of document.lines) if (accept(line.layer)) result.push({ id: line.id, a: line.start, b: line.end, layer: line.layer, block: line.block, weight: line.weight });
   for (const polyline of document.polylines) {
     if (!accept(polyline.layer)) continue;
     const points = polyline.points;
-    for (let index = 0; index + 1 < points.length; index += 1) result.push({ id: polyline.id, a: points[index], b: points[index + 1], layer: polyline.layer, block: polyline.block });
-    if (polyline.closed && points.length > 2) result.push({ id: polyline.id, a: points[points.length - 1], b: points[0], layer: polyline.layer, block: polyline.block });
+    for (let index = 0; index + 1 < points.length; index += 1) result.push({ id: polyline.id, a: points[index], b: points[index + 1], layer: polyline.layer, block: polyline.block, weight: polyline.weight });
+    if (polyline.closed && points.length > 2) result.push({ id: polyline.id, a: points[points.length - 1], b: points[0], layer: polyline.layer, block: polyline.block, weight: polyline.weight });
   }
   if (withArcs) {
     for (const arc of document.arcs) {
@@ -72,11 +76,75 @@ function segmentsOfDocument(document: CanonicalCADDocument, accept: (layer: stri
       const sweep = end >= start ? end - start : end + Math.PI * 2 - start;
       for (let index = 0; index < steps; index += 1) {
         const p = start + (sweep * index) / steps, q = start + (sweep * (index + 1)) / steps;
-        result.push({ id: arc.id, a: { x: arc.center.x + arc.radius * Math.cos(p), y: arc.center.y + arc.radius * Math.sin(p) }, b: { x: arc.center.x + arc.radius * Math.cos(q), y: arc.center.y + arc.radius * Math.sin(q) }, layer: arc.layer, block: arc.block });
+        result.push({ id: arc.id, a: { x: arc.center.x + arc.radius * Math.cos(p), y: arc.center.y + arc.radius * Math.sin(p) }, b: { x: arc.center.x + arc.radius * Math.cos(q), y: arc.center.y + arc.radius * Math.sin(q) }, layer: arc.layer, block: arc.block, weight: arc.weight });
       }
     }
   }
   return result;
+}
+
+/** Épaisseur de trait (mm) à partir de laquelle un trait de mur est COUPÉ par le plan. */
+export const CUT_LINE_MIN_MM = 0.25;
+
+/** LE TRAIT COUPÉ ET LE TRAIT VU. Un plan d'architecte trace en trait FORT ce que le plan de coupe
+ *  traverse — les murs, à hauteur d'homme — et en trait FIN ce qu'il voit plus bas ou au-delà :
+ *  muret, jardinière, pergola, bord d'allée, et, sur un plan d'étage, les toitures du niveau
+ *  inférieur. Mesuré sur un DWG réel : murs coupés à 0,30 mm, tout le reste des calques de murs à
+ *  0,13–0,18 mm ; sans cette distinction, les toits du rez-de-chaussée devenaient un étage entier et
+ *  les jardinières du jardin des murs de 2,5 m.
+ *
+ *  La règle ne joue que quand le dessin porte LES DEUX classes — des traits coupés (≥ 0,25 mm) sur
+ *  au moins 10 m, et des traits fins (< 0,25 mm) sur au moins 5 % des calques de murs. Un fichier
+ *  sans épaisseurs, ou d'une seule classe, garde exactement le comportement d'avant. Rend le test
+ *  « trait vu », ou `null` quand le dessin ne distingue rien. */
+export function projectedWallWeight(segments: Array<{ a: CADPoint; b: CADPoint; weight?: number }>, metre: number): ((segment: { weight?: number }) => boolean) | null {
+  let cut = 0, seen = 0, total = 0;
+  for (const segment of segments) {
+    const length = Math.hypot(segment.b.x - segment.a.x, segment.b.y - segment.a.y) * metre;
+    total += length;
+    if (segment.weight === undefined) continue;
+    if (segment.weight >= CUT_LINE_MIN_MM) cut += length; else seen += length;
+  }
+  if (total === 0 || cut < 10 || seen < total * 0.05) return null;
+  return (segment) => segment.weight !== undefined && segment.weight < CUT_LINE_MIN_MM;
+}
+
+/** Portée (m) à laquelle l'extrémité d'un trait vu « touche » un trait coupé. */
+const ATTACHED_M = 0.6;
+
+/** LES TRAITS VUS LIBRES. Un trait fin qui relie deux traits coupés — allège ou seuil en travers
+ *  d'une baie, jambage, cloison dessinée fine — complète le bâtiment : il reste une face de mur,
+ *  comme avant. Un trait fin LIBRE, dont une extrémité au moins ne touche aucun trait coupé, est un
+ *  élément vu : jardinière, pergola, bord d'allée, toiture du niveau inférieur. Mesuré sur un DWG
+ *  réel : 145 traits libres (461 m, tout le jardin) contre 55 traits reliants (82 m) qui fermaient
+ *  les chambres. */
+function freeProjectedInk(ink: RawSegment[], seen: (segment: RawSegment) => boolean, metre: number): Set<RawSegment> {
+  const reach = ATTACHED_M / metre;
+  const cell = reach * 2;
+  const grid = new Map<string, RawSegment[]>();
+  const cut = ink.filter((segment) => !seen(segment));
+  for (const segment of cut) {
+    const x0 = Math.floor(Math.min(segment.a.x, segment.b.x) / cell), x1 = Math.floor(Math.max(segment.a.x, segment.b.x) / cell);
+    const y0 = Math.floor(Math.min(segment.a.y, segment.b.y) / cell), y1 = Math.floor(Math.max(segment.a.y, segment.b.y) / cell);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 10_000) continue;
+    for (let x = x0; x <= x1; x += 1) for (let y = y0; y <= y1; y += 1) {
+      const key = `${x}|${y}`;
+      const bucket = grid.get(key);
+      if (bucket) bucket.push(segment); else grid.set(key, [segment]);
+    }
+  }
+  const touches = (point: CADPoint) => {
+    const cx = Math.floor(point.x / cell), cy = Math.floor(point.y / cell);
+    for (let x = cx - 1; x <= cx + 1; x += 1) for (let y = cy - 1; y <= cy + 1; y += 1) {
+      for (const segment of grid.get(`${x}|${y}`) ?? []) {
+        const dx = segment.b.x - segment.a.x, dy = segment.b.y - segment.a.y, l2 = dx * dx + dy * dy;
+        const t = l2 ? Math.max(0, Math.min(1, ((point.x - segment.a.x) * dx + (point.y - segment.a.y) * dy) / l2)) : 0;
+        if (Math.hypot(point.x - segment.a.x - t * dx, point.y - segment.a.y - t * dy) <= reach) return true;
+      }
+    }
+    return false;
+  };
+  return new Set(ink.filter((segment) => seen(segment) && !(touches(segment.a) && touches(segment.b))));
 }
 
 /** Regroupe des traits par orientation, et les exprime dans le repère de leur groupe. */
@@ -188,7 +256,12 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
   const symbolLayer = (layer: string) => filter.keeps(layer) || filter.role(layer) === "other";
   const symbols = cadDoorSymbols({ ...document, lines: document.lines.filter(l => symbolLayer(l.layer)), polylines: document.polylines.filter(p => symbolLayer(p.layer)), arcs: document.arcs.filter(a => symbolLayer(a.layer)) }, metre);
   const swingIds = new Set(symbols.flatMap(symbol => symbol.sourceIds));
-  const segments = segmentsOfDocument(document, wallRole, true).filter(segment => longEnough(segment) && !swingIds.has(segment.id));
+  // Les traits VUS et LIBRES des calques de murs (jardinière, pergola, toiture du niveau inférieur)
+  // ne sont pas des faces de murs coupés : voir projectedWallWeight et freeProjectedInk.
+  const wallInk = segmentsOfDocument(document, wallRole, true);
+  const seenFromAbove = projectedWallWeight(wallInk, metre);
+  const freeInk = seenFromAbove ? freeProjectedInk(wallInk, seenFromAbove, metre) : new Set<RawSegment>();
+  const segments = wallInk.filter(segment => longEnough(segment) && !swingIds.has(segment.id) && !freeInk.has(segment));
   const evidence = segmentsOfDocument(document, (layer) => filter.role(layer) === "opening" || filter.role(layer) === "other", true);
   const glazingEvidence = evidence.filter(segment => !swingIds.has(segment.id));
 
@@ -540,9 +613,10 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
 
   return {
     walls,
+    faces: segments.map((segment) => ({ a: segment.a, b: segment.b })),
     openings,
     unresolvedGeometry: [...unresolvedGeometry, ...document.arcs.filter(arc => filter.role(arc.layer) === "structure").map(arc => ({ sourceId: arc.id, position: arc.center, reason: "tracé structurel courbe : nature et hauteur non résolues" }))],
     unresolvedSymbols: symbols.filter(symbol => !openings.some(opening => opening.kind === "door" && symbol.sourceIds.some(id => opening.evidence.split(/[ ,;]+/).includes(id)))).map(symbol => ({ sourceIds: symbol.sourceIds, position: { x: (symbol.hinge.x + symbol.closed.x) / 2, y: (symbol.hinge.y + symbol.closed.y) / 2 }, width: symbol.radius })),
-    report: { wallSegments: segments.length, pairedFaces, unpairedFaces: segments.length - pairedFaces, bands: bandCount, walls: walls.length, lowWalls: walls.filter((wall) => wall.low).length, glazedWalls, doors, windows, passages },
+    report: { wallSegments: segments.length, pairedFaces, unpairedFaces: segments.length - pairedFaces, bands: bandCount, walls: walls.length, lowWalls: walls.filter((wall) => wall.low).length, glazedWalls, doors, windows, passages, projectedLines: freeInk.size },
   };
 }

@@ -23,7 +23,7 @@ const plexMono = IBM_Plex_Mono({
 
 /** Les zones sûres (encoche, barre d'accueil) ne sont exposées au CSS — env(safe-area-inset-*) —
  *  que si la page les couvre. Le Studio s'en sert pour garder ses commandes hors de ces zones. */
-export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", interactiveWidget: "resizes-content" };
 
 export const metadata: Metadata = {
   title: "Real3DRender — Visualisation architecturale nouvelle génération",

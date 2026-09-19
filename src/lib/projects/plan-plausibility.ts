@@ -242,8 +242,14 @@ export function assembledPlanFindings(plan: Pick<ProjectPlan, "walls" | "levels"
   // Un niveau supérieur DÉBORDANT largement celui qui le porte n'est pas un décrochement : c'est le
   // signe que les deux plans n'ont pas été lus dans le même système de mesure. Un étage plus PETIT,
   // lui, n'est jamais signalé — c'est un étage en retrait, et le ticket exige de le conserver.
-  for (let index = 1; index < boxes.length; index++) {
-    const reference = boxes[0], current = boxes[index];
+  // La référence est le REZ-DE-CHAUSSÉE (altitude 0) quand il existe : un sous-sol, plus petit que
+  // la maison ou plus grand qu'elle (parking), ne dit rien de l'échelle des étages — le prendre pour
+  // niveau porteur signalait comme « autre système de mesure » un rez-de-chaussée simplement plus
+  // grand que son sous-sol.
+  const elevationOf = (levelId: string) => plan.levels.find((level) => level.id === levelId)?.elevationZ ?? 0;
+  const groundIndex = Math.max(0, boxes.findIndex((entry) => Math.abs(elevationOf(entry.levelId)) < 1e-6));
+  for (let index = groundIndex + 1; index < boxes.length; index++) {
+    const reference = boxes[groundIndex], current = boxes[index];
     const overhang = (upper: number, lower: number) => (lower > 0 ? upper / lower : Infinity);
     const widthOverhang = overhang(current.box.width, reference.box.width);
     const heightOverhang = overhang(current.box.height, reference.box.height);
@@ -290,6 +296,17 @@ export function reliabilityOf(findings: PlausibilityFinding[]): PlanReliability 
 /** Applique la fiabilité à un plan : la confiance affichée devient le minimum entre celle déclarée
  *  par la lecture et le plafond mesuré. Ne touche à AUCUNE coordonnée. */
 export function withReliability<T extends ProjectPlan>(plan: T, findings: PlausibilityFinding[]): T {
-  const reliability = reliabilityOf(findings);
+  // UN DESSIN JUGÉ FIDÈLE N'EST PAS « UNE GÉOMÉTRIE QUI NE CORRESPOND PAS AU DOSSIER ». Quand le juge
+  // CAD (cad-fidelity.ts) a mesuré que chaque mur suit un trait coupé du dessin et que le bâtiment
+  // est d'un seul tenant, une enveloppe extérieure que les supports ne referment pas en une face
+  // unique (un muret en saillie, une aile ouverte, une pergola) reste À CONFIRMER — plus un motif de
+  // rejet. Mesuré : une villa fidèle à 91-95 % de ses traits affichée « ne correspond pas au dossier ».
+  const faithful = plan.sourceFidelity?.status === "faithful";
+  const judged = faithful
+    ? findings.map((finding) => (finding.code === "NO_PERIMETER_WALL" && finding.severity === "blocking" && /supports CAD/.test(finding.message)
+      ? { ...finding, severity: "warning" as const, message: "L'enveloppe extérieure reste à confirmer : les murs suivent le dessin, mais ne referment pas une face extérieure unique." }
+      : finding))
+    : findings;
+  const reliability = reliabilityOf(judged);
   return { ...plan, confidence: Math.min(plan.confidence, reliability.ceiling), reliability };
 }

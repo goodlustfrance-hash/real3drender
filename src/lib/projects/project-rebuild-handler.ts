@@ -18,7 +18,7 @@ import { AuthError } from "../auth/errors.ts";
 import type { AuthenticatedUser } from "../auth/users.ts";
 import type { ProjectPlan, SitePlan } from "../../types";
 import { analysableDocuments, documentSetReadiness, orderedFloorDocuments, type ProjectDocument } from "./project-document.ts";
-import { RegionConfirmationRequired } from "../cad/cad-building.ts";
+import { CadReconstructionRejected, RegionConfirmationRequired } from "../cad/cad-building.ts";
 import { assembleMultiLevelPlan, levelDisplayName, planLevelContexts, type LevelSource } from "./multi-level-plan.ts";
 import { openingsAgainstElevationsFindings, withReliability } from "./plan-plausibility.ts";
 import { pageNumberOf } from "./pdf-pages.ts";
@@ -212,6 +212,12 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           // l'import. Rien n'est construit ; l'utilisateur confirme le rôle de chaque dessin.
           if (error instanceof RegionConfirmationRequired) {
             return Response.json({ error: error.message, code: "REGIONS_NEED_CONFIRMATION", documentId: bimDocument.id, ambiguities: error.decision.ambiguities, regions: error.decision.proposals }, { status: 409 });
+          }
+          // LE DESSIN LU NE DONNE PAS SON BÂTIMENT : refus motivé, rien n'est enregistré à la place de
+          // la maquette — l'utilisateur sait pourquoi, au lieu de découvrir une villa fausse.
+          if (error instanceof CadReconstructionRejected) {
+            await deps.saveDocuments(id, user.userId, project.documents.map((document) => (document.id === bimDocument.id ? { ...document, analysisStatus: "failed" as const } : document)));
+            return Response.json({ error: error.message, code: "CAD_RECONSTRUCTION_REJECTED", documentId: bimDocument.id, reasons: error.reasons }, { status: 422 });
           }
           await deps.saveDocuments(id, user.userId, project.documents.map((document) => (document.id === bimDocument.id ? { ...document, analysisStatus: "failed" as const } : document)));
           return Response.json({ error: `Lecture de la maquette impossible : ${error instanceof Error ? error.message : "fichier illisible"}`, code: "BIM_READ_FAILED" }, { status: 422 });

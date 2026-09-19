@@ -62,6 +62,9 @@ export interface SourceFidelity {
   metrics: SourceFidelityMetrics;
   /** Chaque critère manqué, en clair et avec sa mesure. */
   reasons: string[];
+  /** Ce qui a été mesuré, en clair, quand la mesure n'est pas celle d'un plan image (dessin CAD :
+   *  voir cad-fidelity.ts). Absent : la validation compose le résumé à partir des métriques. */
+  summary?: string;
   /** Comment le modèle a été posé sur l'image : à l'identique (géométrie lue dans cette image) ou
    *  recalé (géométrie venue d'ailleurs, un modèle de vision par exemple). */
   registration: { mode: "identity" | "fitted"; scale: number; offset: Coordinate };

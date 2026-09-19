@@ -1,3 +1,25 @@
+## DWG fidèle et Studio téléphone — 19 septembre 2026, preview uniquement
+
+Un vrai DWG de villa (trois planches côte à côte : sous-sol, rez-de-chaussée, étage) donnait 364 murs,
+47 « pièces » et une maison méconnaissable. Cinq causes, toutes dans la chaîne DWG → régions →
+niveaux → murs : les titres rattachés au dessin voisin (le sous-sol pris pour une copie du
+rez-de-chaussée, « plan ETAGE » sans niveau écarté en silence) ; les traits FINS des calques de murs —
+jardinières, pergola, toitures vues d'en haut — extrudés en murs de 2,5 m ; le sous-sol posé au sol
+et la maison montée d'un étage ; le recalage abandonné dès qu'un axe manquait ; et l'aperçu des vues
+qui débordait la pile sur 200 000 points, d'où une API `/vues` en erreur et un fichier bloqué au rôle
+« maquette BIM ». Corrigé : cadres de planche (chaque titre légende son cadre), épaisseurs de trait
+lues dans le DXF (trait coupé ≥ 0,25 mm = mur ; trait fin libre = élément vu), rez-de-chaussée à
+l'altitude 0, position de planche pour l'axe ambigu, et un JUGE (`cad-fidelity.ts`) qui mesure
+chaque niveau contre ses traits coupés et refuse explicitement une reconstruction mêlée d'îlots.
+Résultat sur le fichier réel : 3 niveaux, 92/236/38 murs, fidélité 91-95 %, bâtiment d'un seul tenant.
+Outil : `node --experimental-strip-types scripts/cad-overlay.ts <plan.dwg> <sortie>` (régions,
+source, modèle, superposition par niveau) ; test sur fichier réel : `REAL3D_REAL_DWG=… npm test`.
+
+Téléphone : « RDC » et « Étage 1 » étaient gris de 10 px sur fond transparent, masqués dans une pièce,
+sous des rangées de pastilles qui défilaient. Une seule barre au pouce (Pièce, Intérieur/Dessus,
+Ajouter, Plus), niveaux sur fond plein à 44 px et 5,6-13,7:1 de contraste, volet du bas pour le
+choix de pièce et le catalogue. Mesuré à 360, 390 et 412 px. Aucun déploiement, aucun appel IA.
+
 ## Finition produit : pièces d'eau, vues de pièce, téléphone — 19 septembre 2026, preview uniquement
 
 Le dossier Villa Mimoun DESSINE ses sept pièces d'eau (cuvettes, vasques, lavabos) sans jamais les

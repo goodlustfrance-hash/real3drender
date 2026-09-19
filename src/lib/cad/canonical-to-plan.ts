@@ -21,6 +21,8 @@ import { buildImportedPlan, segmentsToWalls, type LineSegment2D } from "../plan-
 import { CAD_UNIT_TO_METERS, canonicalBounds, canonicalSummary, inferredCadUnit, translateCanonicalDocument, type CADOpening, type CanonicalCADDocument } from "./canonical-cad.ts";
 import { keepBuildingGeometry } from "./cad-layers.ts";
 import { extractCadWalls } from "./cad-walls.ts";
+import { assessCadFidelity } from "./cad-fidelity.ts";
+import { withSourceFidelity } from "../plan-import/source-fidelity.ts";
 
 /** Hauteur d'aperçu d'un muret ou garde-corps dessiné sur un calque de murs bas. */
 const LOW_WALL_HEIGHT = 1;
@@ -131,7 +133,13 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
     const point=(p:{x:number;y:number}):Coordinate=>({x:p.x*scale,y:p.y*scale});
     const paths=canonicalSegments(original).map(segment=>[point(segment.start),point(segment.end)]);
     for(const fill of original.fills??[])if(fill.points.length)paths.push([...fill.points,fill.points[0]].map(point));
-    return {...plan,sourceDrawings:[{levelId:plan.levels[0]?.id??'level-0',paths,labels:original.texts.map(text=>({text:text.value,position:point(text.position),height:Math.max(.08,(text.height??1)*scale)})),unitStatus:document.units==='unknown'?'inferred':'declared',metresPerSourceUnit:scale,unitLabel:inferred??document.units}]};
+    // OÙ CE NIVEAU ÉTAIT SUR SA PLANCHE (voir levelDocumentOf) : seulement quand c'est exact — unité
+    // déclarée, dessin non pivoté. L'origine du plan est le point (origine − translation) de la planche.
+    const originX=input.metadata.sheetOriginX, originY=input.metadata.sheetOriginY, extent=canonicalBounds(input);
+    const sheet=typeof originX==='number'&&typeof originY==='number'&&input.metadata.sheetTurned===false&&document.units!=='unknown'&&extent
+      ? {origin:{x:(originX-offset.x)*scale,y:(originY-offset.y)*scale},bounds:{minX:(originX+extent.minX)*scale,minY:(originY+extent.minY)*scale,maxX:(originX+extent.maxX)*scale,maxY:(originY+extent.maxY)*scale}}
+      : undefined;
+    return {...plan,sourceDrawings:[{levelId:plan.levels[0]?.id??'level-0',paths,labels:original.texts.map(text=>({text:text.value,position:point(text.position),height:Math.max(.08,(text.height??1)*scale)})),unitStatus:document.units==='unknown'?'inferred':'declared',metresPerSourceUnit:scale,unitLabel:inferred??document.units,...(sheet?{sheet}:{})}]};
   };
   const warnings = [...document.warnings];
   if (filtered.removed > 0) {
@@ -315,7 +323,7 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
       return { id: item.id, type: item.kind, hostWallId: item.hostWallId, position, positionStatus: "known", positionOnWall: item.positionOnWall, width: item.width * scale, confidence: item.kind === "opening" ? 0.6 : 0.8, provenance, reconstructionConcerns: item.kind === "opening" ? ["dimensions", "type"] : ["dimensions"], reconstructionStatus: "needs_confirmation", reconstructionNote: `${item.evidence} ; hauteur et allège absentes du plan horizontal` } as Opening;
     };
     const report = extraction.report;
-    warnings.push(`${report.walls} mur(s) reconstruit(s) par appariement des faces (${report.lowWalls} muret(s), ${report.glazedWalls} mur(s) vitré(s)) ; ${report.doors} porte(s), ${report.windows} fenêtre(s) et ${report.passages} passage(s) prouvés par le dessin ; ${report.unpairedFaces} trait(s) de mur isolé(s) non promus en murs.`);
+    warnings.push(`${report.walls} mur(s) reconstruit(s) par appariement des faces (${report.lowWalls} muret(s), ${report.glazedWalls} mur(s) vitré(s)) ; ${report.doors} porte(s), ${report.windows} fenêtre(s) et ${report.passages} passage(s) prouvés par le dessin ; ${report.unpairedFaces} trait(s) de mur isolé(s) non promus en murs.${report.projectedLines > 0 ? ` ${report.projectedLines} trait(s) fin(s) des calques de murs lus comme éléments VUS (muret, jardinière, pergola, toiture du niveau inférieur) et non comme murs coupés.` : ""}`);
     const raw = {
       unit: "m", rooms: [], walls,
       doors: [...extraction.openings.filter((item) => item.kind === "door").map(toOpening), ...extraction.unresolvedSymbols.map((symbol, index) => ({ id: `cad-unresolved-door-${index}`, type: "door", reconstructionConcerns: ["host"], position: toCoordinate(symbol.position), positionStatus: "known", width: symbol.width * scale, reconstructionStatus: "unresolved", confidence: 0.6, provenance, reconstructionNote: `arc et vantail reconnus ; mur hôte non résolu ; sources ${symbol.sourceIds.join(", ")}` }))],
@@ -325,7 +333,16 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
       source: { filename: source.filename, mimeType: source.mimeType, page: 1, pdfFirstPageOnly: false },
     };
     const plan = normalizeProjectPlan(raw);
-    if (plan) return { plan:withSourceDrawing(plan), warnings };
+    // LE MODÈLE EST JUGÉ CONTRE SON DESSIN (voir cad-fidelity.ts) : murs posés sur les traits coupés,
+    // traits coupés retrouvés, un seul bâtiment d'un seul tenant. Le verdict voyage avec le plan.
+    const metres = (point: { x: number; y: number }) => ({ x: point.x * scale, y: point.y * scale });
+    const fidelity = assessCadFidelity({
+      walls: extraction.walls.map((wall) => ({ start: metres(wall.start), end: metres(wall.end), thickness: wall.thickness * scale, derived: wall.glazed || wall.low || wall.solidSourceId !== undefined })),
+      openings: extraction.openings.map((opening) => ({ hostIndex: extraction.walls.findIndex((wall) => wall.id === opening.hostWallId), positionOnWall: opening.positionOnWall, width: opening.width * scale })),
+      faces: extraction.faces.map((face) => ({ a: metres(face.a), b: metres(face.b) })),
+    });
+    if (fidelity.status === "mismatch") warnings.push(`Reconstruction à confirmer : ${fidelity.reasons.join(" ; ")}.`);
+    if (plan) return { plan: withSourceDrawing(withSourceFidelity(plan, fidelity, `à confirmer : ${fidelity.reasons.join(" ; ")}`)), warnings };
     warnings.push("La reconstruction par appariement n'a pas produit un plan valide : repli sur la conversion trait par trait.");
   }
   const segments = canonicalSegments(document);

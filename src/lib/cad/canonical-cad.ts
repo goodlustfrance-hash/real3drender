@@ -58,10 +58,14 @@ export type CADSpace = "model" | "paper";
 export interface CADLayer { name: string; visible: boolean; color?: string }
 /** `block` : nom du bloc dont le trait provient quand il a été DÉVELOPPÉ depuis une insertion
  *  (porte, fenêtre, symbole) — absent pour un trait dessiné directement. */
-export interface CADLine { id: string; layer: string; start: CADPoint; end: CADPoint; space?: CADSpace; block?: string }
-export interface CADPolyline { id: string; layer: string; points: CADPoint[]; closed: boolean; space?: CADSpace; block?: string }
+/** `weight` : épaisseur de trait RÉSOLUE, en millimètres (code DXF 370, « ByLayer » et « ByBlock »
+ *  résolus), absente quand le fichier ne la dit pas. C'est elle qui sépare, sur un plan, le trait
+ *  COUPÉ d'un mur du trait VU d'un muret, d'une pergola ou d'un toit du niveau inférieur (voir
+ *  cad-walls.ts, projectedWallWeight). */
+export interface CADLine { id: string; layer: string; start: CADPoint; end: CADPoint; space?: CADSpace; block?: string; weight?: number }
+export interface CADPolyline { id: string; layer: string; points: CADPoint[]; closed: boolean; space?: CADSpace; block?: string; weight?: number }
 /** Angles en DEGRÉS, sens trigonométrique. */
-export interface CADArc { id: string; layer: string; center: CADPoint; radius: number; startAngle: number; endAngle: number; space?: CADSpace; block?: string }
+export interface CADArc { id: string; layer: string; center: CADPoint; radius: number; startAngle: number; endAngle: number; space?: CADSpace; block?: string; weight?: number }
 /** Insertion d'un bloc/symbole (porte, fenêtre, mobilier…). Le NOM du bloc est conservé tel quel :
  *  c'est souvent la seule sémantique disponible dans un DWG d'agence. */
 export interface CADBlockInstance { id: string; name: string; layer: string; position: CADPoint; rotation: number; scale: { x: number; y: number }; space?: CADSpace }

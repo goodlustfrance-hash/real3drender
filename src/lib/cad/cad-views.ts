@@ -80,6 +80,10 @@ const TITLE_RULES: TitleRule[] = [
   { pattern: /first[\s_-]*floor|\bR\+?1\b|1(er|re|st)?[\s_-]*[ée]tage|[ée]tage[\s_-]*1\b|niveau[\s_-]*1|level[\s_-]*1|planta[\s_-]*alta|piso[\s_-]*1\b|primer[\s_-]*(piso|nivel)|1er\.?[\s_-]*(piso|nivel)|primeiro[\s_-]*(andar|pavimento)|primo[\s_-]*piano|obergeschoss|eerste[\s_-]*verdieping|二层/i, role: "floor_plan", level: 1, confidence: 0.9 },
   { pattern: /second[\s_-]*floor|\bR\+?2\b|2(e|nd|ème|eme)?[\s_-]*[ée]tage|[ée]tage[\s_-]*2\b|niveau[\s_-]*2|level[\s_-]*2|piso[\s_-]*2\b|segundo[\s_-]*(piso|nivel|andar)|2do\.?[\s_-]*(piso|nivel)|secondo[\s_-]*piano|三层/i, role: "floor_plan", level: 2, confidence: 0.9 },
   { pattern: /third[\s_-]*floor|\bR\+?3\b|3(e|rd|ème|eme)?[\s_-]*[ée]tage|[ée]tage[\s_-]*3\b|niveau[\s_-]*3|level[\s_-]*3|piso[\s_-]*3\b|tercer[\s_-]*(piso|nivel)|terzo[\s_-]*piano|四层/i, role: "floor_plan", level: 3, confidence: 0.9 },
+  // « PLAN ÉTAGE » SANS NUMÉRO : sur une maison à un étage, c'est LE premier étage. Placé après les
+  // étages numérotés, qui l'emportent toujours ; deux plans qui se disent tous deux niveau 1 sont
+  // signalés par decideRegions. Ni « étages » (plan des étages) ni « étagère » ne passent.
+  { pattern: /(?<![A-Za-zÀ-ÿ])[ée]tage(?![A-Za-zÀ-ÿ])|upper[\s_-]*floor/i, role: "floor_plan", level: 1, confidence: 0.85 },
   { pattern: /\bd[ée]tails?\b|\bdetails?\b|nomenclature|schedule|\bcartouche\b|\bl[ée]gende\b|\bdetalles?\b|dettagli|detalhes?|详图|大样|节点|做法/i, role: "detail", level: null, confidence: 0.7 },
   { pattern: /\bplan\b|\bfloor\b|\bniveau\b|\bplanta\b|\bplano\b|\bpianta\b|grundriss|平面/i, role: "floor_plan", level: null, confidence: 0.5 },
 ];
@@ -172,9 +176,13 @@ function clusterSegments(segments: Segment[], gap: number): Segment[][] {
 }
 
 function boundsOfSegments(segments: Segment[]): CADBounds {
-  const xs = segments.flatMap((segment) => [segment.x1, segment.x2]);
-  const ys = segments.flatMap((segment) => [segment.y1, segment.y2]);
-  return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+  // Boucle plutôt qu'étalement : un dessin réel dépasse les ~100 000 arguments que la pile accepte.
+  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const segment of segments) {
+    bounds.minX = Math.min(bounds.minX, segment.x1, segment.x2); bounds.maxX = Math.max(bounds.maxX, segment.x1, segment.x2);
+    bounds.minY = Math.min(bounds.minY, segment.y1, segment.y2); bounds.maxY = Math.max(bounds.maxY, segment.y1, segment.y2);
+  }
+  return bounds;
 }
 
 function contains(bounds: CADBounds, point: CADPoint, margin: number): boolean {
@@ -196,6 +204,73 @@ function sideOf(bounds: CADBounds, point: CADPoint): Side {
   return point.x < bounds.minX ? "left" : "right";
 }
 
+// --- Cadres ------------------------------------------------------------------------------------
+
+/** LES CADRES D'UNE PLANCHE : bordures de feuille, quatre longs traits d'équerre ou un rectangle
+ *  fermé, dont chacun range un ou plusieurs dessins et leur titre. Un titre écrit dans un cadre
+ *  légende les dessins de CE cadre — jamais celui du cadre voisin, même plus proche en distance
+ *  (mesuré sur une planche réelle à trois cadres : le titre « plan ETAGE », posé en bas à gauche de
+ *  son cadre, était plus près du rez-de-chaussée voisin que de l'étage, et le titre du
+ *  rez-de-chaussée plus près du sous-sol que le sien). Un rectangle ne vaut cadre que s'il contient
+ *  vraiment un dessin, avec de la marge, et qu'aucun dessin ne le chevauche : le contour d'un
+ *  bâtiment rectangulaire n'en est jamais un. Rendus seulement quand la planche en compte au moins
+ *  deux — un cadre unique ne départage rien. */
+export function sheetFrames(document: CanonicalCADDocument, space: CADSpace, drawings: CADBounds[], minSide: number): CADBounds[] {
+  const horizontal: Array<{ y: number; x1: number; x2: number }> = [];
+  const vertical: Array<{ x: number; y1: number; y2: number }> = [];
+  const edge = (a: CADPoint, b: CADPoint) => {
+    const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
+    if (!(length >= minSide)) return;
+    if (Math.abs(dy) <= length * 0.002) horizontal.push({ y: (a.y + b.y) / 2, x1: Math.min(a.x, b.x), x2: Math.max(a.x, b.x) });
+    else if (Math.abs(dx) <= length * 0.002) vertical.push({ x: (a.x + b.x) / 2, y1: Math.min(a.y, b.y), y2: Math.max(a.y, b.y) });
+  };
+  for (const line of document.lines) if ((line.space ?? "model") === space) edge(line.start, line.end);
+  for (const polyline of document.polylines) {
+    if ((polyline.space ?? "model") !== space) continue;
+    const points = polyline.closed && polyline.points.length > 2 ? [...polyline.points, polyline.points[0]] : polyline.points;
+    for (let index = 1; index < points.length; index += 1) edge(points[index - 1], points[index]);
+  }
+  if (horizontal.length < 2 || vertical.length < 2 || horizontal.length * horizontal.length * vertical.length > 4_000_000) return [];
+  const rectangles: CADBounds[] = [];
+  for (const bottom of horizontal) {
+    for (const top of horizontal) {
+      if (top.y - bottom.y < minSide) continue;
+      const minX = Math.max(bottom.x1, top.x1), maxX = Math.min(bottom.x2, top.x2);
+      const width = maxX - minX;
+      if (width < minSide || width < (bottom.x2 - bottom.x1) * 0.9 || width < (top.x2 - top.x1) * 0.9) continue;
+      const tolerance = Math.min(width, top.y - bottom.y) * 0.01;
+      const side = (x: number) => vertical.some((candidate) => Math.abs(candidate.x - x) <= tolerance && candidate.y1 <= bottom.y + tolerance && candidate.y2 >= top.y - tolerance);
+      if (side(minX) && side(maxX)) rectangles.push({ minX, minY: bottom.y, maxX, maxY: top.y });
+    }
+  }
+  const framed = rectangles.map((frame) => {
+    const margin = Math.min(frame.maxX - frame.minX, frame.maxY - frame.minY) * 0.02;
+    const inside = (bounds: CADBounds) => bounds.minX >= frame.minX + margin && bounds.maxX <= frame.maxX - margin && bounds.minY >= frame.minY + margin && bounds.maxY <= frame.maxY - margin;
+    const outside = (bounds: CADBounds) => bounds.maxX <= frame.minX || bounds.minX >= frame.maxX || bounds.maxY <= frame.minY || bounds.minY >= frame.maxY;
+    const holds = drawings.flatMap((bounds, index) => (inside(bounds) ? [index] : []));
+    return { frame, holds: holds.join(","), valid: holds.length > 0 && drawings.every((bounds) => inside(bounds) || outside(bounds)) };
+  }).filter((entry) => entry.valid);
+  // Double bordure (trait extérieur et intérieur d'une même feuille, qui rangent les MÊMES
+  // dessins) : on garde la plus serrée. Deux cadres imbriqués qui rangent des dessins différents
+  // restent tous les deux, et chaque point prend le plus serré (frameOf).
+  const area = (bounds: CADBounds) => (bounds.maxX - bounds.minX) * (bounds.maxY - bounds.minY);
+  const distinct = framed.filter((entry) => !framed.some((other) => other !== entry && other.holds === entry.holds && insideBounds(other.frame, entry.frame, 0) && area(other.frame) < area(entry.frame)));
+  const unique = distinct.filter((entry, index) => !distinct.slice(0, index).some((other) => other.holds === entry.holds && area(other.frame) === area(entry.frame)));
+  return unique.length >= 2 ? unique.map((entry) => entry.frame) : [];
+}
+
+/** Le cadre le plus serré qui contient entièrement une emprise (un point est une emprise nulle), ou
+ *  `null` quand elle n'est dans aucun cadre. */
+function frameOf(frames: CADBounds[], bounds: CADBounds | CADPoint): CADBounds | null {
+  const box = "minX" in bounds ? bounds : { minX: bounds.x, maxX: bounds.x, minY: bounds.y, maxY: bounds.y };
+  let best: CADBounds | null = null;
+  for (const frame of frames) {
+    if (!insideBounds(box, frame, 0)) continue;
+    if (!best || (frame.maxX - frame.minX) * (frame.maxY - frame.minY) < (best.maxX - best.minX) * (best.maxY - best.minY)) best = frame;
+  }
+  return best;
+}
+
 // --- Détection ---------------------------------------------------------------------------------
 
 function countsFor(document: CanonicalCADDocument, ids: Set<string>, bounds: CADBounds, margin: number): CADViewCounts {
@@ -213,10 +288,15 @@ interface TitleCandidate { title: string; score: number; side: Side; guess: Retu
 
 /** Les textes rattachés à une vue, du plus probant au moins probant : un titre est grand, et posé
  *  dans le dessin ou juste à côté — jamais dans l'emprise d'un autre dessin. */
-function titleCandidates(document: CanonicalCADDocument, bounds: CADBounds, margin: number, others: CADBounds[] = []): TitleCandidate[] {
+function titleCandidates(document: CanonicalCADDocument, bounds: CADBounds, margin: number, others: CADBounds[] = [], sheet: { frames: CADBounds[]; own: CADBounds | null } = { frames: [], own: null }): TitleCandidate[] {
   const size = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY, Number.EPSILON);
+  // Sur une planche À CADRES, le titre d'un dessin est cherché dans SON cadre — tout le cadre, à
+  // n'importe quelle distance (le cartouche est souvent dans un coin) — et jamais dans un autre.
+  const reachable = (point: CADPoint) => sheet.frames.length > 0
+    ? frameOf(sheet.frames, point) === sheet.own && (sheet.own !== null || contains(bounds, point, margin))
+    : contains(bounds, point, margin);
   return document.texts
-    .filter((text) => contains(bounds, text.position, margin) && (contains(bounds, text.position, 0) || !others.some((other) => contains(other, text.position, 0))))
+    .filter((text) => reachable(text.position) && (contains(bounds, text.position, 0) || !others.some((other) => contains(other, text.position, 0))))
     .map((text) => {
       const title = plainCadText(text.value);
       // La distance punit doucement : sur une planche, le titre s'écrit SOUS les lignes de cotes,
@@ -380,6 +460,7 @@ export function detectCADViews(document: CanonicalCADDocument, options: DetectCA
         return Math.hypot(width, height) >= minDiagonal * 2 && Math.min(width, height) >= minDiagonal * 0.75;
       })
       .slice(0, MAX_VIEWS);
+    const frames = sheetFrames(document, space, kept.map((entry) => entry.bounds), Math.max(minDiagonal * 2, diagonal * 0.08));
     kept.forEach((group, index) => {
       const size = Math.max(group.bounds.maxX - group.bounds.minX, group.bounds.maxY - group.bounds.minY);
       // Le titre d'un dessin est écrit à côté de lui, souvent SOUS ses lignes de cotes — mesuré sur
@@ -388,7 +469,7 @@ export function detectCADViews(document: CanonicalCADDocument, options: DetectCA
       // compte moins qu'un titre proche (le score tient la distance).
       const titleMargin = Math.max(size * 1.0, metre ? 3 / metre : 0);
       const others = kept.filter((other) => other !== group).map((other) => other.bounds);
-      drafts.push({ id: `view-${space}-${index + 1}`, space, bounds: group.bounds, segments: group.segments, candidates: titleCandidates(document, group.bounds, titleMargin, others), margin: size * 0.12 });
+      drafts.push({ id: `view-${space}-${index + 1}`, space, bounds: group.bounds, segments: group.segments, candidates: titleCandidates(document, group.bounds, titleMargin, others, { frames, own: frameOf(frames, group.bounds) }), margin: size * 0.12 });
     });
   }
 
@@ -468,6 +549,14 @@ export function detectCADViews(document: CanonicalCADDocument, options: DetectCA
     for (const other of ordered) {
       if (other === original || other.duplicateOf) continue;
       if (other.role !== original.role || other.level !== original.level || other.confidence < 0.85) continue;
+      // … mais seulement si c'en est VRAIMENT un morceau ou une copie. Un dessin de pleine taille,
+      // de géométrie différente, sous le même titre a été mal légendé (mesuré : un sous-sol sous le
+      // titre du rez-de-chaussée voisin, écarté comme « copie » — un niveau entier perdu sans un
+      // mot). Il reste une vue à part, et decideRegions signale les deux candidats.
+      const lines = (view: CADView) => view.counts.lines + view.counts.polylines;
+      const area = (view: CADView) => (view.bounds.maxX - view.bounds.minX) * (view.bounds.maxY - view.bounds.minY);
+      const fragment = lines(other) < lines(original) * 0.25 || area(other) < area(original) * 0.25;
+      if (!fragment && similarityOf(signatures.get(original.id) as Signature, signatures.get(other.id) as Signature) < 0.5) continue;
       other.duplicateOf = original.id;
       other.reason = `Même titre sûr « ${original.name} » : copie ou morceau du même dessin, jamais un second niveau ${original.level}. ${other.reason}`;
     }

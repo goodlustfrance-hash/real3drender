@@ -828,56 +828,71 @@
   .studio-brand { display: none; }
   .studio-project-name { max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
   .studio-save-status { font-size: 11px; }
-  .studio-history .studio-icon-button { font-size: 0; gap: 0; width: 40px; height: 40px; padding: 0; justify-content: center; }
+  .studio-history .studio-icon-button { font-size: 0; gap: 0; width: 44px; height: 44px; padding: 0; justify-content: center; }
   .studio-topbar .mode-toggle-label { display: none; }
   .studio-topbar .mode-chip { min-height: 32px; padding: 0 9px; font-size: 12px; }
-  .studio-render-cta { min-width: 40px; min-height: 40px; padding: 0 10px; }
+  .studio-render-cta { min-width: 44px; min-height: 44px; padding: 0 10px; }
 
   .studio-body { flex-direction: column; min-height: 0; }
   .studio-stage, .studio-workshop-active .studio-stage { order: 1; flex: 1 1 auto; min-height: 0; display: block; position: relative; }
   .studio-stage > .real3d-scene, .studio-workshop-active .studio-stage > .real3d-scene { position: absolute; inset: 0; height: auto; min-height: 0; flex: none; }
 
-  /* Rangée 1 : où l'on est (pièce, changer, maison) — ou le choix de la pièce. */
+  /* Sur la scène, une seule rangée : les niveaux. La pièce, la vue et le reste sont dans la barre du bas. */
   .studio-stage > .studio-room-navigation { position: absolute; z-index: 21; top: 8px; left: 8px; right: 8px; padding: 0; gap: 6px; background: transparent; pointer-events: none; }
   .studio-room-navigation > * { pointer-events: auto; }
-  .studio-room-navigation .workshop-bar { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; background: transparent; border: 0; }
-  .workshop-bar-path { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0 12px; min-height: 40px; display: flex; align-items: center; border-radius: 999px; background: rgba(20, 24, 30, .8); backdrop-filter: blur(8px); color: #fff; overflow: hidden; white-space: nowrap; }
-  .workshop-bar-project, .workshop-bar-level, .workshop-bar-path > span[aria-hidden="true"], .workshop-bar-save { display: none; }
-  .workshop-bar-room { overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
-  .workshop-bar-actions { display: flex; gap: 6px; flex: 0 0 auto; }
-  .workshop-bar-actions button, .studio-room-navigation .workshop-open { min-height: 40px; padding: 0 14px; border-radius: 999px; background: rgba(20, 24, 30, .8); color: #fff; border: 1px solid rgba(255, 255, 255, .16); backdrop-filter: blur(8px); font-size: 13px; }
-  .studio-room-navigation .workshop-open { flex: 1 1 auto; }
   .label-long { display: none; }
   .label-short { display: inline; }
-  .studio-room-navigation .level-switcher { display: flex; position: static; padding: 0; gap: 4px; background: transparent; }
-  .studio-workshop-active .studio-room-navigation .level-switcher, .studio-room-navigation .level-switcher-label { display: none; }
+  /* LES NIVEAUX, TOUJOURS LISIBLES ET TOUJOURS AU DOIGT (capture Android réelle : « RDC » et « Étage 1 »
+     en gris de 10 px sur fond transparent, posés sur la scène claire — quasi invisibles, et masqués
+     dans une pièce). Un fond plein et sombre, un texte clair de 14 px, l'actif en cuivre : au moins
+     4,5:1 partout, 44 px de zone tactile, et jamais désactivés parce que « Tous » est actif. */
+  .studio-room-navigation .level-switcher, .studio-workshop-active .studio-room-navigation .level-switcher { display: flex; position: static; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 16px; background: rgba(17, 20, 26, .92); backdrop-filter: blur(8px); box-shadow: 0 6px 20px rgba(0, 0, 0, .28); }
+  .studio-room-navigation .level-switcher-label { display: none; }
+  .studio-room-navigation .level-chip { min-width: 52px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: transparent; color: #f4f1ec; font-size: 14px; font-weight: 600; letter-spacing: 0; }
+  .studio-room-navigation .level-chip:hover { color: #fff; background: rgba(255, 255, 255, .08); }
+  .studio-room-navigation .level-chip.is-active { background: var(--accent); color: var(--r3d-black); }
+  .studio-room-navigation .workshop-bar, .studio-room-navigation .workshop-open { display: none; }
 
-  /* Rangée 2 : la vue et les actions, en pastilles qui défilent. */
-  .studio-stage > .studio-presentation-actions { position: absolute; z-index: 20; top: 56px; left: 8px; right: 8px; order: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; width: auto; max-width: none; margin: 0; padding: 0 0 4px; overflow-x: auto; overflow-y: visible; background: transparent; border: 0; scrollbar-width: none; }
-  .studio-stage > .studio-presentation-actions::-webkit-scrollbar { display: none; }
-  .studio-presentation-actions > button, .studio-presentation-actions .studio-export-menu > summary { flex: 0 0 auto; min-height: 40px; padding: 0 14px; border-radius: 999px; background: rgba(20, 24, 30, .78); color: #fff; border: 1px solid rgba(255, 255, 255, .14); backdrop-filter: blur(8px); font-size: 13px; white-space: nowrap; }
-  .studio-presentation-actions > button[aria-pressed="true"] { background: var(--accent); color: #1b2028; }
-  .studio-presentation-actions .studio-add { background: var(--accent); color: #1b2028; font-weight: 600; }
-  .studio-settings-toggle, .studio-dimensions-toggle { display: none; }
-  .studio-export-menu-body { position: fixed; top: auto; left: 8px; right: 8px; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); min-width: 0; }
-  .studio-stage .view-controls { top: auto; bottom: 10px; left: 10px; right: auto; overflow-x: auto; max-width: calc(100% - 110px); }
+  /* Rangée 2 (ordinateur seulement désormais) : au téléphone, la vue et l'export passent dans la barre
+     du bas et son « Plus » (voir StudioMobileBar). */
+  .studio-stage > .studio-presentation-actions { display: none; }
+  .studio-stage .view-controls { display: none; }
+  .studio-diagnostic { display: none; }
 
-  /* Les détails : un panneau DANS le flux, qu'on replie ; replié, un bouton le rouvre. */
-  .studio-inspector, .studio-workshop-active .studio-inspector { order: 2; flex: 0 1 auto; max-height: 46dvh; min-height: 0; border-left: 0; border-top: 1px solid var(--border-subtle); border-radius: 16px 16px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, .28); }
+  /* Les détails, le choix de la pièce, le catalogue : un VOLET qui monte du bas, par-dessus la scène,
+     au-dessus de la barre — la scène garde toute sa place tant qu'il est replié. */
+  .studio-inspector, .studio-workshop-active .studio-inspector { position: fixed; left: 0; right: 0; bottom: calc(64px + env(safe-area-inset-bottom, 0px)); z-index: 50; width: auto; max-height: min(72dvh, 680px); min-height: 0; overflow-y: auto; border-left: 0; border-top: 1px solid var(--border-subtle); border-radius: 18px 18px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .42); }
   .inspector-retract, .studio-workshop-active .inspector-retract { display: flex; align-items: center; justify-content: center; position: sticky; top: 0; z-index: 6; flex: 0 0 auto; min-height: 36px; font-size: 12px; background: var(--background-elevated); color: var(--text-secondary, #b8b3aa); border: 0; border-bottom: 1px solid var(--border); }
   .inspector-retract::before { content: ""; width: 36px; height: 4px; margin-right: 10px; border-radius: 4px; background: currentColor; opacity: .5; }
-  .inspector-peek { display: inline-flex; align-items: center; position: absolute; z-index: 22; right: 10px; bottom: 10px; min-height: 40px; padding: 0 16px; border-radius: 999px; background: rgba(20, 24, 30, .82); color: #fff; border: 1px solid rgba(255, 255, 255, .16); backdrop-filter: blur(8px); font-size: 13px; }
-  .inspector-peek::after { content: " ▴"; margin-left: 4px; }
+  .inspector-peek { display: none; }
 
   /* L'objet sélectionné : ses commandes flottent au pied de la scène, au pouce. */
-  .studio-stage > .furniture-toolbar, .studio-workshop-active .furniture-toolbar { position: absolute; z-index: 23; left: 8px; right: 8px; bottom: 58px; transform: none; display: flex; flex-wrap: nowrap; justify-content: flex-start; gap: 4px; padding: 4px; overflow-x: auto; border-radius: 14px; }
+  .studio-stage > .furniture-toolbar, .studio-workshop-active .furniture-toolbar { position: absolute; z-index: 23; left: 8px; right: 8px; bottom: 10px; transform: none; display: flex; flex-wrap: nowrap; justify-content: flex-start; gap: 4px; padding: 4px; overflow-x: auto; border-radius: 14px; }
   .studio-workshop-active .furniture-toolbar-button, .studio-stage > .furniture-toolbar .furniture-toolbar-button { flex: 0 0 auto; min-height: 44px; min-width: 44px; padding: 0 12px; }
 
-  /* Une seule navigation : celle du Studio. La barre d'étapes est pour l'ordinateur. */
+  /* Une seule navigation : la barre du téléphone. La barre d'étapes et la barre d'outils (sept
+     outils, « Visite 360 » coupé au bord) sont pour l'ordinateur ; au téléphone, les outils sont
+     dans « Plus ». */
   .studio .workflow-bar, .studio-workshop-active .workflow-bar { display: none; }
-  .scene-toolbar { order: 3; height: auto; min-height: 56px; padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px)); }
-  .scene-tool { min-height: 48px; }
+  .scene-toolbar-shell, .studio-workshop-active .scene-toolbar-shell { display: none; }
+
+  .studio-mobile-bar { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, .85fr); gap: 6px; order: 5; flex: 0 0 auto; position: relative; z-index: 55; padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border-subtle); background: var(--background-elevated); }
+  .studio-mobile-bar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 52px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 12px; background: transparent; color: var(--text-primary); font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1.1; }
+  .studio-mobile-bar button span { display: -webkit-box; max-width: 100%; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-align: center; overflow-wrap: anywhere; }
+  .studio-mobile-bar .studio-mobile-add, .studio-mobile-bar .studio-mobile-done { border-color: transparent; background: var(--accent); color: var(--r3d-black); }
+  .studio-mobile-bar .studio-mobile-more-toggle[aria-expanded="true"] { border-color: var(--accent); }
+  .studio-mobile-more { display: block; position: fixed; left: 8px; right: 8px; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); z-index: 60; max-height: min(70dvh, 600px); overflow-y: auto; padding: 12px; border: 1px solid var(--border); border-radius: 18px; background: var(--background-elevated); box-shadow: 0 -8px 40px rgba(0, 0, 0, .45); }
+  .studio-mobile-more-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; color: var(--text-primary); font-size: 14px; }
+  .studio-mobile-more-head button { min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 12px; background: transparent; color: var(--text-primary); font-family: inherit; font-size: 13px; }
+  .studio-mobile-more-notice { margin: 0 0 10px; color: #f0b4a4; font-size: 13px; }
+  .studio-mobile-more-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .studio-mobile-more-grid button { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 48px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: transparent; color: var(--text-primary); font-family: inherit; font-size: 13px; text-align: left; }
+  .studio-mobile-more-grid button span { overflow-wrap: anywhere; }
+  .studio-mobile-more-grid button[aria-pressed="true"] { border-color: var(--accent); background: rgba(169, 138, 128, .2); }
+  .studio-mobile-more-grid button:disabled { opacity: .45; }
 }
+/* La barre du téléphone n'existe pas sur ordinateur. */
+@media (min-width: 761px) { .studio-mobile-bar, .studio-mobile-more { display: none; } }
 
 /* L'objet sélectionné se saisit PAR SON CENTRE : sa pastille, posée pile dessus, ne doit pas
    intercepter l'appui — au doigt, c'était elle qui recevait le geste au lieu de l'objet. */

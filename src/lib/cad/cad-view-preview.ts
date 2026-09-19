@@ -51,9 +51,12 @@ export function viewPreviewSvg(document: CanonicalCADDocument, options: ViewPrev
   if (shapes.length === 0) return null;
 
   const labels = options.annotations ? document.texts.filter(t => Number.isFinite(t.position.x) && Number.isFinite(t.position.y) && t.value.trim()) : [];
-  const xs = [...shapes.flatMap((shape) => shape.points.map((point) => point.x)), ...labels.map(t=>t.position.x)];
-  const ys = [...shapes.flatMap((shape) => shape.points.map((point) => point.y)), ...labels.map(t=>t.position.y)];
-  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  // Pas de `Math.min(...xs)` : une planche réelle porte 200 000 points, et l'étalement en arguments
+  // débordait la pile — l'aperçu échouait, et avec lui toute la lecture des vues du fichier.
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const extend = (point: { x: number; y: number }) => { if (point.x < minX) minX = point.x; if (point.x > maxX) maxX = point.x; if (point.y < minY) minY = point.y; if (point.y > maxY) maxY = point.y; };
+  for (const shape of shapes) for (const point of shape.points) extend(point);
+  for (const label of labels) extend(label.position);
   const spanX = maxX - minX || 1;
   const spanY = maxY - minY || 1;
   // Une seule échelle pour X et Y : un aperçu étiré donnerait une fausse idée des proportions du

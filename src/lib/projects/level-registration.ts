@@ -81,7 +81,8 @@ export interface AxisRegistration {
 
 export interface LevelRegistration {
   offset: Coordinate;
-  method: "axes" | "bounds";
+  /** `sheet` : un axe prouvé par les murs, l'autre lu sur la PLANCHE CAD commune (voir registerLevel). */
+  method: "axes" | "bounds" | "sheet";
   /** Pourquoi le recalage par axes n'a pas pu être retenu, le cas échéant. */
   reason?: string;
   x: AxisRegistration | null;
@@ -242,14 +243,12 @@ function accepted(registration: AxisRegistration | null): boolean {
  * sur la superposition des centres d'emprise — l'ancien comportement — avec sa raison écrite. Mieux
  * vaut l'approximation connue, annoncée, qu'un recalage inventé.
  */
-export function registerLevel(reference: Wall[], moving: Wall[]): LevelRegistration {
+export function registerLevel(reference: Wall[], moving: Wall[], sheet: { x?: number; y?: number } = {}): LevelRegistration {
   const x = registerAxis(wallAxes(reference, "x"), wallAxes(moving, "x"));
   const y = registerAxis(wallAxes(reference, "y"), wallAxes(moving, "y"));
   if (accepted(x) && accepted(y)) {
     return { offset: { x: (x as AxisRegistration).offset, y: (y as AxisRegistration).offset }, method: "axes", x, y };
   }
-  const target = boundsCentre(reference);
-  const own = boundsCentre(moving);
   const why = (axis: "x" | "y", registration: AxisRegistration | null) => {
     if (!registration) return `aucun axe ${axis} appariable`;
     if (registration.matches.length < 2) return `un seul axe ${axis} apparié`;
@@ -257,6 +256,22 @@ export function registerLevel(reference: Wall[], moving: Wall[]): LevelRegistrat
     if (registration.coverage < MIN_COVERAGE) return `axes ${axis} ne couvrant que ${Math.round(registration.coverage * 100)} % des murs`;
     return `recalage ${axis} ambigu (marge ${registration.margin})`;
   };
+  // DEUX NIVEAUX D'UNE MÊME PLANCHE CAD. Un sous-sol et son rez-de-chaussée partagent peu de murs
+  // horizontaux : l'axe y reste ambigu alors que x est prouvé — et le repli sur les centres
+  // d'emprise jetait les DEUX (mesuré : un sous-sol posé 3 m à côté de sa rampe). Quand l'appelant
+  // sait que les deux dessins sont disposés sur la même ligne (ou la même colonne) de la planche,
+  // l'axe ambigu prend cette position de planche, et l'axe prouvé reste celui des murs.
+  const proven = accepted(x) || accepted(y);
+  if (proven && (accepted(x) || sheet.x !== undefined) && (accepted(y) || sheet.y !== undefined)) {
+    return {
+      offset: { x: accepted(x) ? (x as AxisRegistration).offset : sheet.x as number, y: accepted(y) ? (y as AxisRegistration).offset : sheet.y as number },
+      method: "sheet",
+      reason: accepted(x) ? `${why("y", y)} : y lu sur la planche commune, x prouvé par les murs` : `${why("x", x)} : x lu sur la planche commune, y prouvé par les murs`,
+      x, y,
+    };
+  }
+  const target = boundsCentre(reference);
+  const own = boundsCentre(moving);
   const reasons = [accepted(x) ? null : why("x", x), accepted(y) ? null : why("y", y)].filter((entry): entry is string => entry !== null);
   return {
     offset: target && own ? { x: target.x - own.x, y: target.y - own.y } : { x: 0, y: 0 },

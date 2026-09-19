@@ -112,15 +112,33 @@ export function readDxfDocument(text: string, filename: string): CanonicalCADDoc
   const rows = text.split(/\r?\n/);
   let section = "";
   let nonzeroZ = 0;
+  // ÉPAISSEURS DE TRAIT DES CALQUES : dxf-parser ne lit pas le code 370 de la table LAYER, et un
+  // trait « ByLayer » n'a pas d'autre épaisseur que celle de son calque.
+  const layerWeights = new Map<string, number>();
+  let layerRecord: { name?: string; weight?: number } | null = null;
   for (let i = 0; i + 1 < rows.length; i += 2) {
     const code = Number(rows[i].trim());
+    if (layerRecord && code === 2) layerRecord.name = rows[i + 1].trim();
+    else if (layerRecord && code === 370) layerRecord.weight = Number(rows[i + 1]);
     if ((section === "ENTITIES" || section === "BLOCKS") && code >= 30 && code <= 38 && Math.abs(Number(rows[i + 1])) > 1e-9) nonzeroZ++;
     if (code !== 0) continue;
+    if (layerRecord?.name !== undefined && layerRecord.weight !== undefined && Number.isFinite(layerRecord.weight)) layerWeights.set(layerRecord.name, layerRecord.weight);
+    layerRecord = null;
     const type = rows[i + 1].trim();
     if (type === "SECTION" && rows[i + 2]?.trim() === "2") section = rows[i + 3]?.trim() ?? "";
     else if (type === "ENDSEC") section = "";
+    else if (section === "TABLES" && type === "LAYER") layerRecord = {};
     else if ((section === "ENTITIES" || section === "BLOCKS") && !["BLOCK", "ENDBLK"].includes(type)) rawCounts[type] = (rawCounts[type] ?? 0) + 1;
   }
+  /** Épaisseur résolue d'un trait, en millimètres : la sienne, sinon celle de son calque (ByLayer),
+   *  sinon celle de l'insertion qui le porte (ByBlock). Rien d'inventé : « par défaut » (-3) ou une
+   *  valeur absente du fichier restent absentes. */
+  const weightOf = (entity: IEntity, layer: string, inherited: number | undefined): number | undefined => {
+    const own = (entity as IEntity & { lineweight?: number }).lineweight;
+    if (own === -2) return inherited;
+    const raw = own === undefined || own === -1 ? layerWeights.get(layer) : own;
+    return raw !== undefined && raw >= 0 ? raw / 100 : undefined;
+  };
   const unhandled = Object.entries(rawCounts).filter(([type]) => ["HATCH", "SPLINE", "ELLIPSE", "3DFACE", "IMAGE"].includes(type));
   if (unhandled.length) document.warnings.push(`needs_confirmation : entités CAD non interprétées ${unhandled.map(([type, count]) => `${type}=${count}`).join(", ")} (document entier, définitions incluses, sans extrusion).`);
   if (nonzeroZ) document.warnings.push(`needs_confirmation : ${nonzeroZ} coordonnée(s) Z non nulle(s) dans le document, définitions incluses ; projection XY conservée, aucune hauteur de bâtiment déduite de ces valeurs.`);
@@ -138,24 +156,26 @@ export function readDxfDocument(text: string, filename: string): CanonicalCADDoc
   let truncated = false;
   const missingBlocks = new Set<string>();
 
-  const visit = (entity: IEntity, id: string, matrix: Affine, inheritedLayer: string | null, blockName: string | undefined, depth: number, topLevel: boolean) => {
+  const visit = (entity: IEntity, id: string, matrix: Affine, inheritedLayer: string | null, blockName: string | undefined, depth: number, topLevel: boolean, inheritedWeight?: number) => {
     if (expanded >= MAX_EXPANDED_ENTITIES) { truncated = true; return; }
     const own = entity.layer ?? "0";
     const layer = inheritedLayer !== null && own === "0" ? inheritedLayer : own;
     seen.add(layer);
     const space = entity.inPaperSpace ? { space: "paper" as const } : {};
     const origin = blockName ? { block: blockName } : {};
+    const resolvedWeight = weightOf(entity, layer, inheritedWeight);
+    const weight = resolvedWeight !== undefined ? { weight: resolvedWeight } : {};
     if (!topLevel) expanded += 1;
     if (entity.type === "LINE") {
       const line = entity as ILineEntity;
-      if (line.vertices.length >= 2) document.lines.push({ id, layer, start: apply(matrix, line.vertices[0]), end: apply(matrix, line.vertices[1]), ...space, ...origin });
+      if (line.vertices.length >= 2) document.lines.push({ id, layer, start: apply(matrix, line.vertices[0]), end: apply(matrix, line.vertices[1]), ...space, ...origin, ...weight });
       return;
     }
     if (entity.type === "LWPOLYLINE" || entity.type === "POLYLINE") {
       const polyline = entity as ILwpolylineEntity;
       const closed = polyline.shape === true;
       const points = polylinePoints((polyline.vertices ?? []) as Array<{ x: number; y: number; bulge?: number }>, closed).map((point) => apply(matrix, point));
-      if (points.length >= 2) document.polylines.push({ id, layer, points, closed, ...space, ...origin });
+      if (points.length >= 2) document.polylines.push({ id, layer, points, closed, ...space, ...origin, ...weight });
       return;
     }
     if (entity.type === "SOLID") {
@@ -172,18 +192,18 @@ export function readDxfDocument(text: string, filename: string): CanonicalCADDoc
       const arc = entity as IArcEntity;
       // dxf-parser rend les angles en RADIANS ; le document canonique les porte en DEGRÉS.
       if (topLevel && isIdentity(matrix)) {
-        document.arcs.push({ id, layer, center: arc.center, radius: arc.radius, startAngle: (arc.startAngle * 180) / Math.PI, endAngle: (arc.endAngle * 180) / Math.PI, ...space, ...origin });
+        document.arcs.push({ id, layer, center: arc.center, radius: arc.radius, startAngle: (arc.startAngle * 180) / Math.PI, endAngle: (arc.endAngle * 180) / Math.PI, ...space, ...origin, ...weight });
       } else {
         // Un arc transformé (symétrie, échelle non uniforme) n'est plus un arc exact : il est
         // développé en polyligne dans le repère du dessin.
-        document.polylines.push({ id, layer, points: arcPoints(arc.center, arc.radius, arc.startAngle, arc.endAngle).map((point) => apply(matrix, point)), closed: false, ...space, ...origin });
+        document.polylines.push({ id, layer, points: arcPoints(arc.center, arc.radius, arc.startAngle, arc.endAngle).map((point) => apply(matrix, point)), closed: false, ...space, ...origin, ...weight });
       }
       return;
     }
     if (entity.type === "CIRCLE") {
       const circle = entity as DxfCircleEntity;
       if (circle.center && Number.isFinite(circle.radius) && (circle.radius as number) > 0) {
-        document.polylines.push({ id, layer, points: arcPoints(circle.center, circle.radius as number, 0, Math.PI * 2 - 1e-9, 16).slice(0, 16).map((point) => apply(matrix, point)), closed: true, ...space, ...origin });
+        document.polylines.push({ id, layer, points: arcPoints(circle.center, circle.radius as number, 0, Math.PI * 2 - 1e-9, 16).slice(0, 16).map((point) => apply(matrix, point)), closed: true, ...space, ...origin, ...weight });
       }
       return;
     }
@@ -209,7 +229,7 @@ export function readDxfDocument(text: string, filename: string): CanonicalCADDoc
         for (let column = 0; column < columns; column += 1) {
           const local = insertMatrix(insert, block.position ?? { x: 0, y: 0 }, { x: column * (insert.columnSpacing ?? 0), y: row * (insert.rowSpacing ?? 0) });
           const world = compose(matrix, local);
-          block.entities.forEach((child, index) => visit(child, `${id}/${row}.${column}.${index}`, world, layer, blockName ?? name, depth + 1, false));
+          block.entities.forEach((child, index) => visit(child, `${id}/${row}.${column}.${index}`, world, layer, blockName ?? name, depth + 1, false, resolvedWeight));
         }
       }
       return;

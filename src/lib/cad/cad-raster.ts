@@ -52,7 +52,10 @@ export async function rasterizeCanonicalDocument(document: CanonicalCADDocument,
 
   const xs = strokes.flatMap((stroke) => stroke.points.map((point) => point.x));
   const ys = strokes.flatMap((stroke) => stroke.points.map((point) => point.y));
-  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  // Boucle plutôt qu'étalement : au-delà de ~100 000 points, `Math.min(...xs)` déborde la pile.
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const x of xs) { if (x < minX) minX = x; if (x > maxX) maxX = x; }
+  for (const y of ys) { if (y < minY) minY = y; if (y > maxY) maxY = y; }
   const spanX = maxX - minX || 1;
   const spanY = maxY - minY || 1;
   const scale = Math.min((width - padding * 2) / spanX, (height - padding * 2) / spanY);

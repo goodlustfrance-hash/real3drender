@@ -165,6 +165,10 @@ export function guessDocumentRole(filename: string, mimeType = ""): DocumentGues
     if (!rule.pattern.test(text)) continue;
     return { type: rule.type, level: rule.level, confidence: rule.confidence };
   }
+  // Un DWG/DXF n'est jamais une photo d'ambiance, même quand le navigateur l'envoie en « image/vnd.dwg »
+  // (c'est le type MIME enregistré pour cette extension) : c'est une planche dont les vues sont lues
+  // ensuite (document-views-handler.ts). Sans nom ni rôle sûr, il reste à préciser — jamais deviné.
+  if (/\.(dwg|dxf)$/i.test(filename.trim()) || /acad|vnd\.dwg|vnd\.dxf|application\/dxf/i.test(mimeType)) return { type: "other", level: null, confidence: 0.2 };
   if (mimeType.startsWith("image/")) return { type: "reference_image", level: null, confidence: 0.3 };
   if (mimeType === "application/pdf") return { type: "floor_plan", level: null, confidence: 0.35 };
   return { type: "other", level: null, confidence: 0.2 };

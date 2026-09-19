@@ -55,13 +55,29 @@ export class RegionConfirmationRequired extends Error {
   }
 }
 
+/** LE JUGE A REFUSÉ : un niveau reconstruit ne correspond pas à son dessin (voir cad-fidelity.ts).
+ *  Rien n'est construit — un échec explicite, motivé, vaut mieux qu'une villa fausse. */
+export class CadReconstructionRejected extends Error {
+  readonly reasons: string[];
+  constructor(reasons: string[]) {
+    super(`La reconstruction ne correspond pas au dessin, rien n'a été construit : ${reasons.join(" ; ")}.`);
+    this.name = "CadReconstructionRejected";
+    this.reasons = reasons;
+  }
+}
+
 const levelRank = (level: Exclude<ProjectDocumentLevel, null>) => (level === "roof_terrace" ? 1000 : level === "roof" ? 1001 : level);
 const sizeOf = (view: CADView) => ({ width: view.bounds.maxX - view.bounds.minX, height: view.bounds.maxY - view.bounds.minY });
-/** Deux emprises de niveaux d'un même bâtiment : chaque dimension à ±40 % l'une de l'autre. */
+/** Deux emprises de niveaux d'un même bâtiment : chaque dimension à ±40 % l'une de l'autre — ou
+ *  bien le niveau TIENT dans l'emprise du rez-de-chaussée et en couvre une part réelle. Un sous-sol
+ *  ou un étage en retrait est plus petit que le rez-de-chaussée (mesuré : un sous-sol de 45 × 49 m
+ *  sous un rez-de-chaussée de 101 × 60 m, jardin compris) ; un détail de 4 m n'est jamais un niveau. */
 const compatible = (first: CADView, second: CADView) => {
   const a = sizeOf(first), b = sizeOf(second);
   const close = (x: number, y: number) => Math.min(x, y) / Math.max(x, y, 1e-9) >= 0.6;
-  return (close(a.width, b.width) && close(a.height, b.height)) || (close(a.width, b.height) && close(a.height, b.width));
+  if ((close(a.width, b.width) && close(a.height, b.height)) || (close(a.width, b.height) && close(a.height, b.width))) return true;
+  const fits = (a.width <= b.width * 1.05 && a.height <= b.height * 1.05) || (a.width <= b.height * 1.05 && a.height <= b.width * 1.05);
+  return fits && a.width * a.height >= b.width * b.height * 0.15;
 };
 
 /** Décide quels dessins deviennent des niveaux. Fonction pure. */
@@ -80,11 +96,14 @@ export function decideRegions(document: CanonicalCADDocument): RegionDecision {
   }
   const chosen: RegionDecision["chosen"] = [];
   const runnersUp = new Set<string>();
+  /** Les dessins à l'origine d'une ambiguïté : ce sont eux que l'utilisateur doit confirmer. */
+  const unsure = new Set<string>();
   for (const [, candidates] of byLevel) {
     candidates.sort((first, second) => second.weight - first.weight);
     const [best, second] = candidates;
     if (second && best.weight < second.weight * 2) {
       ambiguities.push(`Deux dessins différents se présentent comme « ${best.view.name} » (${best.copies} et ${second.copies} exemplaire(s)).`);
+      for (const candidate of candidates) unsure.add(candidate.view.id);
       continue;
     }
     for (const other of candidates.slice(1)) runnersUp.add(other.view.id);
@@ -97,13 +116,23 @@ export function decideRegions(document: CanonicalCADDocument): RegionDecision {
     if (numeric.length > 0 && !numeric.includes(level)) ambiguities.push(`Le niveau ${levelDisplayName(level)} manque entre les plans identifiés.`);
   }
   const ground = chosen.find((entry) => entry.level === 0) ?? chosen[0];
-  if (ground) for (const entry of chosen) if (entry !== ground && !compatible(entry.view, ground.view)) ambiguities.push(`« ${entry.view.name} » n'a pas l'emprise du rez-de-chaussée : est-ce bien le même bâtiment ?`);
-  // Un dessin sans titre reconnu, de la taille d'un niveau, pourrait en être un.
+  if (ground) for (const entry of chosen) if (entry !== ground && !compatible(entry.view, ground.view)) {
+    ambiguities.push(`« ${entry.view.name} » n'a pas l'emprise du rez-de-chaussée : est-ce bien le même bâtiment ?`);
+    unsure.add(entry.view.id);
+  }
+  // Un dessin sans titre reconnu, de la taille d'un niveau, pourrait en être un. Un dessin que son
+  // titre dit « plan », de la taille d'un niveau, EST un niveau dont on ignore lequel : il n'est
+  // jamais écarté en silence (mesuré : un « plan ETAGE » ainsi perdu, la villa réduite à son
+  // rez-de-chaussée sans un mot).
   if (ground) {
     for (const family of families) {
-      if (family.view.role !== "unknown" || !compatible(family.view, ground.view)) continue;
+      const untitledPlan = family.view.role === "floor_plan" && family.view.level === null;
+      if ((family.view.role !== "unknown" && !untitledPlan) || !compatible(family.view, ground.view)) continue;
       const lines = family.view.counts.lines + family.view.counts.polylines;
-      if (lines >= (ground.view.counts.lines + ground.view.counts.polylines) * 0.5) ambiguities.push(`« ${family.view.name} » a la taille d'un plan de niveau mais aucun titre ne dit lequel.`);
+      if (untitledPlan) ambiguities.push(`« ${family.view.name} » est un plan de niveau, mais aucun titre ne dit lequel.`);
+      else if (lines >= (ground.view.counts.lines + ground.view.counts.polylines) * 0.5) ambiguities.push(`« ${family.view.name} » a la taille d'un plan de niveau mais aucun titre ne dit lequel.`);
+      else continue;
+      unsure.add(family.view.id);
     }
   }
 
@@ -113,6 +142,7 @@ export function decideRegions(document: CanonicalCADDocument): RegionDecision {
     if (view.duplicateOf) return { viewId: view.id, name: view.name, role: view.role, level: view.level, copies, duplicateOf: view.duplicateOf, decision: "duplicate", reason: "Copie d'un dessin déjà retenu : jamais extrudée une seconde fois." };
     if (chosenIds.has(view.id)) return { viewId: view.id, name: view.name, role: view.role, level: view.level, copies, decision: "level", reason: `Devient le niveau « ${levelDisplayName(view.level as Exclude<ProjectDocumentLevel, null>)} »${copies > 1 ? ` (${copies} exemplaires identiques sur la planche)` : ""}.` };
     if (runnersUp.has(view.id)) return { viewId: view.id, name: view.name, role: view.role, level: view.level, copies, decision: ambiguities.length > 0 ? "needs-confirmation" : "not-extruded", reason: "Variante moins représentée d'un plan déjà retenu pour ce niveau." };
+    if (unsure.has(view.id)) return { viewId: view.id, name: view.name, role: view.role, level: view.level, copies, decision: "needs-confirmation", reason: "Rôle ou niveau à confirmer : la planche ne le dit pas avec certitude." };
     const label = view.role === "elevation" ? "façade" : view.role === "section" ? "coupe" : view.role === "foundation" ? "plan de fondations" : view.role === "detail" ? "détail" : view.role === "site_plan" ? "plan de masse" : view.role === "floor_plan" ? "plan sans niveau identifié" : "dessin non identifié";
     return { viewId: view.id, name: view.name, role: view.role, level: view.level, copies, decision: "not-extruded", reason: `Non extrudé : ${label}.` };
   });
@@ -164,13 +194,17 @@ export function orientCanonicalDocument(document: CanonicalCADDocument, angle: n
 /** Une vue prête à devenir un niveau : extraite, redressée selon l'orientation du DOCUMENT (la même
  *  pour tous les niveaux), puis ramenée près de l'origine. */
 export function levelDocumentOf(document: CanonicalCADDocument, view: CADView, angle = dominantWallAngle(document)): CanonicalCADDocument {
-  const oriented = orientCanonicalDocument(extractCADView(document, view), angle);
+  const extracted = extractCADView(document, view);
+  const oriented = orientCanonicalDocument(extracted, angle);
   const bounds = canonicalBounds(oriented);
   if (!bounds) return oriented;
   const dx = -bounds.minX, dy = -bounds.minY;
   const move = <T extends CADPoint>(point: T): T => ({ ...point, x: point.x + dx, y: point.y + dy });
   return {
     ...oriented,
+    // Le point de la planche devenu l'origine du niveau : c'est lui qui permet de dire, plus tard,
+    // où ce niveau était dessiné par rapport aux autres (voir buildingFromCadDocument).
+    metadata: { ...oriented.metadata, sheetOriginX: bounds.minX, sheetOriginY: bounds.minY, sheetTurned: oriented !== extracted },
     fills: oriented.fills?.map(fill => ({ ...fill, points: fill.points.map(move) })),
     lines: oriented.lines.map((line) => ({ ...line, start: move(line.start), end: move(line.end) })),
     polylines: oriented.polylines.map((polyline) => ({ ...polyline, points: polyline.points.map(move) })),
@@ -200,9 +234,14 @@ export function buildingFromCadDocument(document: CanonicalCADDocument, source: 
   const warnings: string[] = [];
   const sources: LevelSource[] = decision.chosen.map((entry) => {
     const converted = canonicalToProjectPlan(levelDocumentOf(document, entry.view, angle), source);
-    warnings.push(...converted.warnings.filter((warning) => /mur\(s\) reconstruit|redressé|needs_confirmation/.test(warning)).map((warning) => `${entry.view.name} : ${warning}`));
+    warnings.push(...converted.warnings.filter((warning) => /mur\(s\) reconstruit|redressé|needs_confirmation|éléments VUS/.test(warning)).map((warning) => `${entry.view.name} : ${warning}`));
     return { level: entry.level, name: levelDisplayName(entry.level), plan: converted.plan };
   });
+  // LE JUGE A LE DERNIER MOT : un niveau dont la reconstruction ne correspond pas à son dessin ne
+  // devient jamais un bâtiment présenté comme celui du dossier (mesuré : un jardin extrudé en vingt
+  // îlots de murs autour d'un rez-de-chaussée, affiché comme « la villa »).
+  const rejected = sources.flatMap((entry) => (entry.plan.sourceFidelity?.status === "mismatch" ? entry.plan.sourceFidelity.reasons.map((reason) => `${entry.name} : ${reason}`) : []));
+  if (rejected.length > 0) throw new CadReconstructionRejected(rejected);
   const assembled = assembleMultiLevelPlan(sources);
   const ignored = decision.proposals.filter((proposal) => proposal.decision !== "level");
   warnings.push(`${decision.views.length} dessin(s) détecté(s) : ${decision.chosen.length} niveau(x) retenu(s) (${decision.chosen.map((entry) => entry.view.name).join(", ")}), ${ignored.filter((proposal) => proposal.decision === "duplicate").length} copie(s) écartée(s), ${ignored.filter((proposal) => proposal.decision === "not-extruded").length} dessin(s) non extrudé(s) (façades, coupes, fondations, détails).`);

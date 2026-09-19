@@ -67,7 +67,8 @@ import { DUPLICATE_OFFSET } from "@/lib/3d/simple-edit-actions";
 import { LevelSwitcher } from "@/components/3d/LevelSwitcher";
 import { SceneModeToggle } from "@/components/3d/SceneModeToggle";
 import { SceneActionBar } from "@/components/3d/SceneActionBar";
-import { DECOR_ALIASES, initialStudioTool, type SceneActionId } from "@/lib/workspace/studio-tools";
+import { DECOR_ALIASES, initialStudioTool, isToolActive, STUDIO_TOOLS, type SceneActionId } from "@/lib/workspace/studio-tools";
+import { StudioMobileBar, type MobileMoreItem } from "@/components/3d/StudioMobileBar";
 import { AddFurniturePanel } from "@/components/3d/AddFurniturePanel";
 import { ASSET_DRAG_FORMAT } from "@/lib/3d/asset-catalog";
 import { useDynamicFurnitureCatalog } from "@/components/3d/use-dynamic-furniture-catalog";
@@ -1597,6 +1598,30 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
  onClear={clear} furnitureEditing={furnitureEditing} openingEditing={openingEditing} wallEditing={wallEditing} roofEditing={roofEditing} exteriorEditing={exteriorEditing} boundaryEditing={boundaryEditing} mode={mode} planSummary={resolved ? null : planSummary} />}
         </>}
       </div>
+      {/* AU TÉLÉPHONE, UNE SEULE BARRE (voir StudioMobileBar) : la pièce, la vue, ajouter, et « Plus »
+          pour la coupe, les cotes, l'export, la maison entière et les outils. Masquée sur ordinateur. */}
+      <StudioMobileBar
+        roomLabel={activeRoom?.name ?? "Pièce"}
+        onRoom={openRoomChooser}
+        onDone={selection ? clear : undefined}
+        view={workshopRoomId && roomView === "interior"
+          ? { label: "Dessus", ariaLabel: "Voir la pièce de dessus", icon: "layers", onSelect: () => frameRoom(workshopRoomId, false, true) }
+          : { label: "Intérieur", ariaLabel: "Entrer dans la pièce", icon: "camera", onSelect: () => focusSelectedRoom(true) }}
+        onAdd={openCatalog}
+        notice={exportError}
+        more={[
+          { id: "cut", label: "Coupe", icon: "structure", pressed: !!workshopRoomId && roomView === "cut", onSelect: () => focusSelectedRoom(false) },
+          ...(workshopRoomId ? [{ id: "top", label: "Dessus", icon: "layers", pressed: roomView === "top", onSelect: () => frameRoom(workshopRoomId, false, true) } satisfies MobileMoreItem] : [{ id: "top", label: "Vue de dessus", icon: "layers", onSelect: () => selectCamera("top") } satisfies MobileMoreItem]),
+          { id: "dimensions", label: dimensionsVisible ? "Masquer les cotes" : "Cotes", icon: "plan", pressed: dimensionsVisible, onSelect: () => setDimensionsVisible((value) => !value) },
+          { id: "export", label: exportBusy ? "Calcul de l’image…" : `Exporter la 3D (${mobileQuality ? 1200 : 1600} px)`, icon: "download", disabled: exportBusy || !plan, onSelect: () => void exportLocal() },
+          ...(process.env.NEXT_PUBLIC_PATH_TRACING_PREVIEW === "1" ? [{ id: "hq", label: "Image haute qualité", icon: "render", disabled: exportBusy || !plan || !projectId, onSelect: () => setPathOpen(true) } satisfies MobileMoreItem] : []),
+          ...(localExport ? [{ id: "export-view", label: "Voir l’image exportée", icon: "photo", onSelect: () => setExportResultOpen(true) } satisfies MobileMoreItem] : []),
+          ...(workshopRoomId ? [{ id: "house", label: "Toute la maison", icon: "structure", onSelect: wholeHouse } satisfies MobileMoreItem] : []),
+          { id: "recenter", label: "Recentrer la vue", icon: "camera", onSelect: recenterCamera },
+          ...STUDIO_TOOLS.filter((tool) => tool.id !== "select").map((tool) => ({ id: `tool-${tool.id}`, label: tool.label, icon: tool.icon, pressed: isToolActive(tool.id, activeAction), onSelect: () => { setPreviewVariantId(null); setRoomChooserOpen(false); setActiveAction(tool.id); setInspectorOpen(true); } }) satisfies MobileMoreItem),
+          { id: "settings", label: "Réglages", icon: "settings", onSelect: () => setInspectorOpen(true) },
+        ]}
+      />
     </div>
     {/* Le bandeau de workflow a QUITTÉ la scène (étape "REFONTE VISUELLE", point 10 : "aucun
         chevauchement") : il flottait au-dessus du canvas et masquait le bas du modèle — y compris
