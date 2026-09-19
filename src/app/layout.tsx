@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { DM_Sans, IBM_Plex_Mono, Manrope } from "next/font/google";
 import "./globals.css";
 import "./plan-analysis.css";
@@ -20,6 +20,10 @@ const plexMono = IBM_Plex_Mono({
   subsets: ["latin"],
   weight: ["400", "500", "600"],
 });
+
+/** Les zones sûres (encoche, barre d'accueil) ne sont exposées au CSS — env(safe-area-inset-*) —
+ *  que si la page les couvre. Le Studio s'en sert pour garder ses commandes hors de ces zones. */
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export const metadata: Metadata = {
   title: "Real3DRender — Visualisation architecturale nouvelle génération",

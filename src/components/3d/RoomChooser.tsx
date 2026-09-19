@@ -2,6 +2,8 @@
 import type { Level, PlanUnit, ProjectPlan, Room } from "@/types";
 import { toMeters } from "@/lib/3d/coordinates";
 import { roomOpeningCount } from "@/lib/3d/workshop-room";
+import { hasDrawnName } from "@/lib/building/drawn-names";
+import { isVoidRoom } from "@/lib/3d/room-view";
 
 // CHOISIR LA PIÈCE À AMÉNAGER — le point d'entrée de l'atelier sur un projet DÉJÀ IMPORTÉ.
 //
@@ -24,7 +26,7 @@ const toConfirm = (room: Room) => room.reconstructionStatus === "needs_confirmat
 /** UN VIDE N'EST PAS UNE PIÈCE. Quand le dossier écrit « Vide sur RDC », « Trémie » ou « Double
  *  hauteur », il dit qu'il n'y a pas de plancher : y poser un canapé le ferait flotter au-dessus du
  *  séjour. La dalle déduite ne le sait pas (elle couvre tout l'étage) — le nom écrit, si. */
-const isVoid = (room: Room) => room.reconstructionStatus === "documented" && /^(vide|tr[ée]mie|double[- ]hauteur)\b/i.test(room.name.trim());
+const isVoid = isVoidRoom;
 
 export function RoomChooser({ rooms, levels, activeLevelId, unit, plan, title, onChooseLevel, onEnter, onWhole, onFixBoundary, hint }: {
   rooms: Room[];
@@ -63,6 +65,7 @@ export function RoomChooser({ rooms, levels, activeLevelId, unit, plan, title, o
       <span className="room-chooser-name">
         {room.name}
         {room.reconstructionStatus === "documented" && <em title="Nom écrit sur le plan du dossier">plan</em>}
+        {hasDrawnName(room) && <em className="is-drawn" title={room.reconstructionNote}>d&apos;après le dessin</em>}
         {toConfirm(room) && <em className="is-unsure" title={room.reconstructionNote ?? "Contour à confirmer"}>à confirmer</em>}
       </span>
       <span className="room-chooser-meta">

@@ -11,6 +11,7 @@ import { isAdminUser } from "@/lib/auth/users";
 import { projectStore } from "@/lib/projects/project-store";
 import { hasCurrentReconstruction } from "@/lib/building/reconstruct";
 import { readSpaceLabels } from "@/lib/plan-import/space-label-reader";
+import { readSanitaryFixtures } from "@/lib/plan-import/sanitary-fixtures";
 import { remapRoomReferences } from "@/lib/3d/workshop-room";
 import { loadEditsDocument } from "@/lib/3d/edit-persistence";
 import { projectDocumentFileStore } from "@/lib/projects/project-document-store";
@@ -45,18 +46,20 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
 	// aucune raison de rester avec « Pièce 1, 2, 3 » alors que sa propre planche dit « Salon ».
 	// Aucune géométrie n'est relue, aucune IA appelée ; la reconstruction qui suit s'en sert pour
 	// nommer les contours que les murs referment, et rien d'autre.
-	const needsLabels = Boolean(found.plan && !found.plan.documentedSpaces && found.documents.some((document) => document.type === "floor_plan"));
-	const withLabels = needsLabels && found.plan
-		? await readSpaceLabels({
-			plan: found.plan,
-			documents: found.documents,
-			bytesOf: (documentId) => projectDocumentFileStore.get({ userId: user.userId, projectId: found.id, documentId }),
-		}).catch(() => null)
-		: null;
+	const hasSheets = found.documents.some((document) => document.type === "floor_plan");
+	const needsLabels = Boolean(found.plan && !found.plan.documentedSpaces && hasSheets);
+	// LES APPAREILS SANITAIRES DESSINÉS sont relevés de la même façon, une fois : une salle de bain que
+	// la planche dessine sans l'écrire ne reste pas « Pièce 3 » (voir sanitary-fixtures.ts).
+	const needsFixtures = Boolean(found.plan && found.plan.sanitaryFixtures === undefined && hasSheets);
+	const bytesOf = (documentId: string) => projectDocumentFileStore.get({ userId: user.userId, projectId: found.id, documentId });
+	const withLabels = needsLabels && found.plan ? await readSpaceLabels({ plan: found.plan, documents: found.documents, bytesOf }).catch(() => null) : null;
+	const fixtures = needsFixtures && found.plan ? await readSanitaryFixtures({ plan: found.plan, documents: found.documents, bytesOf }).catch(() => null) : null;
 	// Une lecture qui ne trouve RIEN est enregistrée comme telle (liste vide) : sans cela, un dossier
 	// dont les planches ne portent aucun nom rouvrirait ses PDF à chaque ouverture du projet.
-	const plan = needsLabels && found.plan ? { ...found.plan, documentedSpaces: withLabels?.spaces ?? [] } : found.plan;
-	const rebuilt = plan && (needsLabels || !hasCurrentReconstruction(plan)) ? await projectStore.savePlanIfOwned(found.id, user.userId, plan) : found;
+	const plan = found.plan && (needsLabels || needsFixtures)
+		? { ...found.plan, ...(needsLabels ? { documentedSpaces: withLabels?.spaces ?? [] } : {}), ...(needsFixtures ? { sanitaryFixtures: fixtures ?? [] } : {}) }
+		: found.plan;
+	const rebuilt = plan && (needsLabels || needsFixtures || !hasCurrentReconstruction(plan)) ? await projectStore.savePlanIfOwned(found.id, user.userId, plan) : found;
 	// LES RÉFÉRENCES SUIVENT LA GÉOMÉTRIE. Si la reconstruction a remplacé les pièces, ou si un meuble
 	// porte l'identifiant d'une autre pièce que celle où il est posé (identifiants d'avant les
 	// identifiants stables), ses références sont recalées sur la géométrie — une fois : un projet

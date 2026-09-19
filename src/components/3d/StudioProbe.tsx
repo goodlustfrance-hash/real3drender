@@ -24,7 +24,7 @@ type ProbeRenderer = RootState["gl"];
 type ProbeScene = RootState["scene"];
 
 /** Une image de mesure. Hors du composant : c'est un effet de bord par image, pas un rendu React. */
-function measureFrame(state: ProbeState, gl: ProbeRenderer, scene: ProbeScene, panel: HTMLPreElement | null, regressed: boolean) {
+function measureFrame(state: ProbeState, gl: ProbeRenderer, scene: ProbeScene, camera: RootState["camera"], panel: HTMLPreElement | null, regressed: boolean) {
   const now = window.performance.now();
   state.stamps.push(now);
   while (state.stamps.length > 2 && now - state.stamps[0] > WINDOW_MS) state.stamps.shift();
@@ -64,6 +64,9 @@ function measureFrame(state: ProbeState, gl: ProbeRenderer, scene: ProbeScene, p
     const index = mesh.geometry?.index, position = mesh.geometry?.attributes?.position;
     triangles += index ? index.count / 3 : position ? position.count / 3 : 0;
   });
+  // La scène elle-même, pour l'audit « chaque objet visible » des scripts de recette (preview seulement).
+  (window as unknown as Record<string, unknown>).__studioScene = scene;
+  (window as unknown as Record<string, unknown>).__studioCamera = camera;
   (window as unknown as Record<string, unknown>).__studioProbe = {
     drawCalls: gl.info.render.calls, trianglesDrawn: gl.info.render.triangles,
     programs: gl.info.programs?.length ?? null, geometries: gl.info.memory.geometries, textures: gl.info.memory.textures,
@@ -74,9 +77,9 @@ function measureFrame(state: ProbeState, gl: ProbeRenderer, scene: ProbeScene, p
 }
 
 export function StudioProbe({ panel }: { panel?: RefObject<HTMLPreElement | null> }) {
-  const { gl, scene, performance: regression } = useThree();
+  const { gl, scene, camera, performance: regression } = useThree();
   const state = useRef<ProbeState>({ frames: 0, stamps: [], lastText: 0, renderer: null, size: new Vector2() });
-  useFrame(() => measureFrame(state.current, gl, scene, panel?.current ?? null, regression.current < 1));
+  useFrame(() => measureFrame(state.current, gl, scene, camera, panel?.current ?? null, regression.current < 1));
   return null;
 }
 

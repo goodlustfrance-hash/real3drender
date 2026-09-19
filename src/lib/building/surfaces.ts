@@ -103,7 +103,13 @@ export function levelFootprints(plan: ProjectPlan): Footprints | null {
     const walls = wallsOfLevel(plan, level);
     if (walls.length === 0) continue;
     const ink = new Uint8Array(grid.cols * grid.rows);
-    for (const wall of walls) {
+    // LES BAIES DE FAÇADE FERMENT L'EMPRISE comme elles ferment les pièces (room-cells.ts). Sans
+    // elles, l'extérieur « entrait » par le châssis de 4,80 m de la suite parentale : la suite et son
+    // dressing devenaient une zone ouverte, sans dalle confirmée ni toiture — vues de l'intérieur,
+    // deux pièces à ciel ouvert. Ce sont des éléments mesurés et documentés ; rien n'est inventé.
+    const spans = (plan.facadeSpans ?? []).filter((span) => !span.levelId || span.levelId === level.id)
+      .map((span) => ({ start: span.start, end: span.end, thickness: span.thickness, estimatedThickness: undefined as number | undefined }));
+    for (const wall of [...walls, ...spans]) {
       const half = ((wall.thickness ?? wall.estimatedThickness ?? FALLBACK_THICKNESS_M / metre) * metre) / 2;
       stampSegment(grid, ink, { x: wall.start.x * metre, y: wall.start.y * metre }, { x: wall.end.x * metre, y: wall.end.y * metre }, half + CLOSE_M);
     }

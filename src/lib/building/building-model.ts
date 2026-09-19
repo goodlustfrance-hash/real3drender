@@ -14,7 +14,7 @@
 import type { Coordinate } from "../../types";
 
 /** Version du modèle : un plan dont la reconstruction est plus ancienne est reconstruit. */
-export const BUILDING_RECONSTRUCTION_VERSION = 3;
+export const BUILDING_RECONSTRUCTION_VERSION = 4;
 
 /** D'où vient un élément. C'est ce qui permet à l'utilisateur de distinguer ce que le plan dit de
  *  ce que le moteur a déduit.

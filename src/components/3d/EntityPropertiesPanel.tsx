@@ -541,7 +541,7 @@ export function EntityPropertiesPanel({ entity, onClear, furnitureEditing, openi
   return <aside className="entity-panel" aria-label="Propriétés de l'entité sélectionnée">
     <div className="entity-panel-head">
       <p className="eyebrow">Propriétés</p>
-      {entity && <button type="button" className="entity-panel-clear" onClick={onClear} title="Terminer les réglages et désélectionner">Fait</button>}
+      {entity && <button type="button" className="entity-panel-clear" onClick={onClear} title="Terminer les réglages et désélectionner">Terminé</button>}
     </div>
     {!entity && emptyState}
     {!entity && !emptyState && !planSummary && <p className="entity-panel-empty">Cliquez un mur, une porte, une fenêtre, une pièce ou un meuble dans la scène pour afficher ses propriétés.</p>}

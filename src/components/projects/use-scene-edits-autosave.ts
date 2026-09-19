@@ -8,6 +8,7 @@ export type EditsSaveStatus = "idle" | "saving" | "saved" | "failed";
 // Real3DScene ne notifie de toute façon qu'après un commit métier déjà validé (voir
 // Real3DScene.tsx, onEditsChange), jamais pendant une frappe ou un glisser en cours.
 const DEBOUNCE_MS = 1200;
+const KEEPALIVE_LIMIT_BYTES = 60_000;
 
 export interface SceneEditsAutosave {
   status: EditsSaveStatus;
@@ -28,7 +29,10 @@ export function useSceneEditsAutosave(projectId: string | undefined): SceneEdits
 
   // Boucle plutôt que récursion : si une nouvelle édition arrive pendant une requête déjà en vol,
   // on la renvoie après coup au lieu de la perdre — sans jamais deux requêtes réseau simultanées.
-  const flush = useCallback(async (id: string) => {
+  // `keepalive` : un envoi déclenché parce que l'onglet se cache ou se ferme doit SURVIVRE à la
+  // fermeture — une requête ordinaire est annulée avec la page. Les navigateurs limitent un tel envoi
+  // à 64 Ko : au-delà, la requête ordinaire reste la seule possible (et l'alerte de sortie protège).
+  const flush = useCallback(async (id: string, leaving = false) => {
     if (inFlightRef.current) { resendNeededRef.current = true; return; }
     inFlightRef.current = true;
     try {
@@ -39,7 +43,8 @@ export function useSceneEditsAutosave(projectId: string | undefined): SceneEdits
         if (!edits) break;
         setStatus("saving");
         try {
-          const response = await fetch(`/api/projects/${id}/edits`, { method: "PUT", signal: AbortSignal.timeout(30_000), headers: { "Content-Type": "application/json" }, body: JSON.stringify({ edits }) });
+          const body = JSON.stringify({ edits });
+          const response = await fetch(`/api/projects/${id}/edits`, { method: "PUT", keepalive: leaving && body.length < KEEPALIVE_LIMIT_BYTES, signal: AbortSignal.timeout(30_000), headers: { "Content-Type": "application/json" }, body });
           if (response.ok && pendingEditsRef.current === edits) pendingEditsRef.current = null;
           setStatus(response.ok ? (pendingEditsRef.current ? "saving" : "saved") : "failed");
         } catch {
@@ -67,15 +72,22 @@ export function useSceneEditsAutosave(projectId: string | undefined): SceneEdits
     if (timerRef.current) clearTimeout(timerRef.current);
     void flush(projectId);
   }, [projectId, flush]);
+  /** Envoi IMMÉDIAT parce que la page se cache ou se ferme : il doit arriver même si elle disparaît. */
+  const flushLeaving = useCallback(() => {
+    if (!projectId || !pendingEditsRef.current) return;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    void flush(projectId, true);
+  }, [projectId, flush]);
 
   useEffect(() => {
     const protectUnsaved = (event: BeforeUnloadEvent) => {
       if (!pendingEditsRef.current) return;
-      retry();
+      flushLeaving();
       event.preventDefault();
       event.returnValue = '';
     };
-    const saveWhenHidden = () => { if (document.visibilityState === 'hidden') retry(); };
+    // Au téléphone, « masqué » est souvent le DERNIER signal avant que l'onglet ne soit fermé ou tué.
+    const saveWhenHidden = () => { if (document.visibilityState === 'hidden') flushLeaving(); };
     window.addEventListener('beforeunload', protectUnsaved);
     window.addEventListener('online', retry);
     document.addEventListener('visibilitychange', saveWhenHidden);
@@ -87,7 +99,7 @@ export function useSceneEditsAutosave(projectId: string | undefined): SceneEdits
       // Client navigation keeps fetch alive; a full reload is protected above.
       retry();
     };
-  }, [retry]);
+  }, [retry, flushLeaving]);
 
   return { status, notify, retry };
 }

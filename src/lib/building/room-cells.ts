@@ -25,6 +25,8 @@
 import type { Coordinate, Room, Wall } from "../../types";
 import { ENCLOSED_ROOM_MIN_M2, enclosedRoomsFromWalls, VECTOR_CLOSURE } from "../plan-import/pdf-vector-walls.ts";
 import { roomsFromWalls } from "../plan-import/rooms-from-walls.ts";
+import { CORRIDOR_NAME_NOTE, FIXTURE_NAME_NOTE, hasDrawnName } from "./drawn-names.ts";
+export { CORRIDOR_NAME_NOTE, FIXTURE_NAME_NOTE, hasDrawnName };
 
 /** Pas de la grille d'inondation pour un tracé MESURÉ (vectoriel, CAO, cotes saisies). 15 cm — le
  *  défaut, taillé pour un scan — réduit un WC de 90 cm à un jour et efface les dégagements. */
@@ -111,8 +113,67 @@ const cleanLabel = (text: string): string => text.replace(/^[^\p{L}\d]+|[^\p{L}\
 
 type Candidate = Omit<Room, "id"> & { id: string };
 
+/** CE QUE LE DESSIN DIT D'UNE PIÈCE QUE LE DOSSIER N'ÉCRIT PAS. Deux preuves, toutes deux lues sur
+ *  la planche et jamais supposées : les appareils sanitaires qu'elle dessine (lib/plan-import/
+ *  sanitary-fixtures.ts) et les portes qui la desservent. */
+export interface RoomEvidence { fixtures?: Coordinate[]; doors?: Coordinate[] }
+/** Sous cette surface, une pièce d'eau est un WC ; au-delà, une salle de bain. */
+export const WC_MAX_M2 = 3.5;
+/** Un couloir : un passage étroit, nettement allongé, qui dessert au moins deux portes. */
+const CORRIDOR_MAX_WIDTH_M = 1.3;
+const CORRIDOR_MIN_ELONGATION = 2.2;
+const CORRIDOR_MIN_DOORS = 2;
+/** Une porte « dessert » une pièce quand elle touche son contour : une demi-épaisseur de mur. */
+const DOOR_REACH_M = 0.4;
+
+function distanceToBoundary(point: Coordinate, polygon: Coordinate[]): number {
+  return Math.min(...polygon.map((vertex, index) => {
+    const other = polygon[(index + 1) % polygon.length];
+    const dx = other.x - vertex.x, dy = other.y - vertex.y, lengthSq = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((point.x - vertex.x) * dx + (point.y - vertex.y) * dy) / lengthSq));
+    return Math.hypot(point.x - (vertex.x + dx * t), point.y - (vertex.y + dy * t));
+  }));
+}
+
+/** LE NOM QUE LE DESSIN DONNE À UNE PIÈCE SANS NOM ÉCRIT, ou `null`. Un appareil sanitaire dedans en
+ *  fait une salle de bain (un WC quand elle est minuscule) ; un passage étroit et allongé qui
+ *  dessert plusieurs portes est un couloir. Rien d'autre n'est deviné. */
+function drawnName(polygon: Coordinate[], area: number, evidence: RoomEvidence): { name: string; note: string } | null {
+  if ((evidence.fixtures ?? []).some((point) => pointInPolygon(point, polygon))) return { name: area < WC_MAX_M2 ? "WC" : "Salle de bain", note: FIXTURE_NAME_NOTE };
+  if (!evidence.doors?.length || area >= 12) return null;
+  const width = narrowWidthOf(polygon);
+  if (width <= 0 || width > CORRIDOR_MAX_WIDTH_M) return null;
+  const xs = polygon.map((point) => point.x), ys = polygon.map((point) => point.y);
+  const longest = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  if (longest / width < CORRIDOR_MIN_ELONGATION) return null;
+  const served = evidence.doors.filter((door) => pointInPolygon(door, polygon) || distanceToBoundary(door, polygon) <= DOOR_REACH_M).length;
+  return served >= CORRIDOR_MIN_DOORS ? { name: "Couloir", note: CORRIDOR_NAME_NOTE } : null;
+}
+
+/** LES NOMS DESSINÉS, posés sur des pièces DÉJÀ déduites par ce moteur — sans toucher à leur
+ *  géométrie ni à leur identifiant. Un projet reconstruit avant la lecture des sanitaires garde ses
+ *  contours (la reconstruction ne redéduit pas une pièce du moteur courant) : ses « Pièce N » dont le
+ *  dessin prouve la nature sont nommées, les autres renumérotées dans l'ordre d'affichage. Un nom
+ *  écrit, un nom posé par l'utilisateur ou une pièce d'un autre fournisseur ne sont jamais touchés. */
+export function nameDrawnRooms(rooms: Room[], levelId: string, evidence: RoomEvidence): Room[] {
+  const unnamed = (room: Room) => room.levelId === levelId && room.provenance?.provider === DERIVED_ROOM_PROVIDER
+    && room.reconstructionStatus !== "documented" && !hasDrawnName(room) && /^Pièce \d+$/.test(room.name);
+  let changed = false;
+  const named = rooms.map((room) => {
+    if (!unnamed(room) || !room.polygon || room.polygon.length < 3) return room;
+    const drawn = drawnName(room.polygon, room.estimatedArea ?? areaOf(room.polygon), evidence);
+    if (!drawn) return room;
+    changed = true;
+    return { ...room, name: drawn.name, reconstructionStatus: "inferred" as const, reconstructionNote: drawn.note };
+  });
+  if (!changed) return rooms;
+  let rank = 0;
+  const numbering = new Map(named.filter(unnamed).sort((a, b) => (b.estimatedArea ?? 0) - (a.estimatedArea ?? 0)).map((room) => [room.id, `Pièce ${(rank += 1)}`]));
+  return named.map((room) => numbering.has(room.id) ? { ...room, name: numbering.get(room.id)! } : room);
+}
+
 /** Applique à un jeu de contours la règle d'existence d'une pièce, et pose le nom écrit dessus. */
-function qualify(cells: Candidate[], labels: SpaceLabel[]): Candidate[] {
+function qualify(cells: Candidate[], labels: SpaceLabel[], evidence: RoomEvidence = {}): Candidate[] {
   return cells.flatMap((cell) => {
     const polygon = cell.polygon;
     if (!polygon || polygon.length < 3) return [];
@@ -126,11 +187,14 @@ function qualify(cells: Candidate[], labels: SpaceLabel[]): Candidate[] {
       if (area < NAMED_ROOM_MIN_M2 || narrowWidthOf(polygon) < SMALL_ROOM_MIN_WIDTH_M) return [];
     }
     const small = area < ENCLOSED_ROOM_MIN_M2;
+    const drawn = documented ? null : drawnName(polygon, area, evidence);
     return [{
       ...cell,
       estimatedArea: Math.round(area * 100) / 100,
       ...(documented
         ? { name: names.join(" / "), reconstructionStatus: "documented" as const, reconstructionNote: "nom écrit sur le plan" }
+        : drawn
+          ? { name: drawn.name, reconstructionStatus: "inferred" as const, reconstructionNote: drawn.note }
         : small
           ? { reconstructionStatus: "needs_confirmation" as const, reconstructionNote: "petit espace fermé par la géométrie, sans nom lu sur le plan" }
           : { reconstructionStatus: "inferred" as const, reconstructionNote: "pièce déduite des murs qui la ferment" }),
@@ -149,16 +213,17 @@ const habitableArea = (cells: Candidate[]): number =>
  *
  *  Les deux lectures du produit sont faites, puis comparées sur leur surface habitable. Aucune
  *  pièce n'est inventée : un niveau dont rien ne se referme rend un tableau vide. */
-export function roomCellsFromWalls(walls: Wall[], levelId: string, unit: "m" | "cm" | "mm", labels: SpaceLabel[] = [], envelope: EnvelopeSegment[] = []): Room[] {
+export function roomCellsFromWalls(walls: Wall[], levelId: string, unit: "m" | "cm" | "mm", labels: SpaceLabel[] = [], envelope: EnvelopeSegment[] = [], evidence: RoomEvidence = {}): Room[] {
   if (walls.length < 3) return [];
   const boundary = [
     ...walls.map((wall) => ({ start: wall.start, end: wall.end, thickness: wall.thickness })),
     ...envelope.map((span) => ({ start: span.start, end: span.end, thickness: span.thickness })),
   ];
-  const faces = qualify(roomsFromWalls(boundary.map((segment, index) => ({ ...segment, id: `boundary-${index}` } as Wall)), levelId) as Candidate[], labels);
+  const faces = qualify(roomsFromWalls(boundary.map((segment, index) => ({ ...segment, id: `boundary-${index}` } as Wall)), levelId) as Candidate[], labels, evidence);
   const flooded = qualify(
     enclosedRoomsFromWalls(boundary, levelId, unit, { ...VECTOR_CLOSURE, cell: MEASURED_CELL_M }, NAMED_ROOM_MIN_M2) as unknown as Candidate[],
     labels,
+    evidence,
   );
   // À égalité, le parcours exact : ses contours sont ceux du dessin, pas ceux d'une grille.
   const chosen = habitableArea(flooded) > habitableArea(faces) ? flooded : faces;
@@ -181,7 +246,7 @@ export function roomCellsFromWalls(walls: Wall[], levelId: string, unit: "m" | "
       return {
         ...cell,
         id,
-        name: cell.reconstructionStatus === "documented" ? cell.name : `Pièce ${(unnamed += 1)}`,
+        name: cell.reconstructionStatus === "documented" || hasDrawnName(cell) ? cell.name : `Pièce ${(unnamed += 1)}`,
         levelId,
       };
     }) as Room[];

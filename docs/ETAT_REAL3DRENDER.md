@@ -1,3 +1,24 @@
+## Finition produit : pièces d'eau, vues de pièce, téléphone — 19 septembre 2026, preview uniquement
+
+Le dossier Villa Mimoun DESSINE ses sept pièces d'eau (cuvettes, vasques, lavabos) sans jamais les
+écrire : aucune « Salle de bain » n'apparaissait. Les appareils sanitaires sont maintenant relevés
+une fois sur les planches (ovales et demi-ovales mesurés, `plan.sanitaryFixtures`) et nomment
+« Salle de bain » ou « WC » les pièces sans nom écrit ; les passages étroits qui desservent
+plusieurs portes deviennent « Couloir ». Ces noms restent « d'après le dessin », jamais au-dessus
+d'un nom écrit, et sont posés sans recalcul de géométrie ni d'identifiant.
+
+Les « plaques » des vues intérieures étaient le fond de la scène vu par des trous : menuiseries,
+plafonds et pièces voisines retirés de la vue, murs gardés par simple proximité (doublages voisins,
+murs de 11 m) avec un côté intérieur indéterminé, donc parement de façade rouge à l'intérieur. La
+vue de pièce garde désormais les murs qui la LONGENT (recouvrement du contour), coupe leurs
+menuiseries avec eux, et la vue Intérieur montre ce qui l'entoure, son plafond et le volume en double
+hauteur. La toiture de l'étage couvre enfin la suite parentale et son dressing (les baies de façade
+ferment l'emprise, version de reconstruction 4). Caméra intérieure « vue d'agence », aimantation
+murale par la face, objet saisi et tourné au doigt, téléphone « scène d'abord » (87 % de l'écran).
+Aucun déploiement, aucun appel IA.
+
+Diagnostic des pièces par niveau : `npm run rooms:diagnostic -- <data> <projet> <sortie>`.
+
 ## Livraison atelier : pièces, placement, objets muraux — 18 septembre 2026, preview uniquement
 
 Les pièces déduites ont un identifiant tiré de leur géométrie (plus de rang renuméroté) et les

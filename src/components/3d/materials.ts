@@ -2,17 +2,25 @@ import * as THREE from "three";
 import type { MaterialDefinition, SurfaceMaterialOverride } from "@/lib/3d/types";
 import { isLocalModelRef } from "@/lib/3d/furniture";
 
-export type SceneMaterialKind = "wall" | "wall-selected" | "room" | "room-selected" | "opening-door" | "opening-window" | "opening-generic" | "opening-selected" | "furniture" | "furniture-selected" | "furniture-placeholder" | "stair" | "stair-selected" | "invalid";
+export type SceneMaterialKind = "wall" | "wall-cut" | "wall-selected" | "room" | "room-selected" | "opening-door" | "opening-window" | "opening-generic" | "opening-selected" | "furniture" | "furniture-selected" | "furniture-placeholder" | "stair" | "stair-selected" | "invalid";
 
 const HIGHLIGHT = "#c8834f";
 
 const openingMaterial = (color: string) => new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.2, depthWrite: false });
 
 const factories: Record<SceneMaterialKind, () => THREE.Material> = {
-  wall: () => new THREE.MeshStandardMaterial({ color: "#82968a", roughness: 0.82 }),
+  // Un enduit intérieur clair et chaud : le vert-de-gris d'origine donnait à chaque pièce l'allure
+  // d'une maquette de travail, pas d'un intérieur.
+  // (Standard et non Lambert : l'export path tracing n'accepte que des matériaux PBR standard.)
+  wall: () => new THREE.MeshStandardMaterial({ color: "#e4ddd2", roughness: 0.88 }),
+  // La TÊTE d'un mur coupé par la vue de travail : l'aplat sombre d'un plan d'architecte.
+  "wall-cut": () => new THREE.MeshBasicMaterial({ color: "#3d4249" }),
   "wall-selected": () => new THREE.MeshStandardMaterial({ color: HIGHLIGHT, roughness: 0.82, emissive: new THREE.Color(HIGHLIGHT), emissiveIntensity: 0.28 }),
-  room: () => new THREE.MeshBasicMaterial({ color: "#dcebd8", transparent: true, opacity: 0.72, side: THREE.DoubleSide }),
-  "room-selected": () => new THREE.MeshBasicMaterial({ color: "#f0c79b", transparent: true, opacity: 0.88, side: THREE.DoubleSide }),
+  // Un sol OPAQUE : l'ancien voile vert translucide laissait voir la dalle ou le fond au travers et ne
+  // ressemblait à aucun revêtement. Non éclairé : il couvre la moitié de l'image, et un sol uni n'a
+  // presque pas de modelé à rendre — la fluidité de manipulation passe avant.
+  room: () => new THREE.MeshBasicMaterial({ color: "#d3cabc", side: THREE.DoubleSide }),
+  "room-selected": () => new THREE.MeshBasicMaterial({ color: "#e6c6a0", side: THREE.DoubleSide }),
   "opening-door": () => openingMaterial("#bd836b"),
   "opening-window": () => openingMaterial("#7198a0"),
   "opening-generic": () => openingMaterial("#8d9c93"),

@@ -1,10 +1,10 @@
 "use client";
 import { memo, useEffect, useMemo } from "react";
 import * as THREE from "three";
-import { ceilingSlabLevels } from "@/lib/3d/room-view";
+import { ceilingSlabLevels, isVoidRoom } from "@/lib/3d/room-view";
 import type { BuildingSurface } from "@/lib/building/building-model";
 import { toMeters } from "@/lib/3d/coordinates";
-import type { PlanUnit, ProjectPlan } from "@/types";
+import type { Coordinate, PlanUnit, ProjectPlan } from "@/types";
 
 // DALLES ET COUVERTURES DU BÂTIMENT RECONSTRUIT (voir lib/building/surfaces.ts).
 //
@@ -19,16 +19,25 @@ const SLAB_UNCONFIRMED = new THREE.MeshStandardMaterial({ color: "#cbbd9c", roug
 const COVER = new THREE.MeshStandardMaterial({ color: "#e6e1d8", roughness: 0.85 });
 
 /** Extrusion vers le BAS d'un contour de plan, dessus à y = 0 dans le repère du mesh. */
-function surfaceGeometry(surface: BuildingSurface, unit: PlanUnit, depth: number): THREE.ExtrudeGeometry | null {
+function surfaceGeometry(surface: BuildingSurface, unit: PlanUnit, depth: number, voids: readonly Coordinate[][] = []): THREE.ExtrudeGeometry | null {
   if (surface.outer.length < 3) return null;
   const point = (p: { x: number; y: number }) => new THREE.Vector2(toMeters(p.x, unit), toMeters(p.y, unit));
   const shape = new THREE.Shape(surface.outer.map(point));
-  shape.holes = surface.holes.filter((hole) => hole.length >= 3).map((hole) => new THREE.Path(hole.map(point)));
+  // UN VIDE PERCE LA DALLE : « Vide sur RDC » n'a pas de plancher. Seuls les vides entièrement dans le
+  // contour de la dalle deviennent des trémies — un contour qui déborderait la casserait.
+  const inside = voids.filter((hole) => hole.length >= 3 && hole.every((p) => pointInside(p, surface.outer)));
+  shape.holes = [...surface.holes.filter((hole) => hole.length >= 3), ...inside].map((hole) => new THREE.Path(hole.map(point)));
   return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
 }
 
-function SurfaceMesh({ surface, unit, depth, top, material, kind, ceiling = false }: { surface: BuildingSurface; unit: PlanUnit; depth: number; top: number; material: THREE.Material; kind: "slab" | "cover"; ceiling?: boolean }) {
-  const geometry = useMemo(() => surfaceGeometry(surface, unit, depth), [surface, unit, depth]);
+function pointInside(point: Coordinate, polygon: readonly Coordinate[]): boolean {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) { const a = polygon[i], b = polygon[j]; if ((a.y > point.y) !== (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) inside = !inside; }
+  return inside;
+}
+
+function SurfaceMesh({ surface, unit, depth, top, material, kind, ceiling = false, voids }: { surface: BuildingSurface; unit: PlanUnit; depth: number; top: number; material: THREE.Material; kind: "slab" | "cover"; ceiling?: boolean; voids?: readonly Coordinate[][] }) {
+  const geometry = useMemo(() => surfaceGeometry(surface, unit, depth, voids), [surface, unit, depth, voids]);
   useEffect(() => () => geometry?.dispose(), [geometry]);
   if (!geometry) return null;
   // Rotation +90° autour de X : (x, y) du plan → (x, z) monde, extrusion +Z → vers le bas.
@@ -36,16 +45,24 @@ function SurfaceMesh({ surface, unit, depth, top, material, kind, ceiling = fals
     userData={{ entityId: surface.id, entityType: kind, levelId: surface.levelId, reconstructionStatus: surface.status, reconstructionNote: surface.reason }} />;
 }
 
-function BuildingSurfacesComponent({ plan, visibleLevelIds, showCovers, showUpperSlabs = false }: { plan: ProjectPlan; visibleLevelIds: ReadonlySet<string>; showCovers: boolean; showUpperSlabs?: boolean }) {
+const NO_VOIDS: readonly Coordinate[][] = [];
+
+function BuildingSurfacesComponent({ plan, visibleLevelIds, showCovers, showUpperSlabs = false, coverLevelIds }: { plan: ProjectPlan; visibleLevelIds: ReadonlySet<string>; showCovers: boolean; showUpperSlabs?: boolean; /** Couvertures d'autres niveaux que ceux affichés : le plafond d'une pièce vue de l'intérieur. */ coverLevelIds?: ReadonlySet<string> }) {
   const building = plan.building;
+  // Les vides documentés de chaque niveau : ils percent sa dalle.
+  const voids = useMemo(() => {
+    const byLevel = new Map<string, Coordinate[][]>();
+    for (const room of plan.rooms) if (room.levelId && room.polygon && room.polygon.length >= 3 && isVoidRoom(room)) byLevel.set(room.levelId, [...(byLevel.get(room.levelId) ?? []), room.polygon]);
+    return byLevel;
+  }, [plan.rooms]);
   if (!building) return null;
   const levelTop = new Map(plan.levels.map((level) => [level.id, toMeters(level.elevationZ, level.unit)] as const));
   const slabLevels=showUpperSlabs ? ceilingSlabLevels(plan.levels,visibleLevelIds) : visibleLevelIds;
   return <group name="building-surfaces">
     {building.slabs.filter((slab) => slabLevels.has(slab.levelId)).map((slab) => (
-      <SurfaceMesh key={slab.id} kind="slab" ceiling={!visibleLevelIds.has(slab.levelId)} surface={slab} unit={plan.unit} depth={slab.thickness} top={levelTop.get(slab.levelId) ?? 0} material={slab.status === "needs_confirmation" ? SLAB_UNCONFIRMED : SLAB} />
+      <SurfaceMesh key={slab.id} kind="slab" ceiling={!visibleLevelIds.has(slab.levelId)} surface={slab} unit={plan.unit} depth={slab.thickness} top={levelTop.get(slab.levelId) ?? 0} material={slab.status === "needs_confirmation" ? SLAB_UNCONFIRMED : SLAB} voids={voids.get(slab.levelId) ?? NO_VOIDS} />
     ))}
-    {showCovers && building.covers.filter((cover) => visibleLevelIds.has(cover.levelId)).map((cover) => (
+    {showCovers && building.covers.filter((cover) => visibleLevelIds.has(cover.levelId) || !!coverLevelIds?.has(cover.levelId)).map((cover) => (
       <SurfaceMesh key={cover.id} kind="cover" surface={cover} unit={plan.unit} depth={cover.thickness} top={cover.baseElevationZ + cover.thickness} material={COVER} />
     ))}
   </group>;

@@ -22,7 +22,7 @@ import { FIDELITY_MISMATCH_MESSAGE } from "../plan-import/source-fidelity.ts";
 import { wallGroups } from "./wall-groups.ts";
 import { reconnectWalls } from "./wall-topology.ts";
 import { cadRoomCandidates } from "../cad/cad-perimeter.ts";
-import { roomCellsFromWalls, type SpaceLabel } from "./room-cells.ts";
+import { nameDrawnRooms, roomCellsFromWalls, type SpaceLabel } from "./room-cells.ts";
 import { refreshDocumentedSpaces } from "../plan-import/partition-recovery.ts";
 import { geometryFindings, withReliability } from "../projects/plan-plausibility.ts";
 
@@ -154,6 +154,12 @@ export function reconstructBuilding(input: ProjectPlan, options: { excludedSurfa
   const labelsOfLevel = (levelId: string): SpaceLabel[] => spaceLabels
     .filter((space) => !space.levelId || space.levelId === levelId)
     .map((space) => ({ text: space.label, point: space.point }));
+  // CE QUE LE DESSIN DIT DES PIÈCES SANS NOM ÉCRIT : les appareils sanitaires relevés sur la planche
+  // et les portes du niveau (voir drawnName, room-cells.ts).
+  const evidenceOfLevel = (levelId: string) => ({
+    fixtures: (plan.sanitaryFixtures ?? []).filter((fixture) => fixture.levelId === levelId).map((fixture) => fixture.point),
+    doors: [...plan.doors, ...plan.openings.filter((opening) => opening.type === "door")].filter((door) => !door.levelId || door.levelId === levelId).map((door) => door.position),
+  });
   let roomsAdded = 0;
   for (const level of plan.levels) {
     if (level.role === "roof" || isOpenTerrace(level) || rooms.some((room) => !room.levelId || room.levelId === level.id)) continue;
@@ -163,11 +169,13 @@ export function reconstructBuilding(input: ProjectPlan, options: { excludedSurfa
     if (cad) unresolved.push(...cad.unresolved);
     const found = cad
       ? cad.rooms.map((room) => ({ ...room, levelId: level.id, reconstructionStatus: room.reconstructionStatus ?? "inferred" as const, reconstructionNote: room.reconstructionNote ?? "pièce déduite des murs qui la ferment" }))
-      : roomCellsFromWalls(levelWalls, level.id, plan.unit, labelsOfLevel(level.id), (plan.facadeSpans ?? []).filter((span) => !span.levelId || span.levelId === level.id));
+      : roomCellsFromWalls(levelWalls, level.id, plan.unit, labelsOfLevel(level.id), (plan.facadeSpans ?? []).filter((span) => !span.levelId || span.levelId === level.id), evidenceOfLevel(level.id));
     rooms.push(...found);
     roomsAdded += found.length;
   }
-  plan = { ...plan, rooms };
+  // Les pièces GARDÉES d'une reconstruction antérieure reçoivent, elles aussi, les noms que le dessin
+  // prouve — sans recalcul de leur géométrie (nameDrawnRooms, room-cells.ts).
+  plan = { ...plan, rooms: plan.levels.reduce((named, level) => nameDrawnRooms(named, level.id, evidenceOfLevel(level.id)), rooms) };
   // CE QUE CHAQUE NOM ÉCRIT EST DEVENU. Une pièce que la géométrie ne referme pas n'est pas tue :
   // sa fiche dit qu'aucun espace ne la porte, et l'atelier peut la proposer à la correction.
   if (spaceLabels.length > 0) {

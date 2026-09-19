@@ -17,6 +17,10 @@ import type { PlanUnit } from "@/types";
 // restent utiles pour retrouver et sélectionner un meuble : elles apparaissent donc quand
 // l'utilisateur travaille réellement dessus — outil Mobilier ouvert, repère « Cotes » actif, ou
 // meuble sélectionné. Le clic sur le meuble lui-même le sélectionne toujours, dans tous les cas.
+/** L'étiquette de l'objet SÉLECTIONNÉ est posée sur son centre : elle ne doit pas recevoir l'appui qui
+ *  sert à le saisir (au doigt, c'est elle qui prenait le geste). */
+const SELECTED_MARKER_STYLE = { pointerEvents: "none" } as const;
+
 function FurnitureMeshComponent({ placement, catalog, unit, isSelected, onSelect, variantId, showMarkers = false }: { placement: FurniturePlacement; catalog: FurnitureAssetRef[]; unit: PlanUnit; isSelected: boolean; onSelect: (selection: SceneSelection) => void; variantId?: string; showMarkers?: boolean }) {
   const userData = { entityId: placement.entityId, entityType: "furniture", levelId: placement.levelId };
   if (!isFurnitureTransformValid(placement.transform)) return <group userData={userData}><Html center><span className="scene-warning">Transformation de mobilier invalide</span></Html></group>;
@@ -36,7 +40,7 @@ function FurnitureMeshComponent({ placement, catalog, unit, isSelected, onSelect
     {plan.mode === "missing" && <>{fallback}<Html center><span className="scene-warning">{plan.reason}</span></Html></>}
     {plan.mode === "placeholder" && fallback}
     {plan.mode === "gltf" && <ModelErrorBoundary fallback={fallback}><Suspense fallback={fallback}><GltfModel url={plan.url} cabinetColor={plan.asset.metadata?.kitchenKind ? tintColor : undefined} /></Suspense></ModelErrorBoundary>}
-    {plan.mode !== "missing" && (showMarkers || isSelected) && <Html center><button type="button" className={`furniture-marker${isSelected ? " is-selected" : ""}`} onClick={(event) => { event.stopPropagation(); event.nativeEvent.stopPropagation(); select(); }} aria-pressed={isSelected} aria-label={`Mobilier ${plan.asset.name}`}>{plan.asset.name}{isSelected && plan.asset.nominalDimensions && <span className="furniture-dimensions">{[
+    {plan.mode !== "missing" && (showMarkers || isSelected) && <Html center style={isSelected ? SELECTED_MARKER_STYLE : undefined}><button type="button" className={`furniture-marker${isSelected ? " is-selected" : ""}`} onClick={(event) => { event.stopPropagation(); event.nativeEvent.stopPropagation(); select(); }} aria-pressed={isSelected} aria-label={`Mobilier ${plan.asset.name}`}>{plan.asset.name}{isSelected && plan.asset.nominalDimensions && <span className="furniture-dimensions">{[
         plan.asset.nominalDimensions.width * placement.transform.scale.x,
         plan.asset.nominalDimensions.depth * placement.transform.scale.y,
         plan.asset.nominalDimensions.height * placement.transform.scale.z,

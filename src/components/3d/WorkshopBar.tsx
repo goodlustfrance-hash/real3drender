@@ -25,8 +25,8 @@ export function WorkshopBar({ projectName, level, room, saveLabel, onChangeRoom,
       {saveLabel && <span className="workshop-bar-save">{saveLabel}</span>}
     </p>
     <div className="workshop-bar-actions">
-      <button type="button" onClick={onChangeRoom}>Changer de pièce</button>
-      <button type="button" onClick={onWhole}>Toute la maison</button>
+      <button type="button" aria-label="Changer de pièce" onClick={onChangeRoom}><span className="label-long">Changer de pièce</span><span className="label-short" aria-hidden="true">Pièces</span></button>
+      <button type="button" aria-label="Toute la maison" onClick={onWhole}><span className="label-long">Toute la maison</span><span className="label-short" aria-hidden="true">Maison</span></button>
     </div>
   </div>;
 }

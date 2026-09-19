@@ -56,6 +56,12 @@ function footprintOf(transform: FurnitureTransform, dimensions: FurnitureNominal
   };
 }
 
+/** L'emprise au sol d'un meuble posé, en mètres : les quatre coins de son rectangle tourné. */
+export function furnitureFootprintPolygon(transform: FurnitureTransform, dimensions: FurnitureNominalDimensions, unit: PlanUnit): Coordinate[] {
+  const fp = footprintOf(transform, dimensions, unit);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => ({ x: fp.cx + a * fp.hw * fp.ux + b * fp.hd * fp.vx, y: fp.cy + a * fp.hw * fp.uy + b * fp.hd * fp.vy }));
+}
+
 interface WallSolid { id: string; sx: number; sy: number; ax: number; ay: number; nx: number; ny: number; length: number; half: number }
 
 function wallSolid(wall: Wall, unit: PlanUnit): WallSolid | null {
@@ -204,6 +210,57 @@ export function resolveFurniturePlacement(input: PlacementInput): PlacementResul
   }
   const width = dimensions.width * transform.scale.x, depth = dimensions.depth * transform.scale.y;
   return { ok: false, reason: `l'objet (${metres(width)} × ${metres(depth)}) ne tient pas entre ces murs à cet endroit${mount === "wall" ? "" : " — réduisez-le, tournez-le ou déplacez-le"}` };
+}
+
+/** Distance sous laquelle un meuble relâché près d'un mur vient s'y plaquer. */
+export const WALL_SNAP_DISTANCE_M = 0.25;
+/** Un meuble presque parallèle au mur (à 8° près) est remis d'équerre avant d'y être plaqué ; au-delà,
+ *  sa rotation est celle que l'utilisateur a choisie, et seul son coin le plus proche vient au contact. */
+export const WALL_SNAP_ALIGN_RAD = (8 * Math.PI) / 180;
+
+/** L'AIMANTATION MURALE D'UN MEUBLE AU SOL : sa face la plus proche — la face ARRIÈRE d'un canapé posé
+ *  dos au mur, pas son centre — vient contre la face finie du mur, à quelques millimètres. Calculée sur
+ *  l'emprise réelle (dimensions × échelle, rotation) ; un meuble presque parallèle est d'abord remis
+ *  d'équerre. Rend `null` quand aucun mur n'est à moins de 25 cm, ou quand l'aimantation ferait entrer
+ *  l'objet dans un autre mur (le contrat strict en décide). */
+export function snapAgainstWall(input: Omit<PlacementInput, "correct">): { transform: FurnitureTransform; wallId: string } | null {
+  const { unit } = input;
+  const dimensions = input.asset?.nominalDimensions;
+  if (!dimensions || furnitureMount(input.asset) !== "floor") return null;
+  const solids = input.walls.filter((wall) => onLevel(wall, input.levelId)).map((wall) => wallSolid(wall, unit)).filter((solid): solid is WallSolid => solid !== null);
+  const gapTo = (transform: FurnitureTransform, solid: WallSolid) => {
+    const fp = footprintOf(transform, dimensions, unit);
+    const rx = fp.cx - solid.sx, ry = fp.cy - solid.sy;
+    const along = rx * solid.ax + ry * solid.ay;
+    const spread = fp.hw * Math.abs(fp.ux * solid.ax + fp.uy * solid.ay) + fp.hd * Math.abs(fp.vx * solid.ax + fp.vy * solid.ay);
+    if (along + spread <= 0 || along - spread >= solid.length) return null;
+    const signed = rx * solid.nx + ry * solid.ny, side = signed >= 0 ? 1 : -1;
+    const reach = fp.hw * Math.abs(fp.ux * solid.nx + fp.uy * solid.ny) + fp.hd * Math.abs(fp.vx * solid.nx + fp.vy * solid.ny);
+    return { gap: Math.abs(signed) - solid.half - reach, side };
+  };
+  let best: { solid: WallSolid; gap: number } | null = null;
+  for (const solid of solids) {
+    const measured = gapTo(input.transform, solid);
+    if (!measured || measured.gap <= CONTACT_TOLERANCE_M || measured.gap > WALL_SNAP_DISTANCE_M) continue;
+    if (!best || measured.gap < best.gap) best = { solid, gap: measured.gap };
+  }
+  if (!best) return null;
+  // D'équerre si c'est presque le cas : l'écart à l'axe du mur, modulo un quart de tour.
+  const wallAngle = Math.atan2(best.solid.ay, best.solid.ax);
+  const quarter = Math.PI / 2;
+  let delta = (input.transform.rotationZ - wallAngle) % quarter;
+  if (delta > quarter / 2) delta -= quarter;
+  if (delta < -quarter / 2) delta += quarter;
+  let transform = Math.abs(delta) <= WALL_SNAP_ALIGN_RAD ? { ...input.transform, rotationZ: input.transform.rotationZ - delta } : input.transform;
+  const measured = gapTo(transform, best.solid);
+  if (!measured || measured.gap <= CONTACT_TOLERANCE_M) return null;
+  const move = measured.gap - REST_CLEARANCE_M;
+  transform = { ...transform, position: {
+    x: transform.position.x - convertUnit(best.solid.nx * measured.side * move, "m", unit),
+    y: transform.position.y - convertUnit(best.solid.ny * measured.side * move, "m", unit),
+  } };
+  const checked = resolveFurniturePlacement({ ...input, transform, correct: false });
+  return checked.ok ? { transform: checked.transform, wallId: best.solid.id } : null;
 }
 
 /** OÙ POSER UN OBJET MURAL : sur la face finie du mur le plus proche de `near`, là où il tient sans

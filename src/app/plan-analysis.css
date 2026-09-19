@@ -768,6 +768,7 @@
 .room-chooser-name { font-weight: 600; font-size: 14px; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .room-chooser-name em { font-style: normal; font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; background: #dfe8ff; color: #2f4f9e; }
 .room-chooser-name em.is-unsure { background: #f6e6c8; color: #7a5a16; }
+.room-chooser-name em.is-drawn { background: #e7efe4; color: #3f5f37; text-transform: none; letter-spacing: 0; }
 .room-chooser-grid > li > button.is-unsure { border-style: dashed; }
 .room-chooser-level + .room-chooser-level { margin-top: 16px; }
 .room-chooser-level h4 { margin: 0 0 8px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--foreground-muted, #5b6170); }
@@ -797,3 +798,92 @@
 .studio-diagnostic pre { margin: 0 0 8px; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
 .studio-diagnostic p { margin: 0 0 8px; opacity: .8; }
 .studio-diagnostic div > button { padding: 5px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,.3); background: transparent; color: inherit; }
+
+/* ===== Export regroupé, libellés courts, panneau repliable — tous écrans ===== */
+.studio-export-menu { position: relative; }
+.studio-export-menu > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--background-elevated); color: var(--text-primary); font-size: 13px; }
+.studio-export-menu > summary::-webkit-details-marker { display: none; }
+.studio-export-menu > summary::after { content: "▾"; font-size: 11px; opacity: .7; }
+.studio-export-menu[open] > summary { border-color: var(--accent); }
+.studio-export-menu-body { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; display: grid; gap: 6px; min-width: 240px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--background-elevated); box-shadow: var(--shadow-md); }
+.studio-export-menu-body label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.studio-export-menu-body button { min-height: 36px; text-align: left; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); }
+.label-short { display: none; }
+.inspector-peek { display: none; }
+.assisted-review-details > summary { cursor: pointer; margin: 8px 0 4px; font-weight: 600; color: var(--accent); list-style: none; }
+.assisted-review-details > summary::-webkit-details-marker { display: none; }
+.assisted-review-details > summary::after { content: " ›"; }
+.assisted-review-details[open] > summary::after { content: " ⌄"; }
+
+/* ===== TÉLÉPHONE : LA SCÈNE D'ABORD (≤ 760 px) =====
+   Avant : barre haute sur deux lignes, onze commandes sur quatre rangées, bandeau de pièce, canvas de
+   230 px, panneau de propriétés, navigation basse ET barre d'étapes. Maintenant : une barre haute
+   compacte, la scène sur toute la hauteur disponible, les commandes en pastilles flottantes, les
+   détails dans un panneau qu'on replie, une seule navigation en bas. */
+@media (max-width: 760px) {
+  .studio { height: 100dvh; overflow: hidden; }
+  .studio-topbar { min-height: 48px; height: auto; padding: calc(env(safe-area-inset-top, 0px) + 4px) 8px 4px; gap: 6px; flex-wrap: nowrap; }
+  .studio-topbar-left { flex: 1 1 auto; min-width: 0; gap: 8px; }
+  .studio-topbar-right { flex: 0 0 auto; gap: 4px; }
+  .studio-brand { display: none; }
+  .studio-project-name { max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+  .studio-save-status { font-size: 11px; }
+  .studio-history .studio-icon-button { font-size: 0; gap: 0; width: 40px; height: 40px; padding: 0; justify-content: center; }
+  .studio-topbar .mode-toggle-label { display: none; }
+  .studio-topbar .mode-chip { min-height: 32px; padding: 0 9px; font-size: 12px; }
+  .studio-render-cta { min-width: 40px; min-height: 40px; padding: 0 10px; }
+
+  .studio-body { flex-direction: column; min-height: 0; }
+  .studio-stage, .studio-workshop-active .studio-stage { order: 1; flex: 1 1 auto; min-height: 0; display: block; position: relative; }
+  .studio-stage > .real3d-scene, .studio-workshop-active .studio-stage > .real3d-scene { position: absolute; inset: 0; height: auto; min-height: 0; flex: none; }
+
+  /* Rangée 1 : où l'on est (pièce, changer, maison) — ou le choix de la pièce. */
+  .studio-stage > .studio-room-navigation { position: absolute; z-index: 21; top: 8px; left: 8px; right: 8px; padding: 0; gap: 6px; background: transparent; pointer-events: none; }
+  .studio-room-navigation > * { pointer-events: auto; }
+  .studio-room-navigation .workshop-bar { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; background: transparent; border: 0; }
+  .workshop-bar-path { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0 12px; min-height: 40px; display: flex; align-items: center; border-radius: 999px; background: rgba(20, 24, 30, .8); backdrop-filter: blur(8px); color: #fff; overflow: hidden; white-space: nowrap; }
+  .workshop-bar-project, .workshop-bar-level, .workshop-bar-path > span[aria-hidden="true"], .workshop-bar-save { display: none; }
+  .workshop-bar-room { overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+  .workshop-bar-actions { display: flex; gap: 6px; flex: 0 0 auto; }
+  .workshop-bar-actions button, .studio-room-navigation .workshop-open { min-height: 40px; padding: 0 14px; border-radius: 999px; background: rgba(20, 24, 30, .8); color: #fff; border: 1px solid rgba(255, 255, 255, .16); backdrop-filter: blur(8px); font-size: 13px; }
+  .studio-room-navigation .workshop-open { flex: 1 1 auto; }
+  .label-long { display: none; }
+  .label-short { display: inline; }
+  .studio-room-navigation .level-switcher { display: flex; position: static; padding: 0; gap: 4px; background: transparent; }
+  .studio-workshop-active .studio-room-navigation .level-switcher, .studio-room-navigation .level-switcher-label { display: none; }
+
+  /* Rangée 2 : la vue et les actions, en pastilles qui défilent. */
+  .studio-stage > .studio-presentation-actions { position: absolute; z-index: 20; top: 56px; left: 8px; right: 8px; order: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; width: auto; max-width: none; margin: 0; padding: 0 0 4px; overflow-x: auto; overflow-y: visible; background: transparent; border: 0; scrollbar-width: none; }
+  .studio-stage > .studio-presentation-actions::-webkit-scrollbar { display: none; }
+  .studio-presentation-actions > button, .studio-presentation-actions .studio-export-menu > summary { flex: 0 0 auto; min-height: 40px; padding: 0 14px; border-radius: 999px; background: rgba(20, 24, 30, .78); color: #fff; border: 1px solid rgba(255, 255, 255, .14); backdrop-filter: blur(8px); font-size: 13px; white-space: nowrap; }
+  .studio-presentation-actions > button[aria-pressed="true"] { background: var(--accent); color: #1b2028; }
+  .studio-presentation-actions .studio-add { background: var(--accent); color: #1b2028; font-weight: 600; }
+  .studio-settings-toggle, .studio-dimensions-toggle { display: none; }
+  .studio-export-menu-body { position: fixed; top: auto; left: 8px; right: 8px; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); min-width: 0; }
+  .studio-stage .view-controls { top: auto; bottom: 10px; left: 10px; right: auto; overflow-x: auto; max-width: calc(100% - 110px); }
+
+  /* Les détails : un panneau DANS le flux, qu'on replie ; replié, un bouton le rouvre. */
+  .studio-inspector, .studio-workshop-active .studio-inspector { order: 2; flex: 0 1 auto; max-height: 46dvh; min-height: 0; border-left: 0; border-top: 1px solid var(--border-subtle); border-radius: 16px 16px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, .28); }
+  .inspector-retract, .studio-workshop-active .inspector-retract { display: flex; align-items: center; justify-content: center; position: sticky; top: 0; z-index: 6; flex: 0 0 auto; min-height: 36px; font-size: 12px; background: var(--background-elevated); color: var(--text-secondary, #b8b3aa); border: 0; border-bottom: 1px solid var(--border); }
+  .inspector-retract::before { content: ""; width: 36px; height: 4px; margin-right: 10px; border-radius: 4px; background: currentColor; opacity: .5; }
+  .inspector-peek { display: inline-flex; align-items: center; position: absolute; z-index: 22; right: 10px; bottom: 10px; min-height: 40px; padding: 0 16px; border-radius: 999px; background: rgba(20, 24, 30, .82); color: #fff; border: 1px solid rgba(255, 255, 255, .16); backdrop-filter: blur(8px); font-size: 13px; }
+  .inspector-peek::after { content: " ▴"; margin-left: 4px; }
+
+  /* L'objet sélectionné : ses commandes flottent au pied de la scène, au pouce. */
+  .studio-stage > .furniture-toolbar, .studio-workshop-active .furniture-toolbar { position: absolute; z-index: 23; left: 8px; right: 8px; bottom: 58px; transform: none; display: flex; flex-wrap: nowrap; justify-content: flex-start; gap: 4px; padding: 4px; overflow-x: auto; border-radius: 14px; }
+  .studio-workshop-active .furniture-toolbar-button, .studio-stage > .furniture-toolbar .furniture-toolbar-button { flex: 0 0 auto; min-height: 44px; min-width: 44px; padding: 0 12px; }
+
+  /* Une seule navigation : celle du Studio. La barre d'étapes est pour l'ordinateur. */
+  .studio .workflow-bar, .studio-workshop-active .workflow-bar { display: none; }
+  .scene-toolbar { order: 3; height: auto; min-height: 56px; padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px)); }
+  .scene-tool { min-height: 48px; }
+}
+
+/* L'objet sélectionné se saisit PAR SON CENTRE : sa pastille, posée pile dessus, ne doit pas
+   intercepter l'appui — au doigt, c'était elle qui recevait le geste au lieu de l'objet. */
+.furniture-marker.is-selected { pointer-events: none; }
+
+/* LE GESTE SUR LA SCÈNE APPARTIENT À LA SCÈNE. OrbitControls pose `touch-action: none` sur le canvas,
+   mais TransformControls (three.js) le REMET à `auto` chaque fois qu'il se détache — changement d'objet
+   ou de mode : au doigt, le navigateur reprenait alors le glisser pour faire défiler ou zoomer la page. */
+.real3d-scene canvas { touch-action: none !important; }

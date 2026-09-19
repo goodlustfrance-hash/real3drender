@@ -25,8 +25,8 @@ import { roomCamera } from "@/lib/3d/room-camera";
 import { RoomWorkshopPanel } from "./RoomWorkshopPanel";
 import { RoomChooser } from "./RoomChooser";
 import { WorkshopBar } from "./WorkshopBar";
-import { furnishableRooms, resolveWorkshopRoom, roomAnchor, workshopRefFor } from "@/lib/3d/workshop-room";
-import { furnitureMount, mountOnNearestWall, resolveFurniturePlacement } from "@/lib/3d/furniture-placement";
+import { furnishableRooms, furnitureInRoom, resolveWorkshopRoom, roomAnchor, workshopRefFor } from "@/lib/3d/workshop-room";
+import { furnitureFootprintPolygon, furnitureMount, mountOnNearestWall, resolveFurniturePlacement, snapAgainstWall } from "@/lib/3d/furniture-placement";
 import { SceneGrid } from "@/components/3d/SceneGrid";
 import { SceneRendererConfig } from "@/components/3d/SceneRendererConfig";
 import { SceneCapture, type SceneCaptureHandle } from "@/components/3d/SceneCapture";
@@ -110,6 +110,7 @@ import { messageForDesignResponse } from "@/lib/design/design-messages";
 // QU'À DÉFAUT : dès qu'une ambiance est choisie, c'est son propre fond qui prime (activeEnvironment
 // ci-dessous), comportement inchangé.
 const DEFAULT_BACKGROUND = "#dfe1e4";
+const ROOM_WORK_BACKGROUND = "#e8ecf0";
 const DEFAULT_AMBIENT_INTENSITY = 1.1;
 const DEFAULT_SUN_INTENSITY = 1.5;
 
@@ -131,6 +132,13 @@ const subscribeMobileQuality = (callback: () => void) => {
   return () => query.removeEventListener("change", callback);
 };
 const readMobileQuality = () => window.matchMedia("(max-width: 599px)").matches;
+/** ÉCRAN ÉTROIT (téléphone) : la scène passe avant les panneaux. Lu au moment du geste, jamais figé. */
+const narrowScreen = () => typeof window !== "undefined" && window.matchMedia("(max-width: 760px)").matches;
+const subscribeNarrowScreen = (callback: () => void) => {
+  const query = window.matchMedia("(max-width: 760px)");
+  query.addEventListener("change", callback);
+  return () => query.removeEventListener("change", callback);
+};
 
 export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catalog: catalogProp = NO_CATALOG, initialEdits, onEditsChange, projectId, projectName, backHref, saveStatus, onRetrySave, initialAction, initialAssetId }: { plan?: ProjectPlan; furniture?: FurniturePlacement[]; catalog?: FurnitureAssetRef[]; initialEdits?: SceneEdits; onEditsChange?: (edits: SceneEdits) => void; projectId?: string; projectName?: string; backHref?: string; saveStatus?: "idle" | "saving" | "saved" | "failed"; onRetrySave?: () => void; initialAction?: SceneActionId | null; initialAssetId?: string }) {
   const router = useRouter();
@@ -150,7 +158,13 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     return [...catalogProp, ...dynamicRefs.filter((asset) => !propIds.has(asset.id))];
   }, [catalogProp, dynamicRefs]);
   const viewportRef = useRef<HTMLDivElement>(null);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  // Au téléphone, on arrive sur la SCÈNE : les détails attendent qu'on les demande. Tant que
+  // l'utilisateur n'a rien choisi, l'ouverture suit la largeur d'écran (abonnement, donc aucun
+  // décalage d'hydratation) ; dès qu'il ouvre ou replie, c'est son choix qui compte.
+  const isNarrow = useSyncExternalStore(subscribeNarrowScreen, narrowScreen, readSiteDebugOnServer);
+  const [inspectorChoice, setInspectorChoice] = useState<boolean | null>(null);
+  const inspectorOpen = inspectorChoice ?? !isNarrow;
+  const setInspectorOpen = useCallback((next: boolean | ((current: boolean) => boolean)) => setInspectorChoice((current) => typeof next === "function" ? next(current ?? !narrowScreen()) : next), []);
   const [presentation, setPresentation] = useState(false);
   const [workshopCamera, setWorkshopCamera] = useState<CameraPreset | null>(null);
   // « Intérieur » n'est PAS le mode présentation. Les deux étaient confondus : entrer dans une
@@ -455,7 +469,10 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // "Vue piscine" n'apparaît que si la scène contient réellement un bassin ou une terrasse.
   const cameraTemplates = useMemo(() => availableCameraTemplates(displayEdits.exterior), [displayEdits.exterior]);
   const activeViewName = useMemo(() => activeCameraPreset?.name ?? "Vue par défaut", [activeCameraPreset]);
-  const backgroundColor = activeEnvironment?.background ?? DEFAULT_BACKGROUND;
+  // MODE TRAVAIL DANS UNE PIÈCE : un fond de jour clair et neutre. Le fond d'ambiance (pêche, crépuscule…)
+  // vu par une fenêtre ou une porte ressemblait à une plaque colorée posée dans la pièce ; il reste
+  // celui de la présentation et de l'export.
+  const backgroundColor = workshopRoomId && !presentation ? ROOM_WORK_BACKGROUND : activeEnvironment?.background ?? DEFAULT_BACKGROUND;
   // MODE DEBUG du plan de masse (ticket « VRAIE VÉGÉTATION 3D », point 8) : `?site-debug` restitue
   // les repères sphériques aux positions extraites du dossier, pour vérifier qu'aucun arbre n'a
   // bougé. Lu après le montage plutôt qu'au rendu, pour ne pas faire diverger le HTML serveur.
@@ -518,7 +535,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   const inspectorRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{inspectorRef.current?.scrollTo({top:0});},[selection?.entityId,activeAction]);
   const gizmoSelectionGuard = useRef(0);
-  const select = useCallback((next: SceneSelection) => { if (performance.now() < gizmoSelectionGuard.current) return; setInspectorOpen(true); setActiveAction(null); setReviewOpen(false); setReplacingFurniture(false); setSelection((current) => sameSelection(current, next) ? current : next); }, []);
+  const select = useCallback((next: SceneSelection) => { if (performance.now() < gizmoSelectionGuard.current) return; if (!narrowScreen()) setInspectorOpen(true); setActiveAction(null); setReviewOpen(false); setReplacingFurniture(false); setSelection((current) => sameSelection(current, next) ? current : next); }, [setInspectorOpen]);
   const clear = useCallback(() => { if (performance.now() < gizmoSelectionGuard.current) return; setReplacingFurniture(false); setSelection(null); }, []);
 
   const commit = useCallback((operation: SceneEditOperation): boolean => {
@@ -552,6 +569,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // Entrer dans une pièce est une décision ENREGISTRÉE (opération `workshop-room`, annulable comme
   // toute autre) : rouvrir le projet rouvre la pièce qu'on aménageait. Le cadrage, lui, reste local
   // — c'est une caméra, pas une donnée du projet.
+  const furnitureAssetIds = history.present.furnitureAssets;
   const frameRoom = useCallback((id: string, interior = true, top = false) => {
     const room = reviewedPlan?.rooms.find(r => r.id === id);
     if (!room || !plan) return;
@@ -567,13 +585,30 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     if (workshopRoomId !== id) { commit({ kind: "workshop-room", room: workshopRefFor(room) }); setSelection(null); }
     setActiveLevelId(room.levelId ?? ALL_LEVELS);
     setRoomChooserOpen(false); setActiveAction(null); setRoomView(top ? "top" : interior ? "interior" : "cut");
+    if (narrowScreen()) setInspectorOpen(false);
     // Mesure après la fermeture du sélecteur, quand React a rendu sa place au canvas.
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
       const viewport=viewportRef.current?.getBoundingClientRect();
-      const camera=roomCamera(outline.map(p=>({x:toMeters(p.x,unit),y:toMeters(p.y,unit)})),base,height,viewport?viewport.width/viewport.height:1,interior,top);
+      // Les meubles POSÉS au sol de la pièce : l'œil ne se place jamais dans un canapé.
+      const obstacles=editedFurniture.filter(p=>(!p.levelId||!room.levelId||p.levelId===room.levelId)&&furnitureInRoom(p,room,reviewedPlan?.rooms??[])).flatMap(p=>{
+        const asset=findFurnitureAsset(catalog,furnitureAssetIds[p.entityId]??p.assetId);
+        return asset?.nominalDimensions&&furnitureMount(asset)==="floor"?[furnitureFootprintPolygon(p.transform,asset.nominalDimensions,unit)]:[];
+      });
+      const camera=roomCamera(outline.map(p=>({x:toMeters(p.x,unit),y:toMeters(p.y,unit)})),base,height,viewport?viewport.width/viewport.height:1,interior,top,obstacles);
       setWorkshopCamera({id:`room-${id}-${interior}-${top}-${Date.now()}`,name:room.name,...camera});
     }));
-  }, [reviewedPlan, plan, levels, workshopRoomId, commit]);
+  }, [reviewedPlan, plan, levels, workshopRoomId, commit, editedFurniture, catalog, furnitureAssetIds, setInspectorOpen]);
+
+  // UN PROJET ROUVERT SUR SA PIÈCE Y ENTRE VRAIMENT : même niveau, même cadrage que si l'on venait de
+  // la choisir. Sans cela, la pièce enregistrée s'affichait seule, minuscule au milieu du cadrage de
+  // la maison entière, niveaux « Tous ». Une seule fois, au montage ; le cadrage reste local.
+  const restoredRoom = useRef<string | null>(workshopRoomId);
+  useEffect(() => {
+    const id = restoredRoom.current;
+    if (!id) return;
+    const handle = requestAnimationFrame(() => { restoredRoom.current = null; frameRoom(id, false, false); });
+    return () => cancelAnimationFrame(handle);
+  }, [frameRoom]);
 
   const wholeHouse = useCallback(() => {
     if (workshopRoomId) commit({ kind: "workshop-room", room: null });
@@ -593,7 +628,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // quand aucun niveau n'est isolé.
   const chooserLevelId = activeLevelId !== ALL_LEVELS ? activeLevelId : (levels.length === 1 ? levels[0]?.id ?? null : null);
   const chooserRooms = useMemo(() => furnishableRooms(reviewedPlan, chooserLevelId), [reviewedPlan, chooserLevelId]);
-  const openRoomChooser = useCallback(() => { setActiveAction(null); setReviewOpen(false); setInspectorOpen(true); setRoomChooserOpen(true); }, []);
+  const openRoomChooser = useCallback(() => { setActiveAction(null); setReviewOpen(false); setInspectorOpen(true); setRoomChooserOpen(true); }, [setInspectorOpen]);
 
   // « Intérieur » / « Coupe ». RÈGLE : ces deux boutons NE BASCULENT JAMAIS silencieusement sur une
   // caméra extérieure. Sans pièce active, ils demandent laquelle aménager — c'est précisément le
@@ -608,7 +643,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // « Ajouter » : le catalogue devient le contenu du panneau, toujours. C'est un aller simple, pas
   // une bascule — depuis l'inspecteur d'une fenêtre, un second clic refermait le catalogue et
   // ramenait sur la fenêtre, exactement la boucle dont l'utilisateur ne sortait plus.
-  const openCatalog = useCallback(() => { setPreviewVariantId(null); setReviewOpen(false); setRoomChooserOpen(false); setInspectorOpen(true); setDecorSection("furniture"); setActiveAction("decor"); }, []);
+  const openCatalog = useCallback(() => { setPreviewVariantId(null); setReviewOpen(false); setRoomChooserOpen(false); setInspectorOpen(true); setDecorSection("furniture"); setActiveAction("decor"); }, [setInspectorOpen]);
 
   const furnitureEditing: FurnitureEditingApi | undefined = selection?.entityType === "furniture" ? {
     ...historyControls,
@@ -658,8 +693,12 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       const mounted = mountOnNearestWall({ near: transform.position, dimensions: asset.nominalDimensions, scale: transform.scale, walls: editContext.walls, openings: editContext.openings, levelId: placement.levelId, unit });
       if (mounted) transform = { ...transform, position: mounted.position, rotationZ: mounted.rotationZ, elevationZ: transform.elevationZ || convertUnit(asset.mountHeight ?? 1.1, "m", unit) };
     }
-    const placed = resolveFurniturePlacement({ transform, asset, walls: editContext.walls, levelId: placement.levelId, levels: editContext.levels, unit, openings: editContext.openings, correct: true, room: activeRoom?.polygon && activeRoom.levelId === placement.levelId ? { name: activeRoom.name, polygon: activeRoom.polygon } : null });
-    return placed.ok ? { placement: { ...placement, transform: placed.transform }, problem: null } : { placement: { ...placement, transform }, problem: `${asset?.name ?? "L'objet"} : ${placed.reason}` };
+    const room = activeRoom?.polygon && activeRoom.levelId === placement.levelId ? { name: activeRoom.name, polygon: activeRoom.polygon } : null;
+    const placed = resolveFurniturePlacement({ transform, asset, walls: editContext.walls, levelId: placement.levelId, levels: editContext.levels, unit, openings: editContext.openings, correct: true, room });
+    if (!placed.ok) return { placement: { ...placement, transform }, problem: `${asset?.name ?? "L'objet"} : ${placed.reason}` };
+    // Posé à moins de 25 cm d'un mur, le meuble s'y plaque — sa face, pas son centre.
+    const snapped = snapAgainstWall({ transform: placed.transform, asset, walls: editContext.walls, levelId: placement.levelId, levels: editContext.levels, unit, openings: editContext.openings, room });
+    return { placement: { ...placement, transform: snapped?.transform ?? placed.transform }, problem: null };
   }, [editContext, plan?.unit, activeRoom]);
 
   const addFurniture = useCallback((asset: AssetDefinition, dropPosition?: Coordinate) => {
@@ -684,7 +723,10 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     setHistory(result.history);
     setActiveAction(null);
     setSelection({ entityId: placement.entityId, entityType: "furniture", levelId: placement.levelId });
-  }, [history, editContext, activeLevelId, levels, plan?.rooms, plan?.unit, framing, reviewedPlan, workshopRoomId, catalog, settlePlacement]);
+    // Au téléphone, l'objet posé se montre : le tiroir du catalogue se replie sur la scène, l'objet
+    // sélectionné et ses commandes (Déplacer, Tourner…) sous le pouce.
+    if (narrowScreen()) setInspectorOpen(false);
+  }, [history, editContext, activeLevelId, levels, plan?.rooms, plan?.unit, framing, reviewedPlan, workshopRoomId, catalog, settlePlacement, setInspectorOpen]);
 
   // Glisser-déposer catalogue -> scène : réutilise EXACTEMENT addFurniture/furniture-add ci-dessus
   // (même validation, même historique, même autosave) — la seule différence avec un clic "Ajouter"
@@ -1115,7 +1157,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       return;
     }
     onSceneAction(WORKFLOW_ACTION[step]);
-  }, [onSceneAction, WORKFLOW_ACTION, projectId, renderId, router, workshopRoomId, openRoomChooser]);
+  }, [onSceneAction, WORKFLOW_ACTION, projectId, renderId, router, workshopRoomId, openRoomChooser, setInspectorOpen]);
 
   const saveCurrentView = useCallback(() => {
     const captured = controlsRef.current?.captureView();
@@ -1293,10 +1335,12 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // de SceneRendererConfig se rejouait, et quatre Plane THREE étaient alloués et réinstallés sur le
   // renderer — pour des bornes rigoureusement identiques.
   const roomBounds = useMemo(() => {
-    if (presentation || !interiorRoom?.polygon?.length) return undefined;
+    // En vue INTÉRIEURE, rien n'est découpé : on voit par les portes ce qui entoure la pièce, et
+    // le plafond la ferme. Les plans de découpe restent aux vues Dessus et Coupe.
+    if (presentation || roomView === "interior" || !interiorRoom?.polygon?.length) return undefined;
     const xs = interiorRoom.polygon.map(p => toMeters(p.x, planUnit)), zs = interiorRoom.polygon.map(p => toMeters(p.y, planUnit));
     return { minX: Math.min(...xs) - .22, maxX: Math.max(...xs) + .22, minZ: Math.min(...zs) - .22, maxZ: Math.max(...zs) + .22 };
-  }, [presentation, interiorRoom, planUnit]);
+  }, [presentation, roomView, interiorRoom, planUnit]);
   const interiorLevel = levels.find(l=>l.id===interiorRoom?.levelId);
   // La lumière intérieure suit la VUE intérieure, pas seulement la présentation : on travaille aussi
   // dans la pièce, et une pièce de travail plongée dans le noir n'est pas utilisable.
@@ -1365,17 +1409,25 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       <SceneActionBar activeAction={activeAction} onAction={onSceneAction} mode={studioMode} onModeChange={changeStudioMode} />
       <div className="studio-stage">
         <div className="studio-presentation-actions" role="group" aria-label="Présentation et export local">
-          <button aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}>{inspectorOpen ? "Masquer les réglages" : "Afficher les réglages"}</button>
-          {!inspectorOpen && selection && <button onClick={clear}>Fait</button>}
+          <button className="studio-settings-toggle" aria-expanded={inspectorOpen} onClick={()=>setInspectorOpen(v=>!v)}>{inspectorOpen ? "Masquer les réglages" : "Afficher les réglages"}</button>
+          {!inspectorOpen && selection && <button className="studio-done" onClick={clear}>Terminé</button>}
           {workshopRoomId && <button aria-pressed={roomView === "top"} onClick={()=>frameRoom(workshopRoomId,false,true)}>Dessus</button>}
           <button aria-pressed={!!workshopRoomId && roomView === "cut"} onClick={()=>focusSelectedRoom(false)}>Coupe</button>
           <button aria-pressed={!!workshopRoomId && roomView === "interior"} onClick={()=>focusSelectedRoom(true)}>Intérieur</button>
-          <button aria-pressed={dimensionsVisible} onClick={()=>setDimensionsVisible(v=>!v)}>Cotes</button>
-          <button onClick={openCatalog}>Ajouter</button>
-          <select aria-label="Qualité de l’export" value={exportQuality} disabled={exportBusy} onChange={e=>setExportQuality(e.target.value as "studio"|"presentation")}><option value="studio">Studio</option><option value="presentation">Présentation</option></select>
-          <button disabled={exportBusy||!plan} onClick={()=>void exportLocal()}>{exportBusy?'Calcul de l’image…':`Exporter la 3D (${mobileQuality?1200:1600} px)`}</button>
-          {process.env.NEXT_PUBLIC_PATH_TRACING_PREVIEW === "1" && <button disabled={exportBusy||!plan||!projectId} onClick={()=>setPathOpen(true)}>Calculer l’image haute qualité</button>}
-          <button disabled={!localExport} onClick={()=>setExportResultOpen(true)}>Voir l’image exportée</button>
+          <button className="studio-dimensions-toggle" aria-pressed={dimensionsVisible} onClick={()=>setDimensionsVisible(v=>!v)}>Cotes</button>
+          <button className="studio-add" onClick={openCatalog}>Ajouter</button>
+          {/* L'EXPORT EST UN SEUL MENU. Quatre commandes d'export posées en file dans la barre (qualité,
+              exporter, image haute qualité, revoir l'image) en faisaient la moitié — et, au téléphone,
+              quatre rangées de boutons au-dessus de la scène. */}
+          <details className="studio-export-menu">
+            <summary>{exportBusy ? "Calcul de l’image…" : "Exporter"}</summary>
+            <div className="studio-export-menu-body">
+              <label>Qualité <select aria-label="Qualité de l’export" value={exportQuality} disabled={exportBusy} onChange={e=>setExportQuality(e.target.value as "studio"|"presentation")}><option value="studio">Studio</option><option value="presentation">Présentation</option></select></label>
+              <button disabled={exportBusy||!plan} onClick={()=>void exportLocal()}>{exportBusy?'Calcul de l’image…':`Exporter la 3D (${mobileQuality?1200:1600} px)`}</button>
+              {process.env.NEXT_PUBLIC_PATH_TRACING_PREVIEW === "1" && <button disabled={exportBusy||!plan||!projectId} onClick={()=>setPathOpen(true)}>Calculer l’image haute qualité</button>}
+              <button disabled={!localExport} onClick={()=>setExportResultOpen(true)}>Voir l’image exportée</button>
+            </div>
+          </details>
           {exportError&&<span role="alert">{exportError}</span>}
         </div>
         <div className="studio-room-navigation">
@@ -1398,7 +1450,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
              n'est dégradé : seule la définition de l'image à l'écran, et seulement pendant le
              geste. L'export et le mode Présentation gardent la qualité pleine (`fullExport` rend à
              la demande, hors de ce mécanisme). */}
-          <Canvas frameloop={fullExport ? "demand" : "always"} shadows={presentation} dpr={[1, mobileQuality ? 1.25 : 1.5]} performance={fullExport ? undefined : { min: .55, max: 1, debounce: 180 }} onPointerMissed={clear} gl={{ preserveDrawingBuffer: true }}>
+          <Canvas frameloop={fullExport ? "demand" : "always"} shadows={presentation} dpr={[1, mobileQuality ? 1.25 : 1.5]} performance={fullExport ? undefined : { min: .4, max: 1, debounce: 180 }} onPointerMissed={clear} gl={{ preserveDrawingBuffer: true }}>
             {!fullExport && <><AdaptiveDpr /><AdaptiveEvents /></>}
             <color attach="background" args={[backgroundColor]} />
             <SceneCamera position={framing?.position} fieldOfView={FIELD_OF_VIEW} />
@@ -1419,7 +1471,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
             <SceneCapture ref={captureRef} />
             <SceneDropTarget ref={dropTargetRef} unit={plan?.unit ?? "m"} />
             {!presentation && !workshopRoomId && <SceneGrid />}
-            {plan && <ProjectPlanScene fullExport={fullExport} plan={plan} furniture={editedFurniture} catalog={catalog} selection={presentation ? null : selection} activeLevelId={activeLevelId} onSelect={select} edits={displayEdits} showOpeningMarkers={!presentation && !workshopRoomId && (dimensionsVisible || activeAction === "structure" || activeAction === "add")} siteDebug={!presentation && siteDebug} presentation={presentation} workCut={!!workshopRoomId && !presentation} workshopRoomId={workshopRoomId} />}
+            {plan && <ProjectPlanScene fullExport={fullExport} plan={plan} furniture={editedFurniture} catalog={catalog} selection={presentation ? null : selection} activeLevelId={activeLevelId} onSelect={select} edits={displayEdits} showOpeningMarkers={!presentation && !workshopRoomId && (dimensionsVisible || activeAction === "structure" || activeAction === "add")} siteDebug={!presentation && siteDebug} presentation={presentation} workCut={!!workshopRoomId && !presentation} workshopRoomId={workshopRoomId} roomView={roomView} />}
             {!presentation && plan && dimensionsVisible && <DimensionsOverlay plan={interiorRoom ? {...plan,rooms:[interiorRoom]} : plan} walls={editedWalls} openings={editedOpenings} mode={mode} selection={selection} activeLevelId={activeLevelId} />}
             {/* Gizmo/barre contextuelle masqués pendant une prévisualisation Imagine : un meuble
                 SUGGÉRÉ (pas encore committé) resterait sinon sélectionnable/déplaçable alors qu'il
@@ -1435,11 +1487,12 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
           {STUDIO_PROBE && <StudioDiagnosticPanel panel={diagnosticPanel} />}
           {plan && !workshopRoomId && <ViewControls activeId={history.present.activeCameraViewId} onPerspective={() => selectCamera(null)} onTop={() => selectCamera("top")} onAxonometric={() => selectCamera("axonometric")} onRecenter={recenterCamera} dimensionsVisible={dimensionsVisible} onToggleDimensions={() => setDimensionsVisible((value) => !value)} />}
         </div>
+        {!inspectorOpen && <button type="button" className="inspector-peek" onClick={() => setInspectorOpen(true)}>{selection ? "Réglages" : "Détails"}</button>}
         {!previewVariant && selectedFurniturePlacement && furnitureEditing && <FurnitureContextToolbar mode={gizmoMode} onModeChange={setGizmoMode} gizmoSupported={gizmoSupported} onDuplicate={duplicateFurniture} onReplace={openReplace} onDelete={furnitureEditing.onDelete} />}
         {!previewVariant && selectedExteriorObject && <FurnitureContextToolbar label="Actions sur l'élément extérieur sélectionné" mode={gizmoMode} onModeChange={setGizmoMode} gizmoSupported={gizmoSupported} onDelete={() => deleteExterior(selectedExteriorObject.entityId)} />}
       </div>
       <div ref={inspectorRef} className="studio-inspector" hidden={!inspectorOpen}>
-        {workshopRoomId && <button className="inspector-retract" onClick={()=>setInspectorOpen(false)}>Replier les propriétés</button>}
+        <button className="inspector-retract" onClick={()=>setInspectorOpen(false)} aria-label="Replier le panneau">Replier</button>
         {/* RETOUR À LA PIÈCE ET AU CATALOGUE. Une fenêtre ou un meuble sélectionné remplaçait tout
             le panneau, sans aucune sortie : l'inspecteur restait « bloqué sur Fenêtre ». Ces deux
             boutons sont la sortie, et ils sont là tant qu'une pièce est ouverte. */}

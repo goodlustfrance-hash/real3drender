@@ -59,6 +59,7 @@ export function AssistedReviewPanel({ plan, projectId, onResolved }: {
   const [drawing, setDrawing] = useState(false);
   const [from, setFrom] = useState<Coordinate | null>(null);
   const [hover, setHover] = useState<Coordinate | null>(null);
+  const [expanded, setExpanded] = useState(false);
 
   const current = questions[Math.min(selected, questions.length - 1)];
   // EN MODE TRACÉ, ON VOIT TOUT LE PLAN. Cadrer sur une question n'aurait pas de sens : le mur
@@ -109,7 +110,7 @@ export function AssistedReviewPanel({ plan, projectId, onResolved }: {
             ? "Espaces nommés par le dossier et pas encore représentés :"
             : "Aucune limite suffisamment fiable n'a été trouvée pour ces espaces :"}
         </p>
-        <ul>{missing.slice(0, 8).map((space) => <li key={space.label}>« {space.label} » {spaceReason(space.reason, space.sharedWith)}.</li>)}</ul>
+        <ul>{missing.slice(0, 8).map((space, index) => <li key={`${space.label}-${index}`}>« {space.label} » {spaceReason(space.reason, space.sharedWith)}.</li>)}</ul>
       </div>
     : null;
 
@@ -187,12 +188,14 @@ export function AssistedReviewPanel({ plan, projectId, onResolved }: {
 
   const walls = plan.walls;
 
+  // UN AVERTISSEMENT, PAS UN BARRAGE. « 31 points doivent être confirmés » en tête de panneau disait
+  // au client que son plan était en panne, alors que tout s'aménage déjà. Le constat tient en une
+  // phrase ; le détail — plan, questions, tracé — se déplie à la demande.
   return <section aria-label="Corrections du plan" className="source-issue assisted-review" data-field="assisted-review">
-    <strong>Nous avons détecté certaines zones incertaines.</strong>
-    <p data-field="assisted-count">
-      {total} point{total > 1 ? "s" : ""} {total > 1 ? "doivent" : "doit"} être confirmé{total > 1 ? "s" : ""}.
-      {total > questions.length ? ` Les ${questions.length} plus importants sont proposés ici.` : ""}
-    </p>
+    <strong>Certaines limites du plan sont à vérifier.</strong>
+    <p className="edit-hint" data-field="assisted-count">Vous pouvez aménager dès maintenant ; ces vérifications affinent le plan.</p>
+    <details className="assisted-review-details" open={expanded || drawing} onToggle={(event) => setExpanded((event.currentTarget as HTMLDetailsElement).open)}>
+    <summary data-field="assisted-open">{total > questions.length ? `Voir les ${questions.length} principales` : total > 1 ? `Voir les ${total} vérifications` : "Voir la vérification"}</summary>
 
     {/* LE PLAN, CADRÉ SUR CE QU'ON DEMANDE. Les murs déjà sûrs donnent le contexte ; l'élément
         questionné est le seul en évidence. On peut cliquer un autre point sur le dessin pour y
@@ -281,6 +284,7 @@ export function AssistedReviewPanel({ plan, projectId, onResolved }: {
     {questions.length > 1 && <p className="edit-hint" data-field="assisted-position">Point {Math.min(selected, questions.length - 1) + 1} sur {questions.length} proposé{questions.length > 1 ? "s" : ""}.</p>}
     {decisions.length > 0 && <button type="button" data-action="undo" disabled={saving} onClick={() => void send({ action: "undo" })}>↩ Annuler ma dernière correction</button>}
     {saving && <p role="status">Enregistrement et recalcul…</p>}
+    </details>
     {error && <p role="alert">{error}</p>}
   </section>;
 }

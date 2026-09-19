@@ -1,10 +1,10 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { TransformControls } from "@react-three/drei";
-import type { Object3D } from "three";
+import { Plane, Raycaster, Vector2, Vector3, type Object3D } from "three";
 import { furnitureTransformFromWorld, furnitureWorldTransform } from "@/lib/3d/furniture";
-import { furnitureMount, mountOnNearestWall, resolveFurniturePlacement } from "@/lib/3d/furniture-placement";
+import { furnitureMount, mountOnNearestWall, resolveFurniturePlacement, snapAgainstWall } from "@/lib/3d/furniture-placement";
 import { GIZMO_ROTATION_SNAP_RADIANS, GIZMO_SIZE, GIZMO_TRANSLATION_SNAP_METERS, type GizmoMode } from "@/lib/3d/gizmo-config";
 import type { FurnitureAssetRef, FurniturePlacement, FurnitureTransformOverride } from "@/lib/3d/types";
 import type { Coordinate, Level, Opening, PlanUnit, Wall } from "@/types";
@@ -22,7 +22,7 @@ import type { Coordinate, Level, Opening, PlanUnit, Wall } from "@/types";
  *  controls `makeDefault` pendant le drag, voir SceneControls.tsx) — un second câblage manuel du
  *  même état serait une deuxième source de vérité pour la même chose. */
 export function FurnitureGizmo({ placement, asset, mode, unit, walls, openings, levels, room, onCommit, onInteractionChange }: { onInteractionChange?: (dragging: boolean) => void; placement: FurniturePlacement; asset?: FurnitureAssetRef | null; mode: GizmoMode; unit: PlanUnit; walls: Wall[]; openings?: Opening[]; levels?: Level[]; room?: { name: string; polygon: Coordinate[] } | null; onCommit: (patch: FurnitureTransformOverride) => boolean }) {
-  const { scene, size } = useThree();
+  const { scene, size, gl, camera, controls } = useThree();
   // Un glisser d'objet est un geste comme un mouvement de caméra : il met R3F en régression le temps
   // du geste (voir AdaptiveDpr dans Real3DScene), puis la pleine définition revient.
   const regress = useThree((state) => state.performance.regress);
@@ -82,14 +82,13 @@ export function FurnitureGizmo({ placement, asset, mode, unit, walls, openings, 
     return { showX: true, showY: true, showZ: true };
   }, [mode, asset]);
 
-  if (!target) return null;
-
-  const revertToLastValid = () => {
+  const revertToLastValid = useCallback(() => {
+    if (!target) return;
     const world = furnitureWorldTransform(placement, unit);
     target.position.set(world.position.x, world.position.y, world.position.z);
     target.rotation.set(0, world.rotationY, 0);
     target.scale.set(world.scale.x, world.scale.y, world.scale.z);
-  };
+  }, [target, placement, unit]);
 
   // LE CONTRAT DE PLACEMENT au relâchement (furniture-placement.ts), pour les trois gestes. Il
   // remplace l'ancien magnétisme, qui collait le CENTRE de l'objet à 3 cm de la face et enfonçait
@@ -101,7 +100,8 @@ export function FurnitureGizmo({ placement, asset, mode, unit, walls, openings, 
   // TransformControls recalcule la position de l'objet à chaque frame à partir de la position de
   // départ du geste : une correction « live » serait écrasée au mouvement suivant. Elle a donc lieu
   // au relâchement, une seule fois, en une seule entrée d'historique.
-  const handleMouseUp = () => {
+  const handleMouseUp = useCallback(() => {
+    if (!target) return;
     onInteractionChange?.(false);
     const world = { position: { x: target.position.x, y: target.position.y, z: target.position.z }, rotationY: target.rotation.y, scale: { x: target.scale.x, y: target.scale.y, z: target.scale.z } };
     let transform = furnitureTransformFromWorld(world, unit);
@@ -111,6 +111,8 @@ export function FurnitureGizmo({ placement, asset, mode, unit, walls, openings, 
     }
     const placed = resolveFurniturePlacement({ transform, asset, walls, levelId: placement.levelId, levels, unit, correct: true, room });
     if (placed.ok) transform = placed.transform;
+    // Relâché à moins de 25 cm d'un mur, un meuble au sol s'y plaque (sa face, jamais son centre).
+    if (placed.ok && mode !== "scale") transform = snapAgainstWall({ transform, asset, walls, levelId: placement.levelId, levels, unit, openings, room })?.transform ?? transform;
     const patch: FurnitureTransformOverride = { position: transform.position, rotationZ: transform.rotationZ, scale: transform.scale, elevationZ: transform.elevationZ };
     const accepted = onCommit(patch);
     if (!accepted) { revertToLastValid(); return; }
@@ -120,7 +122,101 @@ export function FurnitureGizmo({ placement, asset, mode, unit, walls, openings, 
     target.position.set(settled.position.x, settled.position.y, settled.position.z);
     target.rotation.set(0, settled.rotationY, 0);
     target.scale.set(settled.scale.x, settled.scale.y, settled.scale.z);
-  };
+  }, [target, onInteractionChange, unit, asset, walls, openings, placement, levels, room, mode, onCommit, revertToLastValid]);
+
+  // SAISIR L'OBJET LUI-MÊME — au doigt comme à la souris. Au téléphone, une flèche de gizmo de
+  // quelques pixels ne s'attrape pas ; l'objet, si. En mode « Déplacer », presser l'objet sélectionné
+  // puis glisser le fait suivre le sol ; en mode « Tourner », le glisser de côté le fait pivoter. Le
+  // geste APPARTIENT À L'OBJET : écouté en phase de capture sur le canvas, il est pris au pointeur
+  // (setPointerCapture), la caméra est suspendue et ni la caméra, ni les flèches, ni la page ne le
+  // reçoivent. Au relâchement, exactement le même contrat que les flèches (handleMouseUp). Un simple
+  // toucher sans mouvement ne crée aucune entrée d'historique.
+  useEffect(() => {
+    if (!target || (mode !== "translate" && mode !== "rotate")) return;
+    const element = gl.domElement;
+    const raycaster = new Raycaster();
+    const pointer = new Vector2();
+    const plane = new Plane(new Vector3(0, 1, 0), 0);
+    const hit = new Vector3(), world = new Vector3();
+    const orbit = controls as unknown as { enabled?: boolean } | null;
+    let drag: { id: number; offsetX: number; offsetZ: number; x0: number; y0: number; rotation: number; moved: boolean; cx: number; cy: number; angle0: number } | null = null;
+    // Le centre de l'objet à l'écran : en mode « Tourner », le doigt tourne AUTOUR de lui, comme un bouton.
+    const screenCentre = () => {
+      const rect = element.getBoundingClientRect();
+      target.getWorldPosition(world);
+      const projected = world.clone().project(camera);
+      return { x: rect.left + (projected.x + 1) / 2 * rect.width, y: rect.top + (1 - projected.y) / 2 * rect.height };
+    };
+    const aim = (event: PointerEvent) => {
+      const rect = element.getBoundingClientRect();
+      pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+      raycaster.setFromCamera(pointer, camera);
+    };
+    const onDown = (event: PointerEvent) => {
+      if (drag || (event.pointerType === "mouse" && event.button !== 0)) return;
+      aim(event);
+      // Au doigt, l'objet est souvent plus petit que le doigt : une zone autour de son centre à l'écran
+      // suffit à le saisir (44 px pour déplacer, 90 px pour tourner). À la souris, il faut toucher
+      // l'objet lui-même — les flèches du gizmo, juste à côté, gardent leur déplacement sur un axe.
+      if (raycaster.intersectObject(target, true).length === 0) {
+        if (event.pointerType === "mouse") return;
+        const centre = screenCentre();
+        if (Math.hypot(event.clientX - centre.x, event.clientY - centre.y) > (mode === "rotate" ? 90 : 44)) return;
+      }
+      target.getWorldPosition(world);
+      plane.constant = -world.y;
+      if (!raycaster.ray.intersectPlane(plane, hit)) return;
+      const centre = screenCentre();
+      drag = { id: event.pointerId, offsetX: world.x - hit.x, offsetZ: world.z - hit.z, x0: event.clientX, y0: event.clientY, rotation: target.rotation.y, moved: false, cx: centre.x, cy: centre.y, angle0: Math.atan2(event.clientY - centre.y, event.clientX - centre.x) };
+      element.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (orbit) orbit.enabled = false;
+      onInteractionChange?.(true);
+    };
+    const onMove = (event: PointerEvent) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!drag.moved && Math.hypot(event.clientX - drag.x0, event.clientY - drag.y0) < 4) return;
+      drag.moved = true;
+      if (mode === "rotate") {
+        const turned = Math.atan2(event.clientY - drag.cy, event.clientX - drag.cx) - drag.angle0;
+        const angle = drag.rotation - turned;
+        target.rotation.y = Math.round(angle / GIZMO_ROTATION_SNAP_RADIANS) * GIZMO_ROTATION_SNAP_RADIANS;
+      } else {
+        aim(event);
+        if (!raycaster.ray.intersectPlane(plane, hit)) return;
+        target.getWorldPosition(world);
+        world.set(hit.x + drag.offsetX, world.y, hit.z + drag.offsetZ);
+        if (target.parent) target.parent.worldToLocal(world);
+        target.position.set(world.x, target.position.y, world.z);
+      }
+      regress();
+    };
+    const onUp = (event: PointerEvent) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      event.stopImmediatePropagation();
+      if (element.hasPointerCapture(event.pointerId)) element.releasePointerCapture(event.pointerId);
+      const moved = drag.moved;
+      drag = null;
+      if (orbit) orbit.enabled = true;
+      if (moved) handleMouseUp(); else onInteractionChange?.(false);
+    };
+    element.addEventListener("pointerdown", onDown, true);
+    element.addEventListener("pointermove", onMove, true);
+    element.addEventListener("pointerup", onUp, true);
+    element.addEventListener("pointercancel", onUp, true);
+    return () => {
+      element.removeEventListener("pointerdown", onDown, true);
+      element.removeEventListener("pointermove", onMove, true);
+      element.removeEventListener("pointerup", onUp, true);
+      element.removeEventListener("pointercancel", onUp, true);
+      if (drag && orbit) orbit.enabled = true;
+    };
+  }, [target, mode, gl, camera, controls, regress, handleMouseUp, onInteractionChange]);
+
+  if (!target) return null;
 
   return <TransformControls
     object={target}
