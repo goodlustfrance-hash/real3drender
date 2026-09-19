@@ -23,7 +23,10 @@ import type { ProjectDocumentLevel } from "../projects/project-document.ts";
 import { canonicalBounds, canonicalSummary, type CADPoint, type CanonicalCADDocument } from "./canonical-cad.ts";
 import { layerFilterOf } from "./cad-layers.ts";
 import { canonicalToProjectPlan } from "./canonical-to-plan.ts";
-import { detectCADViews, extractCADView, type CADView } from "./cad-views.ts";
+import { detectCADViews, extractCADView, plainCadText, type CADView } from "./cad-views.ts";
+import { labelledPolygons, readCadSite } from "./cad-site.ts";
+import { cadRoofCandidates, keptRoofs, replaceCadRoofs } from "./cad-roofs.ts";
+import type { Coordinate } from "../../types";
 
 export interface RegionProposal {
   viewId: string;
@@ -215,6 +218,79 @@ export function levelDocumentOf(document: CanonicalCADDocument, view: CADView, a
   };
 }
 
+/** LE CONTEXTE D'UN NIVEAU SUR SA PLANCHE : tout ce qui est dessiné dans le CADRE du dessin (ou, sans
+ *  cadre, autour de son emprise), sur TOUS les calques, hors des autres dessins — le jardin, la
+ *  piscine, les terrasses. Orienté et posé exactement comme le document du niveau (mêmes angle et
+ *  origine), pour que ses polygones tombent dans le repère du plan de ce niveau. */
+export function siteDocumentOf(document: CanonicalCADDocument, view: CADView, others: CADView[], angle = dominantWallAngle(document)): CanonicalCADDocument {
+  const reach = view.frame ?? (() => { const width = view.bounds.maxX - view.bounds.minX, height = view.bounds.maxY - view.bounds.minY; return { minX: view.bounds.minX - width * 0.35, maxX: view.bounds.maxX + width * 0.35, minY: view.bounds.minY - height * 0.35, maxY: view.bounds.maxY + height * 0.35 }; })();
+  const inside = (point: CADPoint) => point.x >= reach.minX && point.x <= reach.maxX && point.y >= reach.minY && point.y <= reach.maxY;
+  const foreign = others.filter((other) => other.id !== view.id && (other.space ?? "model") === (view.space ?? "model"));
+  const elsewhere = (point: CADPoint) => foreign.some((other) => point.x >= other.bounds.minX && point.x <= other.bounds.maxX && point.y >= other.bounds.minY && point.y <= other.bounds.maxY);
+  const kept = (points: CADPoint[]) => points.every(inside) && !points.some(elsewhere);
+  const level = levelDocumentOf(document, view, angle);
+  const originX = level.metadata.sheetOriginX, originY = level.metadata.sheetOriginY;
+  const oriented = orientCanonicalDocument({
+    ...document,
+    lines: document.lines.filter((line) => (line.space ?? "model") === (view.space ?? "model") && kept([line.start, line.end])),
+    polylines: document.polylines.filter((polyline) => (polyline.space ?? "model") === (view.space ?? "model") && kept(polyline.points)),
+    arcs: document.arcs.filter((arc) => (arc.space ?? "model") === (view.space ?? "model") && kept([arc.center])),
+    texts: document.texts.filter((text) => (text.space ?? "model") === (view.space ?? "model") && kept([text.position])),
+    blocks: [], dimensions: [], fills: [],
+  }, angle);
+  const dx = typeof originX === "number" ? -originX : 0, dy = typeof originY === "number" ? -originY : 0;
+  const move = <T extends CADPoint>(point: T): T => ({ ...point, x: point.x + dx, y: point.y + dy });
+  return {
+    ...oriented,
+    lines: oriented.lines.map((line) => ({ ...line, start: move(line.start), end: move(line.end) })),
+    polylines: oriented.polylines.map((polyline) => ({ ...polyline, points: polyline.points.map(move) })),
+    arcs: oriented.arcs.map((arc) => ({ ...arc, center: move(arc.center) })),
+    texts: oriented.texts.map((text) => ({ ...text, position: move(text.position) })),
+  };
+}
+
+/** UN NIVEAU D'UNE PLANCHE CAD, converti avec tout ce que son dessin dit : ses murs et ses baies
+ *  (canonical-to-plan.ts), les TOITS que son plan dessine au-dessus du niveau inférieur (cad-roofs.ts)
+ *  et, pour le rez-de-chaussée, le SITE autour du bâtiment (cad-site.ts). C'est LA conversion d'une
+ *  vue de planche : le parcours par régions confirmées (rebuild-runner.ts) et la lecture d'un fichier
+ *  entier (buildingFromCadDocument) passent tous deux ici — jamais deux lectures différentes. */
+export function cadLevelPlan(document: CanonicalCADDocument, view: CADView, options: { views: CADView[]; ground: boolean; roofs: boolean; source: { filename: string; mimeType: string }; angle?: number }): { plan: ProjectPlan; warnings: string[] } {
+  const angle = options.angle ?? dominantWallAngle(document);
+  const levelDocument = levelDocumentOf(document, view, angle);
+  const converted = canonicalToProjectPlan(levelDocument, options.source);
+  const warnings = [...converted.warnings];
+  let plan = converted.plan;
+  const geometry = converted.geometry;
+  if (!geometry || (!options.roofs && !options.ground)) return { plan, warnings };
+  const toPlan = (point: CADPoint): Coordinate => ({ x: (point.x - geometry.offset.x) * geometry.scale, y: (point.y - geometry.offset.y) * geometry.scale });
+  // Les mots et les polygones nommés viennent du CADRE du dessin, tous calques confondus : sur le
+  // dossier de recette, les terrasses d'étage et la piscine sont des polygones d'un calque
+  // « Arbre-2 » que le filtre des calques de bâtiment écarte, à raison, du document du niveau.
+  const context = siteDocumentOf(document, view, options.views, angle);
+  // CE QUE LE PLAN D'ÉTAGE DESSINE AU-DESSUS DU NIVEAU INFÉRIEUR : ses traits vus, lus comme toits.
+  // Le rez-de-chaussée n'en dessine pas : il couvre le sous-sol par sa propre dalle, et ses terrasses
+  // nommées appartiennent au site.
+  if (options.roofs) {
+    const candidates = cadRoofCandidates({
+      seenInk: geometry.seenInk,
+      labels: context.texts.map((text) => ({ text: plainCadText(text.value), position: toPlan(text.position) })),
+      labelledPolygons: labelledPolygons({ document: context, toPlan, source: options.source }, /terrasse/i),
+    });
+    plan = { ...plan, cadRoofs: candidates };
+    warnings.push(`${candidates.length} emprise(s) de toiture lue(s) dans les traits vus (${candidates.filter((roof) => roof.kind === "pitched").length} à pans).`);
+  }
+  // LE SITE AUTOUR DU REZ-DE-CHAUSSÉE : piscine, bassins, terrasses, jardins, parcelle.
+  if (options.ground) {
+    const hint = plan.walls.length ? { x: plan.walls.reduce((sum, wall) => sum + wall.start.x, 0) / plan.walls.length, y: plan.walls.reduce((sum, wall) => sum + wall.start.y, 0) / plan.walls.length } : undefined;
+    const site = readCadSite({ document: context, toPlan, source: options.source, buildingHint: hint });
+    if (site.site) plan = { ...plan, site: site.site };
+    // Un rez-de-chaussée sans toit dessiné porte tout de même la marque d'une planche CAD lue en entier.
+    if (plan.cadRoofs === undefined) plan = { ...plan, cadRoofs: [] };
+    warnings.push(`site lu autour du bâtiment — ${site.site?.pools.length ?? 0} bassin(s), ${site.site?.surfaces.length ?? 0} surface(s) nommée(s)${site.site?.parcel ? ", parcelle" : ""}${site.refused.length ? ` ; écarté : ${site.refused.map((entry) => entry.label).join(", ")}` : ""}.`);
+  }
+  return { plan, warnings };
+}
+
 /** Le bâtiment d'un document CAD. Un document sémantique (IFC) ou d'un seul dessin est converti
  *  directement ; un document à plusieurs dessins passe par la décision des régions, et lève
  *  RegionConfirmationRequired quand elle n'est pas sûre. */
@@ -232,9 +308,11 @@ export function buildingFromCadDocument(document: CanonicalCADDocument, source: 
   if (!decision.confident) throw new RegionConfirmationRequired(decision);
   const angle = dominantWallAngle(document);
   const warnings: string[] = [];
+  const lowestRank = Math.min(...decision.chosen.map((entry) => levelRank(entry.level)));
+  const groundEntry = decision.chosen.find((entry) => entry.level === 0) ?? decision.chosen.find((entry) => levelRank(entry.level) === lowestRank);
   const sources: LevelSource[] = decision.chosen.map((entry) => {
-    const converted = canonicalToProjectPlan(levelDocumentOf(document, entry.view, angle), source);
-    warnings.push(...converted.warnings.filter((warning) => /mur\(s\) reconstruit|redressé|needs_confirmation|éléments VUS/.test(warning)).map((warning) => `${entry.view.name} : ${warning}`));
+    const converted = cadLevelPlan(document, entry.view, { views: decision.views, angle, source, ground: entry === groundEntry, roofs: !!groundEntry && levelRank(entry.level) > levelRank(groundEntry.level) });
+    warnings.push(...converted.warnings.filter((warning) => /mur\(s\) reconstruit|redressé|needs_confirmation|éléments VUS|toiture|site lu/.test(warning)).map((warning) => `${entry.view.name} : ${warning}`));
     return { level: entry.level, name: levelDisplayName(entry.level), plan: converted.plan };
   });
   // LE JUGE A LE DERNIER MOT : un niveau dont la reconstruction ne correspond pas à son dessin ne
@@ -246,7 +324,10 @@ export function buildingFromCadDocument(document: CanonicalCADDocument, source: 
   const ignored = decision.proposals.filter((proposal) => proposal.decision !== "level");
   warnings.push(`${decision.views.length} dessin(s) détecté(s) : ${decision.chosen.length} niveau(x) retenu(s) (${decision.chosen.map((entry) => entry.view.name).join(", ")}), ${ignored.filter((proposal) => proposal.decision === "duplicate").length} copie(s) écartée(s), ${ignored.filter((proposal) => proposal.decision === "not-extruded").length} dessin(s) non extrudé(s) (façades, coupes, fondations, détails).`);
   const datums = levelDatums(document, decision);
-  const plan = separateCadRoofRole(datums ? withLevelDatums(assembled.plan, datums) : assembled.plan, new Set(decision.chosen.flatMap((entry,index) => entry.level === "roof" ? [`level-${index}`] : [])));
+  // Des altitudes lues sur les coupes déplacent les planchers : les toits, posés sur eux, suivent.
+  const stacked = datums ? replaceCadRoofs(withLevelDatums(assembled.plan, datums)) : assembled.plan;
+  const plan = separateCadRoofRole(stacked, new Set(decision.chosen.flatMap((entry,index) => entry.level === "roof" ? [`level-${index}`] : [])));
+  { const kept = keptRoofs(plan.cadRoofs); if (plan.cadRoofs?.length) warnings.push(`Toitures : ${kept.length} retenue(s) sur ${plan.cadRoofs.length} (${plan.cadRoofs.length - kept.length} écartée(s) hors du bâtiment).`); }
   if (datums) warnings.push(`Altitudes des planchers lues sur les coupes et façades : ${datums.map((value) => `+${value.toFixed(2)}`).join(", ")} m.`);
   return { plan: { ...plan, source: { filename: source.filename, mimeType: source.mimeType, page: 1, pdfFirstPageOnly: false } }, warnings, decision };
 }

@@ -1,3 +1,57 @@
+## Deret complet, matériaux sur toute surface, flèches qui suivent l'écran — 19 septembre 2026, preview uniquement
+
+Le correctif « DWG fidèle » avait cessé d'extruder en murs les traits FINS des calques de murs ; il les
+jetait. Or sur le plan d'étage du dossier réel, ces traits dessinent les toits du rez-de-chaussée, et
+la piscine n'entrait dans aucune région. Désormais chaque géométrie est CLASSÉE, plus jamais écartée
+sur sa seule épaisseur de trait : `cad-walls.ts` rend les traits vus libres (`seenInk`) ;
+`cad-roofs.ts` en lit les emprises fermées — arêtiers = toit à pans (pans dessinés, pente SUPPOSÉE
+30°, annoncée), « TERRASSE NON ACCESSIBLE » = toit plat, « TERRASSE » = terrasse — et les pose sur
+le niveau SOUS celui qui les dessine, en refusant avec sa raison ce qui est hors du bâtiment ou trop
+étroit ; `cad-site.ts` lit, dans le CADRE de planche du rez-de-chaussée et sur tous les calques
+(la piscine du dossier est sur un calque « Arbre-2 »), les polygones fermés qui portent un mot :
+piscine (le contour qui contient tous ses repères), margelle, bassins, terrasses, jardins ; aucune
+parcelle n'est inventée. Même conversion pour le parcours par régions et le fichier entier
+(`cadLevelPlan`). La fidélité est jugée en trois verdicts — structure, toiture, site — et un modèle
+sans toit ou sans piscine alors que le dessin les montre échoue. Fichier réel : 8 toits (2 à pans),
+piscine 38,4 × 16 m et sa margelle, 3 bassins, 5 terrasses, 4 jardins, 0 mur de plus.
+
+Matériaux : terrain, jardins, terrasses, bassins, dalles, plafonds, couvertures et toits n'avaient
+AUCUN gestionnaire de clic — dans R3F un tel maillage est transparent au pointeur, donc cliquer le
+jardin sélectionnait le mur derrière, et « mettre du gazon » était impossible. Ce sont maintenant
+des entités (`scene-surfaces.ts`, type `surface`), sélectionnables, nommées dans le panneau, avec
+la famille « Extérieur » ouverte d'office ; une seule commande `surface-material`, souris et doigt,
+enregistrée avec le projet. Sélectionner depuis « Décorer » ne referme plus le panneau.
+
+Tactile : le glisser passe par une projection unique et testée (`pointer-drag.ts`, sept caméras,
+sol et étage) ; la rotation prend son sens du côté du plan où se trouve la caméra ; et les flèches
+« Déplacer » du panneau, qui suivaient les axes du PLAN (caméra retournée : « → » partait à gauche),
+suivent maintenant l'ÉCRAN (`nudgeOnScreen`). Aucun déploiement, aucun appel IA.
+
+Recette navigateur du 19/09 (preview, SwiftShader), enregistrement + rechargement compris : Deret
+importé par l'interface — 8 toits (2 à pans) à z = 2,75, piscine 38,4 × 16 m et 3 bassins sous le
+sol, margelle + 5 terrasses + 4 jardins, tous présents dans la scène avant et après rechargement,
+trois verdicts « fidèle » ; souris 1440 × 900 — gazon, peinture de mur (maison entière et dans la
+pièce), parquet du Salon appliqués, enregistrés, relus et rendus ; doigt 390 × 844 — 12 glissers
+(dessus, caméra passée de l'autre côté, vue intérieure) suivent le doigt, position relue après
+rechargement. Seul défaut trouvé : la grille de référence, posée à z = 0, se dessinait par-dessus
+l'eau de la piscine vue de dessus ; elle n'est plus montée quand le dossier dessine un site.
+Observé, non corrigé : un glisser commencé pendant que « Enregistrement… » est affiché est ignoré.
+
+Recette rejouée sur la build finale du preview (`.next-atelier21`), projets NEUFS : Deret réimporté
+par l'interface — 366 murs [92, 236, 38], exactement ceux de a365006, plus 8 toits, 4 bassins et
+10 surfaces (15 contrôles verts) ; matériaux à la souris sur une copie vierge (13 verts — les 2 KO
+de la passe précédente venaient d'un projet déjà peint au même endroit) ; glisser au doigt (13 verts,
+refus de collision observé) et à la souris (9 verts, vue de dessus seulement).
+
+Deux échecs de build, tous deux d'environnement et non de code. (1) Tailwind v4 parcourt tout ce que
+`.gitignore` n'écarte pas : les builds isolés `.next-atelier*` et `.next-dev` (5,4 Go ici) étaient
+lus à chaque compilation — worker à 6,4 Go puis tué ; ignorés, la compilation prend 50 s pour 2 Go.
+(2) La génération statique dépend du dossier `data/projects` : avec les 367 Mo du bac à sable, le
+tas de 2 Go du worker déborde à la page 0/111 ; avec `PROJECT_DATA_DIR` pointé sur un dossier vide
+le temps du build, elle passe en 1,9 s. Constat par mesure, lecteur non identifié : trouver la page
+qui charge les projets au build reste à faire — la production
+(138 Mo de projets) s'en approchera en grossissant.
+
 ## DWG fidèle et Studio téléphone — 19 septembre 2026, preview uniquement
 
 Un vrai DWG de villa (trois planches côte à côte : sous-sol, rez-de-chaussée, étage) donnait 364 murs,

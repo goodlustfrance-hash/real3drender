@@ -65,6 +65,9 @@ export interface SourceFidelity {
   /** Ce qui a été mesuré, en clair, quand la mesure n'est pas celle d'un plan image (dessin CAD :
    *  voir cad-fidelity.ts). Absent : la validation compose le résumé à partir des métriques. */
   summary?: string;
+  /** Verdicts SÉPARÉS quand le dessin porte plus que des murs (planche CAD) : la structure, la
+   *  toiture lue sur les plans d'étage, la piscine et le site. `none` : le dessin n'en montre pas. */
+  parts?: Array<{ name: "structure" | "roof" | "site"; status: "faithful" | "mismatch" | "none"; summary: string }>;
   /** Comment le modèle a été posé sur l'image : à l'identique (géométrie lue dans cette image) ou
    *  recalé (géométrie venue d'ailleurs, un modèle de vision par exemple). */
   registration: { mode: "identity" | "fitted"; scale: number; offset: Coordinate };

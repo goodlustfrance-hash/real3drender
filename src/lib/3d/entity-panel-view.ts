@@ -6,7 +6,7 @@ import type { PlanUnit } from "../../types";
 // reste disponible pour un usage professionnel, jamais retiré.
 export type SceneEditMode = "simple" | "pro";
 
-export const TYPE_LABEL: Record<ResolvedEntity["entityType"], string> = { wall: "Mur", door: "Porte", window: "Fenêtre", opening: "Ouverture", room: "Pièce", furniture: "Mobilier", roof: "Toiture", exterior: "Extérieur", boundary: "Mur de clôture", "boundary-opening": "Ouverture de clôture", stair: "Escalier" };
+export const TYPE_LABEL: Record<ResolvedEntity["entityType"], string> = { wall: "Mur", door: "Porte", window: "Fenêtre", opening: "Ouverture", room: "Pièce", furniture: "Mobilier", roof: "Toiture", exterior: "Extérieur", boundary: "Mur de clôture", "boundary-opening": "Ouverture de clôture", stair: "Escalier", surface: "Surface" };
 
 // "À confirmer : 2,50 m — vous pouvez la corriger." (étape "FINITION DU WORKFLOW CORE", point 5 :
 // libellé explicitement demandé) : formule volontairement identique pour la hauteur et l'épaisseur

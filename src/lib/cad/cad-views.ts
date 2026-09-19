@@ -49,6 +49,9 @@ export interface CADView {
   reason: string;
   /** Titres réellement lus dans cette vue (les plus grands textes), conservés tels quels. */
   titles: string[];
+  /** Le CADRE de planche qui contient ce dessin, quand la planche en trace : c'est dans ce cadre
+   *  que vivent aussi le jardin, la piscine et les terrasses dessinés autour du bâtiment. */
+  frame?: CADBounds;
   layers: string[];
   counts: CADViewCounts;
   /** Identifiants des entités de géométrie de cette vue : c'est la PROVENANCE exacte, elle permet
@@ -344,7 +347,7 @@ export interface DetectCADViewsOptions {
   gapRatio?: number;
 }
 
-interface ViewDraft { id: string; space: CADSpace; bounds: CADBounds; segments: Segment[]; candidates: TitleCandidate[]; margin: number }
+interface ViewDraft { id: string; space: CADSpace; bounds: CADBounds; segments: Segment[]; candidates: TitleCandidate[]; margin: number; frame: CADBounds | null }
 
 /** Analyse la planche et propose les vues qu'elle porte RÉELLEMENT. Une seule vue = le fichier ne
  *  contient qu'un dessin : l'appelant garde alors le parcours simple et automatique. */
@@ -469,7 +472,7 @@ export function detectCADViews(document: CanonicalCADDocument, options: DetectCA
       // compte moins qu'un titre proche (le score tient la distance).
       const titleMargin = Math.max(size * 1.0, metre ? 3 / metre : 0);
       const others = kept.filter((other) => other !== group).map((other) => other.bounds);
-      drafts.push({ id: `view-${space}-${index + 1}`, space, bounds: group.bounds, segments: group.segments, candidates: titleCandidates(document, group.bounds, titleMargin, others, { frames, own: frameOf(frames, group.bounds) }), margin: size * 0.12 });
+      drafts.push({ id: `view-${space}-${index + 1}`, space, bounds: group.bounds, segments: group.segments, candidates: titleCandidates(document, group.bounds, titleMargin, others, { frames, own: frameOf(frames, group.bounds) }), margin: size * 0.12, frame: frameOf(frames, group.bounds) });
     });
   }
 
@@ -508,6 +511,7 @@ export function detectCADViews(document: CanonicalCADDocument, options: DetectCA
       layers,
       counts: countsFor(document, ids, draft.bounds, draft.margin),
       entityIds: [...ids],
+      ...(draft.frame ? { frame: draft.frame } : {}),
     };
   });
 

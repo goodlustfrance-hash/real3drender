@@ -81,7 +81,7 @@ function describeSite(site: SitePlan): string[] {
   }
   const byKind = new Map<string, number>();
   for (const surface of site.surfaces) byKind.set(surface.kind, (byKind.get(surface.kind) ?? 0) + 1);
-  const KIND: Record<string, string> = { terrace: "terrasse", path: "cheminement", pool_deck: "plage de piscine", steps: "emmarchement", parking: "stationnement", other: "surface extérieure" };
+  const KIND: Record<string, string> = { terrace: "terrasse", path: "cheminement", pool_deck: "plage de piscine", lawn: "jardin", steps: "emmarchement", parking: "stationnement", other: "surface extérieure" };
   for (const [kind, count] of byKind) lines.push(`${count} ${KIND[kind] ?? kind}${count > 1 ? "s" : ""}`);
   const trees = site.landscape.filter((zone) => zone.kind === "tree").length;
   const beds = site.landscape.length - trees;
@@ -854,6 +854,9 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       // UN SITE LU SUR LA PAGE D'UN NIVEAU : la piscine hachurée d'un plan scanné vit DANS la page
       // du plan, pas sur une planche de masse que le dossier ne possède pas. Elle est reprise telle
       // quelle — recale du même décalage que son niveau pour rester devant ses murs.
+      // LE SITE LU SUR UNE PLANCHE CAD (cad-site.ts) est déjà posé dans le repère du bâtiment par
+      // l'assemblage, avec ses terrasses et ses jardins : il est repris tel quel.
+      if (!site && plan.site) site = plan.site;
       if (!site) {
         const rasterSiteIndex = sources.findIndex((source) => source.plan.site);
         if (rasterSiteIndex >= 0) {

@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { TransformControls } from "@react-three/drei";
-import { Plane, Raycaster, Vector2, Vector3, type Object3D } from "three";
+import { Raycaster, Vector2, Vector3, type Object3D } from "three";
+import { beginPlaneDrag, continuePlaneDrag, pointerNdc, screenTurnToYaw, worldToScreen, type PlaneDrag } from "@/lib/3d/pointer-drag";
 import { furnitureTransformFromWorld, furnitureWorldTransform } from "@/lib/3d/furniture";
 import { furnitureMount, mountOnNearestWall, resolveFurniturePlacement, snapAgainstWall } from "@/lib/3d/furniture-placement";
 import { GIZMO_ROTATION_SNAP_RADIANS, GIZMO_SIZE, GIZMO_TRANSLATION_SNAP_METERS, type GizmoMode } from "@/lib/3d/gizmo-config";
@@ -136,21 +137,16 @@ export function FurnitureGizmo({ placement, asset, mode, unit, walls, openings, 
     const element = gl.domElement;
     const raycaster = new Raycaster();
     const pointer = new Vector2();
-    const plane = new Plane(new Vector3(0, 1, 0), 0);
-    const hit = new Vector3(), world = new Vector3();
+    const world = new Vector3();
     const orbit = controls as unknown as { enabled?: boolean } | null;
-    let drag: { id: number; offsetX: number; offsetZ: number; x0: number; y0: number; rotation: number; moved: boolean; cx: number; cy: number; angle0: number } | null = null;
+    let drag: { id: number; plane: PlaneDrag; x0: number; y0: number; rotation: number; moved: boolean; cx: number; cy: number; angle0: number } | null = null;
     // Le centre de l'objet à l'écran : en mode « Tourner », le doigt tourne AUTOUR de lui, comme un bouton.
     const screenCentre = () => {
-      const rect = element.getBoundingClientRect();
       target.getWorldPosition(world);
-      const projected = world.clone().project(camera);
-      return { x: rect.left + (projected.x + 1) / 2 * rect.width, y: rect.top + (1 - projected.y) / 2 * rect.height };
+      return worldToScreen(camera, element.getBoundingClientRect(), world);
     };
     const aim = (event: PointerEvent) => {
-      const rect = element.getBoundingClientRect();
-      pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-      raycaster.setFromCamera(pointer, camera);
+      raycaster.setFromCamera(pointerNdc(element.getBoundingClientRect(), event.clientX, event.clientY, pointer), camera);
     };
     const onDown = (event: PointerEvent) => {
       if (drag || (event.pointerType === "mouse" && event.button !== 0)) return;
@@ -163,11 +159,12 @@ export function FurnitureGizmo({ placement, asset, mode, unit, walls, openings, 
         const centre = screenCentre();
         if (Math.hypot(event.clientX - centre.x, event.clientY - centre.y) > (mode === "rotate" ? 90 : 44)) return;
       }
+      // LA MÊME PROJECTION pour la souris et le doigt (pointer-drag.ts) : l'objet reste sous le pointeur.
       target.getWorldPosition(world);
-      plane.constant = -world.y;
-      if (!raycaster.ray.intersectPlane(plane, hit)) return;
+      const grabbed = beginPlaneDrag(camera, element.getBoundingClientRect(), event.clientX, event.clientY, world, raycaster);
+      if (!grabbed) return;
       const centre = screenCentre();
-      drag = { id: event.pointerId, offsetX: world.x - hit.x, offsetZ: world.z - hit.z, x0: event.clientX, y0: event.clientY, rotation: target.rotation.y, moved: false, cx: centre.x, cy: centre.y, angle0: Math.atan2(event.clientY - centre.y, event.clientX - centre.x) };
+      drag = { id: event.pointerId, plane: grabbed, x0: event.clientX, y0: event.clientY, rotation: target.rotation.y, moved: false, cx: centre.x, cy: centre.y, angle0: Math.atan2(event.clientY - centre.y, event.clientX - centre.x) };
       element.setPointerCapture(event.pointerId);
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -181,14 +178,14 @@ export function FurnitureGizmo({ placement, asset, mode, unit, walls, openings, 
       if (!drag.moved && Math.hypot(event.clientX - drag.x0, event.clientY - drag.y0) < 4) return;
       drag.moved = true;
       if (mode === "rotate") {
-        const turned = Math.atan2(event.clientY - drag.cy, event.clientX - drag.cx) - drag.angle0;
-        const angle = drag.rotation - turned;
+        // Le sens dépend de QUEL CÔTÉ du plan regarde la caméra (pointer-drag.ts), jamais d'une constante.
+        target.getWorldPosition(world);
+        const angle = drag.rotation + screenTurnToYaw(drag.angle0, Math.atan2(event.clientY - drag.cy, event.clientX - drag.cx), camera.position.y >= world.y);
         target.rotation.y = Math.round(angle / GIZMO_ROTATION_SNAP_RADIANS) * GIZMO_ROTATION_SNAP_RADIANS;
       } else {
-        aim(event);
-        if (!raycaster.ray.intersectPlane(plane, hit)) return;
-        target.getWorldPosition(world);
-        world.set(hit.x + drag.offsetX, world.y, hit.z + drag.offsetZ);
+        const moved = continuePlaneDrag(drag.plane, camera, element.getBoundingClientRect(), event.clientX, event.clientY, raycaster);
+        if (!moved) return;
+        world.set(moved.x, drag.plane.planeY, moved.z);
         if (target.parent) target.parent.worldToLocal(world);
         target.position.set(world.x, target.position.y, world.z);
       }

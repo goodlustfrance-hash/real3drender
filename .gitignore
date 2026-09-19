@@ -54,6 +54,10 @@ node_modules/
 /.next-build*
 /.next-preview*
 /.next-verify*
+# Builds isolés des previews (`NEXT_DIST_DIR`) : non ignorés, Tailwind v4 les parcourt à chaque
+# build (plusieurs Go) et le worker de compilation finit tué par manque de mémoire.
+/.next-atelier*
+/.next-dev
 /.release-*
 /.deploy.lock
 logs/

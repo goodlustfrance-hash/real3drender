@@ -4,12 +4,14 @@ import { Suspense, memo, useMemo, type ReactNode } from "react";
 import * as THREE from "three";
 import type { ThreeEvent } from "@react-three/fiber";
 import { toMeters } from "@/lib/3d/coordinates";
-import { sceneMaterial } from "@/components/3d/materials";
+import { sceneMaterial, surfaceMaterial } from "@/components/3d/materials";
+import { findMaterialDefinition } from "@/lib/3d/material-catalog";
+import type { SurfaceKind } from "@/lib/3d/scene-surfaces";
 import { GltfModel, ModelErrorBoundary } from "@/components/3d/FurnitureModel";
 import { PalmGrove } from "@/components/3d/PalmGrove";
 import { planSiteVegetation, type SiteVegetationPlacement } from "@/lib/3d/site-vegetation";
 import type { Coordinate, PlanUnit, SiteBoundaryWall, SitePlan } from "@/types";
-import type { BoundaryOverride, SceneSelection } from "@/lib/3d/types";
+import type { BoundaryOverride, SceneSelection, SurfaceMaterialOverride } from "@/lib/3d/types";
 
 // L'AMÉNAGEMENT EXTÉRIEUR LU SUR LE PLAN DE MASSE (ticket « PLAN DE MASSE / AMÉNAGEMENT »).
 //
@@ -65,8 +67,13 @@ const SURFACE_COLOURS: Record<string, string> = {
   path: "#c2bcae",
   steps: "#bdb3a2",
   parking: "#9a9a97",
+  lawn: "#7c9a63",
   other: "#b6b1a6",
 };
+const SITE_KIND: Record<string, SurfaceKind> = { terrace: "terrace", pool_deck: "pool_deck", path: "path", steps: "path", parking: "path", lawn: "lawn", other: "other" };
+/** Le revêtement naturel d'une surface quand rien n'est choisi : un jardin est en gazon. */
+const DEFAULT_MATERIAL: Partial<Record<string, string>> = { lawn: "outdoor-grass-natural" };
+interface SurfaceHandlers { selection?: SceneSelection | null; onSelect?: (selection: SceneSelection) => void; surfaceMaterials?: Record<string, string>; materialOverrides?: Record<string, SurfaceMaterialOverride> }
 
 const material = (colour: string, roughness = 0.9) => new THREE.MeshStandardMaterial({ color: colour, roughness });
 const cache = new Map<string, THREE.Material>();
@@ -107,15 +114,25 @@ function shapeOf(polygon: Coordinate[], holes: Coordinate[][] | undefined, unit:
  *  X : (x, y) devient (x, 0, y), soit exactement X = X du plan et Z = Y du plan. L'extrusion part
  *  alors vers le BAS, si bien que la dalle pend sous son altitude — c'est ce qu'on veut : la surface
  *  foulée est à l'altitude imprimée, pas l'épaisseur au-dessus. */
-function ExtrudedSurface({ shape, thickness, elevation, colour, name }: { shape: THREE.Shape; thickness: number; elevation: number; colour: string; name: string }) {
+function ExtrudedSurface({ shape, thickness, elevation, colour, name, kind, handlers, defaultMaterialId }: { shape: THREE.Shape; thickness: number; elevation: number; colour: string; name: string; kind?: SurfaceKind; handlers?: SurfaceHandlers; defaultMaterialId?: string }) {
   const geometry = useMemo(() => new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false }), [shape, thickness]);
+  // UNE SURFACE SÉLECTIONNABLE (ticket « MATÉRIAUX »). Sans gestionnaire de clic, la surface était
+  // transparente au pointeur : cliquer le jardin sélectionnait le mur derrière. Elle porte maintenant
+  // son revêtement — choisi par l'utilisateur, sinon celui de sa nature (gazon d'un jardin), sinon sa couleur.
+  const selected = !!kind && handlers?.selection?.entityType === "surface" && handlers.selection.entityId === name;
+  const materialId = handlers?.surfaceMaterials?.[name] ?? defaultMaterialId;
+  const definition = materialId ? findMaterialDefinition(materialId) : undefined;
+  const surface = selected ? sceneMaterial("room-selected") : definition ? surfaceMaterial(definition, handlers?.materialOverrides?.[name]) : cached(`site:${colour}`, () => material(colour));
+  const pick = kind && handlers?.onSelect ? (event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); handlers.onSelect!({ entityId: name, entityType: "surface", surfaceKind: kind }); } : undefined;
   return <mesh
     name={name}
     geometry={geometry}
     rotation={[Math.PI / 2, 0, 0]}
     position={[0, elevation, 0]}
-    material={cached(`site:${colour}`, () => material(colour))}
+    material={surface}
     receiveShadow
+    onClick={pick}
+    userData={kind ? { entityId: name, entityType: "surface", surfaceKind: kind } : undefined}
   />;
 }
 
@@ -158,7 +175,7 @@ function SchematicTree({ radius }: { radius: number }) {
  *  bas que le fond du bassin, si bien que la piscine y est réellement creusée — le trou du bassin
  *  est percé dans la matière, et c'est de la terre qu'on voit sur ses quatre côtés. Tout le reste
  *  du site repose dessus : plages, terrasses, stationnement, plantations et villa. */
-function SiteGround({ parcel, pools, surfaces, unit }: { parcel: NonNullable<SitePlan["parcel"]>; pools: SitePlan["pools"]; surfaces:SitePlan["surfaces"]; unit: PlanUnit }) {
+function SiteGround({ parcel, pools, surfaces, unit, handlers }: { parcel: NonNullable<SitePlan["parcel"]>; pools: SitePlan["pools"]; surfaces:SitePlan["surfaces"]; unit: PlanUnit; handlers: SurfaceHandlers }) {
   const shape = useMemo(() => shapeOf(parcel.polygon, parcel.holes, unit), [parcel, unit]);
   const platforms = useMemo(() => parcel.platform ? sitePlatformPieces(parcel.platform.polygon, [...pools.map(p=>p.polygon),...surfaces.filter(s=>s.confidence>=.8&&s.elevationZ<parcel.platform!.elevationZ&&(!s.holes?.length||s.holes.every(hole=>pools.some(pool=>JSON.stringify(pool.polygon)===JSON.stringify(hole))))).map(s=>s.polygon)]).map(p=>shapeOf(p,undefined,unit)).filter((s):s is THREE.Shape=>!!s) : [], [parcel, pools, surfaces, unit]);
   // La masse doit envelopper le point le plus bas du site : sous le fond de la piscine, jamais au-
@@ -167,10 +184,10 @@ function SiteGround({ parcel, pools, surfaces, unit }: { parcel: NonNullable<Sit
   const thickness = Math.max(GROUND_MIN_THICKNESS_M, parcel.elevationZ - deepest + 0.6);
   if (!shape) return null;
   return <group name="site-ground" userData={{ entityType: "site-ground", areaM2: parcel.areaM2, page: parcel.page }}>
-    <ExtrudedSurface name="site-ground-parcel" shape={shape} thickness={thickness} elevation={parcel.elevationZ - GROUND_CLEARANCE_M} colour={SURFACE_COLOURS.ground} />
+    <ExtrudedSurface name="site-ground-parcel" shape={shape} thickness={thickness} elevation={parcel.elevationZ - GROUND_CLEARANCE_M} colour={SURFACE_COLOURS.ground} kind="ground" handlers={handlers} />
     {/* L'« espace bâti » : la page cote la villa au-dessus du terrain (+20 cm sur cette planche).
         Sans cette plateforme, le bâtiment resterait suspendu de la hauteur de cette cote. */}
-    {parcel.platform && platforms.map((shape,index)=><ExtrudedSurface key={index} name={`site-ground-platform-${index}`} shape={shape} thickness={PLATFORM_THICKNESS_M} elevation={parcel.platform!.elevationZ - GROUND_CLEARANCE_M} colour={SURFACE_COLOURS.ground} />)}
+    {parcel.platform && platforms.map((shape,index)=><ExtrudedSurface key={index} name={`site-ground-platform-${index}`} shape={shape} thickness={PLATFORM_THICKNESS_M} elevation={parcel.platform!.elevationZ - GROUND_CLEARANCE_M} colour={SURFACE_COLOURS.ground} kind="ground" handlers={handlers} />)}
   </group>;
 }
 
@@ -229,12 +246,13 @@ function BoundaryWallGroup({ boundary, unit, override, selection, onSelect }: {
   </group>;
 }
 
-function SiteGroupComponent({ site, unit, debug = false, boundaryOverride, selection, onSelect }: { site: SitePlan; unit: PlanUnit; debug?: boolean; boundaryOverride?: BoundaryOverride; selection?: SceneSelection | null; onSelect?: (selection: SceneSelection) => void }) {
+function SiteGroupComponent({ site, unit, debug = false, boundaryOverride, selection, onSelect, surfaceMaterials, materialOverrides }: { site: SitePlan; unit: PlanUnit; debug?: boolean; boundaryOverride?: BoundaryOverride; selection?: SceneSelection | null; onSelect?: (selection: SceneSelection) => void; surfaceMaterials?: Record<string, string>; materialOverrides?: Record<string, SurfaceMaterialOverride> }) {
   // Positions, envergures et contours viennent du dossier ; ce calcul ne décide que de l'habillage.
   const vegetation = useMemo(() => planSiteVegetation(site, unit), [site, unit]);
+  const handlers: SurfaceHandlers = { selection, onSelect, surfaceMaterials, materialOverrides };
   return <group name="site-plan" userData={{ entityType: "site", documentId: site.documentId, page: site.page }}>
     {/* LE SUPPORT COMMUN, dessiné en premier : tout ce qui suit repose dessus. */}
-    {site.parcel && <SiteGround parcel={site.parcel} pools={site.pools} surfaces={site.surfaces} unit={unit} />}
+    {site.parcel && <SiteGround parcel={site.parcel} pools={site.pools} surfaces={site.surfaces} unit={unit} handlers={handlers} />}
     {site.boundary && boundaryOverride?.hidden !== true && onSelect
       && <BoundaryWallGroup boundary={site.boundary} unit={unit} override={boundaryOverride} selection={selection ?? null} onSelect={onSelect} />}
     {/* Sols extérieurs : terrasses, plages, cheminements, stationnement. Des DALLES, jamais des
@@ -250,6 +268,9 @@ function SiteGroupComponent({ site, unit, debug = false, boundaryOverride, selec
         thickness={SLAB_M}
         elevation={surface.elevationZ}
         colour={SURFACE_COLOURS[surface.kind] ?? SURFACE_COLOURS.other}
+        kind={SITE_KIND[surface.kind] ?? "other"}
+        handlers={handlers}
+        defaultMaterialId={DEFAULT_MATERIAL[surface.kind]}
       />;
     })}
 
@@ -259,8 +280,8 @@ function SiteGroupComponent({ site, unit, debug = false, boundaryOverride, selec
       const shape = shapeOf(pool.polygon, undefined, unit);
       if (!shape) return null;
       const depth = pool.depth ?? FALLBACK_POOL_DEPTH_M;
-      return <group key={pool.id} name={pool.id} userData={{ entityType: "site-pool", depthStatus: pool.depthStatus }}>
-        <SunkBasin shape={shape} depth={depth} elevation={pool.waterElevationZ} />
+      return <group key={pool.id} name={pool.id} userData={{ entityId: pool.id, entityType: "surface", surfaceKind: "pool", depthStatus: pool.depthStatus }}>
+        <SunkBasin shape={shape} depth={depth} elevation={pool.waterElevationZ} selected={selection?.entityType === "surface" && selection.entityId === pool.id} onSelect={onSelect ? () => onSelect({ entityId: pool.id, entityType: "surface", surfaceKind: "pool" }) : undefined} />
       </group>;
     })}
 
@@ -293,13 +314,14 @@ function SiteGroupComponent({ site, unit, debug = false, boundaryOverride, selec
  *  juste sous la margelle, et c'est la plage percée par le bassin (voir `holes`) qui forme le bord.
  *  Poser en plus une cuve pleine remplirait le trou et masquerait l'eau — le bassin paraîtrait
  *  bouché. Même parti pris que pour les piscines posées à la main (voir ExteriorMesh). */
-function SunkBasin({ shape, depth, elevation }: { shape: THREE.Shape; depth: number; elevation: number }) {
+function SunkBasin({ shape, depth, elevation, selected = false, onSelect }: { shape: THREE.Shape; depth: number; elevation: number; selected?: boolean; onSelect?: () => void }) {
   const water = useMemo(() => new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }), [shape, depth]);
   return <mesh
     geometry={water}
     rotation={[Math.PI / 2, 0, 0]}
     position={[0, elevation - POOL_WALL_M, 0]}
-    material={cached("site:water", () => new THREE.MeshStandardMaterial({ color: "#2f7f92", roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.9 }))}
+    material={selected ? sceneMaterial("room-selected") : cached("site:water", () => new THREE.MeshStandardMaterial({ color: "#2f7f92", roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.9 }))}
+    onClick={onSelect ? (event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); onSelect(); } : undefined}
   />;
 }
 

@@ -19,6 +19,24 @@ export type NudgeDirection = "up" | "down" | "left" | "right";
 
 /** Déplace dans le plan (x/y), jamais verticalement : le meuble reste sur son niveau, comme
  *  le rappelle déjà EntityPropertiesPanel en Mode Pro. */
+/** LES FLÈCHES SUIVENT L'ÉCRAN (ticket « TACTILE : LE DRAG EST INVERSÉ »). `nudgePosition` déplace selon
+ *  les axes du PLAN : juste tant que la caméra regarde le plan « à l'endroit », faux dès qu'elle
+ *  tourne — dans une pièce vue de l'autre côté, « → » envoyait l'objet vers la GAUCHE de l'écran.
+ *  Ici la direction demandée est celle de l'ÉCRAN : `viewForward` est la direction du regard dans le
+ *  plan (x = X monde, y = Z monde). « Haut » s'éloigne de la caméra, « droite » va vers la droite de
+ *  l'image ; le pas reste posé sur l'axe du plan le plus proche, pour garder des déplacements d'équerre
+ *  avec les murs. Sans direction exploitable (vue de dessus stricte), les axes du plan font foi. */
+export function nudgeOnScreen(position: Coordinate, direction: NudgeDirection, viewForward: { x: number; y: number } | null | undefined, step: number = NUDGE_STEP): Coordinate {
+  const length = viewForward ? Math.hypot(viewForward.x, viewForward.y) : 0;
+  if (!viewForward || length < 1e-3) return nudgePosition(position, direction, step);
+  const forward = { x: viewForward.x / length, y: viewForward.y / length };
+  const right = { x: -forward.y, y: forward.x };
+  const wanted = direction === "up" ? forward : direction === "down" ? { x: -forward.x, y: -forward.y } : direction === "right" ? right : { x: -right.x, y: -right.y };
+  return Math.abs(wanted.x) >= Math.abs(wanted.y)
+    ? { x: position.x + Math.sign(wanted.x) * step, y: position.y }
+    : { x: position.x, y: position.y + Math.sign(wanted.y) * step };
+}
+
 export function nudgePosition(position: Coordinate, direction: NudgeDirection, step: number = NUDGE_STEP): Coordinate {
   switch (direction) {
     case "up": return { x: position.x, y: position.y - step };

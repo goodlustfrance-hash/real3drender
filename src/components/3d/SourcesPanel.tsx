@@ -20,7 +20,7 @@ import { PALM_LABEL } from "@/lib/3d/site-vegetation";
 // six pages de menuiserie rattachées au dossier réel étaient prêtes, sans rien pour les consommer.
 
 const STATUS_LABEL: Record<string, string> = { geometry: "Géométrie", vertical: "Hauteurs", control: "Contrôle", site: "Terrain · piscine · terrasses · paysage", failed: "Lecture impossible", unused: "Non exploité" };
-const SURFACE_LABEL: Record<string, string> = { terrace: "Terrasse", pool_deck: "Plage de piscine", path: "Cheminement", steps: "Emmarchement", parking: "Stationnement", other: "Surface extérieure" };
+const SURFACE_LABEL: Record<string, string> = { terrace: "Terrasse", pool_deck: "Plage de piscine", lawn: "Jardin", path: "Cheminement", steps: "Emmarchement", parking: "Stationnement", other: "Surface extérieure" };
 const ROLE_ORDER: Record<string, number> = { floor_plan: 0, roof_plan: 1, section: 2, elevation: 3, site_plan: 4, reference_image: 5, other: 6 };
 
 export function SourcesPanel({ projectId, onClose }: { projectId: string | null; onClose: () => void }) {

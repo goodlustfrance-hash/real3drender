@@ -67,4 +67,26 @@ test("vrai DWG multi-niveaux : les plans de niveau, et eux seuls, deviennent un 
   const { reconstructBuilding } = await import("../src/lib/building/reconstruct.ts");
   const built = reconstructBuilding(plan);
   assert.equal(built.reliability?.trustworthy, true, (built.reliability?.findings ?? []).map((finding) => `${finding.severity}:${finding.code}`).join(", "));
+
+  // TOIT, PISCINE ET SITE (ticket « DERET COMPLET ») : ce que le dessin montre au-dessus et autour du
+  // bâtiment existe dans le modèle — sans jamais redevenir des murs.
+  const kept = (plan.cadRoofs ?? []).filter((roof) => roof.status === "kept");
+  assert.ok(kept.length >= 2, `toits lus sur le plan d'étage : ${kept.length}`);
+  assert.ok(kept.some((roof) => roof.kind === "pitched" && (roof.panes?.length ?? 0) >= 2), "au moins un toit à pans, avec ses pans dessinés");
+  for (const roof of kept) {
+    const covered = levels.find((level) => level.id === roof.levelId);
+    assert.ok(covered, `${roof.id} couvre un niveau du bâtiment`);
+    assert.ok(roof.elevationZ > covered.elevationZ, "un toit est posé AU-DESSUS du niveau qu'il couvre");
+    assert.ok(roof.thickness <= 0.4, "une couverture, jamais une extrusion de hauteur d'étage");
+  }
+  const wallsBefore = plan.walls.length;
+  assert.ok(wallsBefore < 420, `les traits vus ne sont pas redevenus des murs (${wallsBefore} murs)`);
+  const pool = plan.site?.pools.find((entry) => /piscine/i.test(entry.label ?? ""));
+  assert.ok(pool, "la piscine principale est dans le modèle");
+  assert.ok(pool.length >= 10 && pool.width >= 5, `bassin de ${pool.length} × ${pool.width} m : la vraie piscine, pas un détail 4 × 4 m`);
+  assert.ok((plan.site?.surfaces ?? []).some((surface) => surface.kind === "lawn"), "le jardin est une surface du site");
+  assert.ok((plan.site?.surfaces ?? []).every((surface) => surface.polygon.length >= 3), "des surfaces, jamais des murs");
+  assert.deepEqual(plan.sourceFidelity?.parts?.map((part) => `${part.name}:${part.status}`), ["structure:faithful", "roof:faithful", "site:faithful"]);
+  const roofStage = built.building?.stages.find((stage) => stage.stage === "roof")?.summary ?? "";
+  assert.match(roofStage, /Toiture lue sur le plan d'étage/);
 });

@@ -6,10 +6,11 @@ import { findExteriorKind } from "./exterior-catalog.ts";
 import { planOpenings } from "./scene-model.ts";
 import { findAssetVariant, resolveFurnitureAsset } from "./furniture.ts";
 import { segmentLength, segmentMidpoint, segmentOrientation } from "./geometry.ts";
+import { SURFACE_KIND_LABEL as SURFACE_LABELS } from "./scene-surfaces.ts";
 
-const SELECTABLE: SelectableEntityType[] = ["wall", "door", "window", "opening", "room", "furniture", "roof", "exterior", "boundary", "boundary-opening", "stair"];
+const SELECTABLE: SelectableEntityType[] = ["wall", "door", "window", "opening", "room", "furniture", "roof", "exterior", "boundary", "boundary-opening", "stair", "surface"];
 
-export interface SelectionContext { furniture?: FurniturePlacement[]; catalog?: FurnitureAssetRef[]; openings?: Opening[]; walls?: Wall[]; wallMaterials?: Record<string, string>; roomMaterials?: Record<string, string>; furnitureVariants?: Record<string, string>; roof?: RoofDefinition | null; exterior?: ExteriorObject[]; /** Le mur de clôture du plan de masse (ticket « MUR DE CLÔTURE »). */ boundary?: SiteBoundaryWall | null; }
+export interface SelectionContext { surfaces?: import("./scene-surfaces").SceneSurfaceRef[]; surfaceMaterials?: Record<string, string>; furniture?: FurniturePlacement[]; catalog?: FurnitureAssetRef[]; openings?: Opening[]; walls?: Wall[]; wallMaterials?: Record<string, string>; roomMaterials?: Record<string, string>; furnitureVariants?: Record<string, string>; roof?: RoofDefinition | null; exterior?: ExteriorObject[]; /** Le mur de clôture du plan de masse (ticket « MUR DE CLÔTURE »). */ boundary?: SiteBoundaryWall | null; }
 const DERIVED_FROM_WALL = ["wall-segment", "wall-sill", "wall-lintel"];
 
 export function isSelectableEntityType(value: unknown): value is SelectableEntityType { return typeof value === "string" && (SELECTABLE as string[]).includes(value); }
@@ -60,6 +61,14 @@ export function resolveSelection(plan: ProjectPlan, selection: SceneSelection | 
   }
   // Clôture : elle n'est pas dans `plan.walls` — c'est un ouvrage du SITE, résolu depuis le plan
   // de masse. Le sélectionner ne doit jamais la faire passer pour un mur du bâtiment.
+  // UNE SURFACE DE LA SCÈNE (terrain, jardin, terrasse, bassin, dalle, toit) : résolue depuis la liste
+  // des surfaces réellement dessinées, jamais depuis le seul identifiant.
+  if (selection.entityType === "surface") {
+    const surface = (context.surfaces ?? []).find((candidate) => candidate.id === selection.entityId);
+    const kind = surface?.kind ?? selection.surfaceKind ?? "other";
+    const levelId = surface?.levelId ?? selection.levelId;
+    return { entityId: selection.entityId, entityType: "surface", unit: plan.unit, name: surface?.label ?? SURFACE_LABELS[kind], surface: surface ?? { id: selection.entityId, kind, label: SURFACE_LABELS[kind] }, levelId, levelName: plan.levels.find((level) => level.id === levelId)?.name, estimatedArea: surface?.areaM2, elevationZ: surface?.elevationZ, materialId: context.surfaceMaterials?.[selection.entityId] ?? surface?.defaultMaterialId };
+  }
   if (selection.entityType === "boundary") {
     const boundary = context.boundary;
     return boundary ? { entityId: "site-boundary", entityType: "boundary", unit: plan.unit, name: "Mur de clôture", boundary, thickness: boundary.thickness, height: boundary.height ?? undefined, elevationZ: boundary.elevationZ, length: boundary.totalLength, confidence: boundary.confidence } : null;

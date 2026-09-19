@@ -97,7 +97,7 @@ const flip = plan.coordinateSystem?.positiveY === "up";
 function drawLevel(levelId: string, layers: { source: boolean; model: boolean }, target: string) {
   const drawing = plan.sourceDrawings?.find((entry) => entry.levelId === levelId);
   const walls = plan.walls.filter((wall) => wall.levelId === levelId);
-  const points: Coordinate[] = [...(drawing?.paths.flat() ?? []), ...walls.flatMap((wall) => [wall.start, wall.end])];
+  const points: Coordinate[] = [...(drawing?.paths.flat() ?? []), ...walls.flatMap((wall) => [wall.start, wall.end]), ...(plan.cadRoofs ?? []).filter((roof) => roof.status === "kept" && roof.levelId === levelId).flatMap((roof) => roof.outline), ...(plan.site && plan.levels.find((level) => level.id === levelId)?.elevationZ === 0 ? [...plan.site.pools.flatMap((pool) => pool.polygon), ...plan.site.surfaces.flatMap((surface) => surface.polygon)] : [])];
   if (points.length === 0) return;
   const box = { minX: lo(points.map((p) => p.x)) - 1, minY: lo(points.map((p) => p.y)) - 1, maxX: hi(points.map((p) => p.x)) + 1, maxY: hi(points.map((p) => p.y)) + 1 };
   const width = 2200, scale = width / (box.maxX - box.minX), height = Math.ceil((box.maxY - box.minY) * scale);
@@ -121,6 +121,26 @@ function drawLevel(levelId: string, layers: { source: boolean; model: boolean },
     for (const opening of [...plan.doors, ...plan.windows, ...plan.openings].filter((entry) => entry.levelId === levelId)) {
       const [x, y] = P(opening.position); g.fillStyle = opening.type === "window" ? "#00acc1" : "#1e40ff"; g.fillRect(x - 3.5, y - 3.5, 7, 7);
     }
+    // LES TOITS lus sur le plan du niveau supérieur, posés sur CE niveau (retenus : pleins ; écartés : pointillés).
+    const ROOF_FILL: Record<string, string> = { pitched: "rgba(183,28,28,0.28)", flat: "rgba(96,125,139,0.35)", terrace: "rgba(121,85,72,0.30)" };
+    for (const roof of plan.cadRoofs ?? []) {
+      const shown = roof.status === "kept" ? roof.levelId === levelId : roof.drawnOnLevelId === levelId;
+      if (!shown) continue;
+      g.setLineDash(roof.status === "kept" ? [] : [6, 5]);
+      g.strokeStyle = roof.status === "kept" ? "#4e342e" : "#9e9e9e"; g.lineWidth = 2;
+      polygon(roof.outline); if (roof.status === "kept") { g.fillStyle = ROOF_FILL[roof.kind]; g.fill(); } g.stroke();
+      for (const pane of roof.panes ?? []) { g.strokeStyle = "#b71c1c"; g.lineWidth = 1.2; polygon(pane); g.stroke(); }
+      const c = roof.outline.reduce((sum, p) => ({ x: sum.x + p.x / roof.outline.length, y: sum.y + p.y / roof.outline.length }), { x: 0, y: 0 });
+      g.fillStyle = "#3e2723"; g.font = "bold 13px sans-serif"; g.fillText(`${roof.status === "kept" ? "" : "écarté · "}${roof.kind} ${Math.round(roof.areaM2)} m²${roof.label ? ` « ${roof.label} »` : ""}`, ...P(c));
+      g.setLineDash([]);
+    }
+    // LE SITE : bassins, plages, terrasses, jardins, sur le niveau qui le porte (le rez-de-chaussée).
+    if (plan.site && plan.levels.find((level) => level.id === levelId)?.elevationZ === 0) {
+      const SITE_FILL: Record<string, string> = { pool_deck: "rgba(207,196,176,0.5)", terrace: "rgba(215,204,180,0.6)", lawn: "rgba(124,154,99,0.55)", path: "rgba(200,200,200,0.5)", other: "rgba(220,220,220,0.5)" };
+      if (plan.site.parcel) { g.strokeStyle = "#33691e"; g.lineWidth = 2; g.setLineDash([10, 6]); polygon(plan.site.parcel.polygon); g.stroke(); g.setLineDash([]); }
+      for (const surface of plan.site.surfaces) { g.fillStyle = SITE_FILL[surface.kind] ?? SITE_FILL.other; polygon(surface.polygon); g.fill(); g.strokeStyle = "#5d4037"; g.lineWidth = 1; g.stroke(); const c = surface.polygon.reduce((sum, p) => ({ x: sum.x + p.x / surface.polygon.length, y: sum.y + p.y / surface.polygon.length }), { x: 0, y: 0 }); g.fillStyle = "#1b5e20"; g.font = "12px sans-serif"; g.fillText(surface.label ?? surface.kind, ...P(c)); }
+      for (const pool of plan.site.pools) { g.fillStyle = "rgba(47,127,146,0.6)"; polygon(pool.polygon); g.fill(); g.strokeStyle = "#01579b"; g.lineWidth = 2; g.stroke(); const c = pool.polygon.reduce((sum, p) => ({ x: sum.x + p.x / pool.polygon.length, y: sum.y + p.y / pool.polygon.length }), { x: 0, y: 0 }); g.fillStyle = "#01579b"; g.font = "bold 13px sans-serif"; g.fillText(`${pool.label ?? "bassin"} ${pool.length} × ${pool.width} m`, ...P(c)); }
+    }
   }
   writeFileSync(target, canvas.toBuffer("image/png"));
 }
@@ -133,7 +153,8 @@ const metrics = plan.levels.map((level) => {
   const of = <T extends { levelId?: string }>(list: T[]) => list.filter((entry) => entry.levelId === level.id).length;
   return { level: level.name, elevationZ: level.elevationZ, walls: of(plan.walls), rooms: of(plan.rooms), doors: of(plan.doors), windows: of(plan.windows), openings: of(plan.openings), stairs: of(plan.stairs), slabs: plan.building?.slabs.filter((slab) => slab.levelId === level.id).length ?? 0 };
 });
-writeFileSync(join(output, "metrics.json"), JSON.stringify({ metrics, reliability: plan.reliability, sourceFidelity: plan.sourceFidelity ?? null, warnings: built.warnings }, null, 2));
+writeFileSync(join(output, "metrics.json"), JSON.stringify({ metrics, roofs: (plan.cadRoofs ?? []).map((roof) => ({ id: roof.id, status: roof.status, kind: roof.kind, areaM2: roof.areaM2, levelId: roof.levelId ?? null, elevationZ: roof.elevationZ, label: roof.label, reason: roof.reason })), site: plan.site ? { parcel: plan.site.parcel?.areaM2 ?? null, pools: plan.site.pools.map((pool) => ({ label: pool.label, length: pool.length, width: pool.width, depth: pool.depth })), surfaces: plan.site.surfaces.map((surface) => ({ kind: surface.kind, label: surface.label })), refused: plan.site.refused } : null, reliability: plan.reliability, sourceFidelity: plan.sourceFidelity ?? null, warnings: built.warnings }, null, 2));
+console.log("toits :", (plan.cadRoofs ?? []).filter((roof) => roof.status === "kept").length, "retenus /", plan.cadRoofs?.length ?? 0, "; site :", plan.site ? `${plan.site.pools.length} bassin(s), ${plan.site.surfaces.length} surface(s)` : "absent");
 console.log(`fidélité au dessin : ${plan.sourceFidelity?.status ?? "non mesurée"} — ${plan.sourceFidelity?.summary ?? plan.sourceFidelity?.reasons.join(" ; ") ?? ""}`);
 for (const entry of metrics) console.log(`  ${entry.level.padEnd(18)} z=${entry.elevationZ} murs ${entry.walls} pièces ${entry.rooms} portes ${entry.doors} fenêtres ${entry.windows} ouvertures ${entry.openings} escaliers ${entry.stairs} dalles ${entry.slabs}`);
 console.log(`fiabilité : ${plan.reliability?.trustworthy === false ? "NON" : "oui"} ${(plan.reliability?.findings ?? []).map((finding) => `[${finding.code}] ${finding.message}`).join(" · ")}`);

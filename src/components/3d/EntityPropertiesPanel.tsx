@@ -5,9 +5,10 @@ import type { BoundaryOverride, ExteriorTransformOverride, FurnitureTransformOve
 import type { Coordinate, PlanReliability, PlanUnit, StairMeasureStatus } from "@/types";
 import { ReconstructionAlert } from "@/components/projects/ReconstructionAlert";
 import { TYPE_LABEL, buildEntityPanelView, type SceneEditMode } from "@/lib/3d/entity-panel-view";
-import { nudgePosition, rotateBy, type NudgeDirection } from "@/lib/3d/simple-edit-actions";
+import { nudgeOnScreen, rotateBy, type NudgeDirection } from "@/lib/3d/simple-edit-actions";
 import { findMaterialDefinition } from "@/lib/3d/material-catalog";
 import { findExteriorKind } from "@/lib/3d/exterior-catalog";
+import { SURFACE_KIND_LABEL } from "@/lib/3d/scene-surfaces";
 import { certaintyGap, certaintyLabel, type PlanCertainty } from "@/lib/3d/plan-certainty";
 import { coverageLabel, coverageSentence, planCoverage } from "@/lib/3d/plan-coverage";
 
@@ -16,7 +17,7 @@ import { coverageLabel, coverageSentence, planCoverage } from "@/lib/3d/plan-cov
 // (voir WallMesh.tsx, customMaterial).
 function materialName(materialId: string | undefined): string { if (!materialId) return "Non défini"; return findMaterialDefinition(materialId)?.name ?? "Non défini"; }
 
-export interface FurnitureEditingApi { onTransform: (patch: FurnitureTransformOverride) => void; onReset: () => void; onDelete: () => void; onVariantChange: (variantId: string | null) => void; onUndo: () => void; onRedo: () => void; canUndo: boolean; canRedo: boolean; rejected: string | null; invalidatedNodes: number | null; }
+export interface FurnitureEditingApi { /** Direction du regard dans le plan (x = X monde, y = Z monde) : les flèches « Déplacer » suivent l'écran. */ viewForward?: () => { x: number; y: number } | null; onTransform: (patch: FurnitureTransformOverride) => void; onReset: () => void; onDelete: () => void; onVariantChange: (variantId: string | null) => void; onUndo: () => void; onRedo: () => void; canUndo: boolean; canRedo: boolean; rejected: string | null; invalidatedNodes: number | null; }
 export interface OpeningEditingApi { onTransform: (patch: OpeningTransformOverride) => void; onReset: () => void; onUndo: () => void; onRedo: () => void; canUndo: boolean; canRedo: boolean; rejected: string | null; invalidatedNodes: number | null; }
 export interface WallEditingApi { onTransform: (patch: WallTransformOverride) => void; onReset: () => void; onUndo: () => void; onRedo: () => void; canUndo: boolean; canRedo: boolean; rejected: string | null; invalidatedNodes: number | null; }
 /** Édition de la CLÔTURE : strictement ce que le dossier ne dit pas. Le tracé, l'épaisseur et les
@@ -340,7 +341,7 @@ function SimpleFurnitureEditor({ entity, editing, distances }: { entity: Resolve
     <details><summary>Déplacement fin et actions</summary>
     <label className="edit-field"><span>Déplacer</span>
       <div className="edit-actions">
-        {MOVE_BUTTONS.map((button) => <button key={button.direction} type="button" aria-label={button.aria} onClick={() => editing.onTransform({ position: nudgePosition(position, button.direction) })}>{button.label}</button>)}
+        {MOVE_BUTTONS.map((button) => <button key={button.direction} type="button" aria-label={button.aria} onClick={() => editing.onTransform({ position: nudgeOnScreen(position, button.direction, editing.viewForward?.()) })}>{button.label}</button>)}
       </div>
     </label>
     <label className="edit-field"><span>Tourner</span>
@@ -402,6 +403,17 @@ function SimpleRoomSummary({ entity }: { entity: ResolvedEntity }) {
   const area = entity.estimatedArea;
   const floorMaterial = entity.materialId ? materialName(entity.materialId) : null;
   return <p className="entity-panel-empty">{area ? `Surface estimée : ${Number(area.toFixed(1))} m²` : "Surface non déterminée."} Les pièces ne sont pas modifiables directement : elles suivent les murs qui les délimitent. {floorMaterial ? `Matériau du sol : ${floorMaterial}.` : "Aucun matériau de sol assigné."} </p>;
+}
+
+/** Ce qu'est la surface sélectionnée, en clair : sa nature, son emprise, d'où elle vient. L'utilisateur
+ *  ne clique jamais sans savoir ce qu'il a sélectionné (ticket « MATÉRIAUX »). */
+function SimpleSurfaceSummary({ entity }: { entity: ResolvedEntity }) {
+  const surface = entity.surface;
+  const material = entity.materialId ? materialName(entity.materialId) : null;
+  return <p className="entity-panel-empty" data-field="surface-summary">
+    {surface ? SURFACE_KIND_LABEL[surface.kind] : "Surface"}{entity.estimatedArea ? ` · ${Number(entity.estimatedArea.toFixed(1))} m²` : ""}{entity.levelName ? ` · ${entity.levelName}` : ""}{entity.elevationZ !== undefined ? ` · à ${entity.elevationZ >= 0 ? "+" : ""}${entity.elevationZ.toFixed(2)} m` : ""}.
+    {surface?.note ? ` ${surface.note}` : ""} {material ? `Revêtement : ${material}.` : "Aucun revêtement choisi : choisissez-en un ci-dessus."}
+  </p>;
 }
 
 // --- Mode Pro : liste technique complète (identifiants, coordonnées, statuts, provenance...). ---
@@ -552,6 +564,7 @@ export function EntityPropertiesPanel({ entity, onClear, furnitureEditing, openi
       {materials}
       {view.showTechnicalDetails && <dl className="entity-panel-list">{rows(entity).map(([label, value]) => <div key={label} className="entity-panel-row"><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
       {mode === "simple" && entity.entityType === "room" && <SimpleRoomSummary entity={entity} />}
+      {entity.entityType === "surface" && <SimpleSurfaceSummary entity={entity} />}
       {mode === "pro" && furnitureEditable && <FurnitureEditor entity={entity} editing={furnitureEditing} />}
       {mode === "pro" && openingEditable && <OpeningEditor entity={entity} editing={openingEditing} />}
       {mode === "pro" && wallEditable && <WallEditor entity={entity} editing={wallEditing} />}

@@ -73,6 +73,7 @@ import { AddFurniturePanel } from "@/components/3d/AddFurniturePanel";
 import { ASSET_DRAG_FORMAT } from "@/lib/3d/asset-catalog";
 import { useDynamicFurnitureCatalog } from "@/components/3d/use-dynamic-furniture-catalog";
 import { MaterialPickerPanel } from "@/components/3d/MaterialPickerPanel";
+import { preferredMaterialCategory, sceneSurfaces, SURFACE_KIND_LABEL } from "@/lib/3d/scene-surfaces";
 import { LightingPanel } from "@/components/3d/LightingPanel";
 import { CameraPanel } from "@/components/3d/CameraPanel";
 import { ViewControls } from "@/components/3d/ViewControls";
@@ -445,7 +446,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // editedFurniture (et non la seule prop furniture) : le compteur "nœuds recalculés" (Mode Pro)
   // et les dépendances d'entité doivent connaître les meubles ajoutés/supprimés par l'utilisateur.
   const registry = useMemo(() => plan ? buildSceneRegistry(plan, editedFurniture, displayEdits) : null, [plan, editedFurniture, displayEdits]);
-  const resolved = useMemo(() => plan ? resolveSelection(reviewedPlan ?? plan, selection, { furniture: editedFurniture, catalog, openings: editedOpenings, walls: editedWalls, wallMaterials: displayEdits.wallMaterials, roomMaterials: displayEdits.roomMaterials, furnitureVariants: displayEdits.furnitureVariants, roof: displayEdits.roof, exterior: displayEdits.exterior, boundary: plan?.site?.boundary ?? null }) : null, [plan, reviewedPlan, selection, editedFurniture, catalog, editedOpenings, editedWalls, displayEdits]);
+  const resolved = useMemo(() => plan ? resolveSelection(reviewedPlan ?? plan, selection, { furniture: editedFurniture, catalog, openings: editedOpenings, walls: editedWalls, wallMaterials: displayEdits.wallMaterials, roomMaterials: displayEdits.roomMaterials, surfaceMaterials: displayEdits.surfaceMaterials, surfaces: sceneSurfaces(reviewedPlan ?? plan), furnitureVariants: displayEdits.furnitureVariants, roof: displayEdits.roof, exterior: displayEdits.exterior, boundary: plan?.site?.boundary ?? null }) : null, [plan, reviewedPlan, selection, editedFurniture, catalog, editedOpenings, editedWalls, displayEdits]);
   // Placement COURANT (overrides déjà appliqués) du meuble sélectionné, pour le gizmo : jamais
   // `resolved` (une vue aplatie pour l'affichage/l'édition numérique), on a besoin ici de la
   // structure FurniturePlacement complète que consomme furnitureWorldTransform.
@@ -536,7 +537,9 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   const inspectorRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{inspectorRef.current?.scrollTo({top:0});},[selection?.entityId,activeAction]);
   const gizmoSelectionGuard = useRef(0);
-  const select = useCallback((next: SceneSelection) => { if (performance.now() < gizmoSelectionGuard.current) return; if (!narrowScreen()) setInspectorOpen(true); setActiveAction(null); setReviewOpen(false); setReplacingFurniture(false); setSelection((current) => sameSelection(current, next) ? current : next); }, [setInspectorOpen]);
+  // Sélectionner depuis « Décorer » GARDE le panneau ouvert : il se recible sur la surface cliquée
+  // (ticket « MATÉRIAUX ») — le refermer à chaque clic rendait le parcours desktop incohérent.
+  const select = useCallback((next: SceneSelection) => { if (performance.now() < gizmoSelectionGuard.current) return; if (!narrowScreen()) setInspectorOpen(true); setActiveAction((current) => (current === "decor" ? current : null)); setReviewOpen(false); setReplacingFurniture(false); setSelection((current) => sameSelection(current, next) ? current : next); }, [setInspectorOpen]);
   const clear = useCallback(() => { if (performance.now() < gizmoSelectionGuard.current) return; setReplacingFurniture(false); setSelection(null); }, []);
 
   const commit = useCallback((operation: SceneEditOperation): boolean => {
@@ -647,6 +650,8 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   const openCatalog = useCallback(() => { setPreviewVariantId(null); setReviewOpen(false); setRoomChooserOpen(false); setInspectorOpen(true); setDecorSection("furniture"); setActiveAction("decor"); }, [setInspectorOpen]);
 
   const furnitureEditing: FurnitureEditingApi | undefined = selection?.entityType === "furniture" ? {
+    // Les flèches « Déplacer » suivent l'ÉCRAN : la direction du regard, lue au moment du clic.
+    viewForward: () => { const view = controlsRef.current?.captureView(); return view ? { x: view.target.x - view.position.x, y: view.target.z - view.position.z } : null; },
     ...historyControls,
     onTransform: (patch: FurnitureTransformOverride) => {
       // Un objet MURAL déplacé par ses champs reste sur un mur : sa nouvelle position est reposée
@@ -835,8 +840,14 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     // second catalogue « extérieur » parallèle.
     else if (selection?.entityType === "roof" && displayEdits.roof) commit({ kind: "roof-set", roof: { ...displayEdits.roof, materialId: material.id } });
     else if (selection?.entityType === "exterior") commit({ kind: "exterior-transform", entityId: selection.entityId, patch: { materialId: material.id } });
+    // Terrain, jardin, terrasse, dalle, toit : la même commande, à la souris comme au doigt.
+    else if (selection?.entityType === "surface") commit({ kind: "surface-material", entityId: selection.entityId, materialId: material.id });
   }, [selection, commit, displayEdits.roof]);
-  const materialTarget: "wall" | "room" | null = selection?.entityType === "wall" || selection?.entityType === "roof" || selection?.entityType === "exterior" ? "wall" : selection?.entityType === "room" ? "room" : null;
+  const materialTarget: "wall" | "room" | "surface" | null = selection?.entityType === "wall" || selection?.entityType === "roof" || selection?.entityType === "exterior" ? "wall" : selection?.entityType === "room" ? "room" : selection?.entityType === "surface" ? "surface" : null;
+  const surfaceCatalogue = useMemo(() => (reviewedPlan ?? plan ? sceneSurfaces(reviewedPlan ?? plan!) : []), [reviewedPlan, plan]);
+  const selectedSurface = selection?.entityType === "surface" ? surfaceCatalogue.find((surface) => surface.id === selection.entityId) : undefined;
+  const materialCategory = selection?.entityType === "surface" ? preferredMaterialCategory(selectedSurface?.kind ?? selection.surfaceKind) : undefined;
+  const materialTargetLabel = selection?.entityType === "surface" ? `${selectedSurface?.label ?? SURFACE_KIND_LABEL[selection.surfaceKind ?? "other"]}${selectedSurface?.areaM2 ? ` · ${selectedSurface.areaM2} m²` : ""}${selectedSurface?.levelId ? ` · ${levels.find((level) => level.id === selectedSurface.levelId)?.name ?? ""}` : ""}` : selection?.entityType === "room" ? `Sol · ${(reviewedPlan ?? plan)?.rooms.find((room) => room.id === selection.entityId)?.name ?? "pièce"}${selection.levelId ? ` · ${levels.find((level) => level.id === selection.levelId)?.name ?? ""}` : ""}` : selection?.entityType === "wall" ? `Mur${selection.wallFace ? ` · face ${selection.wallFace === "front" ? "avant" : "arrière"}` : ""}${selection.levelId ? ` · ${levels.find((level) => level.id === selection.levelId)?.name ?? ""}` : ""}` : null;
 
   // Réglages fins de la surface sélectionnée (étape "FINAL PRODUCT PASS", point 14). Le matériau
   // courant est lu là où il est RÉELLEMENT stocké selon le type de surface — mur, sol, toit ou objet
@@ -848,6 +859,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     if (selection.entityType === "room") return displayEdits.roomMaterials[selection.entityId] ?? null;
     if (selection.entityType === "roof") return displayEdits.roof?.materialId ?? null;
     if (selection.entityType === "exterior") return displayEdits.exterior.find((object) => object.entityId === selection.entityId)?.materialId ?? null;
+    if (selection.entityType === "surface") return displayEdits.surfaceMaterials?.[selection.entityId] ?? null;
     return null;
   }, [selection, displayEdits, surfaceKey]);
 
@@ -1471,7 +1483,10 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
             {STUDIO_PROBE && <StudioProbe panel={diagnosticPanel} />}
             <SceneCapture ref={captureRef} />
             <SceneDropTarget ref={dropTargetRef} unit={plan?.unit ?? "m"} />
-            {!presentation && !workshopRoomId && <SceneGrid />}
+            {/* La grille est un sol de RÉFÉRENCE pour les plans sans terrain. Dès que le dossier dessine un
+                site (piscine, jardins, terrasses), le vrai sol existe : la grille, posée à z = 0, se
+                dessinait par-dessus l'eau de la piscine (plus basse) et la quadrillait vue de dessus. */}
+            {!presentation && !workshopRoomId && !(plan?.site && (plan.site.pools.length > 0 || plan.site.surfaces.length > 0)) && <SceneGrid />}
             {plan && <ProjectPlanScene fullExport={fullExport} plan={plan} furniture={editedFurniture} catalog={catalog} selection={presentation ? null : selection} activeLevelId={activeLevelId} onSelect={select} edits={displayEdits} showOpeningMarkers={!presentation && !workshopRoomId && (dimensionsVisible || activeAction === "structure" || activeAction === "add")} siteDebug={!presentation && siteDebug} presentation={presentation} workCut={!!workshopRoomId && !presentation} workshopRoomId={workshopRoomId} roomView={roomView} />}
             {!presentation && plan && dimensionsVisible && <DimensionsOverlay plan={interiorRoom ? {...plan,rooms:[interiorRoom]} : plan} walls={editedWalls} openings={editedOpenings} mode={mode} selection={selection} activeLevelId={activeLevelId} />}
             {/* Gizmo/barre contextuelle masqués pendant une prévisualisation Imagine : un meuble
@@ -1543,8 +1558,8 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
                     : <aside className="entity-panel"><p>Supprimer le meuble sélectionné ?</p><button type="button" onClick={() => { if (commit({ kind: "furniture-delete", entityId: selectedFurniturePlacement.entityId })) { clear(); setDecorIntent(null); setActiveAction(null); } }}>Confirmer la suppression</button></aside>
                   : <aside className="entity-panel"><p>Sélectionnez le meuble à {decorIntent.furnitureAction === "replace" ? "remplacer" : "supprimer"} dans la scène.</p><button type="button" onClick={() => setDecorIntent(null)}>Annuler</button></aside>
                 : <><OpeningCatalog walls={levelWalls} hostId={selection?.entityType==="wall"?selection.entityId:undefined} onHost={wall=>setSelection({entityId:wall.id,entityType:"wall",levelId:wall.levelId})} onAdd={addOpening}/><KitchenComposer key={workshopRoomId??activeLevelId??"all"} edits={history.present} placements={editedFurniture} catalog={catalog} unit={plan?.unit??"m"} levelId={(activeLevelId!==ALL_LEVELS?activeLevelId:levels[0]?.id)??undefined} roomId={workshopRoomId??undefined} origin={(() => {const r=reviewedPlan?.rooms.find(r=>r.id===workshopRoomId);const p=r?.polygon??[];const margin=convertUnit(.15,"m",plan?.unit??"m");return {x:(p.length?Math.min(...p.map(v=>v.x)):0)+margin,y:(p.length?Math.min(...p.map(v=>v.y)):0)+margin};})()} walls={committedWalls} openings={committedOpenings} onCommit={commit} onSelect={p=>{select({entityId:p.entityId,entityType:"furniture",levelId:p.levelId});setActiveAction(null);}}/><AddFurniturePanel projectAssets={importedAssets} projectId={projectId} onImported={importAssetToScene} onImportedToLibrary={(asset, file) => void addImportToLibrary(asset, file)} libraryNotice={libraryNotice} initialAssetId={decorIntent ? undefined : initialAssetId} key={decorIntent?.productQuery} initialQuery={decorIntent?.productQuery} mode={mode} unit={plan?.unit ?? "m"} onPick={addFurniture} onClose={() => setActiveAction(null)} /></>,
-              materials: <MaterialPickerPanel key={decorIntent?.materialId} suggestedMaterialId={decorIntent?.materialId} target={materialTarget} onPick={pickMaterial} onClose={() => setActiveAction(null)} currentMaterialId={currentSurfaceMaterialId} override={surfaceKey ? displayEdits.materialOverrides?.[surfaceKey] : undefined} onOverride={setMaterialOverride} />,
-              exterior: <ExteriorPanel onClose={() => setActiveAction(null)} api={{ objects: history.present.exterior, selection, onAdd: addExterior, onAddAsset: addExteriorAsset, onSelect: (entityId) => setSelection({ entityId, entityType: "exterior" }), onDelete: deleteExterior, onPickGround: selectedExteriorObject ? (material) => { commit({ kind: "exterior-transform", entityId: selectedExteriorObject.entityId, patch: { materialId: material.id } }); } : null, selectedMaterialId: selectedExteriorObject?.materialId ?? null }} />,
+              materials: <MaterialPickerPanel key={decorIntent?.materialId} suggestedMaterialId={decorIntent?.materialId} target={materialTarget} preferredCategory={materialCategory} surfaceLabel={materialTargetLabel} onPick={pickMaterial} onClose={() => setActiveAction(null)} currentMaterialId={currentSurfaceMaterialId} override={surfaceKey ? displayEdits.materialOverrides?.[surfaceKey] : undefined} onOverride={setMaterialOverride} />,
+              exterior: <ExteriorPanel onClose={() => setActiveAction(null)} api={{ objects: history.present.exterior, selection, onAdd: addExterior, onAddAsset: addExteriorAsset, onSelect: (entityId) => setSelection({ entityId, entityType: "exterior" }), onDelete: deleteExterior, onPickGround: selectedExteriorObject ? (material) => { commit({ kind: "exterior-transform", entityId: selectedExteriorObject.entityId, patch: { materialId: material.id } }); } : selection?.entityType === "surface" ? (material) => { commit({ kind: "surface-material", entityId: selection.entityId, materialId: material.id }); } : null, selectedMaterialId: selectedExteriorObject?.materialId ?? (selection?.entityType === "surface" ? displayEdits.surfaceMaterials?.[selection.entityId] ?? null : null) }} />,
               light: <LightingPanel activeAmbianceId={activeAmbianceId} onPick={pickAmbiance} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} onClose={() => setActiveAction(null)} />,
               style: <ImaginePanel rooms={imagineRooms} selectedRoomId={effectiveImagineRoomId} onSelectRoom={setImagineRoomId} prompt={imaginePrompt} onPromptChange={setImaginePrompt} status={designStatus} error={designError} disabledReason={imagineDisabledReason} variants={designVariants} previewingVariantId={previewVariantId} onGenerate={generateDesignVariants} onPreview={previewDesignVariant} onApply={applyDesignVariant} onCancelPreview={cancelPreviewVariant} onClose={closeImagine} />,
             }}
@@ -1594,7 +1609,7 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
             hostLength={resolved?.hostWallId ? (()=>{const w=committedWalls.find(w=>w.id===resolved.hostWallId);return w?Math.hypot(w.end.x-w.start.x,w.end.y-w.start.y):undefined;})():undefined}
             preview={<EntityPreview placement={selectedFurniturePlacement??undefined} catalog={catalog} opening={committedOpenings.find(o=>o.id===selection?.entityId)} unit={planUnit} openingColor={selection?displayEdits.materialOverrides?.[selection.entityId]?.color:undefined} variant={selection?displayEdits.furnitureVariants[selection.entityId]:undefined}/>}
             distances={resolved?.entityType === "furniture" && <section className="context-distances"><p className="eyebrow">Distances aux murs · faces finies</p><dl>{furnitureWallDistances(resolved,committedWalls).map((item,index)=><div key={item.id}><dt>Mur proche {index+1}</dt><dd>{Math.round(item.distance*100)} cm{item.distance<0?" · chevauchement":""}</dd></div>)}</dl></section>}
-            materials={materialTarget ? <MaterialPickerPanel key={surfaceKey} embedded target={materialTarget} onPick={pickMaterial} onClose={clear} currentMaterialId={currentSurfaceMaterialId} override={surfaceKey?displayEdits.materialOverrides?.[surfaceKey]:undefined} onOverride={setMaterialOverride}/> : (selection?.entityType === "door" || selection?.entityType === "window") ? <div className="edit-actions" aria-label="Finition de la menuiserie">{[["#72513a","Bois brun"],["#d8d8cf","Blanc cassé"],["#39434b","Anthracite"]].map(([color,label])=><button key={color} aria-pressed={displayEdits.materialOverrides?.[selection.entityId]?.color===color} onClick={()=>setMaterialOverride({color})}>{label}</button>)}</div> : undefined}
+            materials={materialTarget ? <MaterialPickerPanel key={surfaceKey} embedded target={materialTarget} preferredCategory={materialCategory} surfaceLabel={materialTargetLabel} onPick={pickMaterial} onClose={clear} currentMaterialId={currentSurfaceMaterialId} override={surfaceKey?displayEdits.materialOverrides?.[surfaceKey]:undefined} onOverride={setMaterialOverride}/> : (selection?.entityType === "door" || selection?.entityType === "window") ? <div className="edit-actions" aria-label="Finition de la menuiserie">{[["#72513a","Bois brun"],["#d8d8cf","Blanc cassé"],["#39434b","Anthracite"]].map(([color,label])=><button key={color} aria-pressed={displayEdits.materialOverrides?.[selection.entityId]?.color===color} onClick={()=>setMaterialOverride({color})}>{label}</button>)}</div> : undefined}
  onClear={clear} furnitureEditing={furnitureEditing} openingEditing={openingEditing} wallEditing={wallEditing} roofEditing={roofEditing} exteriorEditing={exteriorEditing} boundaryEditing={boundaryEditing} mode={mode} planSummary={resolved ? null : planSummary} />}
         </>}
       </div>

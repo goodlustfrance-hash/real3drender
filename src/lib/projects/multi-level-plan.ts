@@ -1,4 +1,5 @@
 import { separateCadRoofRole } from "../cad/cad-roof-role.ts";
+import { replaceCadRoofs, withCoverageFidelity } from "../cad/cad-roofs.ts";
 // Assemblage MULTI-NIVEAUX (ticket « PATCH PRODUIT COMPLET », point 6).
 //
 // Chaque document de plan est analysé séparément par le pipeline existant — c'est lui qui sait lire
@@ -19,7 +20,7 @@ import { separateCadRoofRole } from "../cad/cad-roof-role.ts";
 //
 // Ce que ce module ne fait PAS : inventer un niveau absent, deviner une hauteur, fabriquer un
 // escalier de liaison. Ce qui n'est pas dans les plans n'apparaît pas dans la scène.
-import type { Coordinate, Level, Opening, ProjectPlan, Room, Wall } from "@/types";
+import type { CadRoof, Coordinate, Level, Opening, ProjectPlan, Room, SitePlan, Wall } from "@/types";
 import type { ProjectDocumentLevel } from "./project-document.ts";
 import { appliedHeight, appliedSlab, levelKeyOf, DEFAULT_SLAB_M, type VerticalConstraints } from "../architecture/vertical-constraints.ts";
 import { resolveStairs } from "../architecture/stairs.ts";
@@ -47,6 +48,21 @@ export interface LevelSource {
 const sheetOf = (source: LevelSource) => source.plan.sourceDrawings?.find((drawing) => drawing.sheet)?.sheet;
 
 const shift = (point: Coordinate, by: Coordinate): Coordinate => ({ x: point.x + by.x, y: point.y + by.y });
+const shiftRing = (ring: Coordinate[], by: Coordinate): Coordinate[] => ring.map((point) => shift(point, by));
+/** Le site lu sur la planche suit le niveau qui le porte dans le repère du bâtiment. */
+function shiftSite(site: SitePlan, by: Coordinate): SitePlan {
+  if (by.x === 0 && by.y === 0) return site;
+  return {
+    ...site,
+    ...(site.parcel ? { parcel: { ...site.parcel, polygon: shiftRing(site.parcel.polygon, by), holes: site.parcel.holes.map((hole) => shiftRing(hole, by)), platform: site.parcel.platform ? { ...site.parcel.platform, polygon: shiftRing(site.parcel.platform.polygon, by) } : null } } : {}),
+    ...(site.boundary ? { boundary: { ...site.boundary, runs: site.boundary.runs.map((run) => ({ start: shift(run.start, by), end: shift(run.end, by) })), openings: site.boundary.openings.map((opening) => ({ ...opening, start: shift(opening.start, by), end: shift(opening.end, by), center: shift(opening.center, by) })) } } : {}),
+    pools: site.pools.map((pool) => ({ ...pool, polygon: shiftRing(pool.polygon, by) })),
+    surfaces: site.surfaces.map((surface) => ({ ...surface, polygon: shiftRing(surface.polygon, by), ...(surface.holes ? { holes: surface.holes.map((hole) => shiftRing(hole, by)) } : {}) })),
+    landscape: site.landscape.map((zone) => ({ ...zone, polygon: shiftRing(zone.polygon, by), position: shift(zone.position, by) })),
+    pergolas: site.pergolas.map((pergola) => ({ ...pergola, polygon: shiftRing(pergola.polygon, by) })),
+  };
+}
+const shiftRoof = (roof: CadRoof, by: Coordinate): CadRoof => ({ ...roof, outline: shiftRing(roof.outline, by), ...(roof.holes ? { holes: roof.holes.map((hole) => shiftRing(hole, by)) } : {}), ...(roof.panes ? { panes: roof.panes.map((pane) => shiftRing(pane, by)) } : {}) });
 
 /** Hauteur réelle d'un niveau si le plan la porte, sinon la valeur par défaut — jamais une moyenne
  *  inventée entre les deux. */
@@ -293,8 +309,16 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
   const resolvedStairs = resolveStairs(stairs, levels);
 
   const base = sources[0].plan;
+  // LE SITE ET LES TOITURES LUS SUR LA PLANCHE suivent leurs niveaux : le site avec le niveau qui le
+  // porte (le rez-de-chaussée), chaque toit avec le plan d'étage qui le dessine — le niveau qu'il
+  // couvre et son altitude sont posés ensuite (voir cad-roofs.ts, placeCadRoofs).
+  const siteIndex = sources.findIndex((source) => source.plan.site);
+  const site = siteIndex >= 0 ? shiftSite(sources[siteIndex].plan.site!, alignment[siteIndex]?.offset ?? { x: 0, y: 0 }) : undefined;
+  const cadRoofs = sources.flatMap((source, index) => (source.plan.cadRoofs ?? []).map((roof) => ({ ...shiftRoof(roof, alignment[index]?.offset ?? { x: 0, y: 0 }), id: `level-${index}:${roof.id}`, drawnOnLevelId: `level-${index}` })));
   const assembled: ProjectPlan = {
     ...base,
+    ...(site ? { site } : { site: undefined }),
+    ...(cadRoofs.length ? { cadRoofs } : { cadRoofs: undefined }),
     levels,
     rooms,
     walls,
@@ -330,6 +354,14 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
     }
     : judged?.fidelity;
   if (fidelity) assembled.sourceFidelity = fidelity; else delete assembled.sourceFidelity;
+  // LES TOITS LUS SUR LES PLANS D'ÉTAGE prennent place sur le bâtiment empilé — chacun couvre le
+  // niveau sous celui qui le dessine, à l'altitude de ce dernier — puis la planche est jugée aussi
+  // sur sa toiture et son site (voir cad-roofs.ts).
+  if (assembled.cadRoofs) {
+    assembled.cadRoofs = replaceCadRoofs(assembled).cadRoofs;
+    const judged = withCoverageFidelity(assembled);
+    if (judged.sourceFidelity) assembled.sourceFidelity = judged.sourceFidelity;
+  }
 
   // VRAISEMBLANCE DU BÂTIMENT ASSEMBLÉ (ticket « RECONSTRUCTION 3D FAUSSE », points 7 et 8).
   // Les constats sont RECALCULÉS sur le bâtiment réuni plutôt que recopiés des lectures : après

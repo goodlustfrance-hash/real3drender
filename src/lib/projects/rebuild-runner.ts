@@ -8,7 +8,7 @@ import { getDocumentReadingProvider } from "../architecture/section-reading-prov
 import { isCADFile, readCADDocument } from "../cad/cad-registry.ts";
 import { canonicalToProjectPlan } from "../cad/canonical-to-plan.ts";
 import { detectCADViews } from "../cad/cad-views.ts";
-import { buildingFromCadDocument, levelDocumentOf } from "../cad/cad-building.ts";
+import { buildingFromCadDocument, cadLevelPlan, levelDocumentOf } from "../cad/cad-building.ts";
 import { rasterizeCanonicalDocument } from "../cad/cad-raster.ts";
 import type { DocumentReadingInput } from "../architecture/section-reading-provider.ts";
 import { readRasterImageEvidence, readRasterImagePlan, readVectorPlanPage } from "../plan-import/pdf-vector-plan.ts";
@@ -73,8 +73,16 @@ const canonicalFor = async (input: { bytes: ArrayBuffer; filename: string; mimeT
 
 const readCad = async (input: { bytes: ArrayBuffer; filename: string; mimeType: string; viewId?: string }) => {
   if (input.viewId) {
-    const document = await canonicalFor(input);
-    return canonicalToProjectPlan(document, { filename: input.filename, mimeType: input.mimeType }).plan;
+    // UNE VUE CONFIRMÉE D'UNE PLANCHE : la même conversion que la lecture du fichier entier — murs
+    // et baies, plus les toits que son plan d'étage dessine et, au rez-de-chaussée, le site autour.
+    const document = await readCADDocument(input);
+    const views = detectCADViews(document);
+    const view = views.find((candidate) => candidate.id === input.viewId);
+    if (!view) return canonicalToProjectPlan(document, { filename: input.filename, mimeType: input.mimeType }).plan;
+    const floors = views.filter((candidate) => candidate.role === "floor_plan" && typeof candidate.level === "number" && !candidate.duplicateOf).map((candidate) => candidate.level as number);
+    const groundLevel = floors.includes(0) ? 0 : floors.length ? Math.min(...floors) : null;
+    const level = typeof view.level === "number" ? view.level : null;
+    return cadLevelPlan(document, view, { views, ground: groundLevel !== null && level === groundLevel, roofs: groundLevel !== null && level !== null && level > groundLevel, source: { filename: input.filename, mimeType: input.mimeType } }).plan;
   }
   // LE FICHIER ENTIER : ses dessins sont identifiés, ses copies écartées, ses niveaux empilés — ou,
   // si le rôle des plans n'est pas sûr, RegionConfirmationRequired est levée et l'utilisateur

@@ -147,7 +147,7 @@ export function validateBuilding(input: ValidationInput): BuildingValidation {
   if (fidelity) {
     add(SOURCE_FIDELITY_CHECK, "Correspondance au plan source", fidelity.status === "faithful" ? "pass" : "fail",
       fidelity.status === "faithful"
-        ? fidelity.summary ?? `murs ${Math.round(fidelity.metrics.wallPrecision * 100)} % posés sur le dessin, ${Math.round(fidelity.metrics.wallRecall * 100)} % du dessin couvert, enveloppe ${Math.round(fidelity.metrics.footprintIoU * 100)} %`
+        ? `${fidelity.summary ?? ""}${fidelity.parts?.filter((part) => part.name !== "structure" && part.status !== "none").map((part) => ` · ${part.summary}`).join("") ?? ""}`.trim() || `murs ${Math.round(fidelity.metrics.wallPrecision * 100)} % posés sur le dessin, ${Math.round(fidelity.metrics.wallRecall * 100)} % du dessin couvert, enveloppe ${Math.round(fidelity.metrics.footprintIoU * 100)} %`
         : fidelity.reasons.join(" ; "));
   }
 

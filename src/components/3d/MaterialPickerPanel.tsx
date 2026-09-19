@@ -7,9 +7,10 @@ import type { MaterialCategory, MaterialDefinition, SurfaceMaterialOverride } fr
 // (règle « masquer plutôt que Bientôt »).
 const AVAILABLE_CATEGORIES = MATERIAL_CATEGORIES.filter((category) => materialsByCategory(category).length > 0);
 
-const TARGET_LABEL: Record<"wall" | "room", { title: string; empty: string }> = {
+const TARGET_LABEL: Record<"wall" | "room" | "surface", { title: string; empty: string }> = {
   wall: { title: "Matériau du mur", empty: "Sélectionnez un mur dans la scène pour lui appliquer un matériau." },
   room: { title: "Matériau du sol", empty: "Sélectionnez une pièce (son sol) dans la scène pour lui appliquer un matériau." },
+  surface: { title: "Revêtement de la surface", empty: "Sélectionnez un terrain, un jardin, une terrasse, une dalle ou un toit dans la scène." },
 };
 
 // La pastille montre la MATIÈRE elle-même : la vraie carte de couleur pour un matériau texturé, la
@@ -49,10 +50,14 @@ const SCALE_STEPS = [
  *  Les réglages n'apparaissent qu'une fois une matière posée : régler la rugosité d'une surface
  *  sans matériau n'aurait rien à modifier. `override` est l'état RÉEL de la surface sélectionnée
  *  (lu depuis SceneEdits), jamais un état local qui divergerait de la scène. */
-export function MaterialPickerPanel({ target, onPick, onClose, currentMaterialId, override, onOverride, suggestedMaterialId, embedded = false }: {
+export function MaterialPickerPanel({ target, onPick, onClose, currentMaterialId, override, onOverride, suggestedMaterialId, embedded = false, preferredCategory, surfaceLabel }: {
   suggestedMaterialId?: string;
   embedded?: boolean;
-  target: "wall" | "room" | null;
+  /** La famille ouverte d'abord pour la surface sélectionnée : « Extérieur » pour un jardin. */
+  preferredCategory?: MaterialCategory;
+  /** Ce qui est sélectionné, en clair (« Jardin · 458 m² ») : l'utilisateur sait toujours sur quoi il agit. */
+  surfaceLabel?: string | null;
+  target: "wall" | "room" | "surface" | null;
   onPick: (material: MaterialDefinition) => void;
   onClose: () => void;
   currentMaterialId?: string | null;
@@ -60,7 +65,7 @@ export function MaterialPickerPanel({ target, onPick, onClose, currentMaterialId
   onOverride?: (patch: SurfaceMaterialOverride | null) => void;
 }) {
   const current = currentMaterialId ? findMaterialDefinition(currentMaterialId) : undefined;
-  const [category, setCategory] = useState<MaterialCategory>((suggestedMaterialId ? findMaterialDefinition(suggestedMaterialId)?.category : undefined) ?? current?.category ?? AVAILABLE_CATEGORIES[0] ?? "Peinture");
+  const [category, setCategory] = useState<MaterialCategory>((suggestedMaterialId ? findMaterialDefinition(suggestedMaterialId)?.category : undefined) ?? current?.category ?? preferredCategory ?? AVAILABLE_CATEGORIES[0] ?? "Peinture");
   const materials = materialsByCategory(category);
   const label = target ? TARGET_LABEL[target] : null;
   const canTune = Boolean(target && current && onOverride);
@@ -75,7 +80,8 @@ export function MaterialPickerPanel({ target, onPick, onClose, currentMaterialId
       <p className="eyebrow">{label?.title ?? "Matériaux"}</p>
       {!embedded && <button type="button" className="entity-panel-clear" onClick={onClose}>Fermer</button>}
     </div>
-    {!target && <p className="entity-panel-empty">Sélectionnez un mur ou une pièce (son sol) dans la scène pour lui appliquer un matériau.</p>}
+    {!target && <p className="entity-panel-empty">Sélectionnez un mur, une pièce (son sol), un terrain, une terrasse ou un toit dans la scène pour lui appliquer un matériau.</p>}
+    {target && surfaceLabel && <p className="edit-hint" data-field="material-target">{surfaceLabel}{current ? ` · ${current.name}` : " · aucun revêtement choisi"}</p>}
 
     {suggestedMaterialId && <p className="edit-hint">Matière reconnue : {findMaterialDefinition(suggestedMaterialId)?.name}. Sélectionnez la surface, puis cliquez sur la matière pour l’appliquer.</p>}
     <div className="material-categories">

@@ -46,6 +46,9 @@ export interface CadWallExtraction {
   /** Les traits de murs COUPÉS dont les murs sont tirés (traits vus libres exclus) : c'est contre eux
    *  que la reconstruction est jugée (voir cad-fidelity.ts). */
   faces: Array<{ a: CADPoint; b: CADPoint }>;
+  /** Les traits VUS libres des calques de murs, tels quels : toitures du niveau inférieur, pergola,
+   *  jardinières. Écartés des murs, JAMAIS jetés — ils sont lus ensuite comme toitures (cad-roofs.ts). */
+  seenInk: Array<{ a: CADPoint; b: CADPoint }>;
   openings: CadOpening[];
   unresolvedGeometry: Array<{ sourceId: string; position: CADPoint; reason: string }>;
   unresolvedSymbols: Array<{ sourceIds: string[]; position: CADPoint; width: number }>;
@@ -614,6 +617,7 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
   return {
     walls,
     faces: segments.map((segment) => ({ a: segment.a, b: segment.b })),
+    seenInk: [...freeInk].map((segment) => ({ a: segment.a, b: segment.b })),
     openings,
     unresolvedGeometry: [...unresolvedGeometry, ...document.arcs.filter(arc => filter.role(arc.layer) === "structure").map(arc => ({ sourceId: arc.id, position: arc.center, reason: "tracé structurel courbe : nature et hauteur non résolues" }))],
     unresolvedSymbols: symbols.filter(symbol => !openings.some(opening => opening.kind === "door" && symbol.sourceIds.some(id => opening.evidence.split(/[ ,;]+/).includes(id)))).map(symbol => ({ sourceIds: symbol.sourceIds, position: { x: (symbol.hinge.x + symbol.closed.x) / 2, y: (symbol.hinge.y + symbol.closed.y) / 2 }, width: symbol.radius })),

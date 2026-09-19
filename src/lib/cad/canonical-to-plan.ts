@@ -43,7 +43,12 @@ const ARC_SEGMENTS = 12;
 const DEFAULT_WALL_HEIGHT = 2.5;
 const DEFAULT_WALL_THICKNESS = 0.15;
 
-export interface CanonicalConversionResult { plan: ProjectPlan; warnings: string[] }
+export interface CanonicalConversionResult {
+  plan: ProjectPlan; warnings: string[];
+  /** Le passage du repère du document au repère du plan (mètres), et les traits vus libres des
+   *  calques de murs, déjà en mètres : ce que le plan d'étage dessine au-dessus du niveau inférieur. */
+  geometry?: { offset: { x: number; y: number }; scale: number; seenInk: Array<{ a: Coordinate; b: Coordinate }> };
+}
 
 function arcSegments(arc: CanonicalCADDocument["arcs"][number]): LineSegment2D[] {
   const segments: LineSegment2D[] = [];
@@ -342,7 +347,7 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
       faces: extraction.faces.map((face) => ({ a: metres(face.a), b: metres(face.b) })),
     });
     if (fidelity.status === "mismatch") warnings.push(`Reconstruction à confirmer : ${fidelity.reasons.join(" ; ")}.`);
-    if (plan) return { plan: withSourceDrawing(withSourceFidelity(plan, fidelity, `à confirmer : ${fidelity.reasons.join(" ; ")}`)), warnings };
+    if (plan) return { plan: withSourceDrawing(withSourceFidelity(plan, fidelity, `à confirmer : ${fidelity.reasons.join(" ; ")}`)), warnings, geometry: { offset, scale, seenInk: extraction.seenInk.map((segment) => ({ a: metres(segment.a), b: metres(segment.b) })) } };
     warnings.push("La reconstruction par appariement n'a pas produit un plan valide : repli sur la conversion trait par trait.");
   }
   const segments = canonicalSegments(document);

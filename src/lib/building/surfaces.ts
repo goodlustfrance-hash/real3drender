@@ -253,6 +253,13 @@ export function buildCovers(plan: ProjectPlan, footprints: Footprints | null): {
       roof.push({ kind: "documented", levelId: level.id, status: "documented", reason: "Toiture cotée par le dossier (sablière et faîtage).", connected: true });
       continue;
     }
+    // LES TOITS LUS SUR LE PLAN D'ÉTAGE (cad-roofs.ts) couvrent ce niveau : la couverture neutre ne
+    // vient pas s'y superposer — ce qui est dessiné prime sur ce qui serait déduit.
+    const drawn = (plan.cadRoofs ?? []).filter((entry) => entry.status === "kept" && entry.levelId === level.id);
+    if (drawn.length > 0) {
+      roof.push({ kind: "documented", levelId: level.id, status: "documented", reason: `Toiture lue sur le plan d'étage : ${drawn.length} toit(s) (${drawn.filter((entry) => entry.kind === "pitched").length} à pans, ${drawn.filter((entry) => entry.kind !== "pitched").length} plat(s)/terrasse(s)).`, connected: true });
+      continue;
+    }
     // Seul le cœur fermé est couvert : une terrasse ouverte ne reçoit jamais un toit d'office.
     const source = footprint.closed ? footprint.core : footprint.mask;
     const covered = new Uint8Array(source.length);
