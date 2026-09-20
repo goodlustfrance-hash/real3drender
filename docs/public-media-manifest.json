@@ -1,8 +1,8 @@
 {
- "description": "Empreintes de public/media (ignor\u00e9 par git, source canonique : production). Reg\u00e9n\u00e9rer via scripts/regen-public-media-manifest si la source \u00e9volue ; toute divergence est d\u00e9tect\u00e9e par tests/public-media-manifest.test.ts.",
- "generatedAt": "2026-09-18",
- "fileCount": 92,
- "totalBytes": 20407289,
+ "description": "Empreintes de public/media (ignoré par git, source canonique : production). Regénérer via scripts/regen-public-media-manifest si la source évolue ; toute divergence est détectée par tests/public-media-manifest.test.ts.",
+ "generatedAt": "2026-09-20",
+ "fileCount": 101,
+ "totalBytes": 23142969,
  "files": [
   {
    "path": "home/README.md",
@@ -33,6 +33,51 @@
    "path": "home/kitchen-interior.mp4",
    "bytes": 2718232,
    "sha256": "c968013fbbe798cbf0b8a471a37296d8867d563ad8b3d1ac9233b5955bf0e301"
+  },
+  {
+   "path": "home/premium/architecture-studio.webp",
+   "bytes": 253270,
+   "sha256": "035b59a89267ab19c5d2f17967bdace27ddff72051694d6286d60caa462b5958"
+  },
+  {
+   "path": "home/premium/plan-2d.webp",
+   "bytes": 325078,
+   "sha256": "30ab6bc21a0a82714ed5128308ac05c85d92965ad9772d77d3ea8c1a71906946"
+  },
+  {
+   "path": "home/premium/portfolio-mobilier.webp",
+   "bytes": 288830,
+   "sha256": "450feec003dea4dc4cdfb6b9daa922be79ff6b0c9896fe9dfe33a9099727d10a"
+  },
+  {
+   "path": "home/premium/portfolio-rendu.webp",
+   "bytes": 359244,
+   "sha256": "473621513a66c3a48c52f5f064fcde149340a8bced5c18dee09b3000ff5fb926"
+  },
+  {
+   "path": "home/premium/render-exterior-alt.webp",
+   "bytes": 371780,
+   "sha256": "825d19968922c722f789d86b2eb6cb6a716e542a0ecd0a5fc5e2a9a06da42a0c"
+  },
+  {
+   "path": "home/premium/render-exterior.webp",
+   "bytes": 272692,
+   "sha256": "3c3a6549a56efeaf27ca0bb5890a1fcd9b8223f362b1d427d222d078d13e9755"
+  },
+  {
+   "path": "home/premium/render-interior-dark.webp",
+   "bytes": 273190,
+   "sha256": "91da69df612300c405da77f0adefd6a1e563a457a7ce26300f7d13764c213b1a"
+  },
+  {
+   "path": "home/premium/render-interior.webp",
+   "bytes": 232794,
+   "sha256": "702a6ec5cfcd3c718bd16f9732757b128e99566ce07f99343670fddaa48a8790"
+  },
+  {
+   "path": "home/premium/scene-3d.webp",
+   "bytes": 358802,
+   "sha256": "7aee3c6df0e5a47c6b657906327217564a5a0aed35e73ae22c1c615d10662247"
   },
   {
    "path": "home/professional-interior.webp",

@@ -364,3 +364,28 @@ disponibles.
 
 Deux dernières captures low-poly ont par ailleurs été retirées du catalogue d'outils : `Toiture` et
 `Caméra & cadrage` portaient `tools/facade.webp` (voir le piège de nommage plus haut).
+
+## Homepage premium — visuels d'illustration (20 septembre 2026)
+
+Neuf images WebP (1672 × 941) dans `public/media/home/premium/`, fournies par le propriétaire du
+produit dans le paquet `real3drender-home-premium-integration.zip` : `plan-2d`, `scene-3d`,
+`render-exterior`, `render-exterior-alt`, `render-interior`, `render-interior-dark`,
+`architecture-studio`, `portfolio-mobilier`, `portfolio-rendu`. Le paquet les décrit lui-même comme
+des visuels générés, « illustratifs plutôt que garantis comme sortie du produit ».
+
+Ils servent à RACONTER le parcours Plan 2D → Modèle 3D → Aménagement → Rendu photoréaliste sur la
+seule page d'accueil (hero `HeroJourney`, section `TransformationStory`, manifeste, couvertures des
+cartes Démo, publics, univers visuel, parcours vendeur). Règles tenues dans le code :
+
+- chaque séquence porte la mention visible « Visuels d'illustration » ; la section Projets démo
+  précise « Couvertures : visuels d'illustration » ;
+- aucun texte alternatif ne dit « produit par Real3DRender » pour ces images (l'ancien `alt` de la
+  façade le disait d'une vraie capture : il a été réécrit en changeant d'image) ;
+- les pages `/demo/[slug]`, le tableau de bord et le catalogue d'outils gardent leurs médias réels
+  (captures du Studio, sorties Photo Studio) : `demo-projects.ts` n'est pas modifié, la homepage
+  passe par `HOME_DEMO_COVERS` ;
+- la carte Photo Studio garde `real-photo-studio-result.webp`, une vraie sortie du produit.
+
+`public/media` n'est pas versionné : au déploiement, copier `home/premium/` dans
+`/var/www/real3drender/public/media/home/premium/` AVANT le build ; `docs/public-media-manifest.json`
+(101 fichiers) en porte les empreintes et `scripts/verify-public-media.mjs` les contrôle.

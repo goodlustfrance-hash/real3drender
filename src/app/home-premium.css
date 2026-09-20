@@ -1,0 +1,216 @@
+/* HOMEPAGE PREMIUM — Plan 2D → Modèle 3D → Aménagement → Rendu photoréaliste.
+   Importée par la seule page d'accueil (src/app/page.tsx) et bornée à `.home-premium` / aux préfixes
+   `hj-` (hero) et `ts-` (transformation) : rien ici ne touche le Studio ni les pages connectées.
+   Règle d'animation : transform et opacity seulement (un flou bref sur les seuls calques du hero en
+   cours de transition), jamais de propriété qui relance la mise en page. `prefers-reduced-motion`
+   coupe tout mouvement en fin de fichier. */
+
+/* ───────────────────────── HERO EN TROIS TEMPS ───────────────────────── */
+.hj { touch-action: pan-y; }
+.hj-media { position: absolute; inset: -2.5%; z-index: 0; transform: translate3d(calc(var(--hj-x, 0) * -14px), calc(var(--hj-y, 0) * -9px), 0); transition: transform 1.1s cubic-bezier(0.16, 1, 0.3, 1); }
+.hj-layer { position: absolute; inset: 0; z-index: 0; opacity: 0; transform-origin: 50% 62%; backface-visibility: hidden;
+  /* Au repos (invisible) le calque rejoint sa pose d'entrée sans attendre. */
+  /* …et sort du rendu (visibility) : un calque invisible mais flouté coûterait un plein écran de
+     rastérisation en permanence. */
+  visibility: hidden; transition: opacity 0.5s ease 1.4s, transform 0s linear 1.95s, filter 0s linear 1.95s, visibility 0s linear 1.95s; }
+.hj-layer-zoom { position: absolute; inset: 0; transform: scale(1); transition: transform 1.4s ease; }
+.hj-layer[data-state="active"] { z-index: 2; will-change: opacity, transform; visibility: visible; opacity: 1; transform: none; filter: none; transition: opacity 1.5s ease, transform 1.9s cubic-bezier(0.22, 0.7, 0.2, 1), filter 1.5s ease, visibility 0s; }
+/* Le zoom cinématique : lent, continu, pendant toute la durée de l'étape. */
+.hj-layer[data-state="active"] .hj-layer-zoom { transform: scale(1.085) translate3d(-0.8%, -0.9%, 0); transition: transform 9.5s cubic-bezier(0.2, 0.45, 0.3, 1); }
+/* Celui qui s'en va reste OPAQUE sous celui qui arrive (jamais de trou noir entre deux images),
+   joue sa pose de sortie, puis s'efface une fois recouvert. */
+.hj-layer[data-state="leaving"] { z-index: 1; visibility: hidden; opacity: 0; transition: opacity 0.5s ease 1.4s, transform 1.9s cubic-bezier(0.4, 0, 0.2, 1), filter 1.5s ease, visibility 0s linear 1.95s; }
+
+/* PLAN : à plat ; en partant il se COUCHE en perspective, comme une feuille qu'on incline. */
+.hj-layer-plan[data-state="idle"] { transform: scale(1.06); }
+.hj-layer-plan[data-state="leaving"] { transform: perspective(1500px) rotateX(34deg) rotateZ(-4deg) scale(1.2) translate3d(0, -3%, 0); filter: blur(3px); }
+/* MODÈLE 3D : arrive incliné dans l'autre sens et se redresse — le volume « monte » ; en partant,
+   la caméra avance dedans. */
+.hj-layer-model[data-state="idle"] { transform: perspective(1500px) rotateX(-20deg) scale(1.22) translate3d(0, 4%, 0); filter: blur(7px); }
+.hj-layer-model[data-state="leaving"] { transform: scale(1.55) translate3d(2%, 3%, 0); filter: blur(4px); }
+/* RENDU : se pose en reculant légèrement, comme une mise au point. */
+.hj-layer-render[data-state="idle"] { transform: scale(1.24); filter: blur(7px); }
+.hj-layer-render[data-state="leaving"] { transform: scale(1.03); }
+
+/* Écrans étroits ou en portrait : l'image est fortement recadrée — on garde le SUJET dans le champ
+   (le plan est à droite de sa photo, la villa à gauche de la sienne). */
+.hj-layer-plan img { object-position: 64% 52%; }
+.hj-layer-model img { object-position: 46% 46%; }
+.hj-layer-render img { object-position: 34% 50%; }
+.hj-inner { align-items: end; }
+/* Les visuels premium méritent de respirer : voile plus léger à droite que l'ancien hero vidéo. */
+.hj .hero-overlay { background: linear-gradient(100deg, rgba(11, 15, 22, 0.9) 0%, rgba(11, 15, 22, 0.66) 32%, rgba(16, 24, 37, 0.12) 60%, rgba(16, 24, 37, 0.2) 100%), linear-gradient(180deg, rgba(16, 24, 37, 0.5) 0%, transparent 24%, transparent 66%, var(--r3d-nocturne) 100%); }
+.hj-eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.hj-eyebrow-step { padding: 5px 12px; border: 1px solid rgba(244, 241, 236, 0.22); border-radius: 99px; background: rgba(16, 24, 37, 0.45); backdrop-filter: blur(6px); color: var(--r3d-warm-light); letter-spacing: 0.12em; }
+/* Titre, texte : les trois versions occupent la MÊME cellule — la hauteur ne saute jamais. */
+.hj-title, .hj-copy { display: grid; }
+.hj-title-line, .hj-copy-line { grid-area: 1 / 1; opacity: 0; transform: translate3d(0, 22px, 0); transition: opacity 0.5s ease, transform 0.7s cubic-bezier(0.16, 1, 0.3, 1); pointer-events: none; }
+.hj-title-line[data-active="true"], .hj-copy-line[data-active="true"] { opacity: 1; transform: none; pointer-events: auto; transition: opacity 0.9s ease 0.35s, transform 1.1s cubic-bezier(0.16, 1, 0.3, 1) 0.35s; }
+.hj-copy-line[data-active="true"] { transition-delay: 0.5s; }
+.hj-copy-line { margin-bottom: 0; }
+.hj-copy { margin-bottom: 36px; }
+.hj-cta { gap: 12px; }
+.hj-cta-label { display: inline-block; }
+.hj-cta-arrow { display: inline-block; transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1); }
+.hj-cta:hover .hj-cta-arrow, .hj-cta:focus-visible .hj-cta-arrow { transform: translate3d(5px, 0, 0); }
+
+/* Sélecteur d'étapes : trois boutons, une barre de progression chacun. */
+.hj-steps { display: grid; gap: 4px; padding: 12px 14px 12px 22px; border-left: 1px solid rgba(244, 241, 236, 0.2); border-radius: 0 var(--radius-md) var(--radius-md) 0; background: linear-gradient(90deg, rgba(11, 15, 22, 0.66), rgba(11, 15, 22, 0.3)); backdrop-filter: blur(4px); }
+.hj-step { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; width: 100%; padding: 12px 12px 12px 0; border: 0; border-radius: 6px; background: transparent; color: var(--r3d-off-white); text-align: left; cursor: pointer; opacity: 0.62; transition: opacity 0.4s ease, background 0.25s ease, transform 0.35s cubic-bezier(0.16, 1, 0.3, 1); }
+.hj-step:hover, .hj-step:focus-visible { opacity: 1; background: rgba(244, 241, 236, 0.06); transform: translate3d(6px, 0, 0); }
+.hj-step:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }
+.hj-step[data-state="active"] { opacity: 1; }
+.hj-step-num { grid-row: span 2; align-self: start; padding-top: 2px; color: var(--accent-bright); font-size: 11px; }
+.hj-step-text { display: grid; gap: 2px; }
+.hj-step-text strong { font-size: 14px; font-weight: 700; }
+.hj-step-text small { color: rgba(244, 241, 236, 0.62); font-size: 11.5px; }
+.hj-step-bar { grid-column: 2; display: block; height: 2px; margin-top: 8px; overflow: hidden; border-radius: 2px; background: rgba(244, 241, 236, 0.16); }
+.hj-step-fill { display: block; width: 100%; height: 100%; background: linear-gradient(90deg, var(--r3d-copper-bright), var(--r3d-warm-light)); transform: scaleX(0); transform-origin: 0 50%; }
+.hj-step[data-state="done"] .hj-step-fill { transform: scaleX(1); opacity: 0.55; }
+.hj-step[data-state="active"] .hj-step-fill { animation: hj-fill var(--hj-seconds, 6.5s) linear forwards; }
+.hj[data-paused="true"] .hj-step-fill { animation-play-state: paused; }
+@keyframes hj-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.hj-note { position: absolute; z-index: 3; right: 28px; bottom: 26px; margin: 0; color: rgba(244, 241, 236, 0.55); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .hj-cta-label, .hj-eyebrow-step { animation: hj-label 0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
+  @keyframes hj-label { from { opacity: 0; transform: translate3d(0, 8px, 0); } to { opacity: 1; transform: none; } }
+}
+
+@media (max-width: 900px) {
+  /* Téléphone : fondu + zoom discret, sans perspective ni flou (coût GPU), sans parallax. */
+  .hj-media { inset: 0; transform: none; transition: none; }
+  .hj-layer-plan[data-state="idle"], .hj-layer-model[data-state="idle"], .hj-layer-render[data-state="idle"] { transform: scale(1.08); filter: none; }
+  .hj-layer-plan[data-state="leaving"], .hj-layer-model[data-state="leaving"], .hj-layer-render[data-state="leaving"] { transform: scale(1.12); filter: none; }
+  .hj-layer[data-state="active"] .hj-layer-zoom { transform: scale(1.05); }
+  .hj .hero-overlay { background: linear-gradient(180deg, rgba(11, 15, 22, 0.72) 0%, rgba(11, 15, 22, 0.5) 38%, rgba(11, 15, 22, 0.86) 78%, var(--r3d-nocturne) 100%); }
+  .hj-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0; border: 0; background: none; backdrop-filter: none; }
+  .hj-step { grid-template-columns: 1fr; gap: 4px; min-height: 48px; padding: 10px 10px 8px; border: 1px solid rgba(244, 241, 236, 0.16); border-radius: var(--radius-md); background: rgba(16, 24, 37, 0.5); backdrop-filter: blur(6px); }
+  .hj-step:hover, .hj-step:focus-visible { transform: none; }
+  .hj-step-num { grid-row: auto; padding: 0; }
+  .hj-step-text small { display: none; }
+  .hj-step-text strong { font-size: 12px; line-height: 1.25; }
+  .hj-step-bar { grid-column: 1; margin-top: 4px; }
+  /* Toujours hors flux : le hero est un conteneur flex, une note « static » y devenait une colonne. */
+  .hj-note { right: 0; bottom: 14px; left: 0; text-align: center; font-size: 9px; }
+  .hj.hero-cinematic { padding-bottom: 64px; }
+  .hj .hero-scroll-cue { display: none; }
+  .hj-copy { margin-bottom: 28px; }
+}
+
+/* ───────────────────────── LA TRANSFORMATION (défilement) ───────────────────────── */
+.ts { position: relative; background: linear-gradient(180deg, var(--background) 0%, var(--r3d-nocturne) 18%, var(--r3d-nocturne) 82%, var(--background) 100%); }
+.ts-heading { margin: 0 0 30px; font-size: clamp(34px, 4.2vw, 62px); line-height: 0.98; letter-spacing: -0.03em; }
+.ts-heading em { color: var(--r3d-warm-light); font-style: normal; }
+.ts-stage-note { color: rgba(244, 241, 236, 0.5); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; }
+
+/* Par défaut (téléphone, tablette étroite, mouvement réduit) : la rangée à glisser. */
+.ts-track { display: none; }
+.ts-compact { padding-block: 84px 72px; }
+.ts-rail { display: flex; gap: 14px; margin: 0 -20px; padding: 4px 20px 18px; overflow-x: auto; list-style: none; scroll-snap-type: x mandatory; scroll-padding-inline: 20px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.ts-rail::-webkit-scrollbar { display: none; }
+.ts-card { flex: 0 0 84%; max-width: 440px; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--background-elevated); scroll-snap-align: start; }
+.ts-card-media { position: relative; aspect-ratio: 16 / 10; overflow: hidden; }
+.ts-card-phase { position: absolute; z-index: 1; top: 14px; left: 14px; padding: 5px 11px; border-radius: 99px; background: rgba(11, 15, 22, 0.72); backdrop-filter: blur(6px); color: var(--r3d-warm-light); font-size: 10px; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; }
+.ts-card-body { display: grid; gap: 6px; padding: 18px 20px 22px; }
+.ts-card-num { color: var(--accent-bright); font-size: 11px; }
+.ts-card-body strong { font-size: 20px; color: var(--r3d-off-white); }
+.ts-card-body p { margin: 0; color: var(--r3d-silver); font-size: 13.5px; line-height: 1.6; }
+.ts-compact-hint { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; color: rgba(244, 241, 236, 0.6); font-size: 11.5px; }
+.ts-compact-hint .ts-stage-note { margin-left: auto; }
+
+@media (min-width: 960px) {
+  /* Grand écran SANS animation (mouvement réduit) : les quatre temps côte à côte, rien à glisser. */
+  .ts-rail { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 4px 0 18px; overflow: visible; }
+  .ts-card { max-width: none; }
+  .ts-swipe-hint { display: none; }
+}
+
+@media (min-width: 960px) and (prefers-reduced-motion: no-preference) {
+  .ts-compact { display: none; }
+  .ts-track { display: block; position: relative; }
+  .ts-sticky { position: sticky; top: 0; display: flex; align-items: center; height: 100vh; min-height: 640px; overflow: hidden; }
+  .ts-grid { display: grid; grid-template-columns: minmax(280px, 0.72fr) minmax(0, 1.5fr); align-items: center; gap: clamp(32px, 5vw, 84px); width: min(1360px, calc(100% - 64px)); }
+  .ts-beats-wrap { position: relative; }
+  .ts-beats { display: grid; gap: 4px; margin: 0; padding: 0 0 0 26px; list-style: none; }
+  .ts-beats-rail { position: absolute; top: 8px; bottom: 8px; left: 0; width: 2px; overflow: hidden; border-radius: 2px; background: rgba(244, 241, 236, 0.12); }
+  .ts-beats-fill { display: block; width: 100%; height: 100%; background: linear-gradient(180deg, var(--r3d-copper-bright), var(--r3d-warm-light)); transform: scaleY(var(--progress, 0)); transform-origin: 50% 0; }
+  .ts-beat { opacity: 0.42; transition: opacity 0.5s ease; }
+  .ts-beat[data-state="done"] { opacity: 0.6; }
+  .ts-beat[data-state="active"] { opacity: 1; }
+  .ts-beat-button { display: grid; gap: 2px; width: 100%; padding: 9px 0 3px; border: 0; background: none; color: var(--r3d-off-white); text-align: left; cursor: pointer; }
+  .ts-beat-button:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 4px; border-radius: 4px; }
+  .ts-beat-phase { color: var(--accent-bright); font-size: 10px; font-weight: 800; letter-spacing: 0.2em; text-transform: uppercase; }
+  .ts-beat-button strong { font-size: clamp(19px, 1.7vw, 25px); font-weight: 600; letter-spacing: -0.01em; transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1); }
+  .ts-beat[data-state="active"] .ts-beat-button strong { transform: translate3d(6px, 0, 0); }
+  /* Le texte de l'étape s'ouvre (grille 0fr → 1fr) : une mise en page ponctuelle, au changement
+     d'étape seulement — jamais à chaque image du défilement. */
+  .ts-beat-copy { display: grid; grid-template-rows: 0fr; margin: 0; max-width: 40ch; overflow: hidden; color: var(--r3d-silver); font-size: 13.5px; line-height: 1.6; opacity: 0; transition: grid-template-rows 0.6s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.5s ease, padding 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
+  .ts-beat-copy > span { min-height: 0; overflow: hidden; }
+  .ts-beat[data-state="active"] .ts-beat-copy { grid-template-rows: 1fr; padding-bottom: 12px; opacity: 1; }
+
+  .ts-stage { display: grid; gap: 16px; }
+  .ts-stage-frame { position: relative; aspect-ratio: 16 / 10; width: 100%; max-height: 70vh; margin-inline: auto; overflow: hidden; border: 1px solid rgba(244, 241, 236, 0.1); border-radius: calc(var(--radius-lg) + 6px); background: #0b0f16; box-shadow: 0 50px 120px -40px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(217, 138, 79, 0.06); perspective: 1700px; }
+  .ts-layer { position: absolute; inset: 0; opacity: var(--enter, 0); transform-origin: 50% 64%; will-change: opacity, transform; backface-visibility: hidden; }
+  .ts-layer:first-child { --enter: 1; }
+  /* PLAN : à plat, puis il se couche et recule pendant que le volume arrive. */
+  .ts-layer-plan { transform: rotateX(calc(var(--exit, 0) * 46deg)) rotateZ(calc(var(--exit, 0) * -7deg)) scale(calc(1.04 + var(--exit, 0) * 0.2)) translate3d(0, calc(var(--exit, 0) * -5%), 0); }
+  /* MODÈLE 3D : se redresse depuis l'inclinaison inverse ; en sortant, la caméra avance dedans. */
+  .ts-layer-model { transform: rotateX(calc((1 - var(--enter, 0)) * -30deg)) scale(calc(1.3 - var(--enter, 0) * 0.3 + var(--exit, 0) * 0.5)) translate3d(calc(var(--exit, 0) * 3%), calc((1 - var(--enter, 0)) * 7% + var(--exit, 0) * 4%), 0); }
+  /* AMÉNAGEMENT, RENDU : on recule doucement pour découvrir l'image, puis on glisse vers la suivante. */
+  .ts-layer-interior { transform: scale(calc(1.26 - var(--enter, 0) * 0.26 + var(--exit, 0) * 0.12)) translate3d(calc(var(--exit, 0) * -3%), 0, 0); }
+  .ts-layer-render { transform: scale(calc(1.2 - var(--enter, 0) * 0.17)); }
+  .ts-stage-vignette { position: absolute; inset: 0; z-index: 5; background: radial-gradient(120% 90% at 50% 40%, transparent 55%, rgba(11, 15, 22, 0.55) 100%); pointer-events: none; }
+  .ts-stage-meta { display: flex; align-items: baseline; gap: 18px; color: var(--r3d-silver); font-size: 12.5px; }
+  .ts-counter { color: rgba(244, 241, 236, 0.5); font-size: 12px; }
+  .ts-counter strong { color: var(--r3d-off-white); font-size: 22px; font-weight: 500; }
+  .ts-stage-label { letter-spacing: 0.04em; }
+  .ts-stage-meta .ts-stage-note { margin-left: auto; }
+}
+
+/* ───────────────────────── CARTES, MÉDIAS ET ENTRÉES AU DÉFILEMENT ───────────────────────── */
+.home-premium .studio-card { transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.4s ease, box-shadow 0.55s ease; }
+.home-premium .studio-card-image, .home-premium .studio-card-video { transition: transform 1.1s cubic-bezier(0.16, 1, 0.3, 1); }
+.home-premium .studio-card-overlay { background: linear-gradient(180deg, rgba(16, 24, 37, 0.08) 0%, rgba(16, 24, 37, 0.42) 46%, rgba(16, 24, 37, 0.95) 100%); }
+/* Voile cuivré qui MONTE au survol : un second calque en opacity, jamais un dégradé ré-interpolé. */
+.home-premium .studio-card-overlay::after { position: absolute; inset: 0; background: linear-gradient(200deg, rgba(217, 138, 79, 0.22) 0%, transparent 46%), linear-gradient(0deg, rgba(11, 15, 22, 0.55) 0%, transparent 60%); opacity: 0; transition: opacity 0.6s ease; content: ""; }
+.home-premium .studio-card-body .button { transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), background 0.25s ease; }
+@media (hover: hover) and (pointer: fine) {
+  .home-premium .studio-card:hover, .home-premium .studio-card:focus-within { transform: translate3d(0, -8px, 0); border-color: rgba(217, 138, 79, 0.4); box-shadow: 0 34px 70px -34px rgba(0, 0, 0, 0.9); }
+  .home-premium .studio-card:hover .studio-card-image, .home-premium .studio-card:hover .studio-card-video { transform: scale(1.055); }
+  .home-premium .studio-card:hover .studio-card-overlay::after, .home-premium .studio-card:focus-within .studio-card-overlay::after { opacity: 1; }
+  /* Le texte secondaire se découvre au survol ; au doigt (pas de survol) il est toujours visible. */
+  .home-premium .studio-card-body p:not(.eyebrow) { opacity: 0.72; transform: translate3d(0, 6px, 0); transition: opacity 0.5s ease, transform 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
+  .home-premium .studio-card:hover .studio-card-body p:not(.eyebrow), .home-premium .studio-card:focus-within .studio-card-body p:not(.eyebrow) { opacity: 1; transform: none; }
+  .home-premium .studio-card:hover .studio-card-body .button, .home-premium .studio-card:focus-within .studio-card-body .button { transform: translate3d(6px, 0, 0); }
+  .home-premium .mood-tile .mood-image { transition: transform 1.1s cubic-bezier(0.16, 1, 0.3, 1); }
+  .home-premium .mood-tile:hover .mood-tile-cta { letter-spacing: 0.02em; }
+  .home-premium .manifesto-row:hover .manifesto-media img { transform: scale(1.03); transition-duration: 1.6s; }
+}
+.home-premium .hp-formats { padding-block: 0 72px; }
+.home-premium .hp-formats .format-strip { margin-top: 14px; }
+.home-premium .hp-illustration-note { margin: 18px 0 0; color: var(--text-secondary); font-size: 11px; letter-spacing: 0.08em; opacity: 0.7; }
+/* Six projets démo : 3 × 2 (jamais 5 + 1 orpheline), cartes plus larges pour laisser vivre l'image. */
+@media (min-width: 1000px) { .home-premium .studio-grid-4 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; } .home-premium .studio-grid-4 .studio-card { min-height: 400px; } }
+@media (min-width: 640px) and (max-width: 999px) { .home-premium .studio-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Entrée en cascade d'une grille : un seul déclenchement, délais CSS. */
+.home-premium .reveal.hp-cascade > * { opacity: 0; transform: translate3d(0, 26px, 0); transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.9s cubic-bezier(0.16, 1, 0.3, 1); }
+.home-premium .reveal.hp-cascade.is-visible > * { opacity: 1; transform: none; }
+.home-premium .reveal.hp-cascade.is-visible > *:nth-child(2) { transition-delay: 90ms; }
+.home-premium .reveal.hp-cascade.is-visible > *:nth-child(3) { transition-delay: 180ms; }
+.home-premium .reveal.hp-cascade.is-visible > *:nth-child(4) { transition-delay: 270ms; }
+.home-premium .reveal.hp-cascade.is-visible > *:nth-child(5) { transition-delay: 360ms; }
+.home-premium .reveal.hp-cascade.is-visible > *:nth-child(n+6) { transition-delay: 450ms; }
+.home-premium .reveal.hp-cascade { opacity: 1; transform: none; }
+
+/* ───────────────────────── MOUVEMENT RÉDUIT ───────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .hj-media, .hj-layer, .hj-layer-zoom, .hj-title-line, .hj-copy-line, .hj-step, .hj-cta-arrow { transition: none !important; }
+  .hj-media, .hj-layer, .hj-layer[data-state] .hj-layer-zoom { transform: none !important; filter: none !important; }
+  .hj-title-line[data-active="true"], .hj-copy-line[data-active="true"] { transform: none; }
+  /* Aucune animation de barre = aucune fin d'animation = aucune lecture automatique. */
+  .hj-step[data-state="active"] .hj-step-fill { animation: none; transform: scaleX(1); }
+  .home-premium .studio-card, .home-premium .studio-card-image, .home-premium .studio-card-video, .home-premium .studio-card-body p, .home-premium .studio-card-body .button { transition: none !important; transform: none !important; }
+  .home-premium .studio-card-body p:not(.eyebrow) { opacity: 1; }
+  .home-premium .reveal.hp-cascade > * { opacity: 1; transform: none; transition: none; }
+}

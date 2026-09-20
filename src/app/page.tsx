@@ -6,7 +6,11 @@ import { BrandIntro } from "@/components/marketing/BrandIntro";
 import { Footer } from "@/components/layout/Footer";
 import { Reveal } from "@/components/marketing/Reveal";
 import { Parallax } from "@/components/marketing/Parallax";
-import { HeroVideo } from "@/components/marketing/HeroVideo";
+import { HeroJourney } from "@/components/marketing/HeroJourney";
+import { TransformationStory } from "@/components/marketing/TransformationStory";
+import { HERO_JOURNEY, HOME_DEMO_COVERS, TRANSFORMATION_STORY } from "@/lib/marketing/home-journey";
+import { LazyVideo } from "@/components/marketing/LazyVideo";
+import "./home-premium.css";
 import { TestimonialsCarousel, type CarouselSlide } from "@/components/marketing/TestimonialsCarousel";
 import { getFeatureStatus } from "@/lib/feature-status";
 import { testimonialStore } from "@/lib/testimonials/testimonial-store";
@@ -14,18 +18,18 @@ import { portfolioStore } from "@/lib/portfolio/portfolio-store";
 import { toPublicPortfolioItem } from "@/lib/portfolio/portfolio-types";
 import { PortfolioGallery } from "@/components/marketing/PortfolioGallery";
 import { resolveArchitectureFormats } from "@/lib/plan-import/architecture-formats-server";
-import { PlanToRenderDemo } from "@/components/marketing/PlanToRenderDemo";
 import { DEMO_PROJECTS } from "@/lib/marketing/demo-projects";
 import { CinematicMedia } from "@/components/marketing/CinematicMedia";
 
 // Bande "manifeste" plein écran (étape "REFONTE VISUELLE OBLIGATOIRE", point 1) : grands médias
 // pleine largeur en alternance texte/média, jamais une grille de cartes — rupture volontaire avec
 // le langage "SaaS grid" du reste de la page. Médias RÉELS déjà utilisés ailleurs sur le site
-// (voir MEDIA-SOURCES.md), jamais un nouveau média inventé.
+// (voir MEDIA-SOURCES.md). Depuis la passe « homepage premium » : visuels d'illustration du dossier
+// `premium/`, jamais présentés comme une sortie du produit.
 const MANIFESTO_ROWS = [
-  { eyebrow: "Un vrai studio", title: "Pas un logiciel de rendu de plus.", copy: "Plan, scène, matériaux, lumière et rendu au même endroit — jamais cinq outils à faire communiquer entre eux.", media: "/media/home/showcase-render.webp", video: undefined },
-  { eyebrow: "À l'échelle", title: "Chaque mur, chaque pièce, dans les bonnes proportions.", copy: "Votre plan devient un espace mesurable — pas une illustration approximative.", media: "/media/tools/structure.webp", video: undefined },
-  { eyebrow: "Jusqu'au rendu", title: "Un niveau de qualité qui donne envie de signer.", copy: "De la première scène à l'image finale, la même exigence visuelle à chaque étape.", media: "/media/home/hero-poster.webp", video: "/media/home/hero-interior.mp4" },
+  { eyebrow: "Un vrai studio", title: "Pas un logiciel de rendu de plus.", copy: "Plan, scène, matériaux, lumière et rendu au même endroit — jamais cinq outils à faire communiquer entre eux.", media: "/media/home/premium/architecture-studio.webp", video: undefined },
+  { eyebrow: "À l'échelle", title: "Chaque mur, chaque pièce, dans les bonnes proportions.", copy: "Votre plan devient un espace mesurable — pas une illustration approximative.", media: "/media/home/premium/scene-3d.webp", video: undefined },
+  { eyebrow: "Jusqu'au rendu", title: "Un niveau de qualité qui donne envie de signer.", copy: "De la première scène à l'image finale, la même exigence visuelle à chaque étape.", media: "/media/home/premium/render-exterior.webp", video: undefined },
 ] as const;
 
 // Contenu de repli HONNÊTE (étape "PASSE PRODUCT CREDIBILITY / PRO", point 4) : tant qu'aucun
@@ -33,9 +37,9 @@ const MANIFESTO_ROWS = [
 // explicitement marqués "Démonstration" — jamais un nom de client inventé, voir
 // TestimonialsCarousel.tsx (badge isDemo).
 const DEMO_TESTIMONIAL_SLIDES: CarouselSlide[] = [
-  { id: "demo-architecte", quote: "Un cabinet d'architecture importe un plan scanné, obtient une scène 3D en quelques minutes et prépare une présentation client sans logiciel supplémentaire.", authorName: "Cabinet d'architecture", role: "Cas d'usage", company: "Démonstration", imageUrl: "/media/home/professional-interior.webp" },
-  { id: "demo-vendeur", quote: "Un vendeur de mobilier place son canapé dans une vraie pièce et génère un rendu réaliste pour son catalogue en ligne.", authorName: "Vendeur de mobilier", role: "Cas d'usage", company: "Démonstration", imageUrl: "/media/home/seller-interior.webp" },
-  { id: "demo-particulier", quote: "Un particulier importe la photo de son salon et explore plusieurs ambiances avant de se lancer dans des travaux.", authorName: "Particulier", role: "Cas d'usage", company: "Démonstration", imageUrl: "/media/home/showcase-living.webp" },
+  { id: "demo-architecte", quote: "Un cabinet d'architecture importe un plan scanné, obtient une scène 3D en quelques minutes et prépare une présentation client sans logiciel supplémentaire.", authorName: "Cabinet d'architecture", role: "Cas d'usage", company: "Démonstration", imageUrl: "/media/home/premium/render-interior-dark.webp" },
+  { id: "demo-vendeur", quote: "Un vendeur de mobilier place son canapé dans une vraie pièce et génère un rendu réaliste pour son catalogue en ligne.", authorName: "Vendeur de mobilier", role: "Cas d'usage", company: "Démonstration", imageUrl: "/media/home/premium/portfolio-mobilier.webp" },
+  { id: "demo-particulier", quote: "Un particulier importe la photo de son salon et explore plusieurs ambiances avant de se lancer dans des travaux.", authorName: "Particulier", role: "Cas d'usage", company: "Démonstration", imageUrl: "/media/home/premium/render-interior.webp" },
   { id: "demo-designer", quote: "Un designer d'intérieur compose une scène 3D à partir du plan client, ajuste matériaux et lumière, puis exporte un rendu pour validation.", authorName: "Designer d'intérieur", role: "Cas d'usage", company: "Démonstration", imageUrl: "/media/tools/rendu-interieur.webp" },
 ];
 
@@ -75,9 +79,9 @@ const differentiators = [
 ] as const;
 
 const audiences = [
-  { number: "01", title: "Particuliers", copy: "Imaginez votre futur intérieur simplement, à partir du plan de votre appartement ou de votre maison.", image: "/media/home/showcase-living.webp" },
-  { number: "02", title: "Vendeurs & marques de décoration", copy: "Placez vos produits dans de vrais projets et laissez vos clients se projeter avant d'acheter.", image: "/media/home/seller-interior.webp" },
-  { number: "03", title: "Professionnels", copy: "Architecture, décoration, immobilier : gardez le contrôle sur chaque scène, chaque matériau, chaque rendu.", image: "/media/home/professional-interior.webp" },
+  { number: "01", title: "Particuliers", copy: "Imaginez votre futur intérieur simplement, à partir du plan de votre appartement ou de votre maison.", image: "/media/home/premium/render-interior.webp" },
+  { number: "02", title: "Vendeurs & marques de décoration", copy: "Placez vos produits dans de vrais projets et laissez vos clients se projeter avant d'acheter.", image: "/media/home/premium/portfolio-mobilier.webp" },
+  { number: "03", title: "Professionnels", copy: "Architecture, décoration, immobilier : gardez le contrôle sur chaque scène, chaque matériau, chaque rendu.", image: "/media/home/premium/architecture-studio.webp" },
 ] as const;
 
 export default async function Home() {
@@ -95,42 +99,32 @@ export default async function Home() {
     ? approvedTestimonials.map((item) => ({ id: item.id, quote: item.quote, authorName: item.authorName, role: item.role, company: item.company, rating: item.rating, ...(item.imageFile ? { imageUrl: `/api/testimonials/${item.id}/image` } : {}) }))
     : DEMO_TESTIMONIAL_SLIDES;
   return (
-    <div className="shell">
+    <div className="shell home-premium">
       {/* Écran d'intro : uniquement ici, à la première arrivée de la session (ticket « LOGO PREMIUM »). */}
       <BrandIntro />
       <Header />
 
-      {/* Hero recomposé (point 6) : la vidéo occupe toute la hauteur d'écran sans voile uniforme —
-         un dégradé directionnel laisse l'image respirer à droite pendant que le texte reste
-         lisible à gauche. Composition ASYMÉTRIQUE et alignée à gauche (elle était centrée),
-         typographie nettement agrandie, entrée animée en cascade, et une bande de transition en
-         bas qui fond le hero dans la section suivante au lieu de s'arrêter net. */}
-      <section className="hero hero-cinematic">
-        <HeroVideo />
-        <div className="hero-overlay" aria-hidden="true" />
-        <div className="container hero-cinematic-inner">
-          <div className="hero-lead">
-            <Reveal><p className="eyebrow hero-eyebrow">Real3DRender · Studio de visualisation</p></Reveal>
-            <Reveal delay={90}><h1 className="hero-display">Imaginez<br />l&apos;espace.<br /><em>Avant qu&apos;il existe.</em></h1></Reveal>
-            <Reveal delay={200}><p className="hero-copy hero-copy-cinematic">Un plan, une photo ou vos produits — et le studio vous emmène jusqu&apos;au rendu photoréaliste et à la vidéo.</p></Reveal>
-            <Reveal delay={300}>
-              <div className="hero-actions">
-                <Link href="/projets/nouveau" className="button button-primary button-lg">Créer mon projet</Link>
-                <Link href="#pipeline" className="button button-ghost button-lg">Voir le parcours</Link>
-              </div>
-            </Reveal>
-          </div>
-          <Reveal delay={400} className="hero-rail-wrap">
-            <div className="hero-rail">
-              <Link href="#pipeline" className="hero-rail-item"><span className="text-numeric">01</span><strong>Plan → 3D → Rendu</strong><small>Un plan devient un espace à l&apos;échelle.</small></Link>
-              <Link href="#studios" className="hero-rail-item"><span className="text-numeric">02</span><strong>Photo → Redesign</strong><small>Une pièce réelle, redécorée.</small></Link>
-              <Link href="#vendeur" className="hero-rail-item"><span className="text-numeric">03</span><strong>Produit → Pièce</strong><small>Vos produits chez votre client.</small></Link>
-              <Link href="#studios" className="hero-rail-item"><span className="text-numeric">04</span><strong>Vidéo</strong><small>Orbit, travelling, visite.</small></Link>
+      {/* HERO EN TROIS TEMPS (HeroJourney.tsx) : Plan 2D → Modèle 3D → Rendu photoréaliste, en lecture
+         automatique lente, texte et CTA synchronisés, sélection manuelle, pause au survol, glisser
+         au doigt. Remplace l'ancienne boucle vidéo d'ambiance : le hero RACONTE désormais le produit. */}
+      <HeroJourney steps={HERO_JOURNEY} />
+
+      {/* LA TRANSFORMATION (TransformationStory.tsx) : la preuve centrale de la page — AVANT (plan),
+         ÉTAPES (modèle 3D, aménagement), APRÈS (rendu) — pilotée par le défilement sur grand écran,
+         à glisser du doigt sur téléphone. Les formats réellement pris en charge suivent aussitôt :
+         statuts RÉSOLUS côté serveur, jamais un format annoncé sans moteur réel. */}
+      <section id="transformation" className="hp-transformation">
+        <TransformationStory beats={TRANSFORMATION_STORY} />
+        <div id="formats" className="container hp-formats">
+          <Reveal>
+            <p className="eyebrow">Formats d&apos;entrée</p>
+            <div className="format-strip">
+              {architectureFormats.map((format) => (
+                <span key={format.id} className={`format-chip ${format.status !== "disponible" ? "is-soon" : ""}`} title={format.note}><strong>{format.label}</strong></span>
+              ))}
             </div>
           </Reveal>
         </div>
-        <span className="hero-scroll-cue" aria-hidden="true">Défiler</span>
-        <span className="hero-fade" aria-hidden="true" />
       </section>
 
       <div className="manifesto-band">
@@ -201,7 +195,7 @@ export default async function Home() {
               <Reveal key={studio.eyebrow} delay={index * 100}>
                 <article className="studio-card">
                   {studio.video
-                    ? <video className="studio-card-video" src={studio.video} autoPlay muted loop playsInline aria-hidden="true" />
+                    ? <LazyVideo className="studio-card-video" src={studio.video} poster={studio.image} />
                     : <Image src={studio.image} alt="" fill className="studio-card-image" sizes="(max-width: 900px) 100vw, 33vw" />}
                   <div className="studio-card-overlay" aria-hidden="true" />
                   <span className={`badge studio-card-status ${studio.available ? "badge-green" : "badge-warm"}`}>{studio.available ? "Disponible" : "Bientôt"}</span>
@@ -230,13 +224,13 @@ export default async function Home() {
               <p className="eyebrow">Projets démo</p>
               <h2>Ce que le studio<br />peut faire, en pratique.</h2>
             </div>
-            <p>Cinq profils de démonstration, pour montrer les parcours réels du produit — jamais de vrais projets clients.</p>
+            <p>Des profils de démonstration, pour montrer les parcours réels du produit — jamais de vrais projets clients. Couvertures : visuels d&apos;illustration.</p>
           </div></Reveal>
           <div className="studio-grid studio-grid-4">
             {DEMO_PROJECTS.map((demo, index) => (
               <Reveal key={demo.slug} delay={index * 80}>
                 <Link href={`/demo/${demo.slug}`} className="studio-card" style={{ display: "flex" }}>
-                  <Image src={demo.cover} alt="" fill className="studio-card-image" sizes="(max-width: 900px) 100vw, 25vw" />
+                  <Image src={HOME_DEMO_COVERS[demo.slug] ?? demo.cover} alt="" fill className="studio-card-image" sizes="(max-width: 900px) 100vw, 25vw" />
                   <div className="studio-card-overlay" aria-hidden="true" />
                   <span className="badge badge-warm studio-card-status">Projet démo</span>
                   <div className="studio-card-body">
@@ -273,7 +267,7 @@ export default async function Home() {
             </Reveal>
             <Reveal className="seller-media" delay={120}>
               <Parallax strength={12}>
-                <Image src="/media/home/seller-interior.webp" alt="Intérieur mis en scène avec du mobilier, illustrant le parcours vendeur" fill sizes="(max-width: 900px) 100vw, 55vw" style={{ objectFit: "cover" }} />
+                <Image src="/media/home/premium/portfolio-mobilier.webp" alt="Intérieur mis en scène avec du mobilier, illustrant le parcours vendeur (visuel d'illustration)" fill sizes="(max-width: 900px) 100vw, 55vw" style={{ objectFit: "cover" }} />
               </Parallax>
               <span className="seller-media-veil" aria-hidden="true" />
               <div className="seller-media-chips">
@@ -303,35 +297,11 @@ export default async function Home() {
         </div>
       </section>
 
-      {/* Démonstration animée Plan 2D -> Scène 3D -> Rendu (étape "MASTER PRODUCT PASS", point 3) :
-         voir PlanToRenderDemo.tsx pour le détail de ce qui est illustration vs vraie photo, et
-         pourquoi (aucun navigateur headless disponible pour capturer une vraie séquence Studio,
-         jamais de fausse capture fabriquée à la place). */}
-      <section id="demonstration" className="section">
-        <div className="container">
-          <Reveal><div className="section-heading">
-            <div>
-              <p className="eyebrow">Voir le studio à l&apos;œuvre</p>
-              <h2>D&apos;un plan 2D à<br />un rendu photoréaliste.</h2>
-            </div>
-            <p>Le même parcours pour votre propre plan : import, compréhension de l&apos;espace, puis rendu.</p>
-          </div></Reveal>
-          <Reveal><PlanToRenderDemo /></Reveal>
-          {/* Formats d'entrée réellement pris en charge (Passe Design Premium, point 7) : reflète
-             exactement plan-analysis-service.ts (allowedTypes + magic bytes) — DWG/DXF/croquis ne
-             sont jamais présentés comme actifs tant qu'aucun pipeline réel ne les traite. */}
-          <div className="format-strip">
-            {architectureFormats.map((format) => (
-              <span key={format.id} className={`format-chip ${format.status !== "disponible" ? "is-soon" : ""}`} title={format.note}><strong>{format.label}</strong></span>
-            ))}
-          </div>
-        </div>
-      </section>
 
       {/* "Univers visuel" (Passe Design Premium, point D) : mosaïque étendue à 5 tuiles, mêmes
          médias réels que le reste du site (voir MEDIA-SOURCES.md) réutilisés de façon cohérente —
          jamais présentés comme un portfolio de rendus clients, seulement une direction visuelle. */}
-      <section className="section mood-section">
+      <section id="univers" className="section mood-section">
         <div className="container">
           <Reveal><div className="section-heading">
             <div>
@@ -343,7 +313,7 @@ export default async function Home() {
           <div className="mood-gallery">
             <Reveal className="mood-tile mood-tile-wide">
               <Parallax strength={14}>
-                <Image src="/media/home/showcase-render.webp" alt="Intérieur baigné de lumière chaude, illustrant l'ambiance visuelle recherchée" fill className="mood-image" sizes="(max-width: 900px) 100vw, 45vw" />
+                <Image src="/media/home/premium/render-interior-dark.webp" alt="Salon contemporain à la lumière du soir, illustrant l'ambiance visuelle recherchée" fill className="mood-image" sizes="(max-width: 900px) 100vw, 45vw" />
               </Parallax>
               <span className="mood-caption">Direction lumière</span>
               <Link href="/projets/nouveau" className="mood-tile-cta">Créer un projet →</Link>
@@ -356,20 +326,20 @@ export default async function Home() {
               <Link href="/projets/nouveau" className="mood-tile-cta">Créer un projet →</Link>
             </Reveal>
             <Reveal className="mood-tile" delay={150}>
-              <video className="mood-image" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} src="/media/home/kitchen-interior.mp4" autoPlay muted loop playsInline aria-label="Cuisine moderne, illustrant la direction cuisine" />
+              <LazyVideo className="mood-image" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} src="/media/home/kitchen-interior.mp4" label="Cuisine moderne, illustrant la direction cuisine" />
               <span className="mood-caption">Direction cuisine</span>
               <Link href="/projets/nouveau" className="mood-tile-cta">Créer un projet →</Link>
             </Reveal>
             <Reveal className="mood-tile" delay={210}>
               <Parallax strength={10}>
-                <Image src="/media/tools/facade.webp" alt="Façade de la villa de démonstration, produite par Real3DRender" fill className="mood-image" sizes="(max-width: 900px) 100vw, 25vw" />
+                <Image src="/media/home/premium/render-exterior-alt.webp" alt="Villa contemporaine et son jardin en fin de journée — visuel d'illustration" fill className="mood-image" sizes="(max-width: 900px) 100vw, 25vw" />
               </Parallax>
               <span className="mood-caption">Direction architecture</span>
               <Link href="/projets/nouveau" className="mood-tile-cta">Créer un projet →</Link>
             </Reveal>
             <Reveal className="mood-tile mood-tile-wide" delay={270}>
               <Parallax strength={12}>
-                <Image src="/media/home/seller-interior.webp" alt="Intérieur mis en scène, illustrant la direction présentation" fill className="mood-image" sizes="(max-width: 900px) 100vw, 45vw" />
+                <Image src="/media/home/premium/portfolio-rendu.webp" alt="Intérieur mis en scène, illustrant la direction présentation — visuel d'illustration" fill className="mood-image" sizes="(max-width: 900px) 100vw, 45vw" />
               </Parallax>
               <span className="mood-caption">Direction présentation</span>
               <Link href="/projets/nouveau" className="mood-tile-cta">Créer un projet →</Link>
@@ -406,7 +376,7 @@ export default async function Home() {
       <section className="section diff-section diff-bleed">
         <div className="diff-bleed-media" aria-hidden="true">
           <Parallax strength={16}>
-            <Image src="/media/home/showcase-render.webp" alt="" fill sizes="55vw" style={{ objectFit: "cover" }} />
+            <Image src="/media/home/premium/render-interior.webp" alt="" fill sizes="55vw" style={{ objectFit: "cover" }} />
           </Parallax>
           <span className="diff-bleed-veil" />
         </div>
