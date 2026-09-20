@@ -1871,16 +1871,16 @@ a.side-item:hover { background: rgba(244, 241, 236, 0.05); color: var(--text-pri
 
 /* ---- Écran d'intro de marque — tickets « LOGO PREMIUM + ÉCRAN D'INTRO » puis « FINITION PRODUIT »
    Noir graphite, l'emblème DÉTOURÉ en grand, un reflet cuivre/champagne qui ne court QUE sur les
-   pleins du logo, deux phrases qui se succèdent, puis effacement. Tout est en CSS et démarre à la
+   pleins du logo, la signature dessous, puis effacement. Tout est en CSS et démarre à la
    première peinture : la homepage est déjà rendue DESSOUS, l'intro ne retarde donc rien — elle se
-   retire d'elle-même au bout de 2,34 s (1,92 s d'affichage + 0,42 s de fondu), page lente ou non.
+   retire d'elle-même au bout de 1,00 s (0,68 s d'affichage + 0,32 s de fondu), page lente ou non.
    Aucun spinner, aucune barre de chargement, aucun texte technique.
 
    Deux corrections du ticket « FINITION PRODUIT » :
    1. le carré noir autour du logo a disparu — c'était le fond du FICHIER (un noir plat) posé sur le
       dégradé graphite de l'écran ; l'emblème transparent n'a plus aucune arête, et plus rien n'est
       posé derrière lui (ni plaque, ni arrondi, ni overflow à masquer) ;
-   2. le reflet est masqué par l'emblème (mask-image sur le PNG lui-même) : une bande traversant
+   2. le reflet est masqué par l'emblème (mask-image sur son canal alpha) : une bande traversant
       toute la surface recréerait exactement le rectangle qu'on vient de supprimer. Sans support du
       masquage, le reflet est simplement absent — jamais visible sur le fond.
    Aucun flash blanc possible : le fond sombre est peint dès la première image (couleur de fond du
@@ -1892,24 +1892,26 @@ html[data-intro="seen"] .brand-intro { display: none; }
   position: fixed; inset: 0; z-index: 999; display: grid; place-items: center; pointer-events: none;
   background-color: #06070a;
   background-image: radial-gradient(120% 90% at 50% 42%, #1b1f27 0%, #101318 55%, #06070a 100%);
-  /* Séquence complète : 3,95 s d'affichage + 0,55 s de fondu = 4,50 s (ticket « SPLASH / LOGO +
-     PHRASES PLUS LONGUES »). La version précédente tenait en 2,34 s : on n'avait le temps ni de
-     regarder l'emblème ni de finir la seconde phrase. */
-  animation: brand-intro-out .55s cubic-bezier(.4, 0, .2, 1) 3.95s forwards;
+  /* Séquence complète : 0,68 s d'affichage + 0,32 s de fondu = 1,00 s (ticket « PERFORMANCE MOBILE
+     DE LA HOMEPAGE »). La version précédente masquait le hero pendant 4,50 s : une signature, pas
+     une salle d'attente. */
+  animation: brand-intro-out .32s cubic-bezier(.4, 0, .2, 1) .68s forwards;
 }
 .brand-intro-stage { display: grid; justify-items: center; gap: 0; width: min(74vw, 520px); }
 /* Apparition douce + très léger zoom continu : la profondeur vient du mouvement, jamais d'une
    ombre portée qui redessinerait une boîte autour d'un logo détouré. */
-.brand-intro-logo { position: relative; display: block; width: 100%; animation: brand-intro-in 4.5s cubic-bezier(.22, .8, .3, 1) both; }
+.brand-intro-logo { position: relative; display: block; width: 100%; animation: brand-intro-in 1s cubic-bezier(.22, .8, .3, 1) both; }
 .brand-intro-logo img { display: block; width: 100%; height: auto; }
 /* Reflet cuivre/champagne : une seule passe, très douce — un éclat d'architecture, pas un effet.
-   Le masque est le logo lui-même : le balayage n'existe que là où l'emblème est opaque. */
+   Le masque est le CANAL ALPHA de l'emblème, servi dans un fichier dédié de 64 Ko : pointer sur le
+   PNG maître faisait télécharger 2,1 Mo bruts à chaque visiteur. Le balayage n'existe que là où
+   l'emblème est opaque. */
 .brand-intro-sheen { display: none; }
-@supports ((mask-image: url("/brand/real3drender-logo-v3-transparent.png")) or (-webkit-mask-image: url("/brand/real3drender-logo-v3-transparent.png"))) {
+@supports ((mask-image: url("/brand/real3drender-logo-v3-mask.webp")) or (-webkit-mask-image: url("/brand/real3drender-logo-v3-mask.webp"))) {
   .brand-intro-sheen {
     position: absolute; inset: 0; display: block; overflow: hidden;
-    -webkit-mask-image: url("/brand/real3drender-logo-v3-transparent.png");
-    mask-image: url("/brand/real3drender-logo-v3-transparent.png");
+    -webkit-mask-image: url("/brand/real3drender-logo-v3-mask.webp");
+    mask-image: url("/brand/real3drender-logo-v3-mask.webp");
     -webkit-mask-size: 100% 100%; mask-size: 100% 100%;
     -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
   }
@@ -1917,55 +1919,35 @@ html[data-intro="seen"] .brand-intro { display: none; }
     position: absolute; inset: -10%;
     background: linear-gradient(104deg, transparent 34%, rgba(226, 178, 116, .34) 47%, rgba(255, 240, 214, .58) 51%, rgba(226, 178, 116, .32) 55%, transparent 68%);
     content: ""; transform: translateX(-130%);
-    animation: brand-intro-sheen 1.5s cubic-bezier(.35, .1, .25, 1) .7s both;
+    animation: brand-intro-sheen .6s cubic-bezier(.35, .1, .25, 1) .15s both;
   }
 }
-/* Les deux phrases occupent la MÊME ligne de la grille : la seconde remplace la première à
-   l'endroit exact où on vient de lire, sans que le bloc ne saute. */
-.brand-intro-line { grid-area: 2 / 1; margin: 26px 0 0; color: rgba(244, 241, 236, .92); font-size: clamp(15px, 2.4vw, 19px); letter-spacing: .01em; text-align: center; }
-/* Chaque phrase reste lisible longtemps, et les deux ne se croisent JAMAIS : la première est
-   entièrement effacée à 2,35 s, la seconde ne commence à apparaître qu'à 2,30 s alors que la
-   première est déjà à ~0,06 d'opacité. Aucune superposition de texte, donc aucun clignotement. */
-.brand-intro-line-first { animation: brand-intro-line-first 1.75s cubic-bezier(.4, 0, .2, 1) .6s both; }
-.brand-intro-line-second { color: rgba(226, 178, 116, .95); animation: brand-intro-line-second .7s cubic-bezier(.4, 0, .2, 1) 2.3s both; }
+/* La signature : une seule phrase, posée sous l'emblème, qui arrive avec lui et reste jusqu'au
+   fondu de l'écran. */
+.brand-intro-line { grid-area: 2 / 1; margin: 26px 0 0; color: rgba(226, 178, 116, .95); font-size: clamp(15px, 2.4vw, 19px); letter-spacing: .01em; text-align: center; animation: brand-intro-line .36s cubic-bezier(.4, 0, .2, 1) .08s both; }
 @keyframes brand-intro-in {
-  /* 0 → 0,60 s : apparition douce et léger zoom d'approche. Puis une dérive TRÈS lente jusqu'à la
-     fin (1 → 1,035 en 3,9 s) : la profondeur vient du mouvement continu, pas d'un effet. */
-  0% { opacity: 0; transform: scale(.93); }
-  13.3% { opacity: 1; transform: scale(1); }
-  100% { opacity: 1; transform: scale(1.035); }
+  /* 0 → 0,25 s : apparition douce et léger zoom d'approche. Puis une dérive TRÈS lente jusqu'à la
+     fin (1 → 1,015) : la profondeur vient du mouvement continu, pas d'un effet. */
+  0% { opacity: 0; transform: scale(.96); }
+  25% { opacity: 1; transform: scale(1); }
+  100% { opacity: 1; transform: scale(1.015); }
 }
 @keyframes brand-intro-sheen { from { transform: translateX(-130%); } to { transform: translateX(130%); } }
-@keyframes brand-intro-line-first {
-  /* 0,60 s → 1,06 s : elle arrive. 1,06 → 1,95 s : pleinement lisible, immobile. 1,95 → 2,35 s :
-     elle s'efface. Près de deux secondes à l'écran, dont presque une seconde à pleine opacité. */
-  0% { opacity: 0; transform: translateY(8px); }
-  26% { opacity: 1; transform: translateY(0); }
-  77% { opacity: 1; transform: translateY(0); }
-  100% { opacity: 0; transform: translateY(-6px); }
-}
-@keyframes brand-intro-line-second {
-  /* 2,30 s → 3,00 s : elle arrive, puis `both` la maintient à pleine opacité jusqu'à 3,95 s, où
-     l'écran entier commence son fondu. Elle reste donc lisible jusqu'au bout, jamais coupée net. */
-  0% { opacity: 0; transform: translateY(8px); }
+@keyframes brand-intro-line {
+  /* 0,08 → 0,44 s : elle arrive, puis `both` la maintient jusqu'au fondu de l'écran. */
+  0% { opacity: 0; transform: translateY(6px); }
   100% { opacity: 1; transform: translateY(0); }
 }
 @keyframes brand-intro-out { to { opacity: 0; visibility: hidden; pointer-events: none; } }
 
-/* Mouvement réduit : un fondu simple, rien d'autre — ni zoom, ni balayage, ni phrase qui se
-   remplace. Seule la signature reste, et l'écran s'efface plus tôt. */
+/* Mouvement réduit : un fondu simple, rien d'autre — ni zoom, ni balayage, ni glissement. La
+   signature reste, et l'écran s'efface un peu plus tôt (0,90 s). */
 @media (prefers-reduced-motion: reduce) {
-  .brand-intro { animation: brand-intro-out .4s linear 3.4s forwards; }
-  .brand-intro-logo { animation: brand-intro-fade .5s linear both; }
+  .brand-intro { animation: brand-intro-out .3s linear .6s forwards; }
+  .brand-intro-logo { animation: brand-intro-fade .25s linear both; }
   .brand-intro-sheen { display: none; }
-  /* Les DEUX phrases restent affichées (elles ne l'étaient pas avant) : « mouvement réduit » veut
-     dire pas de mouvement, pas moins de contenu — et le ticket demande explicitement de garder le
-     temps de LIRE. Elles se succèdent par simple fondu d'opacité, sans aucun `transform` : ni
-     zoom, ni glissement, ni balayage. Total 3,80 s, dans la fenêtre 3,5–4 s demandée. */
-  .brand-intro-line-first { animation: brand-intro-line-hold 1.6s linear .6s both; }
-  .brand-intro-line-second { animation: brand-intro-fade .5s linear 2.2s both; }
+  .brand-intro-line { animation: brand-intro-fade .25s linear .08s both; }
   @keyframes brand-intro-fade { from { opacity: 0; } to { opacity: 1; } }
-  @keyframes brand-intro-line-hold { 0% { opacity: 0; } 25% { opacity: 1; } 78% { opacity: 1; } 100% { opacity: 0; } }
 }
 
 /* ---- Bandeaux visuels du parcours Designer — ticket « PARCOURS DESIGNER » --------------------

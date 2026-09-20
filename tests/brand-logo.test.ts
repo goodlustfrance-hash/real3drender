@@ -90,15 +90,14 @@ test("DAT : le logo du cabinet reste prioritaire, l'emblème n'est qu'un repli",
   assert.match(handler, /catch \{\s*brandLogoJpeg = null;/);
 });
 
-test("l'intro : détourée, bornée à ~4,5 s, jamais répétée, et sans mouvement en mouvement réduit", () => {
+test("l'intro : détourée, bornée à ~1 s, jamais répétée, et sans mouvement en mouvement réduit", () => {
   const intro = introSource;
   // Correction du ticket « FINITION PRODUIT » : c'est l'emblème DÉTOURÉ qui est affiché — la
   // version à fond noir dessinait un carré visible sur le dégradé du fond, et n'existe plus.
   assert.ok(intro.includes("BRAND_LOGO_SRC") && !intro.includes("BRAND_LOGO_SPLASH_SRC"));
   assert.ok(!brandSource.includes("BRAND_LOGO_SPLASH_SRC"));
-  // Les deux phrases demandées, dans l'ordre, écrites une seule fois dans la source.
-  assert.ok(intro.includes("Bienvenue sur Real3DRender"));
-  assert.ok(intro.indexOf("Bienvenue sur Real3DRender") < intro.indexOf("De vos idées à l'espace réel."));
+  // La signature, écrite une seule fois dans la source.
+  assert.ok(intro.includes("De vos idées à l'espace réel."));
   // Elle n'est montée QUE sur la page d'accueil.
   assert.ok(read("src", "app", "page.tsx").includes("<BrandIntro />"));
   assert.ok(intro.includes(INTRO_SESSION_KEY) && intro.includes("sessionStorage"));
@@ -107,32 +106,32 @@ test("l'intro : détourée, bornée à ~4,5 s, jamais répétée, et sans mouvem
   assert.ok(intro.includes('d.setAttribute("data-intro","seen")') && intro.includes("document.documentElement"));
   assert.ok(read("src", "app", "globals.css").includes('html[data-intro="seen"] .brand-intro { display: none; }'));
   // Aucun spinner, aucune barre de chargement, aucun texte technique.
-  assert.ok(!/spinner|loading|chargement|%/i.test(intro.replace(/\/\/[^\n]*/g, "")));
+  // (`loading="eager"` est l'attribut HTML de l'image, pas un indicateur de chargement.)
+  assert.ok(!/spinner|loading|chargement|%/i.test(intro.replace(/\/\/[^\n]*/g, "").replace('loading="eager"', "")));
 
   const css = read("src", "app", "globals.css");
   const block = css.slice(css.indexOf(".brand-intro {"), css.indexOf("/* ---- Bandeaux visuels du parcours Designer"));
-  // Durée totale bornée : apparition + retrait tiennent dans la fenêtre demandée (4,5 s depuis le
-  // ticket « SPLASH / LOGO + PHRASES PLUS LONGUES » — le détail de la séquence est vérifié par
+  // Durée totale bornée : apparition + retrait tiennent dans la fenêtre demandée (0,8–1,2 s depuis
+  // le ticket « PERFORMANCE MOBILE DE LA HOMEPAGE » — le détail de la séquence est vérifié par
   // tests/brand-intro-timing.test.ts).
   const delay = Number(/animation: brand-intro-out [\d.]+s [^;]*?([\d.]+)s forwards/.exec(block)?.[1]);
   const duration = Number(/animation: brand-intro-out ([\d.]+)s/.exec(block)?.[1]);
-  assert.ok(delay + duration >= 4.3 && delay + duration <= 4.7, `durée hors cible : ${delay + duration}s`);
+  assert.ok(delay + duration >= 0.8 && delay + duration <= 1.2, `durée hors cible : ${delay + duration}s`);
   // Aucun fond opaque posé DERRIÈRE le logo détouré : c'était exactement le carré signalé.
   assert.ok(!/\.brand-intro-logo \{[^}]*background/.test(block));
   assert.ok(!/\.brand-intro-logo \{[^}]*border-radius/.test(block));
   // Le reflet ne peut pas redevenir une bande traversant l'écran : il est masqué par l'emblème.
   assert.ok(/\.brand-intro-sheen \{ display: none; \}/.test(block), "le reflet doit être absent sans support du masquage");
-  assert.ok(block.includes("mask-image: url(\"/brand/real3drender-logo-v3-transparent.png\")"));
+  assert.ok(block.includes("mask-image: url(\"/brand/real3drender-logo-v3-mask.webp\")"));
   // Aucun flash blanc : le fond sombre est une COULEUR, peinte dès la première image.
   assert.ok(/\.brand-intro \{[^}]*background-color: #06070a/.test(block));
   // Elle se retire vraiment : ni clic capturé, ni écran resté au-dessus de la page.
   assert.ok(/@keyframes brand-intro-out \{ to \{[^}]*visibility: hidden/.test(block));
-  // Mouvement réduit : un fondu simple, sans zoom, sans balayage, sans phrase qui se remplace.
+  // Mouvement réduit : un fondu simple, sans zoom, sans balayage.
   const reduced = block.slice(block.indexOf("@media (prefers-reduced-motion: reduce)"));
   assert.ok(reduced.includes(".brand-intro-sheen { display: none; }"));
-  // Les deux phrases restent affichées sous mouvement réduit (elles ne l'étaient pas avant) : le
-  // ticket demande de garder le temps de LIRE. Ce qui disparaît, c'est le mouvement — vérifié
-  // ci-dessous : aucun `transform` dans ce bloc.
+  // La signature reste affichée sous mouvement réduit. Ce qui disparaît, c'est le mouvement —
+  // vérifié ci-dessous : aucun `transform` dans ce bloc.
   // Commentaires retirés : le bloc EXPLIQUE qu'il n'utilise aucun transform, on ne veut pas
   // que cette explication fasse échouer la vérification.
   assert.ok(!/transform/.test(reduced.replace(/\/\*[\s\S]*?\*\//g, "")), "aucun mouvement ne doit subsister sous prefers-reduced-motion");

@@ -1,15 +1,17 @@
-// Ticket « SPLASH / LOGO + PHRASES PLUS LONGUES » — 3 tests ciblés.
+// Chronologie de l'écran d'intro — 3 tests ciblés. Ticket « PERFORMANCE MOBILE DE LA HOMEPAGE » :
+// l'intro ne masque plus le hero pendant 4,5 s ; elle tient en 0,8–1,2 s, une seule phrase.
 //
 // Ces tests ne comparent PAS des chaînes de caractères : ils reconstruisent la chronologie réelle
 // à partir des animations déclarées (délai, durée, étapes des keyframes) et vérifient des DURÉES.
-// C'est la seule façon de vérifier ce que le ticket demande vraiment — « assez de temps pour voir
-// le logo et lire les phrases » — plutôt que la présence d'un chiffre dans le fichier.
+// C'est la seule façon de vérifier ce que le ticket demande vraiment — une intro BORNÉE, qui rend
+// la page au visiteur — plutôt que la présence d'un chiffre dans le fichier.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const ROOT = "/var/www/real3drender";
+// La source vérifiée est celle de CE dépôt (un worktree de preview ne doit pas lire la production).
+const ROOT = join(import.meta.dirname, "..");
 const css = readFileSync(join(ROOT, "src/app/globals.css"), "utf8");
 const block = css.slice(css.indexOf(".brand-intro {"), css.indexOf("/* ---- Bandeaux visuels du parcours Designer"));
 const REDUCED_AT = block.indexOf("@media (prefers-reduced-motion: reduce)");
@@ -75,83 +77,76 @@ function totalDuration(scope: string): number {
 }
 
 // --- 1 ---------------------------------------------------------------------------------------
-test("séquence complète : ~4,5 s, et chaque étape du ticket tombe où elle doit", () => {
+test("séquence complète : 0,8–1,2 s, le logo puis la signature, tout visible avant le fondu", () => {
   const total = totalDuration(NORMAL);
-  assert.ok(total >= 4.3 && total <= 4.7, `durée totale ${total}s, attendue ~4,5 s`);
+  assert.ok(total >= 0.8 && total <= 1.2, `durée totale ${total}s, attendue 0,8–1,2 s`);
+  const out = animation(NORMAL, ".brand-intro")!;
+  assert.ok(out.duration >= 0.3, `fondu de sortie trop sec : ${out.duration}s`);
 
-  // 0,0 → 0,6 s : apparition douce du logo, avec un zoom DISCRET.
+  // Apparition douce du logo, avec un zoom DISCRET, animé jusqu'au retrait.
   const logo = animation(NORMAL, ".brand-intro-logo");
   assert.ok(logo, "le logo doit être animé");
   const logoFrames = keyframes("brand-intro-in");
   const appears = Number(/([\d.]+)%\s*\{\s*opacity: 1/.exec(logoFrames)![1]) / 100 * logo!.duration;
-  assert.ok(appears >= 0.5 && appears <= 0.75, `logo pleinement visible à ${appears.toFixed(2)}s, attendu ~0,6 s`);
+  assert.ok(appears >= 0.2 && appears <= 0.4, `logo pleinement visible à ${appears.toFixed(2)}s, attendu ~0,3 s`);
   const scales = [...logoFrames.matchAll(/scale\(([\d.]+)\)/g)].map((match) => Number(match[1]));
   assert.ok(Math.max(...scales) <= 1.06, `zoom trop marqué : ${Math.max(...scales)}`);
   assert.ok(Math.min(...scales) >= 0.9, `apparition trop brutale : départ à ${Math.min(...scales)}`);
   assert.ok(logo!.duration >= total - 0.1, "le logo reste animé jusqu'au retrait, sans figer avant la fin");
 
-  // 0,6 → 2,2 s : la première phrase, réellement lisible.
-  const first = animation(NORMAL, ".brand-intro-line-first")!;
-  const firstWindow = fullOpacityWindow(first.name, first.delay, first.duration);
-  assert.ok(first.delay >= 0.55 && first.delay <= 0.7, `la 1re phrase démarre à ${first.delay}s, attendu ~0,6 s`);
-  assert.ok(firstWindow.to !== null && firstWindow.to - firstWindow.from >= 0.8, `1re phrase à pleine opacité ${(firstWindow.to! - firstWindow.from).toFixed(2)}s seulement`);
-  const firstGone = first.delay + first.duration;
-  assert.ok(firstGone >= 2.1 && firstGone <= 2.5, `1re phrase effacée à ${firstGone}s, attendu ~2,2–2,35 s`);
+  // La signature est pleinement lisible AVANT que l'écran ne commence à s'effacer, et le reste.
+  const line = animation(NORMAL, ".brand-intro-line")!;
+  const lineWindow = fullOpacityWindow(line.name, line.delay, line.duration);
+  assert.equal(lineWindow.to, null, "la signature doit rester affichée jusqu'au retrait de l'écran");
+  assert.ok(lineWindow.from <= out.delay - 0.2, `signature pleinement lisible à ${lineWindow.from.toFixed(2)}s, le fondu démarre à ${out.delay}s`);
 
-  // 2,2 → 3,8 s : la seconde prend sa place et RESTE jusqu'au fondu final.
-  const second = animation(NORMAL, ".brand-intro-line-second")!;
-  const secondWindow = fullOpacityWindow(second.name, second.delay, second.duration);
-  assert.ok(second.delay >= 2.15 && second.delay <= 2.45, `la 2de phrase démarre à ${second.delay}s, attendu ~2,2–2,3 s`);
-  assert.equal(secondWindow.to, null, "la 2de phrase doit rester affichée jusqu'au retrait de l'écran");
-  const secondReadable = totalDuration(NORMAL) - secondWindow.from;
-  assert.ok(secondReadable >= 1.4, `2de phrase lisible ${secondReadable.toFixed(2)}s seulement`);
-  assert.ok(secondWindow.from <= 3.1, `2de phrase pleinement lisible seulement à ${secondWindow.from.toFixed(2)}s`);
+  // Le reflet a fini sa passe avant la fin de la séquence.
+  const sheen = /animation: brand-intro-sheen ([\d.]+)s [^;]*?\) ([\d.]+)s/.exec(code(NORMAL));
+  assert.ok(sheen, "le reflet doit être animé");
+  assert.ok(Number(sheen![1]) + Number(sheen![2]) <= total, "le reflet dépasse la fin de l'intro");
 });
 
 // --- 2 ---------------------------------------------------------------------------------------
-test("mouvement réduit : 3,5–4 s, un simple fondu, aucun mouvement, et les deux phrases lisibles", () => {
+test("mouvement réduit : jamais plus long, un simple fondu, aucun mouvement, la signature lisible", () => {
   const total = totalDuration(REDUCED);
-  assert.ok(total >= 3.5 && total <= 4, `durée en mouvement réduit ${total}s, attendue 3,5–4 s`);
+  assert.ok(total >= 0.8 && total <= totalDuration(NORMAL), `durée en mouvement réduit ${total}s`);
 
   // Aucun mouvement : ni transform, ni zoom, ni balayage.
   assert.ok(!/transform|scale\(|translate/.test(code(REDUCED)), "aucun mouvement ne doit subsister");
   assert.ok(code(REDUCED).includes(".brand-intro-sheen { display: none; }"), "le balayage lumineux doit être retiré");
   const logo = animation(REDUCED, ".brand-intro-logo")!;
-  const logoFrames = keyframes("brand-intro-fade");
   assert.equal(logo.name, "brand-intro-fade");
-  assert.ok(!/scale|translate/.test(logoFrames), "le logo doit apparaître par simple fondu");
+  assert.ok(!/scale|translate/.test(keyframes("brand-intro-fade")), "le logo doit apparaître par simple fondu");
 
-  // Les deux phrases restent affichées, et chacune a le temps d'être lue.
-  const first = animation(REDUCED, ".brand-intro-line-first")!;
-  const second = animation(REDUCED, ".brand-intro-line-second")!;
-  assert.ok(!code(REDUCED).includes(".brand-intro-line-first { display: none; }"), "la 1re phrase ne doit plus être supprimée");
-  const firstWindow = fullOpacityWindow(first.name, first.delay, first.duration);
-  assert.ok(firstWindow.to !== null && firstWindow.to - firstWindow.from >= 0.7, `1re phrase lisible ${((firstWindow.to ?? 0) - firstWindow.from).toFixed(2)}s`);
-  const secondWindow = fullOpacityWindow(second.name, second.delay, second.duration);
-  assert.equal(secondWindow.to, null, "la 2de phrase reste jusqu'au retrait");
-  assert.ok(total - secondWindow.from >= 1, `2de phrase lisible ${(total - secondWindow.from).toFixed(2)}s seulement`);
+  // La signature reste affichée : « mouvement réduit » veut dire pas de mouvement, pas moins de contenu.
+  const line = animation(REDUCED, ".brand-intro-line")!;
+  assert.equal(line.name, "brand-intro-fade");
+  const lineWindow = fullOpacityWindow(line.name, line.delay, line.duration);
+  assert.equal(lineWindow.to, null, "la signature reste jusqu'au retrait");
+  assert.ok(total - lineWindow.from >= 0.5, `signature lisible ${(total - lineWindow.from).toFixed(2)}s seulement`);
 });
 
 // --- 3 ---------------------------------------------------------------------------------------
-test("aucun clignotement : les phrases ne se superposent jamais, et l'intro ne rejoue pas", () => {
-  const first = animation(NORMAL, ".brand-intro-line-first")!;
-  const second = animation(NORMAL, ".brand-intro-line-second")!;
-  // Les deux phrases occupent la MÊME cellule de grille : si leurs fenêtres visibles se
-  // chevauchaient, deux textes se liraient l'un sur l'autre.
-  assert.match(code(NORMAL), /\.brand-intro-line \{[^}]*grid-area: 2 \/ 1/);
-  const firstVisibleUntil = fullOpacityWindow(first.name, first.delay, first.duration).to!;
-  const secondVisibleFrom = fullOpacityWindow(second.name, second.delay, second.duration).from;
-  assert.ok(secondVisibleFrom > firstVisibleUntil, `chevauchement : 2de visible à ${secondVisibleFrom}s alors que la 1re l'est encore à ${firstVisibleUntil}s`);
-  // Et aucune ne disparaît d'un coup : chacune a une transition de sortie ou d'entrée réelle.
-  assert.ok(first.duration >= 1, `1re phrase trop expéditive : ${first.duration}s`);
-  assert.ok(second.duration >= 0.5, `2de phrase trop expéditive : ${second.duration}s`);
-
+test("aucun clignotement, aucun fichier lourd, et l'intro ne rejoue pas", () => {
   // Rien ne clignote : aucune animation de l'intro ne se répète.
   assert.ok(!/animation:[^;]*infinite/.test(code(block)), "aucune animation de l'intro ne doit boucler");
 
+  const intro = readFileSync(join(ROOT, "src/components/marketing/BrandIntro.tsx"), "utf8");
+  // Une seule phrase : deux phrases ne se lisent pas en une seconde.
+  assert.equal([...intro.matchAll(/className="brand-intro-line/g)].length, 1);
+  assert.ok(intro.includes("De vos idées à l'espace réel."));
+
+  // Le masque du reflet ne fait plus télécharger le PNG maître (2,1 Mo) : fichier alpha dédié, léger.
+  assert.ok(!code(block).includes("real3drender-logo-v3-transparent.png"), "le PNG maître ne doit plus être chargé en direct par le CSS");
+  const mask = /mask-image: url\("(\/brand\/[^"]+)"\)/.exec(code(block))?.[1];
+  assert.ok(mask, "masque du reflet introuvable");
+  const bytes = readFileSync(join(ROOT, "public", mask!)).length;
+  assert.ok(bytes < 150_000, `masque du reflet trop lourd : ${bytes} octets`);
+  // La seule image préchargée de la homepage est celle du hero : le logo de l'intro n'est pas `priority`.
+  assert.ok(!/<Image[^>]*\bpriority\b/.test(intro), "le logo de l'intro ne doit pas concurrencer l'image du hero");
+
   // L'intro reste réservée à la PREMIÈRE arrivée : la marque est posée sur la racine du document,
   // hors de l'arbre React, donc elle survit aux navigations internes.
-  const intro = readFileSync(join(ROOT, "src/components/marketing/BrandIntro.tsx"), "utf8");
   assert.ok(intro.includes("sessionStorage") && intro.includes('d.setAttribute("data-intro","seen")'));
   assert.ok(css.includes('html[data-intro="seen"] .brand-intro { display: none; }'));
 
@@ -160,9 +155,12 @@ test("aucun clignotement : les phrases ne se superposent jamais, et l'intro ne r
   // production). Le minuteur ne doit jamais se déclencher AVANT la fin de la séquence.
   const total = totalDuration(NORMAL);
   const declared = Number(/INTRO_TOTAL_MS = (\d+)/.exec(intro)?.[1]);
-  assert.equal(declared, total * 1000, `INTRO_TOTAL_MS (${declared}) diverge de la durée CSS (${total * 1000})`);
+  assert.equal(declared, Math.round(total * 1000), `INTRO_TOTAL_MS (${declared}) diverge de la durée CSS (${total * 1000})`);
   // Le délai est interpolé à la compilation (`${INTRO_TOTAL_MS + n}`) : on lit la marge déclarée.
   const margin = Number(/setTimeout\([\s\S]*?INTRO_TOTAL_MS \+ (\d+)\}\)/.exec(intro)?.[1]);
   assert.ok(Number.isFinite(margin), "aucun minuteur ne pose la marque après la première lecture");
-  assert.ok(margin >= 0, `la marque tombe ${margin} ms avant la fin de la séquence`);
+  // Simple filet : il doit laisser une première peinture tardive (téléphone lent) finir son fondu —
+  // c'est `animationend` qui pose la marque, sinon le fondu est coupé net par `display: none`.
+  assert.ok(margin >= 3000, `le filet tombe ${margin} ms après la durée nominale : il couperait le fondu sur un téléphone lent`);
+  assert.ok(/addEventListener\("animationend"[\s\S]*?brand-intro-out/.test(intro), "la marque doit suivre la fin réelle de l'animation de sortie");
 });
