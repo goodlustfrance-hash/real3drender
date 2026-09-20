@@ -4,13 +4,17 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { HERO_STEP_SECONDS, cycleStep, swipeDelta, type HeroJourneyStep } from "@/lib/marketing/home-journey";
 
-// HERO EN TROIS TEMPS : Plan 2D → Modèle 3D → Rendu photoréaliste.
+// HERO EN QUATRE TEMPS : Plan 2D → Scène 3D → Aménagement & matériaux → Rendu réaliste.
 //
-// Trois images superposées, une seule visible ; le passage de l'une à l'autre n'est pas un simple
-// fondu : le plan BASCULE (perspective + rotateX) pendant que le modèle 3D se redresse en sens
-// inverse, puis la caméra « entre » dans le modèle (scale) et le rendu se pose. Tout est en
-// transform / opacity (plus un flou bref sur les seuls calques en transition), piloté par des
-// attributs `data-state` — aucune bibliothèque d'animation.
+// Quatre images superposées, une seule visible ; le passage de l'une à l'autre n'est pas un simple
+// fondu : le plan BASCULE (perspective + rotateX) pendant que la scène 3D se redresse en sens
+// inverse, puis la caméra « entre » dans la scène (scale) jusqu'à la pièce aménagée, recule, et le
+// rendu se pose. Tout est en transform / opacity (plus un flou bref sur les seuls calques en
+// transition), piloté par des attributs `data-state` — aucune bibliothèque d'animation.
+//
+// LE PLAN NE QUITTE JAMAIS L'ÉCRAN : dès la deuxième étape, une vignette « Plan d'origine » reste
+// posée au-dessus du sélecteur. Elle rappelle d'où vient tout ce que l'on regarde — et ramène au
+// plan d'un clic. C'est le produit en une image : tout ceci sort de CE plan.
 //
 // L'HORLOGE EST LA BARRE DE PROGRESSION : son animation CSS dure une étape, sa fin déclenche la
 // suivante. Mettre en pause (survol, focus clavier, onglet caché, hero hors écran) = suspendre
@@ -20,8 +24,8 @@ import { HERO_STEP_SECONDS, cycleStep, swipeDelta, type HeroJourneyStep } from "
 export function HeroJourney({ steps }: { steps: HeroJourneyStep[] }) {
   // L'étape affichée et celle qui s'en va (elle joue sa pose de sortie) : un seul état, mis à jour d'un bloc.
   const [{ active, previous }, setSequence] = useState<{ active: number; previous: number | null }>({ active: 0, previous: null });
-  // Les deux images suivantes ne sont montées qu'une fois la première affichée (voir `ready`) : le navigateur ne
-  // met jamais trois grandes images en concurrence pour le premier rendu.
+  // Les images suivantes ne sont montées qu'une fois la première affichée (voir `ready`) : le navigateur ne
+  // met jamais plusieurs grandes images en concurrence pour le premier rendu.
   const [armed, setArmed] = useState(false);
   // L'horloge ne démarre qu'une fois la PREMIÈRE image réellement affichée : sur une connexion lente,
   // le hero n'avance jamais « à vide » pendant que le plan se charge encore.
@@ -88,7 +92,7 @@ export function HeroJourney({ steps }: { steps: HeroJourneyStep[] }) {
       ref={rootRef}
       className="hero hero-cinematic hj"
       data-paused={paused ? "true" : "false"}
-      style={{ "--hj-seconds": `${HERO_STEP_SECONDS}s` } as CSSProperties}
+      style={{ "--hj-seconds": `${current.seconds ?? HERO_STEP_SECONDS}s` } as CSSProperties}
       aria-roledescription="carrousel"
       aria-label="Du plan 2D au rendu photoréaliste"
       onMouseEnter={() => setHeld(true)}
@@ -142,27 +146,37 @@ export function HeroJourney({ steps }: { steps: HeroJourneyStep[] }) {
           </div>
         </div>
 
-        <div className="hj-steps" role="tablist" aria-label="Étapes du parcours" onKeyDown={onKeyDown}>
-          {steps.map((item, index) => (
-            <button
-              key={item.id}
-              ref={(node) => { tabsRef.current[index] = node; }}
-              type="button"
-              role="tab"
-              aria-selected={index === active}
-              tabIndex={index === active ? 0 : -1}
-              className="hj-step"
-              data-state={index === active ? "active" : index < active ? "done" : "todo"}
-              onClick={() => go(index)}
-            >
-              <span className="text-numeric hj-step-num">{String(index + 1).padStart(2, "0")}</span>
-              <span className="hj-step-text"><strong>{item.label}</strong><small>{item.caption}</small></span>
-              <span className="hj-step-bar" aria-hidden="true">
-                {/* La fin de CETTE animation fait avancer le hero : c'est l'horloge de la lecture automatique. */}
-                <span className="hj-step-fill" key={index === active ? `run-${active}` : "rest"} onAnimationEnd={index === active ? () => step(1) : undefined} />
-              </span>
+        <div className="hj-side">
+          {/* Le plan d'origine, toujours là : visible dès que l'on a quitté l'étape du plan. Monté avec les
+              autres calques (`armed`) — jamais en concurrence avec l'image du premier rendu. */}
+          {armed && (
+            <button type="button" className="hj-origin" data-visible={active > 0 ? "true" : "false"} tabIndex={active > 0 ? 0 : -1} aria-hidden={active > 0 ? undefined : true} onClick={() => go(0)}>
+              <span className="hj-origin-frame"><Image src={steps[0].image} alt="" fill sizes="120px" style={{ objectFit: "cover" }} /></span>
+              <span className="hj-origin-text"><small>Plan d&apos;origine</small><strong>Tout ceci vient de ce plan</strong><em>Revoir le plan <span aria-hidden="true">↺</span></em></span>
             </button>
-          ))}
+          )}
+          <div className="hj-steps" role="tablist" aria-label="Étapes du parcours" onKeyDown={onKeyDown}>
+            {steps.map((item, index) => (
+              <button
+                key={item.id}
+                ref={(node) => { tabsRef.current[index] = node; }}
+                type="button"
+                role="tab"
+                aria-selected={index === active}
+                tabIndex={index === active ? 0 : -1}
+                className="hj-step"
+                data-state={index === active ? "active" : index < active ? "done" : "todo"}
+                onClick={() => go(index)}
+              >
+                <span className="text-numeric hj-step-num">{String(index + 1).padStart(2, "0")}</span>
+                <span className="hj-step-text"><strong>{item.label}</strong><small>{item.caption}</small></span>
+                <span className="hj-step-bar" aria-hidden="true">
+                  {/* La fin de CETTE animation fait avancer le hero : c'est l'horloge de la lecture automatique. */}
+                  <span className="hj-step-fill" key={index === active ? `run-${active}` : "rest"} onAnimationEnd={index === active ? () => step(1) : undefined} />
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

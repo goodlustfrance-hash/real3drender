@@ -8,7 +8,7 @@ import { Reveal } from "@/components/marketing/Reveal";
 import { Parallax } from "@/components/marketing/Parallax";
 import { HeroJourney } from "@/components/marketing/HeroJourney";
 import { TransformationStory } from "@/components/marketing/TransformationStory";
-import { HERO_JOURNEY, HOME_DEMO_COVERS, TRANSFORMATION_STORY } from "@/lib/marketing/home-journey";
+import { HERO_JOURNEY, HOME_DEMO_COVERS, HOME_PORTFOLIO_COVERS, PREMIUM_VISUALS, TRANSFORMATION_STORY } from "@/lib/marketing/home-journey";
 import { LazyVideo } from "@/components/marketing/LazyVideo";
 import "./home-premium.css";
 import { TestimonialsCarousel, type CarouselSlide } from "@/components/marketing/TestimonialsCarousel";
@@ -104,13 +104,13 @@ export default async function Home() {
       <BrandIntro />
       <Header />
 
-      {/* HERO EN TROIS TEMPS (HeroJourney.tsx) : Plan 2D → Modèle 3D → Rendu photoréaliste, en lecture
+      {/* HERO EN QUATRE TEMPS (HeroJourney.tsx) : Plan 2D → Scène 3D → Aménagement → Rendu réaliste, en lecture
          automatique lente, texte et CTA synchronisés, sélection manuelle, pause au survol, glisser
          au doigt. Remplace l'ancienne boucle vidéo d'ambiance : le hero RACONTE désormais le produit. */}
       <HeroJourney steps={HERO_JOURNEY} />
 
       {/* LA TRANSFORMATION (TransformationStory.tsx) : la preuve centrale de la page — AVANT (plan),
-         ÉTAPES (modèle 3D, aménagement), APRÈS (rendu) — pilotée par le défilement sur grand écran,
+         ÉTAPES (scène 3D, aménagement), APRÈS (rendu) — pilotée par le défilement sur grand écran,
          à glisser du doigt sur téléphone. Les formats réellement pris en charge suivent aussitôt :
          statuts RÉSOLUS côté serveur, jamais un format annoncé sans moteur réel. */}
       <section id="transformation" className="hp-transformation">
@@ -313,7 +313,7 @@ export default async function Home() {
           <div className="mood-gallery">
             <Reveal className="mood-tile mood-tile-wide">
               <Parallax strength={14}>
-                <Image src="/media/home/premium/render-interior-dark.webp" alt="Salon contemporain à la lumière du soir, illustrant l'ambiance visuelle recherchée" fill className="mood-image" sizes="(max-width: 900px) 100vw, 45vw" />
+                <Image src={PREMIUM_VISUALS.loftStudio} alt="Loft contemporain à la lumière dorée du soir, illustrant l'ambiance visuelle recherchée — visuel d'illustration" fill className="mood-image" sizes="(max-width: 900px) 100vw, 45vw" />
               </Parallax>
               <span className="mood-caption">Direction lumière</span>
               <Link href="/projets/nouveau" className="mood-tile-cta">Créer un projet →</Link>
@@ -365,7 +365,12 @@ export default async function Home() {
               </div>
               <Link href="/portfolio" className="button button-secondary">Voir le portfolio ↗</Link>
             </div></Reveal>
-            <PortfolioGallery items={portfolioPreview} />
+            <PortfolioGallery items={portfolioPreview} covers={HOME_PORTFOLIO_COVERS} />
+            {/* Les vignettes « Démo » sont des visuels d'illustration ; la vue détaillée, elle, montre toujours
+               l'image réellement publiée — on le DIT, sous un titre qui parle de ce que le studio produit. */}
+            {portfolioPreview.some((item) => HOME_PORTFOLIO_COVERS[item.id]) && (
+              <p className="hp-portfolio-note">Vignettes « Démo » : visuels d&apos;illustration. Ouvrez une réalisation pour voir l&apos;image réellement produite dans le studio.</p>
+            )}
           </div>
         </section>
       )}

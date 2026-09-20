@@ -1,513 +1,543 @@
 {
- "description": "Empreintes de public/media (ignoré par git, source canonique : production). Regénérer via scripts/regen-public-media-manifest si la source évolue ; toute divergence est détectée par tests/public-media-manifest.test.ts.",
- "generatedAt": "2026-09-20",
- "fileCount": 101,
- "totalBytes": 23142969,
- "files": [
-  {
-   "path": "home/README.md",
-   "bytes": 952,
-   "sha256": "a15f9ec387669dc97d2153cb31f19267579561135f5eb092cc1eb1efc5bef87f"
-  },
-  {
-   "path": "home/demo-plan-2d.webp",
-   "bytes": 70732,
-   "sha256": "17402865c799bec051cf95862de6778b6db2c573130cf014727c72cee96a90fe"
-  },
-  {
-   "path": "home/demo-scene-3d.webp",
-   "bytes": 287046,
-   "sha256": "19e5dc4d8b9e5e351bd4745d72518e7bf921c8a17e1c2948d529ca52ead58000"
-  },
-  {
-   "path": "home/hero-interior.mp4",
-   "bytes": 6674454,
-   "sha256": "0cab345e45ad2e1c0002bd46ef1fbe640d64d063667ee7d9d9a86fb696aefd79"
-  },
-  {
-   "path": "home/hero-poster.webp",
-   "bytes": 46662,
-   "sha256": "37559b79d5a76aaf35e0d8a062dac28a24598e718139a335c5cb4c1069fcf353"
-  },
-  {
-   "path": "home/kitchen-interior.mp4",
-   "bytes": 2718232,
-   "sha256": "c968013fbbe798cbf0b8a471a37296d8867d563ad8b3d1ac9233b5955bf0e301"
-  },
-  {
-   "path": "home/premium/architecture-studio.webp",
-   "bytes": 253270,
-   "sha256": "035b59a89267ab19c5d2f17967bdace27ddff72051694d6286d60caa462b5958"
-  },
-  {
-   "path": "home/premium/plan-2d.webp",
-   "bytes": 325078,
-   "sha256": "30ab6bc21a0a82714ed5128308ac05c85d92965ad9772d77d3ea8c1a71906946"
-  },
-  {
-   "path": "home/premium/portfolio-mobilier.webp",
-   "bytes": 288830,
-   "sha256": "450feec003dea4dc4cdfb6b9daa922be79ff6b0c9896fe9dfe33a9099727d10a"
-  },
-  {
-   "path": "home/premium/portfolio-rendu.webp",
-   "bytes": 359244,
-   "sha256": "473621513a66c3a48c52f5f064fcde149340a8bced5c18dee09b3000ff5fb926"
-  },
-  {
-   "path": "home/premium/render-exterior-alt.webp",
-   "bytes": 371780,
-   "sha256": "825d19968922c722f789d86b2eb6cb6a716e542a0ecd0a5fc5e2a9a06da42a0c"
-  },
-  {
-   "path": "home/premium/render-exterior.webp",
-   "bytes": 272692,
-   "sha256": "3c3a6549a56efeaf27ca0bb5890a1fcd9b8223f362b1d427d222d078d13e9755"
-  },
-  {
-   "path": "home/premium/render-interior-dark.webp",
-   "bytes": 273190,
-   "sha256": "91da69df612300c405da77f0adefd6a1e563a457a7ce26300f7d13764c213b1a"
-  },
-  {
-   "path": "home/premium/render-interior.webp",
-   "bytes": 232794,
-   "sha256": "702a6ec5cfcd3c718bd16f9732757b128e99566ce07f99343670fddaa48a8790"
-  },
-  {
-   "path": "home/premium/scene-3d.webp",
-   "bytes": 358802,
-   "sha256": "7aee3c6df0e5a47c6b657906327217564a5a0aed35e73ae22c1c615d10662247"
-  },
-  {
-   "path": "home/professional-interior.webp",
-   "bytes": 318626,
-   "sha256": "88d767274d99baa0b40e153348ec9409ede5457364b9734e6bb9e09217890139"
-  },
-  {
-   "path": "home/real-photo-studio-result.webp",
-   "bytes": 107676,
-   "sha256": "7bdf2277cba2c8da95a55f36391498ac3bf59e4708a094cf2aa3bde515fa0b84"
-  },
-  {
-   "path": "home/real-studio-exterieur.webp",
-   "bytes": 39510,
-   "sha256": "71958c6af14a52e8d3383611253cbded64ddd9672135f1ead78ff5e60a53d4a5"
-  },
-  {
-   "path": "home/seller-interior.webp",
-   "bytes": 213182,
-   "sha256": "acc8bc7f02933ba9b607d6cd9d44896ecaf9ee60dc602986f41ccf1858868008"
-  },
-  {
-   "path": "home/showcase-living.webp",
-   "bytes": 382400,
-   "sha256": "bc8fd4e20427d20bdb30d7995f654757c7d06de58d490e7269b6e8c1fb3bbad4"
-  },
-  {
-   "path": "home/showcase-materials.webp",
-   "bytes": 116160,
-   "sha256": "60b9bbdb314f489000092cb13a082877b7f947f9db30a2d3dde334dc9d9f6538"
-  },
-  {
-   "path": "home/showcase-render.webp",
-   "bytes": 480976,
-   "sha256": "0280dab40e346f21883a6eb19bc6732dfeb8c5881f1c6f0aeec53d1e10f751dc"
-  },
-  {
-   "path": "inspirations/contemporain.webp",
-   "bytes": 66772,
-   "sha256": "49a9d9942c9ee89fa3a1b4ca47455f39aeee54c13f45a180bfc914a86e8de9f7"
-  },
-  {
-   "path": "inspirations/japandi.webp",
-   "bytes": 39234,
-   "sha256": "98d31a2dd610ec11c7b2a746ef9ca4f01efc48a3aa7b4cf7deb5eb65063d942e"
-  },
-  {
-   "path": "inspirations/luxe.webp",
-   "bytes": 76540,
-   "sha256": "f9c81241de1dae350e47cdd3cd0060fe1eb01f9546082cc430f51f8716c642a2"
-  },
-  {
-   "path": "inspirations/mediterraneen.webp",
-   "bytes": 142466,
-   "sha256": "86de335265a41182d2d2cfbd7ecebd49fbc5b9eecbfa944c335831b26cc999ce"
-  },
-  {
-   "path": "inspirations/minimaliste.webp",
-   "bytes": 32916,
-   "sha256": "8376e8349590768f4cc88cd605fd5aff512eaab98bf675e251a6342e8a16dcd5"
-  },
-  {
-   "path": "inspirations/scandinave.webp",
-   "bytes": 60040,
-   "sha256": "698bbab36e30fa30261306343becafb8465640c0409910f3a81b03bd92b7cfa7"
-  },
-  {
-   "path": "materials/beton.webp",
-   "bytes": 2388,
-   "sha256": "be6375e08e8102d22f1d5c444787757782d91d6ee4c493ccf37b1bd621e7bb9a"
-  },
-  {
-   "path": "materials/bois.webp",
-   "bytes": 2638,
-   "sha256": "4253a64bb14110da73b8d3060af9952ef1422cba4bb95a4e76b351290a6e0ae2"
-  },
-  {
-   "path": "materials/carrelage.webp",
-   "bytes": 4326,
-   "sha256": "81833e6ecfe2873c9b1997eff5154e6ffb880948d168d7162847dd29a7d70389"
-  },
-  {
-   "path": "materials/marbre.webp",
-   "bytes": 4640,
-   "sha256": "aaec1e209439f05d1083ff2536c3e9e96eb88cd061b3d16a8227828649e830a7"
-  },
-  {
-   "path": "materials/metal.webp",
-   "bytes": 3484,
-   "sha256": "0e90f89cc472b51d2b5dd577054a1f4c1f20bb7564a17883b955c116e2375375"
-  },
-  {
-   "path": "materials/onyx.webp",
-   "bytes": 5120,
-   "sha256": "177388b5311eaed6371e753660f152b071184811a508ef60c8daaf1c4c20dcac"
-  },
-  {
-   "path": "materials/parquet.webp",
-   "bytes": 3754,
-   "sha256": "2c10b0b210c882e6924dd1c0791fd70f839ad5ee0122ee8ab8acb0a6c6193860"
-  },
-  {
-   "path": "materials/terrazzo.webp",
-   "bytes": 8410,
-   "sha256": "c4c3cba39f3764774d6596e49110fa52e76fb8272fb0776587e880c301e88f44"
-  },
-  {
-   "path": "materials/tissu.webp",
-   "bytes": 6672,
-   "sha256": "d78c9a8508630b8fc3e9118d838c4781c25eb927aa8a0c97e1eba5a0324af98f"
-  },
-  {
-   "path": "materials/travertin.webp",
-   "bytes": 4560,
-   "sha256": "a97a57f2e82c02677c06def7dafa595e4a6b643f560f6ff88c68b93d8d3e0534"
-  },
-  {
-   "path": "materials/zellige.webp",
-   "bytes": 7784,
-   "sha256": "ebf3de106d9a127b3ebb4a313dbaa02a993618f0ab89888a2541c9cfbe940938"
-  },
-  {
-   "path": "paysages/countryside.webp",
-   "bytes": 8050,
-   "sha256": "6c774cb8cc66059edfb7fe126f77d26c04f12a4e88c4b2d2054dbdfa5b02085d"
-  },
-  {
-   "path": "paysages/garden-contemporary.webp",
-   "bytes": 9998,
-   "sha256": "b990198e603c35deb35a3209514c2ca4ee9121fe68484ff354d93d57fa9db35a"
-  },
-  {
-   "path": "paysages/garden-lush.webp",
-   "bytes": 12158,
-   "sha256": "983ee9c190f438022a32ff01a87b57d6973817d9c446a10a7a04435d23b98de0"
-  },
-  {
-   "path": "paysages/garden-mediterranean.webp",
-   "bytes": 9360,
-   "sha256": "6aa2652e792db52d0d3a900a069f782e27c6010be28e12592e20a1e7383ffe70"
-  },
-  {
-   "path": "paysages/minimal-architectural.webp",
-   "bytes": 11016,
-   "sha256": "accfc64f92bcb458eacb3c0a066ff7c0c6598e2f38eee4510472b4387cf98e83"
-  },
-  {
-   "path": "paysages/natural-terrain.webp",
-   "bytes": 7938,
-   "sha256": "fec4eb4128d5181f29bb40cbee9aa706908daab269504f7995c54d5585f3867a"
-  },
-  {
-   "path": "paysages/pool-resort.webp",
-   "bytes": 13284,
-   "sha256": "d97074ab2d08fc14124f2334da5900ec70cc542da82935d23aad1e2b0e04d811"
-  },
-  {
-   "path": "paysages/residential.webp",
-   "bytes": 8816,
-   "sha256": "bfa859c6dd309588b5731ceb8809b674f422653a7a4f6d9fa1720956802b89b8"
-  },
-  {
-   "path": "paysages/studio-neutral.webp",
-   "bytes": 10850,
-   "sha256": "e3c4081798a524041bda4d3bfb79c7085bfd153aeb66c609cbb21df85e52e533"
-  },
-  {
-   "path": "paysages/terrace-premium.webp",
-   "bytes": 9352,
-   "sha256": "42dcca0aa751947ffd19c5c1ad6c9df22415f8d67f67e00899e5f4a15e880dd1"
-  },
-  {
-   "path": "paysages/tropical-palms.webp",
-   "bytes": 13088,
-   "sha256": "c0382f306a75b85dbafab90710705b38c2504fe9bf2d65572e724c459aaa55e4"
-  },
-  {
-   "path": "paysages/urban-contemporary.webp",
-   "bytes": 10462,
-   "sha256": "d3600376ea8e61a9921495b6d59ee06e14cd65e445c0bf09e2f3858e00ce6e6f"
-  },
-  {
-   "path": "paysages/villa-premium.webp",
-   "bytes": 11434,
-   "sha256": "dab24c6aa7ff5f8e8aeb7e2cd6f61a32ce1034aaf04516c08ac3d942efd7458c"
-  },
-  {
-   "path": "tools/amenagement.webp",
-   "bytes": 55342,
-   "sha256": "57589ce7222f95ef9ec7985d37d3c11fa3b74af2944b309b068e6f5d391cde1c"
-  },
-  {
-   "path": "tools/facade.webp",
-   "bytes": 24576,
-   "sha256": "ef14641cad653282c96036abdfbbc01855dae75d4e237922dd9b2065492188c4"
-  },
-  {
-   "path": "tools/imagine-styles.webp",
-   "bytes": 214432,
-   "sha256": "51d79cb5e5f1f9be4d49bf6ddd1ccc1c01006b4c0713e78ee9225d99f716b6b4"
-  },
-  {
-   "path": "tools/interieur-loft.webp",
-   "bytes": 142440,
-   "sha256": "e27f3333fcdacf30ff9c20929e611f5a9528736d57451de665f7f7ff1b0bdf9d"
-  },
-  {
-   "path": "tools/interieur.webp",
-   "bytes": 35586,
-   "sha256": "e6e9cf17697e9cd1d1d0409305289cafe5870bf45f9eb828f69eff50d13b7eb7"
-  },
-  {
-   "path": "tools/jardin.webp",
-   "bytes": 145200,
-   "sha256": "8db0c9706b7154e84f6b09eabaeb2bc672139182db675086ffcb7277a1e908e1"
-  },
-  {
-   "path": "tools/lumiere-golden.webp",
-   "bytes": 10212,
-   "sha256": "ad32613a506f24ab48c83bcc2540b70d94ba93d39b305b5af95de2f00774770a"
-  },
-  {
-   "path": "tools/lumiere-jour.webp",
-   "bytes": 9454,
-   "sha256": "a02bc9c0b974fde6253a4dfd94aed0c978cfa8de346125d164cd726092362a77"
-  },
-  {
-   "path": "tools/lumiere-nuit.webp",
-   "bytes": 5254,
-   "sha256": "e1077787cf54991577d908acf18a1d3e047bac2dce702ee4dc5958ee742bf251"
-  },
-  {
-   "path": "tools/lumiere.webp",
-   "bytes": 48396,
-   "sha256": "4c629d0171d5995663df2fde1212ee1d684b02f57612689c84f61219e953669a"
-  },
-  {
-   "path": "tools/materiaux-premium.webp",
-   "bytes": 38416,
-   "sha256": "4984213ce5748397c21cc14d0ae145cc31409d03b0266636457fede1a62ab0b3"
-  },
-  {
-   "path": "tools/materiaux.webp",
-   "bytes": 35586,
-   "sha256": "e6e9cf17697e9cd1d1d0409305289cafe5870bf45f9eb828f69eff50d13b7eb7"
-  },
-  {
-   "path": "tools/mobilier.webp",
-   "bytes": 55342,
-   "sha256": "57589ce7222f95ef9ec7985d37d3c11fa3b74af2944b309b068e6f5d391cde1c"
-  },
-  {
-   "path": "tools/paysagisme-premium.webp",
-   "bytes": 233744,
-   "sha256": "ccbf468c35e2b50bde1e7cd561b9b6152293d89ad0fcb43c6d29a7acb8a70585"
-  },
-  {
-   "path": "tools/paysagisme.webp",
-   "bytes": 31294,
-   "sha256": "d0ddca82a805cf162c9591dc3100468b79c9e3252a2048be6c96251360d518fe"
-  },
-  {
-   "path": "tools/photo-decoration.webp",
-   "bytes": 115170,
-   "sha256": "05f397198dee5bf1f8b072f238641aef59c65f888d7118b311934e10fb3c7708"
-  },
-  {
-   "path": "tools/photo-meuble-hero.webp",
-   "bytes": 89582,
-   "sha256": "788b6af24ddfd57c3c9fb360d93b4ae35a27195d34b3214d2106d3c0669d43fd"
-  },
-  {
-   "path": "tools/photo-murs.webp",
-   "bytes": 108254,
-   "sha256": "b54a79978bdec2130f4f3eeb84cdfa9155c3690399d9a3c92f3010659928b109"
-  },
-  {
-   "path": "tools/photo-objet-a-retirer.webp",
-   "bytes": 56816,
-   "sha256": "8bf1bc406856e1663d07b82727419440cb9b7974eb675d0a347eafb92c2550d5"
-  },
-  {
-   "path": "tools/photo-piece-vide.webp",
-   "bytes": 37192,
-   "sha256": "705394569738b5a24c2727d71419bf3e0e3e722db4f0bb0fa3d207c3e5920e2a"
-  },
-  {
-   "path": "tools/photo-sol.webp",
-   "bytes": 43184,
-   "sha256": "dd2fa9e6188c7f6c3ddcd0bcf13816df5fb15048a80d1029032071f359def7bd"
-  },
-  {
-   "path": "tools/piscine-terrasse.webp",
-   "bytes": 35540,
-   "sha256": "b2e8e95e059068206d4f5a44d5f55999f078cc55d350b038e65d2c09ff8a20ba"
-  },
-  {
-   "path": "tools/piscine.webp",
-   "bytes": 199950,
-   "sha256": "2cdb4359fa437c000f66c64b2b1f04a32075d3cee2f74b8ade1548c234564468"
-  },
-  {
-   "path": "tools/plan-2d.webp",
-   "bytes": 44258,
-   "sha256": "172dc736da1a5004177205d42d9e91d2afced89c1d13bb24f8ac6ad984ab99a5"
-  },
-  {
-   "path": "tools/plan-vers-3d.webp",
-   "bytes": 26422,
-   "sha256": "ca2a427ad9b9d448d8bd9746be4b075a83ab52d59c723eb518a0b536f1bdd2ae"
-  },
-  {
-   "path": "tools/produit-piece-premium.webp",
-   "bytes": 132906,
-   "sha256": "9d0e52f45a84d9a1dec7898a9cd16e4e8081e8a44ecce1529d87f5f3dc3ccb24"
-  },
-  {
-   "path": "tools/produit-piece.webp",
-   "bytes": 74096,
-   "sha256": "5b788a941ab6d13ca51a1a8709e0c783bd55a065f4105f1f881d96ef910d4d84"
-  },
-  {
-   "path": "tools/rendu-apres.webp",
-   "bytes": 224742,
-   "sha256": "7e07e09611ab7d63f9b4251d59be46eba0695965ae50b9646eba83ab1ed555f4"
-  },
-  {
-   "path": "tools/rendu-avant.webp",
-   "bytes": 28690,
-   "sha256": "9092d67c749debe6cdb650a5b7a2a44fe158fd99c3857389ea7cd480a3060a71"
-  },
-  {
-   "path": "tools/rendu-exterieur-premium.webp",
-   "bytes": 91922,
-   "sha256": "9e34ce5cd61e1a77652d3d249298f99ed2868dce093bbd2758ce1044b8699413"
-  },
-  {
-   "path": "tools/rendu-exterieur.webp",
-   "bytes": 19728,
-   "sha256": "dc45870b2aec0e53b99ee8f696048886855f67a41c1fa59869bd6559accdb579"
-  },
-  {
-   "path": "tools/rendu-interieur.webp",
-   "bytes": 69478,
-   "sha256": "b5861e887bd7d2a77e43d5f3f8adcbbbd0cc4040966eae350398c80ee6458adf"
-  },
-  {
-   "path": "tools/saison-automne.webp",
-   "bytes": 10304,
-   "sha256": "703ecf56ad98fc691bc439f681d1ddd53b9a164ded4e678b2470ba72fa1878d2"
-  },
-  {
-   "path": "tools/saison-ete.webp",
-   "bytes": 9688,
-   "sha256": "c0cd6b1ef1b6bad56e3edec80b2e9ff7fc8a833b3650e7294c54661fd2ed4086"
-  },
-  {
-   "path": "tools/saison-hiver.webp",
-   "bytes": 7544,
-   "sha256": "6004aa37cb6118ae128445b58b7363f67de80ce076c1510204c020c19414a31c"
-  },
-  {
-   "path": "tools/saison-printemps.webp",
-   "bytes": 9186,
-   "sha256": "865ac0d4517ee99af9740dd2e362f21bfe33396f80c9e279d39d54e4646d2094"
-  },
-  {
-   "path": "tools/saisons.webp",
-   "bytes": 215022,
-   "sha256": "e3ed1a450759bf96eae25edb97073dacfd9c6864013d83fe9d3c006af45bc2ff"
-  },
-  {
-   "path": "tools/salon-contemporain.webp",
-   "bytes": 192572,
-   "sha256": "7a88d5475f400c026e227a6a04779cdd35893b77031091b0178d67a93e53ac74"
-  },
-  {
-   "path": "tools/structure.webp",
-   "bytes": 23536,
-   "sha256": "7900cd232dae74859c19e06403e0fce3298b0994c00d08d0d0a7699b87d70fcd"
-  },
-  {
-   "path": "tools/terrasse.webp",
-   "bytes": 114084,
-   "sha256": "020c744b23473dc04820d7efd672a7e761cb1dcfb8fd719b04f72fa3392d850a"
-  },
-  {
-   "path": "tools/vegetation.webp",
-   "bytes": 322692,
-   "sha256": "2617f24d136f6d1878183bc90490bd45a882567eca5120dd69f7f85a78ee345c"
-  },
-  {
-   "path": "videos/image-vers-video-poster.webp",
-   "bytes": 38144,
-   "sha256": "ee4e156792cf6241a72e8801c2a84e98e4868d120356b6b8109abfadb5b592a3"
-  },
-  {
-   "path": "videos/image-vers-video.mp4",
-   "bytes": 1005125,
-   "sha256": "ed2b1813aaf1503b385ee3f937d2fc0a1766737122f5247840498faa76753fee"
-  },
-  {
-   "path": "videos/orbit-exterieur-poster.webp",
-   "bytes": 53928,
-   "sha256": "0817d101f3f71f1ec09427711652e74fb9ca46b7955898d82b1e947bb8f9377f"
-  },
-  {
-   "path": "videos/orbit-exterieur.mp4",
-   "bytes": 1621493,
-   "sha256": "86f2dd4dc7e2dac2967917b482cd7b70f49332edaccbd07c5b560ffbbc7a42cd"
-  },
-  {
-   "path": "videos/travelling-poster.webp",
-   "bytes": 37894,
-   "sha256": "3fd5c7029a6422808a86e38391f2d5212c5cd2c6aaf68d957b5ee7e90a8a6bf9"
-  },
-  {
-   "path": "videos/travelling.mp4",
-   "bytes": 1152189,
-   "sha256": "7eebd540ffcffdee18f05e69f08dcc1332f8bb91bf9e603d35f45a935b5cef52"
-  },
-  {
-   "path": "videos/visite-interieure-poster.webp",
-   "bytes": 32540,
-   "sha256": "87561cc803d39445a8d8b27dc4ac69ac28ad8a726eb18940ea485277899ec4e4"
-  },
-  {
-   "path": "videos/visite-interieure.mp4",
-   "bytes": 1013986,
-   "sha256": "34156d7ddaaf9288ade30d569b5ecc20288d597574d8c58de9e0eec5b85f54a6"
-  }
- ]
+  "description": "Empreintes de public/media (ignoré par git, source canonique : production). Regénérer via scripts/regen-public-media-manifest si la source évolue ; toute divergence est détectée par tests/public-media-manifest.test.ts.",
+  "generatedAt": "2026-09-20",
+  "fileCount": 107,
+  "totalBytes": 38633228,
+  "files": [
+    {
+      "path": "home/README.md",
+      "bytes": 952,
+      "sha256": "a15f9ec387669dc97d2153cb31f19267579561135f5eb092cc1eb1efc5bef87f"
+    },
+    {
+      "path": "home/demo-plan-2d.webp",
+      "bytes": 70732,
+      "sha256": "17402865c799bec051cf95862de6778b6db2c573130cf014727c72cee96a90fe"
+    },
+    {
+      "path": "home/demo-scene-3d.webp",
+      "bytes": 287046,
+      "sha256": "19e5dc4d8b9e5e351bd4745d72518e7bf921c8a17e1c2948d529ca52ead58000"
+    },
+    {
+      "path": "home/hero-interior.mp4",
+      "bytes": 6674454,
+      "sha256": "0cab345e45ad2e1c0002bd46ef1fbe640d64d063667ee7d9d9a86fb696aefd79"
+    },
+    {
+      "path": "home/hero-poster.webp",
+      "bytes": 46662,
+      "sha256": "37559b79d5a76aaf35e0d8a062dac28a24598e718139a335c5cb4c1069fcf353"
+    },
+    {
+      "path": "home/kitchen-interior.mp4",
+      "bytes": 2718232,
+      "sha256": "c968013fbbe798cbf0b8a471a37296d8867d563ad8b3d1ac9233b5955bf0e301"
+    },
+    {
+      "path": "home/premium/architecture-studio.webp",
+      "bytes": 253270,
+      "sha256": "035b59a89267ab19c5d2f17967bdace27ddff72051694d6286d60caa462b5958"
+    },
+    {
+      "path": "home/premium/loft_studio_baigné_de_lumière_dorée.png",
+      "bytes": 2359557,
+      "sha256": "810579bc6aafed1a64a3208db52fa5c1294d4084e647ed225e979781a5a8f9b8"
+    },
+    {
+      "path": "home/premium/plan-2d.webp",
+      "bytes": 325078,
+      "sha256": "30ab6bc21a0a82714ed5128308ac05c85d92965ad9772d77d3ea8c1a71906946"
+    },
+    {
+      "path": "home/premium/plan_de_villa_méditerranéenne_luxueuse.png",
+      "bytes": 2822855,
+      "sha256": "168abab8c87ed4030b7b8ec5424037b1fe99dd88d443ce10564e01bcbc9ba0bc"
+    },
+    {
+      "path": "home/premium/portfolio-mobilier.webp",
+      "bytes": 288830,
+      "sha256": "450feec003dea4dc4cdfb6b9daa922be79ff6b0c9896fe9dfe33a9099727d10a"
+    },
+    {
+      "path": "home/premium/portfolio-rendu.webp",
+      "bytes": 359244,
+      "sha256": "473621513a66c3a48c52f5f064fcde149340a8bced5c18dee09b3000ff5fb926"
+    },
+    {
+      "path": "home/premium/render-exterior-alt.webp",
+      "bytes": 371780,
+      "sha256": "825d19968922c722f789d86b2eb6cb6a716e542a0ecd0a5fc5e2a9a06da42a0c"
+    },
+    {
+      "path": "home/premium/render-exterior.webp",
+      "bytes": 272692,
+      "sha256": "3c3a6549a56efeaf27ca0bb5890a1fcd9b8223f362b1d427d222d078d13e9755"
+    },
+    {
+      "path": "home/premium/render-interior-dark.webp",
+      "bytes": 273190,
+      "sha256": "91da69df612300c405da77f0adefd6a1e563a457a7ce26300f7d13764c213b1a"
+    },
+    {
+      "path": "home/premium/render-interior.webp",
+      "bytes": 232794,
+      "sha256": "702a6ec5cfcd3c718bd16f9732757b128e99566ce07f99343670fddaa48a8790"
+    },
+    {
+      "path": "home/premium/salon_moderne_baigné_de_lumière_naturelle.png",
+      "bytes": 3009957,
+      "sha256": "2f0d743ae0f58347f882b38017abaaf1e634426bbc6aecf1cd947d22cd534cec"
+    },
+    {
+      "path": "home/premium/salon_panoramique_face_à_la_mer_au_coucher_du_sole.png",
+      "bytes": 2339126,
+      "sha256": "491fd4311cd7a0771fa612411ca48f6caead7d7ce46fb5e6a5ea405819abc341"
+    },
+    {
+      "path": "home/premium/scene-3d.webp",
+      "bytes": 358802,
+      "sha256": "7aee3c6df0e5a47c6b657906327217564a5a0aed35e73ae22c1c615d10662247"
+    },
+    {
+      "path": "home/premium/villa_moderne_au_coucher_du_soleil_côtier.png",
+      "bytes": 2454585,
+      "sha256": "6e323de4d805d72dbf02e11d9b35526054be1256e2130a3f530d225a306c47ad"
+    },
+    {
+      "path": "home/premium/villa_méditerranéenne_au_coucher_du_soleil.png",
+      "bytes": 2504179,
+      "sha256": "c7230ec106f1fdd209f25cf16e876f7d58303ecfeb0703f047d50d0553073aed"
+    },
+    {
+      "path": "home/professional-interior.webp",
+      "bytes": 318626,
+      "sha256": "88d767274d99baa0b40e153348ec9409ede5457364b9734e6bb9e09217890139"
+    },
+    {
+      "path": "home/real-photo-studio-result.webp",
+      "bytes": 107676,
+      "sha256": "7bdf2277cba2c8da95a55f36391498ac3bf59e4708a094cf2aa3bde515fa0b84"
+    },
+    {
+      "path": "home/real-studio-exterieur.webp",
+      "bytes": 39510,
+      "sha256": "71958c6af14a52e8d3383611253cbded64ddd9672135f1ead78ff5e60a53d4a5"
+    },
+    {
+      "path": "home/seller-interior.webp",
+      "bytes": 213182,
+      "sha256": "acc8bc7f02933ba9b607d6cd9d44896ecaf9ee60dc602986f41ccf1858868008"
+    },
+    {
+      "path": "home/showcase-living.webp",
+      "bytes": 382400,
+      "sha256": "bc8fd4e20427d20bdb30d7995f654757c7d06de58d490e7269b6e8c1fb3bbad4"
+    },
+    {
+      "path": "home/showcase-materials.webp",
+      "bytes": 116160,
+      "sha256": "60b9bbdb314f489000092cb13a082877b7f947f9db30a2d3dde334dc9d9f6538"
+    },
+    {
+      "path": "home/showcase-render.webp",
+      "bytes": 480976,
+      "sha256": "0280dab40e346f21883a6eb19bc6732dfeb8c5881f1c6f0aeec53d1e10f751dc"
+    },
+    {
+      "path": "inspirations/contemporain.webp",
+      "bytes": 66772,
+      "sha256": "49a9d9942c9ee89fa3a1b4ca47455f39aeee54c13f45a180bfc914a86e8de9f7"
+    },
+    {
+      "path": "inspirations/japandi.webp",
+      "bytes": 39234,
+      "sha256": "98d31a2dd610ec11c7b2a746ef9ca4f01efc48a3aa7b4cf7deb5eb65063d942e"
+    },
+    {
+      "path": "inspirations/luxe.webp",
+      "bytes": 76540,
+      "sha256": "f9c81241de1dae350e47cdd3cd0060fe1eb01f9546082cc430f51f8716c642a2"
+    },
+    {
+      "path": "inspirations/mediterraneen.webp",
+      "bytes": 142466,
+      "sha256": "86de335265a41182d2d2cfbd7ecebd49fbc5b9eecbfa944c335831b26cc999ce"
+    },
+    {
+      "path": "inspirations/minimaliste.webp",
+      "bytes": 32916,
+      "sha256": "8376e8349590768f4cc88cd605fd5aff512eaab98bf675e251a6342e8a16dcd5"
+    },
+    {
+      "path": "inspirations/scandinave.webp",
+      "bytes": 60040,
+      "sha256": "698bbab36e30fa30261306343becafb8465640c0409910f3a81b03bd92b7cfa7"
+    },
+    {
+      "path": "materials/beton.webp",
+      "bytes": 2388,
+      "sha256": "be6375e08e8102d22f1d5c444787757782d91d6ee4c493ccf37b1bd621e7bb9a"
+    },
+    {
+      "path": "materials/bois.webp",
+      "bytes": 2638,
+      "sha256": "4253a64bb14110da73b8d3060af9952ef1422cba4bb95a4e76b351290a6e0ae2"
+    },
+    {
+      "path": "materials/carrelage.webp",
+      "bytes": 4326,
+      "sha256": "81833e6ecfe2873c9b1997eff5154e6ffb880948d168d7162847dd29a7d70389"
+    },
+    {
+      "path": "materials/marbre.webp",
+      "bytes": 4640,
+      "sha256": "aaec1e209439f05d1083ff2536c3e9e96eb88cd061b3d16a8227828649e830a7"
+    },
+    {
+      "path": "materials/metal.webp",
+      "bytes": 3484,
+      "sha256": "0e90f89cc472b51d2b5dd577054a1f4c1f20bb7564a17883b955c116e2375375"
+    },
+    {
+      "path": "materials/onyx.webp",
+      "bytes": 5120,
+      "sha256": "177388b5311eaed6371e753660f152b071184811a508ef60c8daaf1c4c20dcac"
+    },
+    {
+      "path": "materials/parquet.webp",
+      "bytes": 3754,
+      "sha256": "2c10b0b210c882e6924dd1c0791fd70f839ad5ee0122ee8ab8acb0a6c6193860"
+    },
+    {
+      "path": "materials/terrazzo.webp",
+      "bytes": 8410,
+      "sha256": "c4c3cba39f3764774d6596e49110fa52e76fb8272fb0776587e880c301e88f44"
+    },
+    {
+      "path": "materials/tissu.webp",
+      "bytes": 6672,
+      "sha256": "d78c9a8508630b8fc3e9118d838c4781c25eb927aa8a0c97e1eba5a0324af98f"
+    },
+    {
+      "path": "materials/travertin.webp",
+      "bytes": 4560,
+      "sha256": "a97a57f2e82c02677c06def7dafa595e4a6b643f560f6ff88c68b93d8d3e0534"
+    },
+    {
+      "path": "materials/zellige.webp",
+      "bytes": 7784,
+      "sha256": "ebf3de106d9a127b3ebb4a313dbaa02a993618f0ab89888a2541c9cfbe940938"
+    },
+    {
+      "path": "paysages/countryside.webp",
+      "bytes": 8050,
+      "sha256": "6c774cb8cc66059edfb7fe126f77d26c04f12a4e88c4b2d2054dbdfa5b02085d"
+    },
+    {
+      "path": "paysages/garden-contemporary.webp",
+      "bytes": 9998,
+      "sha256": "b990198e603c35deb35a3209514c2ca4ee9121fe68484ff354d93d57fa9db35a"
+    },
+    {
+      "path": "paysages/garden-lush.webp",
+      "bytes": 12158,
+      "sha256": "983ee9c190f438022a32ff01a87b57d6973817d9c446a10a7a04435d23b98de0"
+    },
+    {
+      "path": "paysages/garden-mediterranean.webp",
+      "bytes": 9360,
+      "sha256": "6aa2652e792db52d0d3a900a069f782e27c6010be28e12592e20a1e7383ffe70"
+    },
+    {
+      "path": "paysages/minimal-architectural.webp",
+      "bytes": 11016,
+      "sha256": "accfc64f92bcb458eacb3c0a066ff7c0c6598e2f38eee4510472b4387cf98e83"
+    },
+    {
+      "path": "paysages/natural-terrain.webp",
+      "bytes": 7938,
+      "sha256": "fec4eb4128d5181f29bb40cbee9aa706908daab269504f7995c54d5585f3867a"
+    },
+    {
+      "path": "paysages/pool-resort.webp",
+      "bytes": 13284,
+      "sha256": "d97074ab2d08fc14124f2334da5900ec70cc542da82935d23aad1e2b0e04d811"
+    },
+    {
+      "path": "paysages/residential.webp",
+      "bytes": 8816,
+      "sha256": "bfa859c6dd309588b5731ceb8809b674f422653a7a4f6d9fa1720956802b89b8"
+    },
+    {
+      "path": "paysages/studio-neutral.webp",
+      "bytes": 10850,
+      "sha256": "e3c4081798a524041bda4d3bfb79c7085bfd153aeb66c609cbb21df85e52e533"
+    },
+    {
+      "path": "paysages/terrace-premium.webp",
+      "bytes": 9352,
+      "sha256": "42dcca0aa751947ffd19c5c1ad6c9df22415f8d67f67e00899e5f4a15e880dd1"
+    },
+    {
+      "path": "paysages/tropical-palms.webp",
+      "bytes": 13088,
+      "sha256": "c0382f306a75b85dbafab90710705b38c2504fe9bf2d65572e724c459aaa55e4"
+    },
+    {
+      "path": "paysages/urban-contemporary.webp",
+      "bytes": 10462,
+      "sha256": "d3600376ea8e61a9921495b6d59ee06e14cd65e445c0bf09e2f3858e00ce6e6f"
+    },
+    {
+      "path": "paysages/villa-premium.webp",
+      "bytes": 11434,
+      "sha256": "dab24c6aa7ff5f8e8aeb7e2cd6f61a32ce1034aaf04516c08ac3d942efd7458c"
+    },
+    {
+      "path": "tools/amenagement.webp",
+      "bytes": 55342,
+      "sha256": "57589ce7222f95ef9ec7985d37d3c11fa3b74af2944b309b068e6f5d391cde1c"
+    },
+    {
+      "path": "tools/facade.webp",
+      "bytes": 24576,
+      "sha256": "ef14641cad653282c96036abdfbbc01855dae75d4e237922dd9b2065492188c4"
+    },
+    {
+      "path": "tools/imagine-styles.webp",
+      "bytes": 214432,
+      "sha256": "51d79cb5e5f1f9be4d49bf6ddd1ccc1c01006b4c0713e78ee9225d99f716b6b4"
+    },
+    {
+      "path": "tools/interieur-loft.webp",
+      "bytes": 142440,
+      "sha256": "e27f3333fcdacf30ff9c20929e611f5a9528736d57451de665f7f7ff1b0bdf9d"
+    },
+    {
+      "path": "tools/interieur.webp",
+      "bytes": 35586,
+      "sha256": "e6e9cf17697e9cd1d1d0409305289cafe5870bf45f9eb828f69eff50d13b7eb7"
+    },
+    {
+      "path": "tools/jardin.webp",
+      "bytes": 145200,
+      "sha256": "8db0c9706b7154e84f6b09eabaeb2bc672139182db675086ffcb7277a1e908e1"
+    },
+    {
+      "path": "tools/lumiere-golden.webp",
+      "bytes": 10212,
+      "sha256": "ad32613a506f24ab48c83bcc2540b70d94ba93d39b305b5af95de2f00774770a"
+    },
+    {
+      "path": "tools/lumiere-jour.webp",
+      "bytes": 9454,
+      "sha256": "a02bc9c0b974fde6253a4dfd94aed0c978cfa8de346125d164cd726092362a77"
+    },
+    {
+      "path": "tools/lumiere-nuit.webp",
+      "bytes": 5254,
+      "sha256": "e1077787cf54991577d908acf18a1d3e047bac2dce702ee4dc5958ee742bf251"
+    },
+    {
+      "path": "tools/lumiere.webp",
+      "bytes": 48396,
+      "sha256": "4c629d0171d5995663df2fde1212ee1d684b02f57612689c84f61219e953669a"
+    },
+    {
+      "path": "tools/materiaux-premium.webp",
+      "bytes": 38416,
+      "sha256": "4984213ce5748397c21cc14d0ae145cc31409d03b0266636457fede1a62ab0b3"
+    },
+    {
+      "path": "tools/materiaux.webp",
+      "bytes": 35586,
+      "sha256": "e6e9cf17697e9cd1d1d0409305289cafe5870bf45f9eb828f69eff50d13b7eb7"
+    },
+    {
+      "path": "tools/mobilier.webp",
+      "bytes": 55342,
+      "sha256": "57589ce7222f95ef9ec7985d37d3c11fa3b74af2944b309b068e6f5d391cde1c"
+    },
+    {
+      "path": "tools/paysagisme-premium.webp",
+      "bytes": 233744,
+      "sha256": "ccbf468c35e2b50bde1e7cd561b9b6152293d89ad0fcb43c6d29a7acb8a70585"
+    },
+    {
+      "path": "tools/paysagisme.webp",
+      "bytes": 31294,
+      "sha256": "d0ddca82a805cf162c9591dc3100468b79c9e3252a2048be6c96251360d518fe"
+    },
+    {
+      "path": "tools/photo-decoration.webp",
+      "bytes": 115170,
+      "sha256": "05f397198dee5bf1f8b072f238641aef59c65f888d7118b311934e10fb3c7708"
+    },
+    {
+      "path": "tools/photo-meuble-hero.webp",
+      "bytes": 89582,
+      "sha256": "788b6af24ddfd57c3c9fb360d93b4ae35a27195d34b3214d2106d3c0669d43fd"
+    },
+    {
+      "path": "tools/photo-murs.webp",
+      "bytes": 108254,
+      "sha256": "b54a79978bdec2130f4f3eeb84cdfa9155c3690399d9a3c92f3010659928b109"
+    },
+    {
+      "path": "tools/photo-objet-a-retirer.webp",
+      "bytes": 56816,
+      "sha256": "8bf1bc406856e1663d07b82727419440cb9b7974eb675d0a347eafb92c2550d5"
+    },
+    {
+      "path": "tools/photo-piece-vide.webp",
+      "bytes": 37192,
+      "sha256": "705394569738b5a24c2727d71419bf3e0e3e722db4f0bb0fa3d207c3e5920e2a"
+    },
+    {
+      "path": "tools/photo-sol.webp",
+      "bytes": 43184,
+      "sha256": "dd2fa9e6188c7f6c3ddcd0bcf13816df5fb15048a80d1029032071f359def7bd"
+    },
+    {
+      "path": "tools/piscine-terrasse.webp",
+      "bytes": 35540,
+      "sha256": "b2e8e95e059068206d4f5a44d5f55999f078cc55d350b038e65d2c09ff8a20ba"
+    },
+    {
+      "path": "tools/piscine.webp",
+      "bytes": 199950,
+      "sha256": "2cdb4359fa437c000f66c64b2b1f04a32075d3cee2f74b8ade1548c234564468"
+    },
+    {
+      "path": "tools/plan-2d.webp",
+      "bytes": 44258,
+      "sha256": "172dc736da1a5004177205d42d9e91d2afced89c1d13bb24f8ac6ad984ab99a5"
+    },
+    {
+      "path": "tools/plan-vers-3d.webp",
+      "bytes": 26422,
+      "sha256": "ca2a427ad9b9d448d8bd9746be4b075a83ab52d59c723eb518a0b536f1bdd2ae"
+    },
+    {
+      "path": "tools/produit-piece-premium.webp",
+      "bytes": 132906,
+      "sha256": "9d0e52f45a84d9a1dec7898a9cd16e4e8081e8a44ecce1529d87f5f3dc3ccb24"
+    },
+    {
+      "path": "tools/produit-piece.webp",
+      "bytes": 74096,
+      "sha256": "5b788a941ab6d13ca51a1a8709e0c783bd55a065f4105f1f881d96ef910d4d84"
+    },
+    {
+      "path": "tools/rendu-apres.webp",
+      "bytes": 224742,
+      "sha256": "7e07e09611ab7d63f9b4251d59be46eba0695965ae50b9646eba83ab1ed555f4"
+    },
+    {
+      "path": "tools/rendu-avant.webp",
+      "bytes": 28690,
+      "sha256": "9092d67c749debe6cdb650a5b7a2a44fe158fd99c3857389ea7cd480a3060a71"
+    },
+    {
+      "path": "tools/rendu-exterieur-premium.webp",
+      "bytes": 91922,
+      "sha256": "9e34ce5cd61e1a77652d3d249298f99ed2868dce093bbd2758ce1044b8699413"
+    },
+    {
+      "path": "tools/rendu-exterieur.webp",
+      "bytes": 19728,
+      "sha256": "dc45870b2aec0e53b99ee8f696048886855f67a41c1fa59869bd6559accdb579"
+    },
+    {
+      "path": "tools/rendu-interieur.webp",
+      "bytes": 69478,
+      "sha256": "b5861e887bd7d2a77e43d5f3f8adcbbbd0cc4040966eae350398c80ee6458adf"
+    },
+    {
+      "path": "tools/saison-automne.webp",
+      "bytes": 10304,
+      "sha256": "703ecf56ad98fc691bc439f681d1ddd53b9a164ded4e678b2470ba72fa1878d2"
+    },
+    {
+      "path": "tools/saison-ete.webp",
+      "bytes": 9688,
+      "sha256": "c0cd6b1ef1b6bad56e3edec80b2e9ff7fc8a833b3650e7294c54661fd2ed4086"
+    },
+    {
+      "path": "tools/saison-hiver.webp",
+      "bytes": 7544,
+      "sha256": "6004aa37cb6118ae128445b58b7363f67de80ce076c1510204c020c19414a31c"
+    },
+    {
+      "path": "tools/saison-printemps.webp",
+      "bytes": 9186,
+      "sha256": "865ac0d4517ee99af9740dd2e362f21bfe33396f80c9e279d39d54e4646d2094"
+    },
+    {
+      "path": "tools/saisons.webp",
+      "bytes": 215022,
+      "sha256": "e3ed1a450759bf96eae25edb97073dacfd9c6864013d83fe9d3c006af45bc2ff"
+    },
+    {
+      "path": "tools/salon-contemporain.webp",
+      "bytes": 192572,
+      "sha256": "7a88d5475f400c026e227a6a04779cdd35893b77031091b0178d67a93e53ac74"
+    },
+    {
+      "path": "tools/structure.webp",
+      "bytes": 23536,
+      "sha256": "7900cd232dae74859c19e06403e0fce3298b0994c00d08d0d0a7699b87d70fcd"
+    },
+    {
+      "path": "tools/terrasse.webp",
+      "bytes": 114084,
+      "sha256": "020c744b23473dc04820d7efd672a7e761cb1dcfb8fd719b04f72fa3392d850a"
+    },
+    {
+      "path": "tools/vegetation.webp",
+      "bytes": 322692,
+      "sha256": "2617f24d136f6d1878183bc90490bd45a882567eca5120dd69f7f85a78ee345c"
+    },
+    {
+      "path": "videos/image-vers-video-poster.webp",
+      "bytes": 38144,
+      "sha256": "ee4e156792cf6241a72e8801c2a84e98e4868d120356b6b8109abfadb5b592a3"
+    },
+    {
+      "path": "videos/image-vers-video.mp4",
+      "bytes": 1005125,
+      "sha256": "ed2b1813aaf1503b385ee3f937d2fc0a1766737122f5247840498faa76753fee"
+    },
+    {
+      "path": "videos/orbit-exterieur-poster.webp",
+      "bytes": 53928,
+      "sha256": "0817d101f3f71f1ec09427711652e74fb9ca46b7955898d82b1e947bb8f9377f"
+    },
+    {
+      "path": "videos/orbit-exterieur.mp4",
+      "bytes": 1621493,
+      "sha256": "86f2dd4dc7e2dac2967917b482cd7b70f49332edaccbd07c5b560ffbbc7a42cd"
+    },
+    {
+      "path": "videos/travelling-poster.webp",
+      "bytes": 37894,
+      "sha256": "3fd5c7029a6422808a86e38391f2d5212c5cd2c6aaf68d957b5ee7e90a8a6bf9"
+    },
+    {
+      "path": "videos/travelling.mp4",
+      "bytes": 1152189,
+      "sha256": "7eebd540ffcffdee18f05e69f08dcc1332f8bb91bf9e603d35f45a935b5cef52"
+    },
+    {
+      "path": "videos/visite-interieure-poster.webp",
+      "bytes": 32540,
+      "sha256": "87561cc803d39445a8d8b27dc4ac69ac28ad8a726eb18940ea485277899ec4e4"
+    },
+    {
+      "path": "videos/visite-interieure.mp4",
+      "bytes": 1013986,
+      "sha256": "34156d7ddaaf9288ade30d569b5ecc20288d597574d8c58de9e0eec5b85f54a6"
+    }
+  ]
 }

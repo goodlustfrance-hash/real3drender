@@ -389,3 +389,25 @@ cartes Démo, publics, univers visuel, parcours vendeur). Règles tenues dans le
 `public/media` n'est pas versionné : au déploiement, copier `home/premium/` dans
 `/var/www/real3drender/public/media/home/premium/` AVANT le build ; `docs/public-media-manifest.json`
 (101 fichiers) en porte les empreintes et `scripts/verify-public-media.mjs` les contrôle.
+
+### Série « villa méditerranéenne » — six visuels (20 septembre 2026, soir)
+
+Six PNG (1672 × 941, 2,3 à 3 Mo chacun) fournis par le propriétaire du produit dans
+`real3drender-home-6-images.zip`, déposés sous leur NOM D'ORIGINE (accents compris) dans
+`public/media/home/premium/` : `plan_de_villa_méditerranéenne_luxueuse.png`,
+`villa_moderne_au_coucher_du_soleil_côtier.png`, `loft_studio_baigné_de_lumière_dorée.png`,
+`salon_panoramique_face_à_la_mer_au_coucher_du_sole.png`,
+`salon_moderne_baigné_de_lumière_naturelle.png`, `villa_méditerranéenne_au_coucher_du_soleil.png`.
+Même maison, même lumière : des visuels générés, donc des VISUELS D'ILLUSTRATION, aux mêmes règles
+que ci-dessus. Ils ne sont jamais servis en direct : toujours par `next/image` (AVIF ≈ 100 Ko).
+
+- Hero en QUATRE temps : plan → `scene-3d.webp` (aucun des six ne montre une scène 3D) → salon vu
+  de haut → villa au crépuscule ; le plan reste 7,5 s et revient en vignette « Plan d'origine ».
+- Transformation : plan → `scene-3d.webp` → séjour face à la mer → villa côtière.
+- Cartes « … — Démo » du PORTFOLIO, sur la homepage seulement (`HOME_PORTFOLIO_COVERS`, par
+  identifiant) : seule la VIGNETTE change. `data/portfolio` n'est pas modifié, et la vue détaillée
+  ouvre toujours le média réellement publié — ces réalisations sont décrites comme « produites
+  par Real3DRender », un visuel d'illustration ne peut donc pas prendre leur place. Une mention
+  sous la galerie le dit. La page `/portfolio` garde les vrais médias.
+
+Le manifeste passe à 107 fichiers.

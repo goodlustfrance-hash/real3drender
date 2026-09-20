@@ -2,19 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { HERO_JOURNEY, HOME_DEMO_COVERS, TRANSFORMATION_STORY, cycleStep, storyFrame, swipeDelta } from "../src/lib/marketing/home-journey.ts";
+import { HERO_JOURNEY, HOME_DEMO_COVERS, HOME_PORTFOLIO_COVERS, PREMIUM_VISUALS, TRANSFORMATION_STORY, cycleStep, storyFrame, swipeDelta } from "../src/lib/marketing/home-journey.ts";
 import { DEMO_PROJECTS } from "../src/lib/marketing/demo-projects.ts";
 
-test("le hero raconte Plan 2D → Modèle 3D → Rendu photoréaliste, dans cet ordre, chaque étape complète", () => {
-  assert.deepEqual(HERO_JOURNEY.map((step) => step.label), ["Plan 2D", "Modèle 3D", "Rendu photoréaliste"]);
+test("le hero raconte Plan 2D → Scène 3D → Aménagement → Rendu réaliste, dans cet ordre, chaque étape complète", () => {
+  assert.deepEqual(HERO_JOURNEY.map((step) => step.label), ["Plan 2D", "Scène 3D", "Aménagement", "Rendu réaliste"]);
   for (const step of HERO_JOURNEY) {
     assert.ok(step.headline[0] && step.headline[1] && step.copy.length > 40 && step.alt.length > 20 && step.primaryCta, step.id);
-    assert.match(step.secondary.href, /^#[a-z]+$/);
+    // Une ancre de la page, ou le catalogue public (étape « Aménagement »).
+    assert.match(step.secondary.href, /^(#[a-z]+|\/catalogue)$/);
   }
 });
 
-test("la transformation va d'AVANT à APRÈS en passant par le modèle 3D et l'aménagement", () => {
-  assert.deepEqual(TRANSFORMATION_STORY.map((beat) => `${beat.phase}:${beat.title}`), ["Avant:Plan 2D", "Étape:Modèle 3D", "Étape:Aménagement", "Après:Rendu photoréaliste"]);
+test("la transformation va d'AVANT à APRÈS en passant par la scène 3D et l'aménagement", () => {
+  assert.deepEqual(TRANSFORMATION_STORY.map((beat) => `${beat.phase}:${beat.title}`), ["Avant:Plan 2D", "Étape:Scène 3D", "Étape:Aménagement & matériaux", "Après:Rendu réaliste"]);
 });
 
 test("chaque carte démo de la homepage a une couverture premium, et la page détail garde la sienne", () => {
@@ -25,7 +26,7 @@ test("chaque carte démo de la homepage a une couverture premium, et la page dé
 });
 
 test("les visuels référencés existent quand public/media est synchronisé", { skip: !existsSync(join(process.cwd(), "public/media/home/premium")) }, () => {
-  const paths = new Set([...HERO_JOURNEY.map((step) => step.image), ...TRANSFORMATION_STORY.map((beat) => beat.image), ...Object.values(HOME_DEMO_COVERS)]);
+  const paths = new Set([...HERO_JOURNEY.map((step) => step.image), ...TRANSFORMATION_STORY.map((beat) => beat.image), ...Object.values(HOME_DEMO_COVERS), ...Object.values(HOME_PORTFOLIO_COVERS), ...Object.values(PREMIUM_VISUALS)]);
   for (const path of paths) assert.ok(existsSync(join(process.cwd(), "public", path)), path);
 });
 
@@ -71,4 +72,22 @@ test("récit piloté par le défilement : bornes, continuité, temps dominant", 
   // La sortie d'un temps et l'entrée du suivant occupent la même fenêtre.
   const mid = storyFrame(0.7 / 3, 4);
   assert.ok(Math.abs(mid.layers[0].exit - mid.layers[1].enter) < 1e-9 && mid.layers[1].enter > 0 && mid.layers[1].enter < 1);
+});
+
+test("le plan ouvre le hero, y reste le plus longtemps, et ouvre aussi la transformation", () => {
+  assert.equal(HERO_JOURNEY[0].image, PREMIUM_VISUALS.plan);
+  assert.equal(TRANSFORMATION_STORY[0].image, PREMIUM_VISUALS.plan);
+  assert.ok(HERO_JOURNEY.every((step) => step.seconds >= 5 && step.seconds <= 8), "durées d'étape hors 5–8 s");
+  assert.equal(Math.max(...HERO_JOURNEY.map((step) => step.seconds)), HERO_JOURNEY[0].seconds, "le plan doit rester à l'écran plus longtemps que les autres étapes");
+});
+
+test("vignettes du portfolio sur la homepage : les cinq cartes Démo demandées, chacune son visuel", () => {
+  assert.deepEqual(HOME_PORTFOLIO_COVERS, {
+    "0a9e06f0-5cce-4ccc-91e3-8ab46199855a": "/media/home/premium/villa_moderne_au_coucher_du_soleil_côtier.png",
+    "4250f132-d9f6-4528-ae43-500b1a544b97": "/media/home/premium/loft_studio_baigné_de_lumière_dorée.png",
+    "0179bb3f-eb2e-4c9f-93a7-811297c38eb9": "/media/home/premium/villa_méditerranéenne_au_coucher_du_soleil.png",
+    "0659daa7-1eab-4d47-8f43-9d05152ddd2a": "/media/home/premium/salon_moderne_baigné_de_lumière_naturelle.png",
+    "6f998742-5450-4cc9-955c-9b1dadec018f": "/media/home/premium/salon_panoramique_face_à_la_mer_au_coucher_du_sole.png",
+  });
+  assert.equal(new Set(Object.values(HOME_PORTFOLIO_COVERS)).size, 5);
 });

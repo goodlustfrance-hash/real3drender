@@ -26,7 +26,9 @@ function coverOf(item: PublicPortfolioItem): string {
  *
  *  Ne montre que des PortfolioItem `published` (voir /api/portfolio) — jamais un média utilisateur
  *  privé publié automatiquement : chaque élément est ajouté explicitement depuis /admin/portfolio. */
-export function PortfolioGallery({ items }: { items: PublicPortfolioItem[] }) {
+/** `covers` (homepage seulement) : vignette d'illustration par identifiant. Elle ne remplace QUE
+ *  l'image de la tuile — la vue détaillée ouvre toujours le média réellement publié. */
+export function PortfolioGallery({ items, covers }: { items: PublicPortfolioItem[]; covers?: Record<string, string> }) {
   const [category, setCategory] = useState<PortfolioCategory | "tous">("tous");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
@@ -72,7 +74,7 @@ export function PortfolioGallery({ items }: { items: PublicPortfolioItem[] }) {
       {shown.map((item) => {
         const count = 1 + (item.gallery?.length ?? 0);
         return <button type="button" className="portfolio-tile" key={item.id} data-portfolio-tile={item.id} onClick={() => open(item)}>
-          <Image src={coverOf(item)} alt={item.title} fill className="portfolio-tile-image" sizes="(max-width: 900px) 100vw, 33vw" />
+          <Image src={covers?.[item.id] ?? coverOf(item)} alt={item.title} fill className="portfolio-tile-image" sizes="(max-width: 900px) 100vw, 33vw" />
           <div className="portfolio-tile-overlay" aria-hidden="true" />
           <div className="portfolio-tile-tags">
             {item.isDemo && <span className="soon-tag">Démo</span>}
