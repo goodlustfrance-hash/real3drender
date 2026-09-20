@@ -1,5 +1,6 @@
 "use server";
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { requireUser, createSession, destroySession } from "@/lib/auth/session.ts";
 import { userStore } from "@/lib/auth/user-store.ts";
 import { deleteAccount, BOOTSTRAP_USER_ID } from "@/lib/account/account-deletion.ts";
@@ -112,7 +113,10 @@ export async function deleteMyAccount(formData: FormData): Promise<void> {
   if (!password) redirect("/parametres?tab=compte&deleteError=INVALID_PASSWORD");
   if (!(await userStore.verify(user.email, password))) redirect("/parametres?tab=compte&deleteError=INVALID_PASSWORD");
 
-  const outcome = await deleteAccount(user.userId, accountDeletionDeps());
+  // Origine de la requête, pour le journal des suppressions (voir project-trash.ts).
+  const requestHeaders = await headers();
+  const origin = { ip: requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() || requestHeaders.get("x-real-ip"), userAgent: requestHeaders.get("user-agent")?.slice(0, 300) ?? null };
+  const outcome = await deleteAccount(user.userId, accountDeletionDeps(origin));
   if (!outcome.ok) redirect(`/parametres?tab=compte&deleteError=${outcome.reason}`);
 
   // Déconnexion IMMÉDIATE : le cookie de session porte encore un userId qui n'existe plus.

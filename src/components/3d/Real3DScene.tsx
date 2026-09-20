@@ -26,7 +26,7 @@ import { RoomWorkshopPanel } from "./RoomWorkshopPanel";
 import { RoomChooser } from "./RoomChooser";
 import { WorkshopBar } from "./WorkshopBar";
 import { furnishableRooms, furnitureInRoom, resolveWorkshopRoom, roomAnchor, workshopRefFor } from "@/lib/3d/workshop-room";
-import { furnitureFootprintPolygon, furnitureMount, mountOnNearestWall, resolveFurniturePlacement, snapAgainstWall } from "@/lib/3d/furniture-placement";
+import { furnitureFootprintPolygon, furnitureMount, mountOnNearestWall, moveWallMounted, resolveFurniturePlacement, snapAgainstWall } from "@/lib/3d/furniture-placement";
 import { SceneGrid } from "@/components/3d/SceneGrid";
 import { SceneRendererConfig } from "@/components/3d/SceneRendererConfig";
 import { SceneCapture, type SceneCaptureHandle } from "@/components/3d/SceneCapture";
@@ -660,8 +660,12 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
       const placement = selectedFurniturePlacement;
       const asset = placement ? findFurnitureAsset(catalog, history.present.furnitureAssets[placement.entityId] ?? placement.assetId) : null;
       if (placement && patch.position && furnitureMount(asset) === "wall" && asset?.nominalDimensions) {
-        const mounted = mountOnNearestWall({ near: patch.position, dimensions: asset.nominalDimensions, scale: patch.scale ?? placement.transform.scale, walls: editContext.walls, openings: editContext.openings, levelId: placement.levelId, unit: plan?.unit ?? "m" });
-        if (mounted) return commit({ kind: "furniture-transform", entityId: selection.entityId, patch: { ...patch, position: mounted.position, rotationZ: mounted.rotationZ } });
+        // Il GLISSE sur son mur (moveWallMounted) : une flèche qui pointe à travers la cloison ne le
+        // fait plus passer sur la face arrière, où il disparaissait. Rien de valide : il ne bouge pas.
+        const room = activeRoom?.polygon && activeRoom.levelId === placement.levelId ? { polygon: activeRoom.polygon } : null;
+        const mounted = moveWallMounted({ current: placement.transform.position, requested: patch.position, dimensions: asset.nominalDimensions, scale: patch.scale ?? placement.transform.scale, walls: editContext.walls, openings: editContext.openings, levelId: placement.levelId, unit: plan?.unit ?? "m", room });
+        if (!mounted) return false;
+        return commit({ kind: "furniture-transform", entityId: selection.entityId, patch: { ...patch, position: mounted.position, rotationZ: mounted.rotationZ } });
       }
       return commit({ kind: "furniture-transform", entityId: selection.entityId, patch });
     },
@@ -696,7 +700,8 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     const unit = plan?.unit ?? "m";
     let transform = placement.transform;
     if (furnitureMount(asset) === "wall" && asset?.nominalDimensions) {
-      const mounted = mountOnNearestWall({ near: transform.position, dimensions: asset.nominalDimensions, scale: transform.scale, walls: editContext.walls, openings: editContext.openings, levelId: placement.levelId, unit });
+      const mountRoom = activeRoom?.polygon && activeRoom.levelId === placement.levelId ? { polygon: activeRoom.polygon } : null;
+      const mounted = mountOnNearestWall({ near: transform.position, dimensions: asset.nominalDimensions, scale: transform.scale, walls: editContext.walls, openings: editContext.openings, levelId: placement.levelId, unit, room: mountRoom });
       if (mounted) transform = { ...transform, position: mounted.position, rotationZ: mounted.rotationZ, elevationZ: transform.elevationZ || convertUnit(asset.mountHeight ?? 1.1, "m", unit) };
     }
     const room = activeRoom?.polygon && activeRoom.levelId === placement.levelId ? { name: activeRoom.name, polygon: activeRoom.polygon } : null;

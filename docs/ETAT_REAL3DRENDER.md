@@ -1,3 +1,44 @@
+## Incident du 20 septembre 2026 : 14 projets supprimés, miroir « disparu » — corbeille serveur et rail mural
+
+**Perte de données (P0).** Entre 01:07 et 01:10 UTC, 14 projets du compte propriétaire ont été
+supprimés UN PAR UN par la route produit `DELETE /api/projects/<id>` (fiche, documents, rendus et
+vidéos emportés ensemble — signature de cette route, pas d'un `rm`), au rythme d'une personne
+(Nighty Nine 01:07:57, « Photo — 3 septembre » 01:09:20, dernier à 01:10:23 ; ALBA2 ouvert au Studio
+à 01:10:01). À 01:00:44, après la suppression du compte de contrôle du déploiement, les 27 projets
+étaient présents et identiques (27/27) ; aucune commande, aucun navigateur automatisé, aucune autre
+session d'agent, aucune connexion SSH, aucun cron sur le serveur entre 01:01 et 01:16. La requête
+venait donc d'un client EXTERNE porteur d'une session valide du propriétaire. Qui tenait cette
+session n'est lisible que dans `/var/log/nginx/access.log` (réservé à root). Le code ne contenait
+aucune suppression inter-comptes ; il contenait une suppression DÉFINITIVE et SANS TRACE.
+
+- Restauration : `scripts/restore-projects.ts` (`src/lib/ops/selective-restore.ts`) — par identifiant,
+  uniquement ce qui est absent, copie exclusive, propriétaire vérifié, empreinte vérifiée, dry-run
+  par défaut. 14/14 projets et 32 fichiers revenus depuis `backups/data-20260920T004122Z.tar.gz` ;
+  aucun fichier préexistant modifié. État d'avant : `backups/incident-before-restore-20260920T140443Z*`.
+- Garde-fou : `src/lib/projects/project-trash.ts`. Supprimer un projet (ou un compte) DÉPLACE tout
+  dans `data/.trash/<horodatage>-<projectId>/` (même arborescence que `data/`, donc restaurable par
+  le même outil) et l'inscrit dans `data/deletion-journal.jsonl` : acteur, propriétaire, projet,
+  chemins, heure, adresse, navigateur. Propriété relue sur le disque au moment du déplacement ;
+  identifiants UUID uniquement ; chemin vide, racine, parent ou voisin de même préfixe refusés ;
+  dry-run. La corbeille n'est jamais purgée automatiquement (disque à surveiller).
+- `deleteAccount()` refuse tout identifiant non UUID (un identifiant vide aurait visé
+  `data/renders/` entier), revérifie le propriétaire de chaque projet listé et le périmètre de chaque chemin.
+
+**Miroir qui disparaît (P1).** Il n'était pas supprimé : dans le projet réel, l'un des deux miroirs
+est enregistré sur la FACE ARRIÈRE de son mur, dos au Salon. Deux causes, reproduites en test :
+la flèche « gauche » (pas de 20 cm) pointait à travers une cloison de 15 cm et `mountOnNearestWall`
+choisissait la face du côté du point ; au doigt, l'objet glissait sur le plan HORIZONTAL de sa
+hauteur, vu par la tranche à hauteur d'œil, et le relâchement le raccrochait « au mur le plus
+proche » d'un point tombé derrière le mur. Désormais un objet mural a un RAIL
+(`wallMountRail`, `placeOnWallRail`, `moveWallMounted` dans `furniture-placement.ts`) : son mur (segments alignés
+fusionnés), sa face, l'intervalle utile borné par les murs qui butent sur cette face ; il s'arrête
+contre le tableau d'une baie et la franchit quand le doigt a passé son milieu ; une face n'est
+acceptée que si elle regarde la pièce ouverte (point 30 cm devant la face — le contour réel d'une
+pièce est en retrait de la face finie). Le doigt et la souris glissent sur le plan que le regard
+coupe franchement (`wallDragPlane` : plan du mur de face, plan horizontal vu de dessus), un seul axe
+par geste (le long du mur OU la hauteur). Un miroir déjà perdu revient dans la pièce au premier
+déplacement. Preuve navigateur (390 × 844, tactile CDP, `browser/35-miroir-mobile.mjs`) : 17/17.
+
 ## Deret complet, matériaux sur toute surface, flèches qui suivent l'écran — 19 septembre 2026, preview uniquement
 
 Le correctif « DWG fidèle » avait cessé d'extruder en murs les traits FINS des calques de murs ; il les

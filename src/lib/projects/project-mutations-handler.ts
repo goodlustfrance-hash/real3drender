@@ -6,6 +6,7 @@
 import { AuthError } from "../auth/errors.ts";
 import type { AuthenticatedUser } from "../auth/users.ts";
 import { ProjectNotFoundError, type SavedProject } from "./project-store.ts";
+import type { ProjectTrash } from "./project-trash.ts";
 
 const MAX_NAME_LENGTH = 120;
 
@@ -86,13 +87,30 @@ export interface DeleteProjectRouteDependencies {
   renders: ProjectAssetDeleter;
   videos: ProjectAssetDeleter;
   documents?: { removeProject(params: { userId: string; projectId: string }): Promise<void> };
+  /** Corbeille serveur (voir project-trash.ts). Câblée en production : la suppression DÉPLACE alors
+   *  le projet et ses fichiers au lieu de les détruire, et l'inscrit au journal des suppressions. */
+  trash?: Pick<ProjectTrash, "moveProject">;
+}
+
+function requestOrigin(request: Request): { ip: string | null; userAgent: string | null } {
+  const headers = request?.headers;
+  if (!headers) return { ip: null, userAgent: null };
+  const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  return { ip: forwarded || headers.get("x-real-ip") || null, userAgent: headers.get("user-agent")?.slice(0, 300) ?? null };
 }
 
 export function createDeleteProjectHandler(deps: DeleteProjectRouteDependencies): (request: Request, context: { params: Promise<{ id: string }> }) => Promise<Response> {
-  return async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
+  return async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
     try {
       const user = await deps.requireUser();
       const { id } = await context.params;
+      if (deps.trash) {
+        // Propriété relue sur le disque DANS moveProject, au moment du déplacement : un projet
+        // d'un autre compte et un projet inexistant donnent la même réponse, et rien ne bouge.
+        const receipt = await deps.trash.moveProject({ projectId: id, ownerId: user.userId, actorId: user.userId, origin: { via: "project-delete", ...requestOrigin(request) } });
+        if (!receipt) return Response.json({ error: "Projet introuvable.", code: "PROJECT_NOT_FOUND" }, { status: 404 });
+        return Response.json({ deleted: true });
+      }
       try {
         // Ownership vérifié DANS deleteIfOwned, AVANT toute suppression (même principe que
         // getForUser) : un projet d'un autre utilisateur ne peut structurellement pas être atteint.

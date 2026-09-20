@@ -263,6 +263,14 @@ export function snapAgainstWall(input: Omit<PlacementInput, "correct">): { trans
   return checked.ok ? { transform: checked.transform, wallId: best.solid.id } : null;
 }
 
+/** Une face REGARDE la pièce quand le point situé 30 cm devant elle est dans son contour. Le centre
+ *  de l'objet ne suffit pas : le contour réel d'une pièce est souvent en retrait de quelques
+ *  centimètres par rapport à la face finie du mur, et un miroir bien posé a son centre juste dehors. */
+const ROOM_FACING_PROBE_M = 0.3;
+function facesRoom(centre: Coordinate, normal: Coordinate, polygon: Coordinate[]): boolean {
+  return pointInPolygon({ x: centre.x + normal.x * ROOM_FACING_PROBE_M, y: centre.y + normal.y * ROOM_FACING_PROBE_M }, polygon);
+}
+
 /** OÙ POSER UN OBJET MURAL : sur la face finie du mur le plus proche de `near`, là où il tient sans
  *  chevaucher une porte ou une fenêtre, tourné vers la pièce. La hauteur n'est pas touchée. Rend
  *  `null` quand aucun mur du niveau ne peut le recevoir. */
@@ -274,9 +282,16 @@ export function mountOnNearestWall(input: {
   openings?: Opening[];
   levelId?: string;
   unit: PlanUnit;
+  /** La pièce ouverte : l'objet n'est posé que sur une face qui REGARDE cette pièce. Sans elle, un
+   *  point lâché de l'autre côté d'une cloison accrochait le miroir dans la pièce voisine, ou sur la
+   *  face arrière du mur — il « disparaissait ». */
+  room?: { polygon: Coordinate[] } | null;
+  /** Le mur et la face que l'objet occupe déjà : sur CE mur, il ne change jamais de face. */
+  keep?: { wallId: string; side: 1 | -1 } | null;
 }): { position: Coordinate; rotationZ: number; wallId: string } | null {
   const { unit } = input;
   const px = toMeters(input.near.x, unit), py = toMeters(input.near.y, unit);
+  const roomPolygon = input.room?.polygon && input.room.polygon.length >= 3 ? input.room.polygon.map((point) => ({ x: toMeters(point.x, unit), y: toMeters(point.y, unit) })) : null;
   const halfWidth = (input.dimensions.width * input.scale.x) / 2, halfDepth = (input.dimensions.depth * input.scale.y) / 2;
   let best: { distance: number; position: Coordinate; rotationZ: number; wallId: string } | null = null;
   for (const wall of input.walls.filter((candidate) => onLevel(candidate, input.levelId))) {
@@ -301,10 +316,18 @@ export function mountOnNearestWall(input: {
       along = candidates.sort((a, b) => Math.abs(a - along) - Math.abs(b - along))[0];
     }
     if (!Number.isFinite(along)) continue;
-    const side = signed >= 0 ? 1 : -1;
     const offset = solid.half + halfDepth + REST_CLEARANCE_M;
-    const cx = solid.sx + solid.ax * along + solid.nx * side * offset;
-    const cy = solid.sy + solid.ay * along + solid.ny * side * offset;
+    let side: 1 | -1 = input.keep?.wallId === wall.id ? input.keep.side : signed >= 0 ? 1 : -1;
+    let cx = solid.sx + solid.ax * along + solid.nx * side * offset;
+    let cy = solid.sy + solid.ay * along + solid.ny * side * offset;
+    if (roomPolygon && !facesRoom({ x: cx, y: cy }, { x: solid.nx * side, y: solid.ny * side }, roomPolygon)) {
+      // Mauvaise face pour cette pièce : l'autre face, si ELLE regarde la pièce ; sinon ce mur
+      // n'appartient pas à la pièce et ne reçoit rien.
+      side = side === 1 ? -1 : 1;
+      cx = solid.sx + solid.ax * along + solid.nx * side * offset;
+      cy = solid.sy + solid.ay * along + solid.ny * side * offset;
+      if (!facesRoom({ x: cx, y: cy }, { x: solid.nx * side, y: solid.ny * side }, roomPolygon)) continue;
+    }
     const distance = Math.hypot(cx - px, cy - py);
     if (best && distance >= best.distance) continue;
     // L'avant de l'objet (son axe local +Y) regarde la pièce : v = (-sin r, cos r) = côté du mur.
@@ -312,4 +335,155 @@ export function mountOnNearestWall(input: {
     best = { distance, position: { x: convertUnit(cx, "m", unit), y: convertUnit(cy, "m", unit) }, rotationZ: Math.atan2(-nx, ny), wallId: wall.id };
   }
   return best ? { position: best.position, rotationZ: best.rotationZ, wallId: best.wallId } : null;
+}
+
+/** LE RAIL D'UN OBJET MURAL : le mur qui le porte, la face qu'il occupe, et l'intervalle utile le
+ *  long de ce mur. Un miroir n'est pas un objet libre en X/Y/Z : pendant un geste, il ne quitte ni
+ *  son mur ni sa face, et s'arrête aux extrémités. Toutes les longueurs sont en mètres. */
+export interface WallMountRail {
+  wallId: string;
+  side: 1 | -1;
+  along: number;
+  minAlong: number;
+  maxAlong: number;
+  start: Coordinate;
+  axis: Coordinate;
+  /** Normale de la face occupée, tournée vers la pièce. */
+  normal: Coordinate;
+  offset: number;
+  blocked: Array<readonly [number, number]>;
+  halfWidth: number;
+}
+
+/** Le mur qui porte DÉJÀ l'objet : celui dont une face est la plus proche de son centre. `null` quand
+ *  aucun mur du niveau n'est à moins de 60 cm — l'objet n'est alors pas accroché. */
+export function wallMountRail(input: { position: Coordinate; dimensions: FurnitureNominalDimensions; scale: { x: number; y: number; z: number }; walls: Wall[]; openings?: Opening[]; levelId?: string; unit: PlanUnit }): WallMountRail | null {
+  const { unit } = input;
+  const px = toMeters(input.position.x, unit), py = toMeters(input.position.y, unit);
+  const halfWidth = (input.dimensions.width * input.scale.x) / 2, halfDepth = (input.dimensions.depth * input.scale.y) / 2;
+  let best: { gap: number; rail: WallMountRail } | null = null;
+  for (const wall of input.walls.filter((candidate) => onLevel(candidate, input.levelId))) {
+    const solid = wallSolid(wall, unit);
+    if (!solid || solid.length < 2 * halfWidth + 0.02) continue;
+    const rx = px - solid.sx, ry = py - solid.sy;
+    const along = rx * solid.ax + ry * solid.ay;
+    if (along < -0.05 || along > solid.length + 0.05) continue;
+    const signed = rx * solid.nx + ry * solid.ny;
+    const offset = solid.half + halfDepth + REST_CLEARANCE_M;
+    const gap = Math.abs(Math.abs(signed) - offset);
+    if (gap > 0.6 || (best && gap >= best.gap)) continue;
+    const side: 1 | -1 = signed >= 0 ? 1 : -1;
+    // UN MUR DESSINÉ EN PLUSIEURS SEGMENTS ALIGNÉS reste un seul mur pour l'objet : les segments de
+    // même axe et de même épaisseur qui se touchent prolongent le rail (et apportent leurs baies).
+    let low = 0, high = solid.length;
+    const merged = new Set<string>([wall.id]);
+    const others = input.walls.filter((candidate) => candidate.id !== wall.id && onLevel(candidate, input.levelId)).map((candidate) => ({ wall: candidate, solid: wallSolid(candidate, unit) })).filter((item): item is { wall: Wall; solid: WallSolid } => item.solid !== null);
+    for (let grown = true; grown;) {
+      grown = false;
+      for (const item of others) {
+        if (merged.has(item.wall.id) || Math.abs(item.solid.half - solid.half) > 0.03) continue;
+        const ends = [[item.solid.sx, item.solid.sy], [item.solid.sx + item.solid.ax * item.solid.length, item.solid.sy + item.solid.ay * item.solid.length]].map(([x, y]) => ({ u: (x - solid.sx) * solid.ax + (y - solid.sy) * solid.ay, v: (x - solid.sx) * solid.nx + (y - solid.sy) * solid.ny }));
+        if (ends.some((end) => Math.abs(end.v) > 0.03)) continue;
+        const from = Math.min(ends[0].u, ends[1].u), to = Math.max(ends[0].u, ends[1].u);
+        if (from > high + 0.05 || to < low - 0.05) continue;
+        low = Math.min(low, from); high = Math.max(high, to); merged.add(item.wall.id); grown = true;
+      }
+    }
+    const blocked = (input.openings ?? []).filter((opening) => opening.hostWallId !== undefined && merged.has(opening.hostWallId)).map((opening) => {
+      const centre = (toMeters(opening.position.x, unit) - solid.sx) * solid.ax + (toMeters(opening.position.y, unit) - solid.sy) * solid.ay;
+      const half = toMeters(opening.width ?? opening.estimatedWidth ?? 0, unit) / 2;
+      return [centre - half, centre + half] as const;
+    });
+    // LES EXTRÉMITÉS UTILES : le bout du mur, mais aussi tout autre mur qui vient buter sur cette face
+    // (angle de pièce, cloison en T). Le miroir s'arrête contre lui — au-delà, c'est une autre pièce.
+    let minAlong = low + halfWidth + 0.01, maxAlong = high - halfWidth - 0.01;
+    const clampedAlong = Math.min(Math.max(along, minAlong), maxAlong);
+    for (const { wall: other, solid: otherSolid } of others) {
+      if (merged.has(other.id)) continue;
+      const corners = [[0, -1], [0, 1], [1, -1], [1, 1]].map(([t, n]) => {
+        const x = otherSolid.sx + otherSolid.ax * otherSolid.length * t + otherSolid.nx * otherSolid.half * n - solid.sx;
+        const y = otherSolid.sy + otherSolid.ay * otherSolid.length * t + otherSolid.ny * otherSolid.half * n - solid.sy;
+        return { u: x * solid.ax + y * solid.ay, v: (x * solid.nx + y * solid.ny) * side };
+      });
+      const vMin = Math.min(...corners.map((corner) => corner.v)), vMax = Math.max(...corners.map((corner) => corner.v));
+      // Ne gêne que s'il traverse la bande occupée par l'objet devant la face.
+      if (vMax <= offset - halfDepth + CONTACT_TOLERANCE_M || vMin >= offset + halfDepth - CONTACT_TOLERANCE_M) continue;
+      const near = corners.filter((corner) => corner.v <= offset + halfDepth + Math.max(otherSolid.half * 2, 0.05));
+      const band = near.length > 0 ? near : corners;
+      const from = Math.min(...band.map((corner) => corner.u)) - halfWidth - REST_CLEARANCE_M;
+      const to = Math.max(...band.map((corner) => corner.u)) + halfWidth + REST_CLEARANCE_M;
+      if (to <= clampedAlong) minAlong = Math.max(minAlong, to);
+      else if (from >= clampedAlong) maxAlong = Math.min(maxAlong, from);
+    }
+    if (minAlong > maxAlong) continue;
+    best = { gap, rail: { wallId: wall.id, side, along, minAlong, maxAlong, start: { x: solid.sx, y: solid.sy }, axis: { x: solid.ax, y: solid.ay }, normal: { x: solid.nx * side, y: solid.ny * side }, offset, blocked, halfWidth } };
+  }
+  return best?.rail ?? null;
+}
+
+/** L'abscisse d'un point (mètres) le long du rail. */
+export function alongWallRail(rail: WallMountRail, point: Coordinate): number {
+  return (point.x - rail.start.x) * rail.axis.x + (point.y - rail.start.y) * rail.axis.y;
+}
+
+/** La position sur le rail pour l'abscisse demandée, BORNÉE aux extrémités utiles du mur. `null`
+ *  quand elle recouvrirait une porte ou une fenêtre : l'objet reste alors à sa dernière position
+ *  valide. Rend des mètres ; `rotationZ` regarde la pièce. */
+export function placeOnWallRail(rail: WallMountRail, requestedAlong: number): { position: Coordinate; rotationZ: number; along: number } | null {
+  if (!Number.isFinite(requestedAlong)) return null;
+  let along = Math.min(Math.max(requestedAlong, rail.minAlong), rail.maxAlong);
+  const free = (value: number) => value >= rail.minAlong - 1e-9 && value <= rail.maxAlong + 1e-9 && rail.blocked.every(([from, to]) => value + rail.halfWidth <= from + 1e-9 || value - rail.halfWidth >= to - 1e-9);
+  if (!free(along)) {
+    // Devant une baie : il s'arrête contre le tableau le plus proche du doigt, et passe de l'autre
+    // côté quand le doigt a franchi le milieu de la baie. Aucun côté libre : dernière position valide.
+    const sides = rail.blocked.filter(([from, to]) => along + rail.halfWidth > from && along - rail.halfWidth < to)
+      .flatMap(([from, to]) => [from - rail.halfWidth - 0.02, to + rail.halfWidth + 0.02]).filter(free)
+      .sort((a, b) => Math.abs(a - requestedAlong) - Math.abs(b - requestedAlong));
+    if (sides.length === 0) return null;
+    along = sides[0];
+  }
+  return {
+    position: { x: rail.start.x + rail.axis.x * along + rail.normal.x * rail.offset, y: rail.start.y + rail.axis.y * along + rail.normal.y * rail.offset },
+    rotationZ: Math.atan2(-rail.normal.x, rail.normal.y),
+    along,
+  };
+}
+
+/** Au-delà de cet écart à la face de son mur, le point demandé désigne clairement un AUTRE mur. */
+export const WALL_REHANG_DISTANCE_M = 0.75;
+
+/** DÉPLACER UN OBJET MURAL — le seul chemin, pour le doigt, les flèches, les champs et le gizmo.
+ *  Tant que le point demandé reste près de son mur, l'objet GLISSE sur ce mur, sur la même face,
+ *  borné aux extrémités ; une flèche « gauche » qui pointe à travers la cloison ne le fait donc plus
+ *  passer sur la face arrière (il « disparaissait »). Un point franchement ailleurs le raccroche sur
+ *  le mur le plus proche — mais seulement sur une face qui regarde la pièce ouverte. `null` : rien
+ *  de valide, l'objet garde sa dernière position. */
+export function moveWallMounted(input: {
+  current: Coordinate;
+  requested: Coordinate;
+  dimensions: FurnitureNominalDimensions;
+  scale: { x: number; y: number; z: number };
+  walls: Wall[];
+  openings?: Opening[];
+  levelId?: string;
+  unit: PlanUnit;
+  room?: { polygon: Coordinate[] } | null;
+}): { position: Coordinate; rotationZ: number; wallId: string } | null {
+  const { unit } = input;
+  const rail = wallMountRail({ position: input.current, dimensions: input.dimensions, scale: input.scale, walls: input.walls, openings: input.openings, levelId: input.levelId, unit });
+  if (![input.requested.x, input.requested.y].every(Number.isFinite)) return null;
+  const requested = { x: toMeters(input.requested.x, unit), y: toMeters(input.requested.y, unit) };
+  // Un objet déjà PERDU (accroché hors de la pièce ouverte par l'ancien comportement) n'a pas de rail
+  // à respecter : le premier déplacement le ramène sur un mur de la pièce.
+  const roomPolygon = input.room?.polygon && input.room.polygon.length >= 3 ? input.room.polygon.map((point) => ({ x: toMeters(point.x, unit), y: toMeters(point.y, unit) })) : null;
+  const lost = roomPolygon !== null && rail !== null && !facesRoom({ x: toMeters(input.current.x, unit), y: toMeters(input.current.y, unit) }, rail.normal, roomPolygon);
+  if (rail && !lost) {
+    const fromFace = Math.abs((requested.x - rail.start.x) * rail.normal.x + (requested.y - rail.start.y) * rail.normal.y - rail.offset);
+    if (fromFace <= WALL_REHANG_DISTANCE_M) {
+      const wanted = alongWallRail(rail, requested);
+      const placed = placeOnWallRail(rail, wanted);
+      return placed ? { position: { x: convertUnit(placed.position.x, "m", unit), y: convertUnit(placed.position.y, "m", unit) }, rotationZ: placed.rotationZ, wallId: rail.wallId } : null;
+    }
+  }
+  return mountOnNearestWall({ near: input.requested, dimensions: input.dimensions, scale: input.scale, walls: input.walls, openings: input.openings, levelId: input.levelId, unit, room: input.room, keep: rail && !lost ? { wallId: rail.wallId, side: rail.side } : null });
 }

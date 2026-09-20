@@ -6,6 +6,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { deleteAccount, BOOTSTRAP_USER_ID, type AccountDeletionDeps } from "../src/lib/account/account-deletion.ts";
 
+// Les comptes réels sont des UUID : deleteAccount() refuse tout autre identifiant (incident du 20/09/2026).
+const U1 = "7654db03-0051-4580-be5f-f6cdcbfebc72";
+
 function harness(overrides: Partial<AccountDeletionDeps> = {}) {
   const trace: string[] = [];
   const projects = [{ id: "p1" }, { id: "p2" }];
@@ -30,25 +33,25 @@ function harness(overrides: Partial<AccountDeletionDeps> = {}) {
 
 test("supprime projets, clés, fichiers, puis la fiche utilisateur", async () => {
   const { deps, trace, removed } = harness();
-  const outcome = await deleteAccount("u1", deps);
+  const outcome = await deleteAccount(U1, deps);
   assert.deepEqual(outcome, { ok: true, projects: 2, productsDeleted: 2, productsUnpublished: 1 });
   assert.ok(trace.includes("projet:p1") && trace.includes("projet:p2"));
   assert.ok(trace.includes("clés"));
-  assert.deepEqual(removed, ["/data/renders/u1", "/data/videos/u1", "/data/video-jobs/u1", "/data/quotas/u1.json"]);
+  assert.deepEqual(removed, [`/data/renders/${U1}`, `/data/videos/${U1}`, `/data/video-jobs/${U1}`, `/data/quotas/${U1}.json`]);
 });
 
 test("la fiche utilisateur part EN DERNIER", async () => {
   // Si elle partait en premier, un échec en cours de route laisserait des fichiers que plus
   // personne ne peut rattacher à quelqu'un.
   const { deps, trace } = harness();
-  await deleteAccount("u1", deps);
-  assert.equal(trace.at(-1), "utilisateur:u1");
+  await deleteAccount(U1, deps);
+  assert.equal(trace.at(-1), `utilisateur:${U1}`);
 });
 
 test("un produit PUBLIÉ est dépublié, jamais supprimé", async () => {
   // Il peut vivre dans la scène d'un autre utilisateur : l'effacer casserait son projet.
   const { deps, trace } = harness();
-  await deleteAccount("u1", deps);
+  await deleteAccount(U1, deps);
   assert.ok(trace.includes("produit-dépublié:prod-public"));
   assert.ok(!trace.includes("produit-supprimé:prod-public"));
   assert.ok(trace.includes("produit-supprimé:prod-prive"));
@@ -57,7 +60,7 @@ test("un produit PUBLIÉ est dépublié, jamais supprimé", async () => {
 
 test("le DERNIER super administrateur ne peut pas supprimer son compte", async () => {
   const { deps, trace } = harness({ isSuperAdmin: async () => true, countSuperAdmins: async () => 1 });
-  const outcome = await deleteAccount("u1", deps);
+  const outcome = await deleteAccount(U1, deps);
   assert.deepEqual(outcome, { ok: false, reason: "LAST_SUPER_ADMIN" });
   // Refus AVANT le moindre effacement : rien ne doit avoir été touché.
   assert.deepEqual(trace, []);
@@ -65,7 +68,7 @@ test("le DERNIER super administrateur ne peut pas supprimer son compte", async (
 
 test("un super administrateur parmi plusieurs peut supprimer son compte", async () => {
   const { deps } = harness({ isSuperAdmin: async () => true, countSuperAdmins: async () => 2 });
-  assert.equal((await deleteAccount("u1", deps)).ok, true);
+  assert.equal((await deleteAccount(U1, deps)).ok, true);
 });
 
 test("le compte d'amorçage est refusé : il n'a aucun fichier à supprimer", async () => {

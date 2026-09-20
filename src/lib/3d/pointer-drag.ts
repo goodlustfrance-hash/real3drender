@@ -64,3 +64,26 @@ export function screenTurnToYaw(startAngle: number, currentAngle: number, camera
   const turned = Math.atan2(Math.sin(currentAngle - startAngle), Math.cos(currentAngle - startAngle));
   return cameraAbove ? -turned : turned;
 }
+
+/** Où le rayon du pointeur recoupe le plan VERTICAL passant par `point`, de normale horizontale
+ *  `normal` (x, z). C'est le plan de glissement d'un objet MURAL : sur le plan horizontal de sa
+ *  hauteur — presque dans l'axe de l'œil en vue intérieure — quelques pixels de doigt envoyaient le
+ *  point à des dizaines de mètres, et le miroir se retrouvait accroché ailleurs. `null` quand le
+ *  rayon est parallèle au mur ou le regarde de dos. */
+export function pointOnVerticalPlane(camera: Camera, rect: ScreenRect, clientX: number, clientY: number, point: { x: number; y: number; z: number }, normal: { x: number; z: number }, raycaster = new Raycaster(), target = new Vector3()): Vector3 | null {
+  const length = Math.hypot(normal.x, normal.z);
+  if (!(length > 1e-9)) return null;
+  raycaster.setFromCamera(pointerNdc(rect, clientX, clientY), camera);
+  const plane = new Plane().setFromNormalAndCoplanarPoint(new Vector3(normal.x / length, 0, normal.z / length), new Vector3(point.x, point.y, point.z));
+  return raycaster.ray.intersectPlane(plane, target);
+}
+
+/** QUEL PLAN pour glisser un objet mural : celui que le regard coupe le plus franchement. Face au
+ *  mur (vue intérieure), le plan vertical du mur ; en vue plongeante (dessus), ce plan est vu par la
+ *  tranche et c'est le plan horizontal qui est stable. Dans les deux cas le point est ensuite projeté
+ *  sur le rail du mur : l'objet ne le quitte jamais. */
+export function wallDragPlane(rayDirection: { x: number; y: number; z: number }, wallNormal: { x: number; z: number }): "wall" | "floor" {
+  const length = Math.hypot(wallNormal.x, wallNormal.z) || 1;
+  const facing = Math.abs((rayDirection.x * wallNormal.x + rayDirection.z * wallNormal.z) / length);
+  return facing >= Math.abs(rayDirection.y) ? "wall" : "floor";
+}
