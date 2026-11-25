@@ -18,7 +18,7 @@ import { detectCADViews, extractCADView, type CADView } from "../cad/cad-views.t
 import { viewPreviewDataUri } from "../cad/cad-view-preview.ts";
 import { layerFilterOf } from "../cad/cad-layers.ts";
 import { canonicalSummary } from "../cad/canonical-cad.ts";
-import { documentSetReadiness, PROJECT_DOCUMENT_TYPES, type ProjectDocument, type ProjectDocumentLevel, type ProjectDocumentType } from "./project-document.ts";
+import { analysableDocuments, documentSetReadiness, orderedFloorDocuments, PROJECT_DOCUMENT_TYPES, type ProjectDocument, type ProjectDocumentLevel, type ProjectDocumentType } from "./project-document.ts";
 import { documentTypeOf, isPreselected, isUsefulPage, PAGE_TYPE_LABELS, type PdfPageType } from "./pdf-page-classification.ts";
 import { isPdf, type PageVisual, type PdfPage } from "./pdf-pages.ts";
 import { readPdfPages } from "./pdf-page-reading.ts";
@@ -370,6 +370,17 @@ export function createCreateDocumentViewsHandler(deps: DocumentViewsDeps) {
         });
       }
       if (created.length === 0) return Response.json({ error: "Aucune vue reconnue dans cette sélection.", code: "NO_VIEW_MATCHED" }, { status: 400 });
+      // UN NIVEAU DÉJÀ PORTÉ PAR LE DOSSIER N'EST PAS REPRIS. Une planche ajoutée à un projet qui a
+      // déjà son rez-de-chaussée ne doit pas en poser un second : la reconstruction serait refusée
+      // (« deux documents désignent le même niveau ») sans que l'utilisateur ait rien demandé. Le
+      // dessin reste attaché au dossier comme référence ; son rôle se change ensuite à la main.
+      const taken = new Set(orderedFloorDocuments(analysableDocuments(project.documents.filter((entry) => entry.sourceDocumentId !== documentId && entry.id !== documentId))).map((entry) => String(entry.level)));
+      for (const entry of created) {
+        if ((entry.type !== "floor_plan" && entry.type !== "roof_plan") || entry.level === null) continue;
+        const key = String(entry.level);
+        if (taken.has(key)) { entry.type = "other"; entry.level = null; entry.analysisStatus = "skipped"; }
+        else taken.add(key);
+      }
       const chosenIds = new Set(created.map((entry) => entry.viewId));
       const attached: ProjectDocument[] = [...views.values()]
         .filter((view) => !chosenIds.has(view.id))

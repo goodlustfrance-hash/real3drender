@@ -194,9 +194,21 @@ export function orderedFloorDocuments(documents: ProjectDocument[]): ProjectDocu
     if (level === "roof") return 1001;
     return typeof level === "number" ? level : 999;
   };
-  return documents
+  const floors = documents
     .filter((document) => (document.type === "floor_plan" || document.type === "roof_plan") && document.level !== null)
     .sort((a, b) => rank(a.level) - rank(b.level) || a.order - b.order);
+  // LE MÊME FICHIER DÉPOSÉ DEUX FOIS N'EST PAS DEUX ÉTAGES. Redéposer une planche dans un projet
+  // qui la contient déjà recrée ses vues à l'identique : même nom, même taille, même niveau. Ce
+  // n'est pas un conflit à faire trancher par l'utilisateur — il n'y a rien à choisir entre deux
+  // copies exactes — et le dossier restait bloqué sur « deux documents désignent le même niveau ».
+  // La première copie porte le niveau ; les suivantes sont ignorées ici, sans être supprimées.
+  const seen = new Set<string>();
+  return floors.filter((document) => {
+    const key = `${String(document.level)}|${document.type}|${document.byteSize}|${document.filename}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /** Le dossier est-il prêt à être reconstruit ? Il faut au moins un plan de niveau, et plus aucune

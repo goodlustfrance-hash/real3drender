@@ -138,3 +138,21 @@ test("le cadre de planche au format papier n'est jamais pris pour la parcelle", 
   assert.equal(isSheetFrame(rect(40, 25)), false);
   assert.equal(isSheetFrame([{ x: 0, y: 0 }, { x: 63, y: 0 }, { x: 63, y: 44.55 }, { x: 30, y: 50 }, { x: 0, y: 44.55 }]), false);
 });
+
+import { documentSetReadiness, orderedFloorDocuments, type ProjectDocument } from "../src/lib/projects/project-document.ts";
+
+const viewDocument = (id: string, source: string, name: string, level: number, order: number): ProjectDocument => ({
+  id, projectId: "p1", filename: `planche.dwg — ${name}`, mimeType: "image/vnd.dwg", byteSize: 7564351, type: "floor_plan", level,
+  confirmedByUser: true, confidence: 0.9, source: "ai", order, analysisStatus: "pending", createdAt: "2026-11-25T00:00:00.000Z",
+  sourceDocumentId: source, viewId: `view-${name}`, viewName: name,
+} as ProjectDocument);
+
+test("la même planche déposée deux fois ne bloque pas le dossier sur « même niveau »", () => {
+  const once = [viewDocument("a1", "s1", "RDC", 0, 1), viewDocument("a2", "s1", "SOUS SOL", -1, 2)];
+  const twice = [...once, viewDocument("b1", "s2", "RDC", 0, 3), viewDocument("b2", "s2", "SOUS SOL", -1, 4)];
+  assert.deepEqual(orderedFloorDocuments(twice).map((entry) => entry.id), ["a2", "a1"]);
+  assert.equal(documentSetReadiness(twice).ready, true);
+  // Deux plans DIFFÉRENTS sur le même niveau restent un vrai conflit à trancher.
+  const conflict = [...once, { ...viewDocument("c1", "s3", "RDC variante", 0, 5), byteSize: 123456 }];
+  assert.equal(documentSetReadiness(conflict).ready, false);
+});
