@@ -76,7 +76,7 @@ test("« Dupliquer dans mes projets » crée un VRAI projet personnel, avec la g
   assert.equal((await response.json()).projectId, "project-1");
   // Un projet ORDINAIRE du compte : même store, même sourceType qu'un plan importé.
   assert.deepEqual(created, [{ userId: "user-1", name: sampleCopyName(getSampleProject("jardin-piscine")!), sourceType: "plan-analysis" }]);
-  assert.match(created[0].name, /démo/i, "la copie dit d'où elle vient");
+  assert.match(created[0].name, /copie du modèle/i, "la copie dit d'où elle vient");
   assert.equal(plans.length, 1);
   assert.equal(plans[0].plan.rooms.length, buildSamplePlan(getSampleProject("jardin-piscine")!).rooms.length);
   assert.equal(editsSaved.length, 1);
@@ -102,8 +102,8 @@ test("aucune autre porte d'entrée : slug inconnu refusé, visiteur non connect�
 
 test("le tableau de bord sépare « Mes projets » des projets démo, et propose une vraie première action", () => {
   const page = dashboardSource();
-  assert.ok(page.includes("<h2>Mes projets</h2>"));
-  assert.ok(page.includes("Découvrir avec un projet Démo"));
+  assert.match(page, /<h2>\{ui\("Mes projets\s*"\)\}/);
+  assert.ok(page.includes("Découvrir avec un exemple"));
   // Les vignettes démo ne peuvent plus être mêlées aux projets du compte : la source marketing
   // n'est plus importée ici du tout.
   assert.ok(!page.includes("DEMO_PROJECTS"), "les projets démo marketing ne reviennent pas dans le tableau de bord");

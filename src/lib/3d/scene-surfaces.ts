@@ -10,8 +10,9 @@
 import type { ProjectPlan } from "../../types/index.ts";
 import type { MaterialCategory } from "./types.ts";
 import { keptRoofs } from "../cad/cad-roofs.ts";
+import { resolvedFacadeElements, validFacadeElement, validReferences } from "../architecture/documented-presentation.ts";
 
-export type SurfaceKind = "ground" | "lawn" | "terrace" | "pool_deck" | "path" | "pool" | "slab" | "ceiling" | "cover" | "roof" | "roof-terrace" | "other";
+export type SurfaceKind = "ground" | "lawn" | "terrace" | "pool_deck" | "path" | "pool" | "slab" | "ceiling" | "cover" | "roof" | "roof-terrace" | "facade" | "other";
 
 export interface SceneSurfaceRef {
   id: string;
@@ -24,16 +25,18 @@ export interface SceneSurfaceRef {
   note?: string;
   /** Matériau par défaut, quand la surface en a un naturel (le gazon d'un jardin). */
   defaultMaterialId?: string;
+  defaultColor?: string;
 }
 
 export const SURFACE_KIND_LABEL: Record<SurfaceKind, string> = {
   ground: "Terrain", lawn: "Jardin", terrace: "Terrasse", pool_deck: "Plage de piscine", path: "Cheminement", pool: "Piscine",
-  slab: "Dalle", ceiling: "Plafond", cover: "Couverture", roof: "Toiture", "roof-terrace": "Terrasse de toit", other: "Surface extérieure",
+  slab: "Dalle", ceiling: "Plafond", cover: "Couverture", roof: "Toiture", "roof-terrace": "Terrasse de toit", facade: "Habillage de façade", other: "Surface extérieure",
 };
 
 /** La catégorie de matériaux naturelle d'une surface : un jardin s'ouvre sur « Extérieur », pas sur la peinture. */
 export function preferredMaterialCategory(kind: SurfaceKind | undefined): MaterialCategory | undefined {
   switch (kind) {
+    case "facade": return "Peinture";
     case "ground": case "lawn": case "terrace": case "pool_deck": case "path": case "other": case "roof-terrace": return "Extérieur";
     case "roof": case "cover": return "Pierre";
     case "slab": case "ceiling": return "Béton";
@@ -55,8 +58,16 @@ export function sceneSurfaces(plan: ProjectPlan): SceneSurfaceRef[] {
     for (const pool of plan.site.pools) surfaces.push({ id: pool.id, kind: "pool", label: pool.label ?? "Piscine", areaM2: area(pool.polygon, metre), elevationZ: pool.waterElevationZ, note: `${pool.length} × ${pool.width} m · profondeur ${pool.depth !== null ? `${pool.depth.toFixed(2)} m (cotée)` : "non documentée"}` });
   }
   for (const roof of keptRoofs(plan.cadRoofs)) surfaces.push({ id: roof.id, kind: roof.kind === "terrace" ? "roof-terrace" : "roof", label: roof.label ? roof.label.charAt(0) + roof.label.slice(1).toLowerCase() : roof.kind === "pitched" ? "Toit à pans" : roof.kind === "terrace" ? "Terrasse de toit" : "Toit plat", levelId: roof.levelId, areaM2: roof.areaM2, elevationZ: roof.elevationZ, note: `${roof.reason}${roof.pitchStatus === "assumed" ? ` Pente supposée ${roof.pitchDegrees}°.` : ""} Couvre ${levelName(roof.levelId) ?? "le niveau inférieur"}.` });
+  for (const roof of keptRoofs(plan.cadRoofs)) if (roof.closures?.length) surfaces.push({ id: `${roof.id}:wall-closures`, kind: "other", label: "Façade du pignon", levelId: roof.levelId, note: "Fermeture documentée sous la toiture." });
   for (const slab of plan.building?.slabs ?? []) surfaces.push({ id: slab.id, kind: "slab", label: `Dalle · ${levelName(slab.levelId) ?? slab.levelId}`, levelId: slab.levelId, areaM2: slab.area, note: slab.reason });
   for (const cover of plan.building?.covers ?? []) surfaces.push({ id: cover.id, kind: "cover", label: `Couverture · ${levelName(cover.levelId) ?? cover.levelId}`, levelId: cover.levelId, areaM2: cover.area, elevationZ: cover.baseElevationZ, note: cover.reason });
   for (const surface of plan.documentedSurfaces ?? []) surfaces.push({ id: surface.id, kind: surface.kind === "roof-terrace" ? "roof-terrace" : surface.kind === "vegetated-zone" ? "lawn" : "roof", label: surface.label, levelId: surface.levelId, elevationZ: surface.elevationZ, note: "Surface documentée par le dossier." });
+  for (const element of resolvedFacadeElements(plan).filter(validFacadeElement)) {
+    const finish = plan.surfaceFinishes?.find(f => f.targetSurface.kind === "facade-element" && f.targetSurface.id === element.id && f.confidence >= .8 && validReferences(f.sources));
+    const label = { cladding: "Habillage de façade", screen: "Panneau de façade", parapet: "Acrotère de façade", guardrail: "Garde-corps" }[element.kind];
+    surfaces.push({ id: element.id, kind: "facade", label, levelId: element.levelId, elevationZ: element.bottomZ,
+      areaM2: Math.round(Math.hypot(element.end.x-element.start.x, element.end.y-element.start.y) * metre * (element.topZ-element.bottomZ) * 10) / 10,
+      defaultColor: element.kind === "guardrail" ? "#bbdce4" : finish?.presentationColour ?? "#ded9cf", note: "Habillage documenté ; sa couleur se règle indépendamment du mur." });
+  }
   return surfaces;
 }

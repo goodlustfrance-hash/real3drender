@@ -1,10 +1,10 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import { TransformControls } from "@react-three/drei";
 import type { Object3D } from "three";
 import { toMeters, worldToPlanCoordinate } from "@/lib/3d/coordinates";
-import { GIZMO_ROTATION_SNAP_RADIANS, GIZMO_SIZE, GIZMO_TRANSLATION_SNAP_METERS, type GizmoMode } from "@/lib/3d/gizmo-config";
+import { GIZMO_ROTATION_SNAP_RADIANS, GIZMO_SIZE, type GizmoMode } from "@/lib/3d/gizmo-config";
 import type { ExteriorObject, ExteriorTransformOverride } from "@/lib/3d/types";
 import type { PlanUnit } from "@/types";
 
@@ -23,8 +23,10 @@ import type { PlanUnit } from "@/types";
  *    mètres : d'où worldToPlanCoordinate au commit et toMeters au retour.
  *  - aucun magnétisme aux murs : un arbre ou une piscine n'a aucune raison de se coller à un mur
  *    (c'est même le contraire qu'on veut), le snap régulier du gizmo suffit. */
-export function ExteriorGizmo({ object, mode, unit, onCommit }: { object: ExteriorObject; mode: GizmoMode; unit: PlanUnit; onCommit: (patch: ExteriorTransformOverride) => boolean }) {
+export function ExteriorGizmo({ object, mode, unit, onCommit, onPreview }: { object: ExteriorObject; mode: GizmoMode; unit: PlanUnit; onPreview?: (id: string, patch: ExteriorTransformOverride | null) => void; onCommit: (patch: ExteriorTransformOverride) => boolean }) {
   const { scene } = useThree();
+  const dragging = useRef(false);
+  const lastPreview = useRef(0);
   const [target, setTarget] = useState<Object3D | null>(null);
 
   // Retrouvé par son nom (voir ExteriorMesh.tsx : `name={object.entityId}`), même raison que
@@ -32,6 +34,7 @@ export function ExteriorGizmo({ object, mode, unit, onCommit }: { object: Exteri
   // R3F, après la passe React qui le sélectionne — un useMemo lu pendant le rendu le manquerait.
   // eslint-disable-next-line react-hooks/set-state-in-effect -- voir commentaire ci-dessus
   useEffect(() => { setTarget(scene.getObjectByName(object.entityId) ?? null); }, [scene, object.entityId]);
+  useEffect(() => () => { dragging.current = false; onPreview?.(object.entityId, null); }, [object.entityId, onPreview]);
 
   if (!target) return null;
 
@@ -42,6 +45,8 @@ export function ExteriorGizmo({ object, mode, unit, onCommit }: { object: Exteri
   };
 
   const handleMouseUp = () => {
+    dragging.current = false;
+    onPreview?.(object.entityId, null);
     if (mode === "translate") {
       // `elevationZ` suit l'axe vertical du gizmo : une jardinière posée sur une terrasse ou un
       // rocher sur un talus ont une élévation réelle, contrairement au mobilier intérieur (dont
@@ -78,8 +83,19 @@ export function ExteriorGizmo({ object, mode, unit, onCommit }: { object: Exteri
     showX
     showY={mode !== "rotate"}
     showZ
-    translationSnap={GIZMO_TRANSLATION_SNAP_METERS}
+    translationSnap={0.01}
     rotationSnap={GIZMO_ROTATION_SNAP_RADIANS}
+    onMouseDown={() => { dragging.current = true; lastPreview.current = 0; }}
+    onObjectChange={() => {
+      if (!dragging.current || performance.now() - lastPreview.current < 70) return;
+      lastPreview.current = performance.now();
+      onPreview?.(object.entityId, {
+        position: worldToPlanCoordinate({ x: target.position.x, z: target.position.z }, unit),
+        elevationZ: target.position.y,
+        rotationZ: target.rotation.y,
+        dimensions: { width: object.dimensions.width * Math.abs(target.scale.x), depth: object.dimensions.depth * Math.abs(target.scale.z), height: object.dimensions.height * Math.abs(target.scale.y) },
+      });
+    }}
     onMouseUp={handleMouseUp}
   />;
 }

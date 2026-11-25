@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { MetricBox } from "./MetricBox";
 import { memo, useMemo, useEffect, type MouseEvent as ReactMouseEvent } from "react";
 import { MeshStandardMaterial } from "three";
@@ -25,6 +27,8 @@ import type { Opening, PlanUnit, Wall } from "@/types";
 const noRaycast = () => {};
 
 function WallMeshComponent({ wall, openings, unit, selection, onSelect, materialId, showOpeningMarkers = false, materialOverride, faceMaterials, faceOverrides, openingOverrides, interiorFace = null, cutTop = false }: { wall: Wall; openings: Opening[]; unit: PlanUnit; selection: SceneSelection | null; onSelect: (selection: SceneSelection) => void; materialId?: string; showOpeningMarkers?: boolean; materialOverride?: SurfaceMaterialOverride; openingOverrides?: Record<string,SurfaceMaterialOverride>; faceMaterials?: { front?: string; back?: string }; faceOverrides?: { front?: SurfaceMaterialOverride; back?: SurfaceMaterialOverride }; /** Vue de travail d'une pièce : la face tournée vers elle. Le parement de façade documenté habille l'EXTÉRIEUR ; vu de l'intérieur, il faisait d'une chambre une boîte rouge. */ interiorFace?: "front" | "back" | "both" | null; /** Vue de travail d'une pièce : la tête du mur est une COUPE, rendue comme sur un plan (aplat sombre) — jamais le parement de façade vu d'en haut. */ cutTop?: boolean }) {
+  const ui = useTranslations();
+
   const dimensions = wallExtrusionDimensions(wall, unit);
   const segmented = cachedWallSegmentation(wall, openings, unit);
   const angle = segmentOrientation(wall.start, wall.end);
@@ -63,7 +67,7 @@ function WallMeshComponent({ wall, openings, unit, selection, onSelect, material
       const selectFromMarker = (event: ReactMouseEvent<HTMLButtonElement>) => { event.stopPropagation(); event.nativeEvent.stopPropagation(); select(); };
       return <group key={opening.id} name={opening.id} position={[position.x, position.y, position.z]} rotation={[0, -angle, 0]} userData={{ entityId: opening.id, entityType: opening.type, hostWallId: opening.sourceWallId, levelId: wall.levelId }}>
         {joinery ? <JoineryMesh color={openingOverrides?.[opening.id]?.color} model={joinery} selected={isSelected} onSelect={select} /> : <mesh name={`${opening.id}:pane`} material={sceneMaterial(openingMaterialKind(opening.type, isSelected))} onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); select(); }} userData={{ entityId: opening.id, entityType: opening.type, hostWallId: opening.sourceWallId, levelId: wall.levelId }}><boxGeometry args={[opening.width, opening.height, dimensions.thickness * 0.34]} />{openingOverrides?.[opening.id]?.color && <meshStandardMaterial color={openingOverrides[opening.id].color} transparent opacity={.2} depthWrite={false}/>}</mesh>}
-        {(showOpeningMarkers || isSelected) && <Html center><button type="button" className={`opening-marker opening-${opening.type}${isSelected ? " is-selected" : ""}`} onClick={selectFromMarker} aria-pressed={isSelected} aria-label={`${opening.type === "door" ? "Porte" : "Fenêtre"} ${opening.id}`}>{opening.type === "door" ? "Porte" : "Fenêtre"}</button></Html>}
+        {(showOpeningMarkers || isSelected) && <Html center><button type="button" className={`opening-marker opening-${opening.type}${isSelected ? " is-selected" : ""}`} onClick={selectFromMarker} aria-pressed={isSelected} aria-label={ui("{0} {1}", ui(opening.type === "door" ? "Porte" : opening.type === "window" ? "Fenêtre" : "Ouverture à identifier"), opening.id)}>{ui(opening.type === "door" ? "Porte" : opening.type === "window" ? "Fenêtre" : "Ouverture à identifier")}</button></Html>}
       </group>;
     })}
   </group>;

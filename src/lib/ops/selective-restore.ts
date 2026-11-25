@@ -18,7 +18,7 @@ import { createHash } from "node:crypto";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 /** Dossiers rangés `<zone>/<userId>/<projectId>/…` : tout ce qu'une suppression de projet emporte. */
-export const PROJECT_FILE_AREAS = ["project-documents", "renders", "videos", "video-jobs", "project-assets"] as const;
+export const PROJECT_FILE_AREAS = ["project-documents", "renders", "videos", "video-jobs", "project-assets", "project-prompts", "project-deliverables"] as const;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

@@ -1,5 +1,6 @@
 import { createProjectAssetDuplicator } from "./duplicate-project-assets.ts";
 import { projectDocumentFileStore } from "./project-document-store.ts";
+import { projectIdeaStore } from "./project-idea-store.ts";
 import { createLocalMediaStorage } from "../media/media-storage.ts";
 import { preserveArchitecturalLayers } from '../architecture/persistence.ts';
 import { reconstructBuilding } from "../building/reconstruct.ts";
@@ -398,6 +399,7 @@ function resolveDataDir(): string {
 export const projectStore: ProjectStore = createFileProjectStore(resolveDataDir(), createProjectAssetDuplicator(
   createLocalMediaStorage({ root: process.env.RENDER_DATA_DIR || join(process.cwd(), "data", "renders") }),
   projectDocumentFileStore,
+  projectIdeaStore,
 ));
 
 // Lecture ADMIN UNIQUEMENT (étape "PASSE PRODUCT CREDIBILITY / PRO", /admin/projets) : TOUS les

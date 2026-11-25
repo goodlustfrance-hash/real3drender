@@ -21,11 +21,7 @@ export interface StagingPreset {
   group: "Jardins" | "Contextes bâtis" | "Terrains & terrasses" | "Neutre";
   summary: string;
   instruction: string;
-  /** Vignette de la carte (étape "FINAL PRODUCT PASS", point 16). Toutes les vignettes partent de
-   *  LA MÊME capture réelle de la villa de démonstration, sur laquelle est appliquée l'atmosphère
-   *  du preset. C'est exactement le message à faire passer : le paysage change, le bâtiment reste
-   *  identique. Ce sont des indicateurs d'ambiance produits à partir de notre propre rendu, pas des
-   *  photos de résultats — le panneau le dit explicitement à l'utilisateur. */
+  /** Indicateur d'ambiance (capture ou illustration), jamais une promesse de résultat généré. */
   thumbnail: string;
 }
 
@@ -36,6 +32,9 @@ function preset(id: string, name: string, group: StagingPreset["group"], summary
 }
 
 export const STAGING_PRESETS: StagingPreset[] = [
+  { ...preset('landscape-natural', 'Paysage continu', 'Jardins',
+    'Le projet entier dans un paysage, avec un sol et un horizon naturels.',
+    "Intègre le terrain du projet dans un paysage réel et continu, à l’ambiance naturelle. Prolonge visuellement le sol AU-DELÀ des limites de la parcelle et derrière les clôtures existantes, avec un premier plan naturel, des plantations cohérentes avec celles du projet et un horizon lointain. Le sol porte réellement le projet : pas de socle de maquette flottant, de coupe de terre suspendue, de ciel sous le terrain ni de fond vide. Conserve intégralement le bâtiment, la parcelle, la piscine, les terrasses et les clôtures visibles. Aucun zoom ni recadrage : tous les éléments cadrés et les marges de l’image source restent dans l’image finale. Respecte la saison et l’éclairage choisis. Le paysage ajouté est une proposition de présentation, pas un relevé du voisinage réel."), thumbnail: '/media/paysages/landscape-natural.svg' },
   preset("garden-contemporary", "Jardin contemporain", "Jardins",
     "Massifs graphiques, gazon net, ciel clair.",
     "Mets en situation dans un jardin contemporain : pelouse tondue nette, massifs graphiques de graminées et de buis taillés, bordures droites, quelques arbres à port dressé, allée en dalles régulières. Ciel dégagé légèrement voilé, lumière naturelle franche et directionnelle, ombres nettes. Ambiance soignée, entretenue, architecturale."),

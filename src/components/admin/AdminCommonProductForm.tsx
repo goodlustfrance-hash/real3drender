@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import Image from "next/image";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
@@ -21,6 +23,8 @@ export function AdminCommonProductForm({ categories, onCreated, onCancel }: {
   onCreated: (message: string) => void;
   onCancel: () => void;
 }) {
+  const ui = useTranslations();
+
   const [images, setImages] = useState<PickedImage[]>([]);
   const [mainIndex, setMainIndex] = useState(0);
   const [categoryId, setCategoryId] = useState("");
@@ -76,41 +80,40 @@ export function AdminCommonProductForm({ categories, onCreated, onCancel }: {
 
   return <form className="product-form" onSubmit={submit} data-form="common-product">
     <section className="product-form-section">
-      <h3>Produit</h3>
+      <h3>{ui("Produit")}</h3>
       <div className="product-form-grid">
-        <label>Nom du produit <span className="required-mark">*</span><input name="name" required maxLength={120} placeholder="Ex. Canapé 3 places Lisbonne" /></label>
-        <label>Catégorie <span className="required-mark">*</span>
+        <label>{ui("Nom du produit ")}<span className="required-mark">*</span><input name="name" required maxLength={120} placeholder={ui("Ex. Canapé 3 places Lisbonne")} /></label>
+        <label>{ui("Catégorie ")}<span className="required-mark">*</span>
           <select name="categoryId" required value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
-            <option value="" disabled>— Choisissez —</option>
-            {categories.map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}
+            <option value="" disabled>{ui("— Choisissez —")}</option>
+            {categories.map((category) => <option key={category.id} value={category.id}>{ui(category.label)}</option>)}
           </select>
         </label>
-        <label>Marque<input name="brand" maxLength={80} placeholder="Ex. Atelier Nord" /></label>
-        <label>Référence / SKU<input name="sku" maxLength={60} placeholder="Ex. CAN-3P-LIS-BEI" /></label>
-        <label>Prix (€)<input name="price" type="number" min="0" step="0.01" placeholder="Ex. 1290" /></label>
-        <label>URL produit (facultatif)<input name="productUrl" type="url" maxLength={300} placeholder="https://…" /></label>
-        <label className="product-form-wide">Description<textarea name="description" rows={3} maxLength={600} placeholder="Ce que le produit est, en une ou deux phrases honnêtes." /></label>
-        <label className="product-form-wide">Matériaux<input name="materials" maxLength={200} placeholder="Ex. Chêne massif, tissu bouclé, pieds laiton" /></label>
+        <label>{ui("Marque")}<input name="brand" maxLength={80} placeholder={ui("Ex. Atelier Nord")} /></label>
+        <label>{ui("Référence / SKU")}<input name="sku" maxLength={60} placeholder={ui("Ex. CAN-3P-LIS-BEI")} /></label>
+        <label>{ui("Prix (€)")}<input name="price" type="number" min="0" step="0.01" placeholder={ui("Ex. 1290")} /></label>
+        <label>{ui("URL produit (facultatif)")}<input name="productUrl" type="url" maxLength={300} placeholder={ui("https://…")} /></label>
+        <label className="product-form-wide">{ui("Description")}<textarea name="description" rows={3} maxLength={600} placeholder={ui("Ce que le produit est, en une ou deux phrases honnêtes.")} /></label>
+        <label className="product-form-wide">{ui("Matériaux")}<input name="materials" maxLength={200} placeholder={ui("Ex. Chêne massif, tissu bouclé, pieds laiton")} /></label>
       </div>
     </section>
 
     <section className="product-form-section">
-      <h3>Images du produit</h3>
-      <p className="product-form-hint">JPG, JPEG, PNG ou WEBP — plusieurs images acceptées. Choisissez la miniature principale, et nommez chaque vue si vous le souhaitez ({SUGGESTED_VIEW_LABELS.slice(0, 5).join(", ")}).</p>
+      <h3>{ui("Images du produit")}</h3>
+      <p className="product-form-hint">{ui("JPG, JPEG, PNG ou WEBP — plusieurs images acceptées. Choisissez la miniature principale, et nommez chaque vue si vous le souhaitez (")}{ui(SUGGESTED_VIEW_LABELS.slice(0, 5).join(", "))}).</p>
       <label className="button button-secondary product-form-file">
-        Ajouter des images
-        <input name="imagePicker" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple hidden onChange={(event) => { addImages(event.target.files); event.target.value = ""; }} />
+        {ui("Ajouter des images")}<input name="imagePicker" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple hidden onChange={(event) => { addImages(event.target.files); event.target.value = ""; }} />
       </label>
       {images.length > 0 && <div className="product-form-images" data-field="images">
         {images.map((image, index) => (
           <div key={image.url} className={`product-form-image${index === mainIndex ? " is-main" : ""}`} data-image-index={index}>
             <span className="product-form-image-visual"><Image src={image.url} alt="" fill sizes="120px" style={{ objectFit: "cover" }} unoptimized /></span>
-            <label className="product-form-main"><input type="radio" name="mainImageChoice" checked={index === mainIndex} onChange={() => setMainIndex(index)} /> Miniature principale</label>
+            <label className="product-form-main"><input type="radio" name="mainImageChoice" checked={index === mainIndex} onChange={() => setMainIndex(index)} /> {ui(" Miniature principale")}</label>
             <input
-              className="product-form-label" list="view-label-suggestions" placeholder={index === 0 ? "Vue principale" : `Vue ${index + 1}`} maxLength={40} value={image.label}
+              className="product-form-label" list="view-label-suggestions" placeholder={ui(index === 0 ? "Vue principale" : ui("Vue {0}", index + 1))} maxLength={40} value={image.label}
               onChange={(event) => setImages((current) => current.map((item, position) => (position === index ? { ...item, label: event.target.value } : item)))}
             />
-            <button type="button" className="product-form-remove" onClick={() => removeImage(index)} aria-label={`Retirer l'image ${index + 1}`}>Retirer</button>
+            <button type="button" className="product-form-remove" onClick={() => removeImage(index)} aria-label={ui("Retirer l'image {0}", index + 1)}>{ui("Retirer")}</button>
           </div>
         ))}
         <datalist id="view-label-suggestions">{SUGGESTED_VIEW_LABELS.map((label) => <option key={label} value={label} />)}</datalist>
@@ -118,30 +121,30 @@ export function AdminCommonProductForm({ categories, onCreated, onCancel }: {
     </section>
 
     <section className="product-form-section">
-      <h3>Modèle 3D (facultatif)</h3>
-      <p className="product-form-hint">Un fichier GLB ou GLTF ajoute une <strong>vue 360°</strong> réellement tournable sur la fiche, et rend le produit plaçable dans une scène. Sans lui, le produit reste utilisable comme référence visuelle.</p>
+      <h3>{ui("Modèle 3D (facultatif)")}</h3>
+      <p className="product-form-hint">{ui("Un fichier GLB ou GLTF ajoute une ")}<strong>{ui("vue 360°")}</strong> {ui(" réellement tournable sur la fiche, et rend le produit plaçable dans une scène. Sans lui, le produit reste utilisable comme référence visuelle.")}</p>
       <label className="button button-secondary product-form-file">
-        {model ? `Modèle : ${model.name}` : "Choisir un fichier GLB / GLTF"}
+        {ui(model ? ui("Modèle : {0}", model.name) : "Choisir un fichier GLB / GLTF")}
         <input type="file" accept=".glb,.gltf" hidden onChange={(event) => { setModel(event.target.files?.[0] ?? null); event.target.value = ""; }} />
       </label>
     </section>
 
     <section className="product-form-section">
-      <h3>Dimensions ({MEASUREMENT_UNIT})</h3>
-      <p className="product-form-hint">Renseignez ce qui est mesuré ; les champs vides n&apos;apparaissent pas sur la fiche.</p>
+      <h3>{ui("Dimensions (")}{ui(MEASUREMENT_UNIT)})</h3>
+      <p className="product-form-hint">{ui("Renseignez ce qui est mesuré ; les champs vides n'apparaissent pas sur la fiche.")}</p>
       <div className="product-form-grid">
         {fields.map((field) => (
-          <label key={field.id}>{field.label}{field.hint ? <small> — {field.hint}</small> : null}
-            <input type="number" min="0" step="0.1" data-measurement={field.id} value={measurements[field.id] ?? ""} onChange={(event) => setMeasurements((current) => ({ ...current, [field.id]: event.target.value }))} placeholder={MEASUREMENT_UNIT} />
+          <label key={field.id}>{ui(field.label)}{field.hint ? <small> — {ui(field.hint)}</small> : null}
+            <input type="number" min="0" step="0.1" data-measurement={field.id} value={measurements[field.id] ?? ""} onChange={(event) => setMeasurements((current) => ({ ...current, [field.id]: event.target.value }))} placeholder={ui(MEASUREMENT_UNIT)} />
           </label>
         ))}
       </div>
     </section>
 
-    {error && <p className="upload-error" role="alert">{error}</p>}
+    {error && <p className="upload-error" role="alert">{ui(error)}</p>}
     <div className="product-form-actions">
-      <Button type="submit" disabled={busy}>{busy ? "Création…" : "Créer le produit ↗"}</Button>
-      <button type="button" className="button button-quiet" onClick={onCancel}>Annuler</button>
+      <Button type="submit" disabled={busy}>{ui(busy ? "Création…" : "Créer le produit ↗")}</Button>
+      <button type="button" className="button button-quiet" onClick={onCancel}>{ui("Annuler")}</button>
     </div>
   </form>;
 }

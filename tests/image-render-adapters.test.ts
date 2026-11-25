@@ -141,12 +141,14 @@ test("le modèle par défaut suit le fournisseur, et une clé enregistrée aille
   assert.equal("apiKey" in forOpenRouter && forOpenRouter.apiKey, "clé-openrouter");
 });
 
-test("les identifiants de modèle des quatre fournisseurs sont acceptés, les fabrications refusées", () => {
+test("les formats d’identifiant des quatre fournisseurs sont acceptés, les chemins invalides refusés", () => {
   for (const [provider, model] of [["google", "gemini-3-pro-image-preview"], ["replicate", "google/nano-banana"], ["fal", "fal-ai/nano-banana/edit"], ["openrouter", "google/gemini-3.1-flash-image"]]) {
     const parsed = parseRenderKeySelection({ source: "personal", provider, model });
     assert.ok(!isRenderSelectionError(parsed), `${provider}/${model} refusé à tort`);
   }
-  assert.ok(isRenderSelectionError(parseRenderKeySelection({ provider: "fal", model: "a/b/c/d/e" })));
+  // La syntaxe autorise déjà jusqu’à sept segments ; l’existence est vérifiée par le catalogue.
+  assert.ok(isRenderSelectionError(parseRenderKeySelection({ provider: "fal", model: "fal-ai/../nano-banana/edit" })));
+  assert.ok(isRenderSelectionError(parseRenderKeySelection({ provider: "fal", model: "a/b/c/d/e/f/g/h" })));
   assert.ok(isRenderSelectionError(parseRenderKeySelection({ provider: "fournisseur-inventé" })));
 });
 

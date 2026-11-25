@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { NO_GLB_FIDELITY_WARNING } from "@/lib/photo-redesign/product-glb-reference";
 import Image from "next/image";
 import { ProductAvailability } from "@/components/catalog/ProductAvailability";
@@ -41,6 +43,8 @@ export function CatalogPickerPanel({ selected, onToggle, onClose, projectId, onI
    *  mode verrouillé. Absent = collection, le comportement historique. */
   initialTab?: PhotoProductSource | "device";
 }) {
+  const ui = useTranslations();
+
   // « device » demandé sans projet enregistré : l'onglet n'existe pas (voir ci-dessous), on retombe
   // sur la collection plutôt que d'ouvrir un panneau vide.
   const [tab, setTab] = useState<PhotoProductSource | "device">(initialTab === "device" && !(projectId && onImported) ? "common" : initialTab ?? "common");
@@ -96,32 +100,32 @@ export function CatalogPickerPanel({ selected, onToggle, onClose, projectId, onI
   return <div className="picker-panel">
     <div className="picker-head">
       <div className="picker-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === "common"} className={`picker-tab${tab === "common" ? " is-active" : ""}`} onClick={() => { setTab("common"); setCategory(null); }}>Collection Real3DRender</button>
-        <button type="button" role="tab" aria-selected={tab === "user"} className={`picker-tab${tab === "user" ? " is-active" : ""}`} onClick={() => { setTab("user"); setCategory(null); }}>Mes produits</button>
+        <button type="button" role="tab" aria-selected={tab === "common"} className={`picker-tab${tab === "common" ? " is-active" : ""}`} onClick={() => { setTab("common"); setCategory(null); }}>{ui("Collection Real3DRender")}</button>
+        <button type="button" role="tab" aria-selected={tab === "user"} className={`picker-tab${tab === "user" ? " is-active" : ""}`} onClick={() => { setTab("user"); setCategory(null); }}>{ui("Mes produits")}</button>
         {/* TROISIÈME SOURCE (ticket « IMPORT LOCAL ») : l'utilisateur n'est plus limité à ce qui est
            déjà catalogué. Elle n'apparaît que dans un projet enregistré — un import est stocké
            côté serveur, il lui faut donc un projet auquel se rattacher. */}
-        {projectId && onImported && <button type="button" role="tab" data-tab="device" aria-selected={tab === "device"} className={`picker-tab${tab === "device" ? " is-active" : ""}`} onClick={() => { setTab("device"); setCategory(null); }}>Importer depuis mon appareil</button>}
+        {projectId && onImported && <button type="button" role="tab" data-tab="device" aria-selected={tab === "device"} className={`picker-tab${tab === "device" ? " is-active" : ""}`} onClick={() => { setTab("device"); setCategory(null); }}>{ui("Importer depuis mon appareil")}</button>}
       </div>
-      <button type="button" className="button button-secondary button-quiet" onClick={onClose}>✕ Fermer</button>
+      <button type="button" className="button button-secondary button-quiet" onClick={onClose}>{ui("✕ Fermer")}</button>
     </div>
 
     <div className="picker-filters">
-      <input className="picker-search" aria-label="Rechercher un produit" placeholder="Rechercher un canapé, une table, un luminaire…" value={query} onChange={(event) => setQuery(event.target.value)} />
+      <input className="picker-search" aria-label={ui("Rechercher un produit")} placeholder={ui("Rechercher un canapé, une table, un luminaire…")} value={query} onChange={(event) => setQuery(event.target.value)} />
       <div className="catalog-filters">
-        <button type="button" className={`filter ${category === null ? "active" : ""}`} onClick={() => setCategory(null)}>Toutes ({entries.length})</button>
-        {categories.map((item) => <button key={item} type="button" className={`filter ${category === item ? "active" : ""}`} onClick={() => setCategory(category === item ? null : item)}>{item}</button>)}
+        <button type="button" className={`filter ${category === null ? "active" : ""}`} onClick={() => setCategory(null)}>{ui("Toutes (")}{entries.length})</button>
+        {categories.map((item) => <button key={item} type="button" className={`filter ${category === item ? "active" : ""}`} onClick={() => setCategory(category === item ? null : item)}>{ui(item)}</button>)}
       </div>
     </div>
 
     {tab === "device" && projectId && onImported
       ? <ImportFromDevice projectId={projectId} target="photo" onUse={onImported} />
-      : loadError[tab] ? <div role="alert"><p>{loadError[tab]}</p><button type="button" className="button button-secondary" onClick={() => { setLoadError({}); setCommon(null); setMine(null); setAttempt(current => current + 1); }}>Réessayer</button></div>
-      : loading ? <p className="page-description">Chargement du catalogue…</p>
+      : loadError[tab] ? <div role="alert"><p>{ui(loadError[tab])}</p><button type="button" className="button button-secondary" onClick={() => { setLoadError({}); setCommon(null); setMine(null); setAttempt(current => current + 1); }}>{ui("Réessayer")}</button></div>
+      : loading ? <p className="page-description">{ui("Chargement du catalogue…")}</p>
       : shown.length === 0 ? (
         <div className="empty-state">
-          <h3>{tab === "user" ? "Aucun produit avec une photo" : "Aucun élément ne correspond"}</h3>
-          <p>{tab === "user" ? "Ajoutez un produit et sa photo dans la Bibliothèque : il apparaîtra ici, utilisable dans n'importe quelle pièce." : "Essayez une autre recherche ou une autre catégorie."}</p>
+          <h3>{ui(tab === "user" ? "Aucun produit avec une photo" : "Aucun élément ne correspond")}</h3>
+          <p>{ui(tab === "user" ? "Ajoutez un produit et sa photo dans la Bibliothèque : il apparaîtra ici, utilisable dans n'importe quelle pièce." : "Essayez une autre recherche ou une autre catégorie.")}</p>
         </div>
       ) : (
         <div className="picker-grid">
@@ -131,21 +135,21 @@ export function CatalogPickerPanel({ selected, onToggle, onClose, projectId, onI
               onClick={() => onToggle({ source: entry.source, id: entry.id, name: entry.name, category: entry.category, thumbnail: entry.thumbnail, referenceImages: entry.referenceImages, hasModel: entry.hasModel })}>
               <span className="picker-card-visual">
                 {entry.thumbnail && <Image src={entry.thumbnail} alt="" fill sizes="160px" style={{ objectFit: "contain" }} unoptimized />}
-                {entry.premium && <span className="picker-badge picker-badge-premium">Premium</span>}
+                {entry.premium && <span className="picker-badge picker-badge-premium">{ui("Premium")}</span>}
 
                 {active && <span className="picker-check" aria-hidden="true">✓</span>}
               </span>
               <strong>{entry.name}</strong>
-              <small>{entry.category}{entry.dimensions ? ` · ${entry.dimensions}` : ""}</small>
+              <small>{ui(entry.category)}{ui(entry.dimensions ? ` · ${entry.dimensions}` : "")}</small>
               {/* Point 19 : où ce produit est RÉELLEMENT utilisable. Un produit sans modèle 3D est
                  parfaitement valable ici (son image part au fournisseur) mais n'existe pas dans la
                  scène 3D — l'absence d'un badge « Modèle 3D » ne le disait pas. */}
               <ProductAvailability hasModel={entry.hasModel} compact />
-              {!entry.hasModel && <small style={{ whiteSpace: "pre-line" }}>{NO_GLB_FIDELITY_WARNING}</small>}
+              {!entry.hasModel && <small style={{ whiteSpace: "pre-line" }}>{ui(NO_GLB_FIDELITY_WARNING)}</small>}
             </button>;
           })}
         </div>
       )}
-    {full && <p className="picker-limit">Sélection complète : {MAX_PHOTO_PRODUCTS} produits maximum par génération. Retirez-en un pour en ajouter un autre.</p>}
+    {full && <p className="picker-limit">{ui("Sélection complète : ")}{MAX_PHOTO_PRODUCTS} {ui(" produits maximum par génération. Retirez-en un pour en ajouter un autre.")}</p>}
   </div>;
 }

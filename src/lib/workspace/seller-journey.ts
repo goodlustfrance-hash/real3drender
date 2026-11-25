@@ -168,6 +168,7 @@ export function productActions(product: { id: string; hasThumbnail: boolean; has
     actions.push({ id: "stage", label: "Mettre en situation", href: stageProductsHref([product.id]) });
   }
   if (product.hasModel) {
+    actions.push({ id: "mockup", label: "Visuel sur fond transparent", href: `/bibliotheque/mockup?produit=${encodeURIComponent(product.id)}` });
     actions.push({ id: "project", label: "Ajouter au projet", href: planProjectId ? `/projets/${planProjectId}?outil=add&produit=${encodeURIComponent(`catalog:${product.id}`)}` : "/projets/nouveau?type=plan" });
   }
   return actions;

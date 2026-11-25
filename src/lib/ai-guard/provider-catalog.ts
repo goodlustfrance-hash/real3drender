@@ -16,11 +16,12 @@
 // qu'en même temps que l'implémentation.
 import type { ProviderCapability } from "./provider-config-store.ts";
 import { OPENAI_COMPATIBLE_PROVIDERS } from "./openai-compatible.ts";
+import { openRouterImageModels, resetImageApiCatalogForTests } from './openrouter-image-catalog.ts';
 
 export interface ProviderChoice { id: string; name: string; hint: string; keyUrl: string }
 
 export const PROVIDER_CHOICES: Record<string, ProviderChoice> = {
-  openrouter: { id: "openrouter", name: "OpenRouter", hint: "Passerelle multi-modèles (Gemini, GPT, FLUX…). Une seule clé pour tous les modèles image.", keyUrl: "https://openrouter.ai/keys" },
+  openrouter: { id: "openrouter", name: "OpenRouter", hint: "Passerelle multi-modèles. Selon l’usage : texte, image ou vidéo (Grok, Kling, Veo…). Utilisez une clé OpenRouter, puis choisissez le modèle compatible.", keyUrl: "https://openrouter.ai/keys" },
   openai: { id: "openai", name: "OpenAI", hint: "Clé OpenAI directe. Utilisée ici pour l'analyse de plan uniquement.", keyUrl: "https://platform.openai.com/api-keys" },
   resend: { id: "resend", name: "Resend", hint: "Envoi d'emails transactionnels.", keyUrl: "https://resend.com/api-keys" },
   // Ticket « PROVIDERS IA » : trois fournisseurs DIRECTS, avec un adapter serveur réel chacun (voir
@@ -28,7 +29,7 @@ export const PROVIDER_CHOICES: Record<string, ProviderChoice> = {
   // pour laquelle ce code sait réellement les appeler. Les ajouter ailleurs serait mentir.
   google: { id: "google", name: "Google Gemini", hint: "Clé Google AI Studio, en direct. Modèles Gemini Image, sans passerelle.", keyUrl: "https://aistudio.google.com/apikey" },
   replicate: { id: "replicate", name: "Replicate", hint: "Jeton Replicate. Modèles d'édition d'image hébergés (Nano Banana, FLUX Kontext…).", keyUrl: "https://replicate.com/account/api-tokens" },
-  fal: { id: "fal", name: "fal.ai", hint: "Clé fal.ai. Appel synchrone fal.run, modèles image-à-image rapides.", keyUrl: "https://fal.ai/dashboard/keys" },
+  fal: { id: "fal", name: "fal.ai", hint: "Clé fal.ai : modèles image et vidéo. Pour deux images, choisissez en vidéo un modèle compatible avec une image de départ et de fin.", keyUrl: "https://fal.ai/dashboard/keys" },
   // Ticket « PROVIDERS IA OUVERTS » : quatre fournisseurs compatibles API OpenAI, servis par UN
   // SEUL client (openai-compatible.ts + plan-analysis-provider.ts). Ils n'apparaissent que sur
   // "plan-analysis" : c'est la seule capacité que ce client sait exécuter — lire un document et
@@ -75,7 +76,8 @@ export function isProviderAllowedFor(capability: ProviderCapability, provider: s
 // --- Modèles image réellement compatibles -----------------------------------------------------
 //
 // « uniquement modèles image réellement compatibles » : la liste n'est PAS écrite à la main ici,
-// elle est lue sur le catalogue public d'OpenRouter (GET /api/v1/models, sans authentification) et
+// elle est lue sur le catalogue public d'OpenRouter (GET /api/v1/images/models, sans authentification,
+// puis /api/v1/models en repli) et
 // filtrée sur les modalités déclarées par le fournisseur lui-même :
 //   - output_modalities contient "image"  -> le modèle SAIT produire une image ;
 //   - input_modalities  contient "image"  -> le modèle SAIT partir d'une image de référence.
@@ -127,6 +129,12 @@ let cachedModels: { at: number; models: CompatibleModel[] } | null = null;
  *  repli sur FALLBACK_IMAGE_MODELS — l'interface reste utilisable, jamais un menu vide. */
 export async function listImageCapableModels(fetchImpl: typeof fetch = fetch, now: () => number = Date.now): Promise<CompatibleModel[]> {
   if (cachedModels && now() - cachedModels.at < MODEL_CATALOG_TTL_MS) return cachedModels.models;
+  const imageModels = await openRouterImageModels(fetchImpl, now);
+  if (imageModels.length) {
+    const models = imageModels.map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+    cachedModels = { at: now(), models };
+    return models;
+  }
   try {
     const response = await fetchImpl(MODEL_CATALOG_URL, { signal: AbortSignal.timeout(MODEL_CATALOG_TIMEOUT_MS) });
     if (!response.ok) return FALLBACK_IMAGE_MODELS;
@@ -139,14 +147,14 @@ export async function listImageCapableModels(fetchImpl: typeof fetch = fetch, no
   }
 }
 
-export function resetModelCatalogCacheForTests(): void { cachedModels = null; }
+export function resetModelCatalogCacheForTests(): void { cachedModels = null; resetImageApiCatalogForTests(); }
 
 // --- Modèles par FOURNISSEUR (ticket « PROVIDERS IA ») ------------------------------------------
 //
 // « Les modèles doivent venir du provider ou d'une liste réellement validée, jamais d'un faux
 // dropdown. » Chaque fournisseur a donc sa propre source, et aucune n'est écrite à la main :
 //
-//   openrouter -> catalogue public /api/v1/models, filtré sur les modalités (ci-dessus) ;
+//   openrouter -> catalogue public Image API, filtré sur les modalités et références (ci-dessus) ;
 //   fal        -> catalogue public fal.ai/api/models?categories=image-to-image, c'est-à-dire la
 //                 liste que fal.ai publie lui-même comme étant de l'image-à-image ;
 //   google     -> API /v1beta/models de la clé de l'utilisateur, filtrée sur les modèles qui

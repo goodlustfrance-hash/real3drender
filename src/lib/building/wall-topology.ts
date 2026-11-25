@@ -159,6 +159,9 @@ function reconnectOnce(walls: Wall[], openings: Opening[], unit: PlanUnit): Topo
       for (let j = i + 1; j < lines.length; j += 1) {
         const b = lines[j];
         if (removed.has(b.wall.id)) continue;
+        // La canonicalisation a déjà confronté ces murs aux traces du dessin. Une proximité
+        // géométrique ne peut ni annuler sa décision ni perdre des identifiants source.
+        if (a.wall.canonical || b.wall.canonical) continue;
         const same = Math.hypot(a.ax - b.ax, a.ay - b.ay) <= duplicateTolerance && Math.hypot(a.bx - b.bx, a.by - b.by) <= duplicateTolerance;
         const swapped = Math.hypot(a.ax - b.bx, a.ay - b.by) <= duplicateTolerance && Math.hypot(a.bx - b.ax, a.by - b.ay) <= duplicateTolerance;
         if (!same && !swapped) continue;
@@ -174,8 +177,9 @@ function reconnectOnce(walls: Wall[], openings: Opening[], unit: PlanUnit): Topo
     // 2. RACCORDS : chaque extrémité cherche le raccord le plus proche.
     const targets = new Map<string, { a: { x: number; y: number }; b: { x: number; y: number } }>();
     for (const line of live) {
-      // A filled CAD column is a measured rectangle, not an axis to shorten at a junction.
-      if (line.wall.provenance?.provider === "cad-solid") continue;
+      // Les axes canoniques et les rectangles de poteaux CAD portent des mesures conservées.
+      // Les autres murs peuvent les rejoindre, sans déplacer leurs extrémités.
+      if (line.wall.canonical || line.wall.provenance?.provider === "cad-solid") continue;
       const next = { a: { x: line.ax, y: line.ay }, b: { x: line.bx, y: line.by } };
       for (const side of ["a", "b"] as const) {
         const ex = side === "a" ? line.ax : line.bx, ey = side === "a" ? line.ay : line.by;

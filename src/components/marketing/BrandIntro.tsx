@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { getTranslations } from "@/lib/i18n/server";
 import { BRAND_LOGO_SRC } from "@/components/ui/Brand";
 
 // ÉCRAN D'INTRO (tickets « LOGO PREMIUM + ÉCRAN D'INTRO » puis « FINITION PRODUIT »).
@@ -67,7 +68,8 @@ export const INTRO_TOTAL_MS = 1000;
  *  que sur une copie. */
 export const INTRO_LINE = "De vos idées à l'espace réel.";
 
-export function BrandIntro() {
+export async function BrandIntro() {
+  const ui = await getTranslations();
   return <>
     <div className="brand-intro" id="brand-intro" role="presentation" aria-hidden="true">
       <div className="brand-intro-stage">
@@ -75,7 +77,7 @@ export function BrandIntro() {
           <Image src={BRAND_LOGO_SRC} alt="" width={520} height={520} loading="eager" sizes="(max-width: 700px) 74vw, 520px" />
           <span className="brand-intro-sheen" aria-hidden="true" />
         </div>
-        <p className="brand-intro-line">{INTRO_LINE}</p>
+        <p className="brand-intro-line">{ui(INTRO_LINE)}</p>
       </div>
     </div>
     <script

@@ -1,3 +1,4 @@
+import { rm } from 'node:fs/promises';
 // Câblage RÉEL de deleteAccount() sur les stores de production. Séparé de la logique (voir
 // account-deletion.ts) pour que celle-ci reste testable sans toucher au disque de développement :
 // les tests injectent leurs propres implémentations, ce module n'en fournit qu'une, la vraie.
@@ -34,6 +35,6 @@ export function accountDeletionDeps(origin: { ip?: string | null; userAgent?: st
     clearApiKeys: (userId) => { for (const capability of PROVIDER_CAPABILITIES) clearPersonalProviderConfig(userId, capability); },
     countSuperAdmins: () => userStore.countSuperAdmins(),
     isSuperAdmin: (userId) => userStore.isAdmin(userId),
-    deleteUser: (userId) => userStore.deleteUser(userId),
+    deleteUser: async (userId) => { await rm(join(dataDir, 'ai-access', `${userId}.json`), { force: true }); return userStore.deleteUser(userId); },
   };
 }

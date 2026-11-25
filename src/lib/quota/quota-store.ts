@@ -1,17 +1,6 @@
-// Quotas simples et persistants par utilisateur (étape "FINAL LAUNCH BLOCKERS — Auth utilisateurs +
-// quotas") — DISTINCTS des rate-limiters existants (ai-guard/rate-limiter.ts) : ceux-ci restent un
-// frein anti-abus HORAIRE, en mémoire, perdu à chaque redémarrage (voir leurs commentaires) ; ce
-// module ajoute un budget MENSUEL, persistant sur disque, qui survit aux redémarrages — "empêcher
-// une dépense IA incontrôlée" sur la durée, pas seulement les rafales. Même principe de stockage que
-// project-store.ts/render-store.ts/video-store.ts/user-store.ts : un fichier JSON par utilisateur,
-// écriture atomique tmp+rename, aucune base de données externe.
-//
-// Limite connue (documentée, comme rate-limiter.ts) : lecture-puis-écriture non verrouillée entre
-// DEUX CAPACITÉS DIFFÉRENTES du même utilisateur exécutées en parallèle (ex. plan-analysis et video
-// simultanément) peut perdre un incrément dans de rares cas — chaque capacité individuelle reste
-// protégée par maxConcurrent=1 (voir les handlers), donc jamais de course sur LA MÊME capacité.
-// Acceptable pour un frein anti-abus mensuel simple, pas pour un ledger de facturation exact —
-// aucune facturation n'existe à ce stade (voir l'étape).
+// Monthly account quotas, serialized across capabilities and server processes.
+import { clientAiPolicyStore, validClientId } from '../ai-guard/client-ai-policy.ts';
+import { withAccountLock } from '../credits/account-lock.ts';
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
@@ -46,14 +35,17 @@ function currentPeriod(clock: () => number): string {
 
 export function createFileQuotaStore(dataDir: string, clock: () => number = Date.now): QuotaStore {
   async function readRecord(userId: string): Promise<QuotaRecord> {
+    if (!validClientId(userId)) throw new Error("Invalid account");
     const period = currentPeriod(clock);
     try {
       const raw = JSON.parse(await readFile(join(dataDir, `${userId}.json`), "utf8")) as QuotaRecord;
+      if (!raw || typeof raw.period !== "string" || !raw.counts || typeof raw.counts !== "object" || Object.values(raw.counts).some(count => !Number.isInteger(count) || (count as number) < 0)) throw new Error("Invalid quota record");
       // Nouvelle période : repart de zéro, jamais un report du mois précédent (même principe de
       // "reset paresseux à la lecture" que le bucket de fenêtre du rate-limiter).
       return raw.period === period ? raw : { period, counts: {} };
-    } catch {
-      return { period, counts: {} };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { period, counts: {} };
+      throw error;
     }
   }
 
@@ -67,12 +59,15 @@ export function createFileQuotaStore(dataDir: string, clock: () => number = Date
 
   return {
     async consume(userId, capability, limit) {
+      if (!validClientId(userId) || !Number.isInteger(limit) || limit < 0) throw new Error("Invalid quota request");
+      return withAccountLock(join(dataDir, `${userId}.lock`), async () => {
       const record = await readRecord(userId);
       const used = record.counts[capability] ?? 0;
       if (used >= limit) return { allowed: false, used, limit, remaining: 0, period: record.period };
       record.counts[capability] = used + 1;
       await writeRecord(userId, record);
       return { allowed: true, used: used + 1, limit, remaining: limit - used - 1, period: record.period };
+      });
     },
     async getUsage(userId, limits) {
       const record = await readRecord(userId);
@@ -100,22 +95,15 @@ export const quotaStore: QuotaStore = createFileQuotaStore(resolveQuotaDataDir()
 export interface ConsumeQuotaParams { userId: string; capability: QuotaCapability; limit: number; }
 export const consumeQuota = ({ userId, capability, limit }: ConsumeQuotaParams): Promise<QuotaConsumeResult> => quotaStore.consume(userId, capability, limit);
 
-// Limites mensuelles simples, volontairement prudentes tant qu'aucun palier d'abonnement/facturation
-// n'existe (voir l'étape : "aucune facturation/paiement pour l'instant") — un futur système de plans
-// remplacera ces constantes par une limite résolue par utilisateur, sans changer QuotaStore.
 export const QUOTA_LIMITS: Record<QuotaCapability, number> = QUOTA_LIMIT_DEFAULTS;
 
-/** Limite RÉELLEMENT appliquée à un appel : la surcharge enregistrée depuis /admin/systeme si elle
- *  existe, sinon la valeur par défaut. Lecture synchrone du cache mémoire (voir
- *  provider-config-store.ts) — jamais d'E/S sur le chemin chaud d'un appel IA. */
-export function quotaLimit(capability: QuotaCapability): number {
-  return resolveQuotaLimit(getPlatformSettings(), capability);
+/** Account overrides inherit platform defaults when a field is omitted. */
+export function quotaLimit(capability: QuotaCapability, userId?: string): number {
+  const override = userId ? clientAiPolicyStore.get(userId).limits[capability] : undefined;
+  return override ?? resolveQuotaLimit(getPlatformSettings(), capability);
 }
-
-/** Les 5 limites effectives, pour les écrans qui les AFFICHENT (Paramètres, Usage IA, Système). */
-export function currentQuotaLimits(): Record<QuotaCapability, number> {
-  const settings = getPlatformSettings();
-  return Object.fromEntries((Object.keys(QUOTA_LIMIT_DEFAULTS) as QuotaCapability[]).map((capability) => [capability, resolveQuotaLimit(settings, capability)])) as Record<QuotaCapability, number>;
+export function currentQuotaLimits(userId?: string): Record<QuotaCapability, number> {
+  return Object.fromEntries((Object.keys(QUOTA_LIMIT_DEFAULTS) as QuotaCapability[]).map(capability => [capability, quotaLimit(capability, userId)])) as Record<QuotaCapability, number>;
 }
 
 // Quota de STOCKAGE (Go) — vérifié séparément via account-usage.ts (déjà en lecture seule sur le

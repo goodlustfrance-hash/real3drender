@@ -89,9 +89,14 @@ export function photoTaskFor(input: { zone: boolean; zoneAction: PhotoZoneAction
 // Un raccourci n'ouvre donc plus une page vide : il pré-sélectionne l'ACTION DE ZONE réelle, et
 // coche l'action rapide correspondante. Tout reste modifiable ensuite — c'est un point de départ,
 // jamais un mode verrouillé.
-export interface PhotoEntryPoint { action: PhotoZoneAction; actionId?: string; label: string }
+export interface PhotoEntryPoint { designWorkflow?: import("./photo-design-brief.ts").PhotoDesignWorkflow; action: PhotoZoneAction; actionId?: string; label: string }
 
 export const PHOTO_ENTRY_POINTS: Record<string, PhotoEntryPoint> = {
+  interior: { action: "change", designWorkflow: "interior", label: "Réinventer l’intérieur" },
+  staging: { action: "add", designWorkflow: "staging", label: "Meubler une pièce vide" },
+  exterior: { action: "material", designWorkflow: "exterior", label: "Rénover une façade" },
+  landscape: { action: "add", designWorkflow: "landscape", label: "Imaginer un jardin" },
+  enhance: { action: "change", designWorkflow: "enhance", label: "Sublimer une photo" },
   change: { action: "change", actionId: "replace-furniture", label: "Remplacer un meuble" },
   add: { action: "add", actionId: "add-furniture", label: "Ajouter du mobilier" },
   remove: { action: "remove", actionId: "remove-element", label: "Supprimer un objet" },
@@ -99,7 +104,7 @@ export const PHOTO_ENTRY_POINTS: Record<string, PhotoEntryPoint> = {
   walls: { action: "material", actionId: "walls", label: "Changer les murs" },
   decor: { action: "add", actionId: "add-decor", label: "Ajouter de la décoration" },
   lighting: { action: "add", actionId: "add-lighting", label: "Ajouter des luminaires" },
-  product: { action: "change", label: "Mettre un produit en situation" },
+  product: { action: "change", actionId: "replace-furniture", label: "Mettre un produit en situation" },
 };
 
 /** Lit le paramètre `?action=` d'une URL. Une valeur inconnue ne pré-sélectionne RIEN plutôt que de

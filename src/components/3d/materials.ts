@@ -2,17 +2,19 @@ import * as THREE from "three";
 import type { MaterialDefinition, SurfaceMaterialOverride } from "@/lib/3d/types";
 import { isLocalModelRef } from "@/lib/3d/furniture";
 
-export type SceneMaterialKind = "wall" | "wall-cut" | "wall-selected" | "room" | "room-selected" | "opening-door" | "opening-window" | "opening-generic" | "opening-selected" | "furniture" | "furniture-selected" | "furniture-placeholder" | "stair" | "stair-selected" | "invalid";
+export type SceneMaterialKind = "wall" | "roof" | "wall-cut" | "wall-selected" | "room" | "room-selected" | "opening-door" | "opening-window" | "opening-generic" | "opening-selected" | "furniture" | "furniture-selected" | "furniture-placeholder" | "stair" | "stair-selected" | "invalid";
 
 const HIGHLIGHT = "#c8834f";
+export const DEFAULT_WALL_COLOR = "#969d9c";
 
 const openingMaterial = (color: string) => new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.2, depthWrite: false });
 
 const factories: Record<SceneMaterialKind, () => THREE.Material> = {
-  // Un enduit intérieur clair et chaud : le vert-de-gris d'origine donnait à chaque pièce l'allure
-  // d'une maquette de travail, pas d'un intérieur.
+  // Gris minéral de présentation : les volumes et ouvertures se détachent du fond clair.
+  // Les matériaux choisis et les finitions documentées gardent leur priorité.
   // (Standard et non Lambert : l'export path tracing n'accepte que des matériaux PBR standard.)
-  wall: () => new THREE.MeshStandardMaterial({ color: "#e4ddd2", roughness: 0.88 }),
+  wall: () => new THREE.MeshStandardMaterial({ color: DEFAULT_WALL_COLOR, roughness: 0.88 }),
+  roof: () => new THREE.MeshStandardMaterial({ color: "#697579", roughness: 0.9 }),
   // La TÊTE d'un mur coupé par la vue de travail : l'aplat sombre d'un plan d'architecte.
   "wall-cut": () => new THREE.MeshBasicMaterial({ color: "#3d4249" }),
   "wall-selected": () => new THREE.MeshStandardMaterial({ color: HIGHLIGHT, roughness: 0.82, emissive: new THREE.Color(HIGHLIGHT), emissiveIntensity: 0.28 }),
@@ -95,6 +97,7 @@ function loadTexture(ref: string | undefined, colorSpace: THREE.ColorSpace, repe
   // fournir une carte d'occlusion, s'affichaient PRESQUE NOIRS — un jardin entier rendu en noir.
   // Forcer le canal 0 fait lire l'occlusion sur les UV réellement présents.
   texture.channel = channel;
+  texture.anisotropy = 8;
   if (repeat) texture.repeat.set(repeat.x, repeat.y);
   textureCache.set(key, texture);
   return texture;
@@ -125,6 +128,7 @@ export function customMaterial(definition: MaterialDefinition): THREE.Material {
     side: THREE.DoubleSide,
     map: loadTexture(t?.colorMapRef, THREE.SRGBColorSpace, t?.repeat),
     normalMap: loadTexture(t?.normalMapRef, THREE.NoColorSpace, t?.repeat),
+    normalScale: new THREE.Vector2(definition.normalStrength ?? 1, definition.normalStrength ?? 1),
     roughnessMap: loadTexture(t?.roughnessMapRef, THREE.NoColorSpace, t?.repeat),
     metalnessMap: loadTexture(t?.metalnessMapRef, THREE.NoColorSpace, t?.repeat),
     aoMap: loadTexture(t?.aoMapRef, THREE.NoColorSpace, t?.repeat),

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Scene,Mesh,BoxGeometry,MeshStandardMaterial,MeshBasicMaterial,InstancedMesh,Matrix4,PerspectiveCamera,Texture,AmbientLight,DirectionalLight,Group,Color} from 'three';
+import {EquirectangularReflectionMapping,DataTexture,Scene,Mesh,BoxGeometry,MeshStandardMaterial,MeshBasicMaterial,InstancedMesh,Matrix4,PerspectiveCamera,Texture,AmbientLight,DirectionalLight,Group,Color} from 'three';
 import {snapshotScene,assertTextureReady} from '../src/lib/3d/pathtracing/snapshot.ts';
 import {bindContextLoss,capabilityProblem,abortable,validatePathSettings,PATH_BUDGET} from '../src/lib/3d/pathtracing/policy.ts';
 import {roomAddition} from '../src/lib/3d/room-addition.ts';
@@ -55,4 +55,15 @@ test('dimensioned room is an atomic, undoable addition using the common engine',
  const operation=roomAddition(plan,'room-level',{width:3,length:3,height:2.6,thickness:.2,x:6,y:0,name:'Bureau'},'zone-test');
  const initial=createEditHistory();const result=commitSceneEdit(initial,operation,{placements:[],catalog:[],levelIds:['room-level'],levels:plan.levels,walls:plan.walls,openings:[],rooms:plan.rooms,unit:'m'});
  assert.equal(result.rejected,null);assert.equal(result.history.present.addedWalls.length,4);assert.equal(result.history.present.furnishingZones?.length,1);assert.deepEqual(undo(result.history).present,initial.present);assert.deepEqual(redo(undo(result.history)).present,result.history.present);
+});
+
+test('daylight PMREM uses its original equirectangular sky in the ray-tracing copy',async()=>{
+ const scene=new Scene(),sky=new DataTexture(new Uint8Array(4*4*4),4,4);sky.mapping=EquirectangularReflectionMapping;
+ const pmrem=new Texture({width:16,height:16});pmrem.isRenderTargetTexture=true;
+ scene.background=sky;scene.environment=pmrem;scene.add(new Mesh(new BoxGeometry(),new MeshStandardMaterial()));
+ const copy=await snapshotScene(scene,new PerspectiveCamera(),signal());
+ assert.equal(copy.scene.environment?.mapping,EquirectangularReflectionMapping);
+ assert.equal(copy.scene.environment?.image,sky.image);
+ assert.equal(copy.scene.environment,copy.scene.background);
+ copy.dispose();assert.equal(scene.environment,pmrem);assert.equal(scene.background,sky);
 });

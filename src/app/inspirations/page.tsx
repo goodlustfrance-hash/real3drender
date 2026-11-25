@@ -1,3 +1,4 @@
+import { getTranslations } from "@/lib/i18n/server";
 import Image from "next/image";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
@@ -13,13 +14,15 @@ import { INSPIRATION_STYLES } from "@/lib/workspace/inspirations";
 // raccourcis réels : "Créer dans ce style" ouvre Photo Studio avec ce style déjà coché (voir
 // /projets/nouveau?type=photo&style=…). Aucune galerie fabriquée, aucun média inventé.
 export default async function InspirationsPage() {
+  const ui = await getTranslations();
+
   const portfolio = (await portfolioStore.listPublished()).map(toPublicPortfolioItem);
 
   return <AppShell>
-    <PageHeader eyebrow="Explorer" title="Besoin d'inspiration ?" description="Des directions de style prêtes à l'emploi, les projets de démonstration et le portfolio Real3DRender — chaque carte ouvre un vrai point de départ." />
+    <PageHeader eyebrow={ui("Explorer")} title={ui("Besoin d'inspiration ?")} description={ui("Des directions de style prêtes à l'emploi, des exemples de projets et le portfolio Real3DRender — chaque carte ouvre un vrai point de départ.")} />
 
     <section>
-      <div className="library-section"><div><h2>Directions de style</h2></div><span className="library-section-count">{INSPIRATION_STYLES.length} styles</span></div>
+      <div className="library-section"><div><h2>{ui("Directions de style")}</h2></div><span className="library-section-count">{INSPIRATION_STYLES.length} {ui(" styles")}</span></div>
       <div className="inspiration-grid">
         {INSPIRATION_STYLES.map((style) => (
           <Link key={style.id} href={`/projets/nouveau?type=photo&style=${encodeURIComponent(style.label)}`} className="inspiration-card">
@@ -27,9 +30,9 @@ export default async function InspirationsPage() {
               <Image src={style.image} alt="" fill sizes="(max-width: 900px) 50vw, 25vw" style={{ objectFit: "cover" }} />
             </span>
             <span className="inspiration-card-body">
-              <strong>{style.label}</strong>
-              <small>{style.description}</small>
-              <span className="inspiration-card-cta">Créer dans ce style →</span>
+              <strong>{ui(style.label)}</strong>
+              <small>{ui(style.description)}</small>
+              <span className="inspiration-card-cta">{ui("Créer dans ce style →")}</span>
             </span>
           </Link>
         ))}
@@ -37,7 +40,7 @@ export default async function InspirationsPage() {
     </section>
 
     <section>
-      <div className="library-section"><div><h2>Projets de démonstration</h2></div><span className="library-section-count">{DEMO_PROJECTS.length} parcours</span></div>
+      <div className="library-section"><div><h2>{ui("Exemples de projets")}</h2></div><span className="library-section-count">{DEMO_PROJECTS.length} {ui(" parcours")}</span></div>
       <div className="inspiration-grid">
         {DEMO_PROJECTS.map((demo) => (
           <Link key={demo.slug} href={`/demo/${demo.slug}`} className="inspiration-card">
@@ -45,9 +48,9 @@ export default async function InspirationsPage() {
               <Image src={demo.cover} alt="" fill sizes="(max-width: 900px) 50vw, 25vw" style={{ objectFit: "cover" }} />
             </span>
             <span className="inspiration-card-body">
-              <strong>{demo.title}</strong>
-              <small>{demo.stages.join(" → ")}</small>
-              <span className="inspiration-card-cta">Voir le parcours →</span>
+              <strong>{ui(demo.title)}</strong>
+              <small>{ui(demo.stages.join(" → "))}</small>
+              <span className="inspiration-card-cta">{ui("Voir le parcours →")}</span>
             </span>
           </Link>
         ))}
@@ -56,7 +59,7 @@ export default async function InspirationsPage() {
 
     {portfolio.length > 0 && (
       <section>
-        <div className="library-section"><div><h2>Portfolio Real3DRender</h2></div><Link href="/portfolio" className="text-link">Voir tout le portfolio ↗</Link></div>
+        <div className="library-section"><div><h2>{ui("Portfolio Real3DRender")}</h2></div><Link href="/portfolio" className="text-link">{ui("Voir tout le portfolio ↗")}</Link></div>
         <div className="inspiration-grid">
           {portfolio.slice(0, 12).map((item) => (
             <Link key={item.id} href="/projets/nouveau?type=photo" className="inspiration-card">
@@ -66,9 +69,9 @@ export default async function InspirationsPage() {
                   : <Image src={`/api/portfolio/${item.id}/media`} alt="" fill sizes="(max-width: 900px) 50vw, 25vw" style={{ objectFit: "cover" }} unoptimized />}
               </span>
               <span className="inspiration-card-body">
-                <strong>{item.title}</strong>
-                <small>{PORTFOLIO_CATEGORY_LABELS[item.category]}</small>
-                <span className="inspiration-card-cta">Utiliser comme inspiration →</span>
+                <strong>{ui(item.title)}</strong>
+                <small>{ui(PORTFOLIO_CATEGORY_LABELS[item.category])}</small>
+                <span className="inspiration-card-cta">{ui("Utiliser comme inspiration →")}</span>
               </span>
             </Link>
           ))}

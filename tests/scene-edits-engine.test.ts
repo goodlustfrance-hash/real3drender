@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { canRedo, canUndo, commitSceneEdit, createEditHistory, redo, undo } from "../src/lib/3d/edit-history.ts";
-import { hasSceneEdits } from "../src/lib/3d/scene-edits.ts";
+import { applyOpeningEdits, hasSceneEdits } from "../src/lib/3d/scene-edits.ts";
+import { segmentWallWithOpenings } from "../src/lib/3d/geometry.ts";
 import { growScale, nudgePosition, rotateBy } from "../src/lib/3d/simple-edit-actions.ts";
 import { demoFurnitureCatalog } from "../src/lib/3d/furniture-catalog.ts";
 import type { FurniturePlacement, SceneEditContext } from "../src/lib/3d/types.ts";
@@ -21,6 +22,28 @@ const PLACEMENT: FurniturePlacement = { entityId: "f1", entityType: "furniture",
 function context(): SceneEditContext {
   return { placements: [PLACEMENT], levelIds: [], catalog: demoFurnitureCatalog, walls: [WALL], openings: [DOOR], rooms: [], unit: "m" };
 }
+
+test("agrandir une fenêtre jusqu'au sol valide hauteur et allège ensemble, avec un seul annuler", () => {
+  const wall = { ...WALL, height: 2.73 };
+  const window: Opening = { ...DOOR, id: 'window-resize', type: 'window', width: 1.55, height: 1.2, elevationZ: .9, provenance: { source: 'user' } };
+  const ctx = { ...context(), walls: [wall], openings: [window] };
+  const history = createEditHistory();
+  const tooHigh = commitSceneEdit(history, { kind: 'opening-transform', entityId: window.id, patch: { height: 1.95 } }, ctx);
+  assert.ok(tooHigh.rejected);
+  assert.equal(tooHigh.history, history);
+  const resized = commitSceneEdit(history, { kind: 'opening-transform', entityId: window.id, patch: { width: 1.55, height: 2.15, elevationZ: 0 } }, ctx);
+  assert.equal(resized.rejected, null);
+  assert.equal(resized.history.past.length, 1);
+  const openings = applyOpeningEdits(ctx.openings, resized.history.present);
+  const geometry = segmentWallWithOpenings(wall, openings, ctx.unit);
+  assert.equal(geometry.validOpenings.length, 1);
+  assert.equal(geometry.validOpenings[0].height, 2.15);
+  assert.equal(geometry.validOpenings[0].elevationZ, 0);
+  assert.deepEqual(applyOpeningEdits(ctx.openings, undo(resized.history).present), ctx.openings);
+  assert.deepEqual(applyOpeningEdits(ctx.openings, redo(undo(resized.history)).present), openings);
+  assert.equal(wall.height, 2.73);
+  assert.equal(window.height, 1.2);
+});
 
 test("un déplacement (Mode Simple, nudgePosition) est accepté, apparaît dans l'historique, et peut être annulé puis rétabli", () => {
   const history = createEditHistory();

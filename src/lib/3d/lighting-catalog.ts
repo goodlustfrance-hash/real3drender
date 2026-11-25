@@ -5,6 +5,8 @@ import type { LightingPreset } from "./types";
 // (ambientLight 1.1, directionalLight 1.5) : l'ambiance "Jour" ne change donc rien au rendu par
 // défaut d'un projet existant, seules les 3 autres ambiances proposent un éclairage différent.
 export const lightingCatalog: LightingPreset[] = [
+  { id: "light-summer", name: "Soleil d’été", sunIntensity: 2.1, ambientIntensity: 0.8, temperature: 5900 },
+  { id: "light-overcast", name: "Jour couvert", sunIntensity: 0.3, ambientIntensity: 1.25, temperature: 6500 },
   { id: "light-day", name: "Jour", sunIntensity: 1.5, ambientIntensity: 1.1, temperature: 5600 },
   { id: "light-clear-day", name: "Journée claire", sunIntensity: 1.9, ambientIntensity: 1.15, temperature: 6200 },
   { id: "light-golden-hour", name: "Golden hour", sunIntensity: 1.35, ambientIntensity: 0.85, temperature: 3000 },

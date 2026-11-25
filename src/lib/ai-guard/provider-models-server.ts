@@ -8,11 +8,14 @@ import { isProviderAllowedFor, listModelsForProvider, type CompatibleModel } fro
 import type { ProviderCapability } from "./provider-config-store.ts";
 import { OPENAI_COMPATIBLE_PROVIDERS, resolveBaseUrl } from "./openai-compatible.ts";
 import { listOpenAICompatibleModels } from "./openai-compatible-net.ts";
+import { listVideoModels } from '../video/video-model-catalog.ts';
+import { usableVideoModels } from '../video/video-models.ts';
 
 export async function listModelsForProviderServer(provider: string, apiKey: string | null = null, fetchImpl: typeof fetch = fetch, baseUrl: string | null = null, capability: ProviderCapability = "image-render"): Promise<CompatibleModel[]> {
   // Un fournisseur qui n'est pas déclaré pour cette capacité n'a AUCUN modèle à proposer ici :
   // afficher les siens sous une autre capacité serait un faux menu.
   if (!isProviderAllowedFor(capability, provider)) return [];
+  if(capability==='video-generation')return usableVideoModels(await listVideoModels(provider,fetchImpl)).map(model=>({id:model.id,name:`${model.name} · ${model.lastFrame?'Départ + fin':'Départ seul'}`}));
   if (OPENAI_COMPATIBLE_PROVIDERS[provider]) {
     // Imagine (design-suggestion) est une tâche de texte : le filtre vision, indispensable pour
     // l'analyse de plan, y écarterait à tort des modèles parfaitement adaptés.

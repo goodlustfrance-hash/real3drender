@@ -109,13 +109,13 @@ test("un fournisseur non implémenté pour le rendu est refusé", () => {
 
 test("un identifiant de modèle fabriqué est refusé avant tout appel réseau", () => {
   // Ticket « PROVIDERS IA » : la forme dépend du fournisseur — Google n'utilise aucun séparateur
-  // ("gemini-3-pro-image-preview"), fal.ai en utilise deux ("fal-ai/nano-banana/edit"). Un
+  // ("gemini-3-pro-image-preview"), fal.ai peut en utiliser plusieurs ("fal-ai/nano-banana/edit"). Un
   // identifiant sans slash n'est donc plus une erreur ; ce qui reste refusé, c'est ce qui ne
   // ressemble à aucun des quatre fournisseurs.
-  for (const valid of ["google/gemini-3.1-flash-image", "gemini-3-pro-image-preview", "fal-ai/nano-banana/edit", "black-forest-labs/flux-kontext-pro"]) {
+  for (const valid of ["google/gemini-3.1-flash-image", "gemini-3-pro-image-preview", "fal-ai/nano-banana/edit", "black-forest-labs/flux-kontext-pro", "fal-ai/kling-video/v3/pro/image-to-video"]) {
     assert.equal(isValidModelId(valid), true, `${valid} aurait dû être accepté`);
   }
-  for (const invalid of ["", "a/b/c/d", "a/".repeat(90), "<script>/x", "  /  "]) assert.equal(isValidModelId(invalid), false, `${invalid} aurait dû être refusé`);
+  for (const invalid of ["", "https://example.com/model", "a/".repeat(90), "<script>/x", "  /  "]) assert.equal(isValidModelId(invalid), false, `${invalid} aurait dû être refusé`);
 });
 
 // --- Point 3 : ARCHITECTURE LOCKED ----------------------------------------------------------------
@@ -149,20 +149,20 @@ test("une nuance libre de l'utilisateur ne peut pas lever la contrainte d'archit
 
 // --- Point 4 : mises en situation -----------------------------------------------------------------
 
-test("les 13 mises en situation demandées existent toutes", () => {
+test("les 14 mises en situation, dont le paysage continu, existent toutes", () => {
   // « Tropical / palmiers » ajouté à l'étape "FINAL PRODUCT PASS" (point 16).
   const expected = ["Jardin contemporain", "Jardin luxuriant", "Jardin méditerranéen", "Tropical / palmiers", "Villa premium", "Résidentiel", "Urbain contemporain", "Terrain naturel", "Minimal architectural", "Terrasse premium", "Piscine resort", "Campagne", "Studio neutre"];
-  assert.deepEqual(STAGING_PRESETS.map((preset) => preset.name).sort(), expected.sort());
-  assert.equal(STAGING_PRESETS.length, 13);
-  assert.equal(new Set(STAGING_PRESETS.map((preset) => preset.id)).size, 13);
+  assert.deepEqual(STAGING_PRESETS.map((preset) => preset.name).sort(), [...expected, "Paysage continu"].sort());
+  assert.equal(STAGING_PRESETS.length, 14);
+  assert.equal(new Set(STAGING_PRESETS.map((preset) => preset.id)).size, 14);
 });
 
 test("chaque mise en situation a une vignette RÉELLEMENT présente sur le disque", () => {
   for (const preset of STAGING_PRESETS) {
-    assert.match(preset.thumbnail, /^\/media\/paysages\/[a-z-]+\.webp$/, `${preset.id} : chemin de vignette inattendu`);
+    assert.match(preset.thumbnail, /^\/media\/paysages\/[a-z-]+\.(webp|svg)$/, `${preset.id} : chemin de vignette inattendu`);
     assert.ok(existsSync(join(process.env.R3D_REVIEW_PUBLIC ?? join(process.cwd(), "public"), preset.thumbnail)), `${preset.id} : vignette absente (${preset.thumbnail})`);
   }
-  // Toutes les vignettes montrent LA MÊME villa : c'est le message du point 16.
+  // Chaque ambiance a son indicateur distinct, sans le présenter comme un résultat IA.
   assert.equal(new Set(STAGING_PRESETS.map((preset) => preset.thumbnail)).size, STAGING_PRESETS.length, "une vignette distincte par preset");
 });
 
@@ -242,13 +242,13 @@ test("« Ma clé API » sans clé enregistrée : 400 explicite, aucun crédit pl
   assert.equal(quotaConsumed, false);
 });
 
-test("« Ma clé API » qui fonctionne : aucun crédit plateforme n'est décompté", async () => {
+test("« Ma clé API » qui fonctionne : le quota du compte reste applicable", async () => {
   let quotaConsumed = false;
   const handler = handlerWith(okResolution("personal"), { onQuota: () => { quotaConsumed = true; } });
   const response = await handler(request({ ...VALID_BODY, source: "personal" }), context);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).render.source, "personal");
-  assert.equal(quotaConsumed, false);
+  assert.equal(quotaConsumed, true);
 });
 
 test("« Crédits Real3DRender » : le quota mensuel existant est bien consommé", async () => {
@@ -333,6 +333,16 @@ test("chaque preset du catalogue est réellement injectable et porte sa garde d'
     assert.ok(instruction.includes(preset.instruction), `${preset.id} : instruction absente du prompt`);
     assert.match(preset.instruction, /n'ajoute, ne déplace et ne redimensionne aucun mur/i);
   }
+});
+
+test('continuous landscape and entire-property framing survive a custom professional prompt',()=>{
+  const snapshot={...SNAPSHOT,camera:{...SNAPSHOT.camera,name:'Projet entier avec marge'}};
+  const prompt=buildRenderInstruction(snapshot,undefined,'landscape-natural','Lumière chaude');
+  assert.match(prompt,/sol AU-DELÀ des limites/);
+  assert.match(prompt,/horizon lointain/);
+  assert.match(prompt,/pas de socle de maquette flottant/);
+  assert.match(prompt,/Never zoom in, crop the foreground/);
+  assert.match(prompt,/n'ajoute, ne déplace et ne redimensionne aucun mur/);
 });
 
 for (const source of ["platform", "personal"] as const) test(`Rendu réserve le modèle résolu et la source ${source}`, async () => {

@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { useFrame, useThree, type RootState } from "@react-three/fiber";
 import { useRef, useState, type RefObject } from "react";
 import { Vector2 } from "three";
@@ -85,14 +87,16 @@ export function StudioProbe({ panel }: { panel?: RefObject<HTMLPreElement | null
 
 /** Le panneau affiché hors du canvas. Le texte y est écrit par StudioProbe, sans rendu React. */
 export function StudioDiagnosticPanel({ panel }: { panel: RefObject<HTMLPreElement | null> }) {
+  const ui = useTranslations();
+
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   return <div className={`studio-diagnostic${open ? " is-open" : ""}`}>
-    <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open}>Mesures de fluidité</button>
+    <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open}>{ui("Mesures de fluidité")}</button>
     <div hidden={!open}>
-      <pre ref={panel} aria-live="off">Mesure en cours…</pre>
-      <p>Manipulez la caméra, puis un objet, pendant quelques secondes : les chiffres portent sur les 5 dernières secondes.</p>
-      <button type="button" onClick={() => { void navigator.clipboard?.writeText(panel.current?.textContent ?? "").then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }); }}>{copied ? "Copié" : "Copier les chiffres"}</button>
+      <pre ref={panel} aria-live="off">{ui("Mesure en cours…")}</pre>
+      <p>{ui("Manipulez la caméra, puis un objet, pendant quelques secondes : les chiffres portent sur les 5 dernières secondes.")}</p>
+      <button type="button" onClick={() => { void navigator.clipboard?.writeText(panel.current?.textContent ?? "").then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }); }}>{ui(copied ? "Copié" : "Copier les chiffres")}</button>
     </div>
   </div>;
 }

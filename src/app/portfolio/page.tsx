@@ -1,47 +1,53 @@
-import Image from "next/image";
+import { getTranslations } from "@/lib/i18n/server";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
-import { Reveal } from "@/components/marketing/Reveal";
-import { Parallax } from "@/components/marketing/Parallax";
 import { portfolioStore } from "@/lib/portfolio/portfolio-store";
 import { toPublicPortfolioItem } from "@/lib/portfolio/portfolio-types";
 import { PortfolioGallery } from "@/components/marketing/PortfolioGallery";
+import { PortfolioGrid } from "@/components/marketing/PortfolioGrid";
 
-// Portfolio repris à l'étape "REFONTE VISUELLE" (point 16) : "ne change pas leurs données — refais
-// leur présentation". Les contenus publiés restent EXACTEMENT les mêmes (portfolioStore) ; ce qui
-// change est le cadre — un hero pleine largeur bâti sur le premier média RÉELLEMENT publié, un
-// compteur honnête, puis la même galerie masonry.
+export const metadata = { title: "Portfolio — Real3DRender" };
+/** Editorial inspirations never replace the media of actual published work. */
 export default async function PortfolioPage() {
-  const items = await portfolioStore.listPublished();
-  const publicItems = items.map(toPublicPortfolioItem);
-  // Média du hero : la première pièce publiée du portfolio, jamais une image d'illustration
-  // choisie ailleurs — la page s'ouvre donc sur une vraie sortie du produit. Pour une vidéo, on
-  // prend son POSTER : le hero reste une image fixe, jamais une lecture automatique en fond.
-  const heroItem = publicItems.find((item) => item.mediaType === "image" || item.posterFile) ?? null;
-  const heroMedia = heroItem ? `/api/portfolio/${heroItem.id}/${heroItem.mediaType === "image" ? "media" : "poster"}` : null;
-
+  const ui = await getTranslations();
+  const publicItems = (await portfolioStore.listPublished()).map(
+    toPublicPortfolioItem,
+  );
   return (
-    <div className="shell">
+    <div className="shell couture-public">
       <Header />
-
-      <section className="portfolio-hero">
-        {heroMedia && <div className="portfolio-hero-media" aria-hidden="true">
-          <Parallax strength={14}>
-            <Image src={heroMedia} alt="" fill sizes="100vw" priority style={{ objectFit: "cover" }} unoptimized />
-          </Parallax>
-          <span className="portfolio-hero-veil" />
-        </div>}
-        <div className="container portfolio-hero-inner">
-          <Reveal><p className="eyebrow">Vitrine Real3DRender</p></Reveal>
-          <Reveal delay={90}><h1 className="text-display portfolio-hero-title">Portfolio</h1></Reveal>
-          <Reveal delay={180}><p className="portfolio-hero-copy">Intérieur, architecture, extérieur, mobilier, Photo Studio, rendu, vidéo — un aperçu de ce que le studio permet de produire.</p></Reveal>
-          <Reveal delay={260}><p className="portfolio-hero-count text-numeric">{publicItems.length} contenus publiés</p></Reveal>
+      <main id="main-content">
+        <div className="couture-page-intro container">
+          <p className="eyebrow">{ui("Real3DRender · Portfolio")}</p>
+          <h1>
+            {ui("Des espaces")}
+            <br />
+            <em>{ui("qui restent en mémoire.")}</em>
+          </h1>
+          <p>
+            {ui(
+              "Matières, perspectives et lumière. Explorez notre sélection d’inspirations, puis les réalisations publiées du studio.",
+            )}
+          </p>
         </div>
-      </section>
-
-      <div className="container portfolio-body">
-        <PortfolioGallery items={publicItems} />
-      </div>
+        <PortfolioGrid />
+        {publicItems.length > 0 && (
+          <section className="couture-published container">
+            <div className="couture-section-head">
+              <div>
+                <p className="eyebrow">{ui("Dans le studio")}</p>
+                <h2>
+                  {ui("Les réalisations")} <em>{ui("publiées.")}</em>
+                </h2>
+              </div>
+              <p>
+                {publicItems.length} {ui("contenus publiés")}
+              </p>
+            </div>
+            <PortfolioGallery items={publicItems} />
+          </section>
+        )}
+      </main>
       <Footer />
     </div>
   );

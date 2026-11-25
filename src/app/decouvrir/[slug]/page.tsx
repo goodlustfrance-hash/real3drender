@@ -1,3 +1,4 @@
+import { getTranslations } from "@/lib/i18n/server";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/session";
 import { SampleStudio } from "@/components/demo/SampleStudio";
@@ -8,6 +9,8 @@ import { buildSampleEdits, buildSamplePlan, getSampleProject } from "@/lib/demo/
 // personne, n'est compté dans aucune statistique et ne peut pas être modifié — seule la copie
 // (« Dupliquer dans mes projets ») crée un projet réel, personnel et modifiable.
 export default async function SampleProjectPage({ params }: { params: Promise<{ slug: string }> }) {
+  const ui = await getTranslations();
+
   const { slug } = await params;
   const sample = getSampleProject(slug);
   if (!sample) notFound();
@@ -15,5 +18,5 @@ export default async function SampleProjectPage({ params }: { params: Promise<{ 
   const user = await getSession();
   if (!user) redirect(`/connexion?from=/decouvrir/${slug}`);
 
-  return <SampleStudio slug={sample.slug} title={sample.title} plan={buildSamplePlan(sample)} edits={buildSampleEdits(sample)} />;
+  return <SampleStudio slug={sample.slug} title={ui(sample.title)} plan={buildSamplePlan(sample)} edits={buildSampleEdits(sample)} />;
 }

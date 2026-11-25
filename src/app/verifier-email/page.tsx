@@ -1,3 +1,4 @@
+import { getTranslations } from "@/lib/i18n/server";
 import { BrandLockup } from "@/components/ui/Brand";
 import Link from "next/link";
 import { confirmEmailVerification } from "@/lib/auth/users.ts";
@@ -6,6 +7,8 @@ import { confirmEmailVerification } from "@/lib/auth/users.ts";
 // d'identité — voir action-token.ts). La confirmation a lieu directement dans ce Server Component,
 // aucune Server Action nécessaire (aucune saisie utilisateur, juste le token de l'URL).
 export default async function VerifyEmailPage({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
+  const ui = await getTranslations();
+
   const { token } = await searchParams;
   const outcome = token ? await confirmEmailVerification(token) : { ok: false as const, reason: "INVALID" as const };
 
@@ -18,15 +21,15 @@ export default async function VerifyEmailPage({ searchParams }: { searchParams: 
   return (
     <div className="auth-page">
       <div className="auth-visual" style={{ ["--auth-visual" as string]: "url('/media/tools/facade.webp')" } as React.CSSProperties}>
-        <Link href="/" className="brand brand-auth" aria-label="Real3DRender — accueil"><BrandLockup width={188} priority /></Link>
-        <div><h1>Une dernière étape.</h1><p>La confirmation de votre email sécurise votre espace.</p></div>
+        <Link href="/" className="brand brand-auth" aria-label={ui("Real3DRender — accueil")}><BrandLockup width={188} priority /></Link>
+        <div><h1>{ui("Une dernière étape.")}</h1><p>{ui("La confirmation de votre email sécurise votre espace.")}</p></div>
       </div>
       <div className="auth-panel">
         <div className="auth-form">
-          <p className="eyebrow">Vérification d&apos;email</p>
-          <h1>{outcome.ok ? "Email confirmé" : "Vérification impossible"}</h1>
-          <p className={outcome.ok ? "auth-success" : "upload-error"} role={outcome.ok ? undefined : "alert"}>{message}</p>
-          <Link href={outcome.ok ? "/dashboard" : "/verification-requise"} className="button button-primary">{outcome.ok ? "Accéder à mon espace ↗" : "Renvoyer un lien ↗"}</Link>
+          <p className="eyebrow">{ui("Vérification d'email")}</p>
+          <h1>{ui(outcome.ok ? "Email confirmé" : "Vérification impossible")}</h1>
+          <p className={outcome.ok ? "auth-success" : "upload-error"} role={outcome.ok ? undefined : "alert"}>{ui(message)}</p>
+          <Link href={outcome.ok ? "/dashboard" : "/verification-requise"} className="button button-primary">{ui(outcome.ok ? "Accéder à mon espace ↗" : "Renvoyer un lien ↗")}</Link>
         </div>
       </div>
     </div>

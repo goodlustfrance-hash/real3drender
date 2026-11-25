@@ -17,6 +17,7 @@
 //   un meuble/matériau en situation) : AssetDefinition (3d/types.ts) porte déjà brandId/productId/
 //   manufacturer/sku — réutilisés ici tels quels pour qu'une vidéo reste rattachée à sa fiche
 //   commerciale, jamais un second identifiant produit inventé.
+import type { VideoTechnicalCheck } from "./video-validation";
 import type { RenderSnapshot } from "../3d/types";
 
 /** Une scène 3D déjà configurée d'un projet "plan-analysis" (voir RenderSnapshot) : caméra,
@@ -41,12 +42,12 @@ export interface VideoRenderSource { kind: "render"; projectId: string; renderId
  *  identifiant inventé pour la vidéo. */
 export interface VideoCatalogProductSource { kind: "catalog-product"; assetId: string; variantId?: string; brandId?: string; productId?: string; sku?: string; }
 
-export type VideoSource = VideoSceneSource | VideoPhotoSource | VideoRenderSource | VideoCatalogProductSource;
+export type VideoSource = { kind: "upload"; projectId: string; name: string } | VideoSceneSource | VideoPhotoSource | VideoRenderSource | VideoCatalogProductSource;
 
 // Modes vidéo prévus par l'étape — "Visite"/"Produit"/"Matériau"/"Avant / Après"/"Publicité".
 export type VideoMode = "visite" | "produit" | "materiau" | "avant-apres" | "publicite";
 export type VideoStyle = "cinematique" | "immobilier" | "produit" | "reseaux-sociaux";
-export type VideoDuration = 5 | 10 | 15;
+export type VideoDuration = number;
 export type VideoFormat = "16:9" | "9:16" | "1:1";
 
 /** Un plan/segment de la vidéo demandée — structuré (jamais un contrôle caméra libre exposé à
@@ -76,11 +77,11 @@ export interface VideoShot { id: string; description: string; cameraMovement?: s
 // `viewName` (FACULTATIF) : nom LISIBLE de la vue depuis laquelle l'image de référence a été
 // produite ("Façade avant", "Vue piscine / terrasse"…), transmis au provider pour qu'il sache
 // qu'il regarde un point de vue choisi et non un cadrage arbitraire — jamais des coordonnées.
-export interface VideoGenerationRequest { source: VideoSource; referenceImage?: string; mode: VideoMode; style: VideoStyle; duration: VideoDuration; format: VideoFormat; prompt: string; shots?: VideoShot[]; generateAudio?: boolean; motionId?: string; viewName?: string; }
+export interface VideoGenerationRequest { source: VideoSource; referenceImage?: string; endImage?: string; mode: VideoMode; style: VideoStyle; duration: VideoDuration; format: VideoFormat; prompt: string; shots?: VideoShot[]; generateAudio?: boolean; motionId?: string; viewName?: string; }
 
 // costUsd (facultatif) : coût réel renvoyé par le fournisseur pour CET appel — jamais un tarif
 // catalogue estimé, même principe que ImageRenderResult/PhotoRedesignResult.
-export interface VideoGenerationResult { video: string; providerName?: string; model?: string; costUsd?: number; durationSeconds?: number; }
+export interface VideoGenerationResult { video: string; providerName?: string; model?: string; providerJobId?: string; costUsd?: number; durationSeconds?: number; technicalCheck?: VideoTechnicalCheck; }
 
 export type VideoGenerationErrorCode = "VIDEO_INVALID_INPUT" | "VIDEO_PROVIDER_NOT_CONFIGURED" | "VIDEO_PROVIDER_FAILED" | "VIDEO_PROVIDER_TIMEOUT" | "VIDEO_INVALID_RESULT";
 

@@ -2,14 +2,12 @@ import { ACESFilmicToneMapping, HalfFloatType, RGBAFormat, SRGBColorSpace, WebGL
 import { WebGLPathTracer, GradientEquirectTexture } from 'three-gpu-pathtracer';
 import { GenerateMeshBVHWorker } from 'three-mesh-bvh/worker';
 import { snapshotScene } from './snapshot';
-import { bindContextLoss, abortable, checkAbort, capabilityProblem, PATH_BUDGET, validatePathSettings, type DeviceFacts, type PathSettings, type PathProgress } from './policy';
+import { bindContextLoss, abortable, checkAbort, capabilityProblem, PATH_BUDGET, validatePathSettings, type PathSettings, type PathProgress } from './policy';
+import { assessGpu, deviceFacts, preflightGpu, requireGpuAdmission } from './preflight';
+export { deviceFacts } from './preflight';
 import { createStepJournal, isEmptyPathResult } from './report';
 import { capturePresentation, exportDimensions } from '../capture-presentation';
 
-export function deviceFacts(renderer: WebGLRenderer): DeviceFacts {
- const gl=renderer.getContext(), info=gl.getExtension('WEBGL_debug_renderer_info');
- return { renderer: info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER)), webgl2:typeof WebGL2RenderingContext!=='undefined' && gl instanceof WebGL2RenderingContext, floatTarget:!!gl.getExtension('EXT_color_buffer_float'),floatLinear:!!gl.getExtension('OES_texture_float_linear'),maxTextureSize:gl.getParameter(gl.MAX_TEXTURE_SIZE),maxArrayLayers:gl.getParameter((gl as WebGL2RenderingContext).MAX_ARRAY_TEXTURE_LAYERS),memoryGB:(navigator as Navigator & {deviceMemory?:number}).deviceMemory };
-}
 let occupied=false;
 /** Runtime-verified engine state missing from the 0.0.24 typings: the engine exposes
  *  `isCompiling` (async shader compilation in progress) and renders nothing while it is set. */
@@ -17,7 +15,7 @@ type PathTracerWithCompileState=WebGLPathTracer&{readonly isCompiling:boolean};
 const withCompileState=(t:WebGLPathTracer):PathTracerWithCompileState=>{if(typeof (t as PathTracerWithCompileState).isCompiling!=='boolean')throw new Error('Version du moteur de calcul non supportée (état de compilation indisponible).');return t as PathTracerWithCompileState;};
 /** Timings of every preparation step, reported in the result metadata for diagnosis. */
 type StepMs={contextMs:number;snapshotMs:number;scenePreparationMs:number;shaderCompileMs:number;probeMs:number;referenceRasterMs:number};
-export async function exportPathTracing(input:{source:Scene;camera:Camera;studio:WebGLRenderer;canvas:HTMLCanvasElement;settings:PathSettings;signal:AbortSignal;progress:(p:PathProgress)=>void;sky:{color:string;intensity:number}}) {
+export async function exportPathTracing(input:{source:Scene;camera:Camera;studio:WebGLRenderer;canvas:HTMLCanvasElement;settings:PathSettings;signal:AbortSignal;progress:(p:PathProgress)=>void;sky:{color:string;intensity:number};aspect?:number}) {
  if(occupied) throw new Error('Un export haute qualité est déjà en cours.');
  occupied=true;
  const {signal,settings,progress}=input,started=performance.now();
@@ -28,7 +26,7 @@ export async function exportPathTracing(input:{source:Scene;camera:Camera;studio
  const job=controller.signal;
  signal.addEventListener('abort',cancel,{once:true});if(signal.aborted)cancel();
 
- const limit=setTimeout(()=>controller.abort(new Error('Budget de 180 secondes atteint. Aucun résultat final produit. Réduisez la résolution ou les échantillons.')),PATH_BUDGET.maxMs);
+ const limit=setTimeout(()=>controller.abort(new Error('Budget de 600 secondes atteint. Aucun résultat final produit. Réduisez la résolution ou les échantillons.')),PATH_BUDGET.maxMs);
  const journal=createStepJournal();
  for(const [id,label] of [['gpu','Vérification du GPU'],['context','Contexte de calcul'],['snapshot','Copie du bâtiment complet'],['scene-preparation','Préparation de la géométrie'],['shader-compile','Compilation des shaders'],['probe','Vérification initiale 32 × 32'],['reference-raster','Image de comparaison'],['calculation','Calcul progressif'],['encoding','Encodage PNG']]) journal.declare(id,label);
  const update=(phase:string,samples=0,preparationProgress?:number)=>progress({phase,samples,target:settings.samples,elapsedMs:performance.now()-started,preparationProgress,steps:journal.snapshot()});
@@ -37,12 +35,15 @@ export async function exportPathTracing(input:{source:Scene;camera:Camera;studio
  try {
   validatePathSettings(settings);checkAbort(job);
   journal.begin('gpu');update('Vérification du GPU');
-  const facts=deviceFacts(input.studio), problem=capabilityProblem(facts);if(problem)throw new Error(problem);
+  const admission=await preflightGpu(input.source,input.studio,settings,job);requireGpuAdmission(admission);
+  const facts=admission.device;
   journal.succeed('gpu',facts.renderer);
   const contextStart=performance.now();
   journal.begin('context');
   renderer=new WebGLRenderer({canvas:input.canvas,antialias:false,preserveDrawingBuffer:true,powerPreference:'high-performance',failIfMajorPerformanceCaveat:true});
   const exportFacts=deviceFacts(renderer), exportProblem=capabilityProblem(exportFacts);if(exportProblem)throw new Error(exportProblem);
+  // Browsers may choose a different adapter for the new context. Recheck before compiling.
+  requireGpuAdmission(assessGpu(exportFacts,settings,admission.cost));
   // Capture the driver-side diagnostics of a failed program instead of dropping them: the
   // exact shader logs go into the surfaced error and the modal diagnostic.
   renderer.debug.onShaderError=(gl,program,vertexShader,fragmentShader)=>{const vertexLog=gl.getShaderInfoLog(vertexShader)||'';const fragmentLog=gl.getShaderInfoLog(fragmentShader)||'';const excerpt=(vertexLog+' '+fragmentLog).replace(/\s+/g,' ').slice(0,300);controller.abort(new Error(`Le programme de rendu n’est pas compatible avec ce GPU. ${excerpt||'Aucun détail fourni par le pilote.'} Utilisez l’export actuel.`));};
@@ -56,10 +57,11 @@ export async function exportPathTracing(input:{source:Scene;camera:Camera;studio
   journal.succeed('context',`${steps.contextMs.toFixed(0)} ms`);
   journal.begin('snapshot');update('Copie du bâtiment complet');await tick();
   const snapshotStart=performance.now();
-  snapshot=await snapshotScene(input.source,input.camera,job);checkAbort(job);
+  snapshot=await snapshotScene(input.source,input.camera,job,settings.longEdge);checkAbort(job);
   steps.snapshotMs=performance.now()-snapshotStart;
   journal.succeed('snapshot',`${snapshot.diagnostics.triangles.toFixed(0)} triangles · ${snapshot.diagnostics.meshes} maillages · ${steps.snapshotMs.toFixed(0)} ms`);
   const size=input.studio.getDrawingBufferSize(new (await import('three')).Vector2());
+  if(input.aspect)size.y=size.x/input.aspect;
   const {width,height}=exportDimensions(size.x,size.y,settings.longEdge,renderer.capabilities.maxTextureSize);
   if(!snapshot.scene.environment) {
    sky=new GradientEquirectTexture(128);sky.topColor.set(input.sky.color).multiplyScalar(input.sky.intensity);sky.bottomColor.copy(sky.topColor).multiplyScalar(.15);sky.exponent=1;sky.update();snapshot.scene.environment=sky;snapshot.scene.environmentIntensity=1;
@@ -122,7 +124,7 @@ export async function exportPathTracing(input:{source:Scene;camera:Camera;studio
   // Two frames before the one remaining synchronous GPU pass: the announcement is painted.
   update('Image de comparaison — rendu actuel');await tick();await tick();
   const referenceStart=performance.now();
-  const reference=capturePresentation(input.studio,input.source,snapshot.camera,settings.longEdge,'presentation');checkAbort(job);
+  const reference=capturePresentation(input.studio,input.source,snapshot.camera,settings.longEdge,'presentation',input.aspect);checkAbort(job);
   steps.referenceRasterMs=performance.now()-referenceStart;
   if(reference.width!==width || reference.height!==height)throw new Error('Le cadrage a changé pendant la préparation. Relancez après stabilisation de la fenêtre.');
   journal.succeed('reference-raster',`${steps.referenceRasterMs.toFixed(0)} ms`);
@@ -157,7 +159,7 @@ export async function exportPathTracing(input:{source:Scene;camera:Camera;studio
   journal.succeed('encoding',`${blob.size} octets`);
   const metadata={mode:'Path tracing WebGL 2 · brut, sans débruitage',preparationMs,calculationMs,encodingMs:performance.now()-encodingStart,referenceMs:reference.metadata.calculationMs,stepMs:steps,perSampleProbeMs:perSampleMs,steps:journal.snapshot(),samples:tracer.samples,settings,bounces:PATH_BUDGET.bounces,transmissiveBounces:PATH_BUDGET.transmissiveBounces,device:exportFacts,browser:navigator.userAgent,diagnostics:snapshot.diagnostics,camera:{position:snapshot.camera.position.toArray(),quaternion:snapshot.camera.quaternion.toArray(),projection:snapshot.camera.projectionMatrix.toArray()},exposure:renderer.toneMappingExposure,width,height};
   console.info('pathtracing-export',JSON.stringify(metadata));
-  return {dataUrl,width,height,metadata,reference};
+  return {blob,dataUrl,width,height,metadata,reference};
  } catch(error) {
   // The failing step is recorded before the rejection travels on: the modal diagnostic
   // shows WHERE the pipeline stopped, with the exact message, even on aborts.

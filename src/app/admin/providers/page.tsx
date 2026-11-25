@@ -1,3 +1,4 @@
+import { getTranslations } from "@/lib/i18n/server";
 import { requireAdmin } from "@/lib/auth/session";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { BackLink } from "@/components/ui/BackLink";
@@ -11,6 +12,8 @@ import { AdminProvidersManager } from "@/components/admin/AdminProvidersManager"
 // directement côté serveur (même principe que /admin/usage-ia) : la clé en clair n'existe jamais
 // dans ce composant serveur non plus, voir getProviderConfigStatuses (masque uniquement).
 export default async function AdminProvidersPage() {
+  const ui = await getTranslations();
+
   const admin = await requireAdmin();
   // Le catalogue réel par capacité accompagne les statuts (même forme que la réponse de la route) :
   // l'UI ne recopie plus de liste de fournisseurs.
@@ -18,8 +21,8 @@ export default async function AdminProvidersPage() {
   const audit = listProviderAudit(20);
   return (
     <>
-      <BackLink href="/admin" label="Retour au dashboard admin" />
-      <PageHeader eyebrow="Console Admin" title="Providers & Clés API" description="Configurez les fournisseurs IA depuis l'interface — jamais besoin de modifier le .env ni de redémarrer le serveur. Une clé n'est jamais affichée en clair une fois enregistrée." />
+      <BackLink href="/admin" label={ui("Retour au dashboard admin")} />
+      <PageHeader eyebrow={ui("Console Admin")} title={ui("Providers & Clés API")} description={ui("Configurez les fournisseurs IA depuis l'interface — jamais besoin de modifier le .env ni de redémarrer le serveur. Une clé n'est jamais affichée en clair une fois enregistrée.")} />
       <AdminProvidersManager initialStatuses={statuses} initialAudit={audit} currentUserId={admin.userId} />
     </>
   );

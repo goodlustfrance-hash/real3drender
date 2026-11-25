@@ -1,4 +1,4 @@
-import { Scene, Mesh, MeshStandardMaterial, MeshBasicMaterial, InterleavedBufferAttribute, RepeatWrapping, Vector2, LinearFilter, LinearMipmapLinearFilter, LinearMipmapNearestFilter, MeshPhysicalMaterial, BufferGeometry, BufferAttribute, Matrix4, Color, Texture, Light, DirectionalLight, SpotLight, type Camera, type Material, type InstancedMesh, type Object3D } from 'three';
+import { EquirectangularReflectionMapping, Scene, Mesh, MeshStandardMaterial, MeshBasicMaterial, InterleavedBufferAttribute, RepeatWrapping, Vector2, LinearFilter, LinearMipmapLinearFilter, LinearMipmapNearestFilter, MeshPhysicalMaterial, BufferGeometry, BufferAttribute, Matrix4, Color, Texture, Light, DirectionalLight, SpotLight, type Camera, type Material, type InstancedMesh, type Object3D } from 'three';
 import { PATH_BUDGET, checkAbort } from './policy.ts';
 
 export function objectLabel(o: Object3D): string { return [o.parent?.name,o.name || o.type].filter(Boolean).join(' / '); }
@@ -8,8 +8,10 @@ export function assertTextureReady(t: Texture) {
  if (t.isRenderTargetTexture) throw new Error(`Texture calculée non transférable : ${t.name || t.uuid}.`);
 }
 /** Owns every geometry, material and Texture object; image pixels are immutable shared inputs. */
-export async function snapshotScene(source: Scene, camera: Camera, signal: AbortSignal) {
+export async function snapshotScene(source: Scene, camera: Camera, signal: AbortSignal, longEdge = 1600) {
+ if(![800,1200,1600,2048].includes(longEdge))throw new Error("Résolution de calcul invalide.");
  const scene=new Scene(), geometries=new Set<BufferGeometry>(), materials=new Set<Material>(), textures=new Map<Texture,Texture>();
+ const imageSources=new Set<object>();
  const warnings=new Set<string>(); const objects: Object3D[]=[];
  source.updateMatrixWorld(true); camera.updateMatrixWorld(true);
  source.traverseVisible(o=>objects.push(o));
@@ -17,7 +19,7 @@ export async function snapshotScene(source: Scene, camera: Camera, signal: Abort
  const dispose=()=>{geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());scene.clear();};
  function texture(t: Texture) {
   assertTextureReady(t);
-  if(!textures.has(t)) { const copy=t.clone();copy.needsUpdate=true;textures.set(t,copy); const image=t.image as {width:number;height:number};textureBytes+=image.width*image.height*4; }
+  if(!textures.has(t)) { const copy=t.clone();copy.needsUpdate=true;textures.set(t,copy); const image=t.image as {width:number;height:number;data?:{byteLength:number}};if(!imageSources.has(image)){ imageSources.add(image); textureBytes+=image.data?.byteLength ?? image.width*image.height*4; } }
   if(textures.size>PATH_BUDGET.maxTextures) throw new Error('Trop de textures pour le budget de cet export (64 maximum).');
   return textures.get(t)!;
  }
@@ -31,9 +33,9 @@ export async function snapshotScene(source: Scene, camera: Camera, signal: Abort
   if(m.wireframe || m.clippingPlanes?.length || (m.envMap && m.envMap!==source.environment))throw new Error(`Matériau avec découpe, filaire ou reflet local non pris en charge : ${objectLabel(o)}.`);
   if(m instanceof MeshPhysicalMaterial && m.anisotropy>0)throw new Error(`Anisotropie non prise en charge : ${objectLabel(o)}.`);
   if(m.displacementMap || m.bumpMap || m.lightMap) throw new Error(`Relief ou éclairage précalculé non pris en charge : ${objectLabel(o)}.`);
-  let c=m.clone();
-  if(o.name==='joinery-panel' && m.transparent) {
-   c=new MeshPhysicalMaterial(); MeshStandardMaterial.prototype.copy.call(c,m);
+  const glass=o.name==='joinery-panel' && m.transparent;
+  const c=glass?new MeshPhysicalMaterial():m.clone();
+  if(glass) { MeshStandardMaterial.prototype.copy.call(c,m);
    Object.assign(c,{transmission:.92,thickness:.008,ior:1.5,transparent:false,opacity:1,metalness:0});
    warnings.add('Vitrage de menuiserie : transmission 0,92, épaisseur 8 mm, IOR 1,5 sur la copie de rendu.');
   }
@@ -57,7 +59,12 @@ export async function snapshotScene(source: Scene, camera: Camera, signal: Abort
   scene.background=source.background instanceof Color ? source.background.clone() : source.background instanceof Texture ? texture(source.background) : null;
   scene.backgroundIntensity=source.backgroundIntensity;scene.environmentIntensity=source.environmentIntensity;
   scene.environmentRotation.copy(source.environmentRotation);scene.backgroundRotation.copy(source.backgroundRotation);
-  if(source.environment) scene.environment=texture(source.environment);
+  if(source.environment) {
+   // The raster environment is a GPU-prefiltered PMREM, not an image the ray tracer can read.
+   // ArchitecturalDaylight keeps the original equirectangular sky as the background.
+   const environment = source.environment.isRenderTargetTexture && source.background instanceof Texture && source.background.mapping === EquirectangularReflectionMapping ? source.background : source.environment;
+   scene.environment=texture(environment);
+  }
   for(let i=0;i<objects.length;i++) {
    checkAbort(signal); const o=objects[i];
    if(o.userData.pathtracingOmit) { warnings.add(String(o.userData.pathtracingOmit)); continue; }
@@ -98,7 +105,7 @@ export async function snapshotScene(source: Scene, camera: Camera, signal: Abort
    } else if('isLine' in o || 'isPoints' in o || 'isSprite' in o) throw new Error(`Élément non pris en charge : ${objectLabel(o)}. Utilisez l’export actuel.`);
    if(i%40===0) await new Promise(resolve=>setTimeout(resolve,0));
   }
-  const estimatedBytes=triangles*200 + textures.size*PATH_BUDGET.textureSize**2*4 + textureBytes + 1600**2*64;
+  const estimatedBytes=triangles*200 + textures.size*PATH_BUDGET.textureSize**2*4 + textureBytes + longEdge**2*64;
   if(estimatedBytes>PATH_BUDGET.maxBytes) throw new Error(`Budget mémoire dépassé (${Math.ceil(estimatedBytes/1024**2)} Mio estimés, maximum 512 Mio).`);
   if(!meshCount) throw new Error('La scène ne contient aucun maillage exportable.');
   scene.updateMatrixWorld(true);

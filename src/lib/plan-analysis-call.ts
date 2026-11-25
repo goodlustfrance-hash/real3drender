@@ -154,7 +154,8 @@ export async function performPlanAnalysisCall<T>(
     // Le corps d'une réponse longue peut lui aussi dépasser le délai : c'est un timeout, pas un JSON invalide.
     const outcome = isTimeout(error) ? "timeout" : error instanceof Error && error.message === "ANALYSIS_PROVIDER_EMPTY_RESULT" ? "empty_result" : "invalid_json";
     const durationMs = emit(outcome, { httpStatus: response.status });
-    const message = outcome === "timeout" ? "ANALYSIS_PROVIDER_TIMEOUT" : outcome === "empty_result" ? "ANALYSIS_PROVIDER_EMPTY_RESULT" : "ANALYSIS_PROVIDER_INVALID_JSON";
+    const streamCode = error instanceof Error && /^ANALYSIS_PROVIDER_(STREAM_(ERROR|INVALID|INCOMPLETE)|TRUNCATED|REFUSED)$/.test(error.message) ? error.message : undefined;
+    const message = outcome === "timeout" ? "ANALYSIS_PROVIDER_TIMEOUT" : outcome === "empty_result" ? "ANALYSIS_PROVIDER_EMPTY_RESULT" : streamCode ?? "ANALYSIS_PROVIDER_INVALID_JSON";
     throw new PlanAnalysisCallError(outcome, message, detailsOf(context, durationMs, { httpStatus: response.status }));
   }
 }

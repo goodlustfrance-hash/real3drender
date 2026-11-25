@@ -40,7 +40,11 @@ export async function updateProfile(formData: FormData): Promise<void> {
   const displayName = String(formData.get("displayName") ?? "").trim().slice(0, MAX_PROFILE_FIELD_LENGTH);
   const company = String(formData.get("company") ?? "").trim().slice(0, MAX_PROFILE_FIELD_LENGTH);
 
-  const outcome = await updateStoredProfile(user.userId, { displayName, company });
+  const firstName = String(formData.get("firstName") ?? "").trim();
+  const lastName = String(formData.get("lastName") ?? "").trim();
+  const phone = String(formData.get("phone") ?? "").trim();
+  if (!firstName || !lastName || firstName.length > 120 || lastName.length > 120 || phone.length > 40 || (phone && !/^[+\d\s()./-]{5,40}$/.test(phone))) redirect("/parametres?profileError=IDENTITY_REQUIRED");
+  const outcome = await updateStoredProfile(user.userId, { displayName, company, firstName, lastName, phone });
   if (!outcome.ok) redirect(`/parametres?profileError=${outcome.reason}`);
   redirect("/parametres?profileSuccess=1");
 }

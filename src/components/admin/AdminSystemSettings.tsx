@@ -1,4 +1,9 @@
 "use client";
+import styles from "./AdminSystemSettings.module.css";
+import Link from "next/link";
+import { AiConnectionCheck } from "@/components/ai/AiConnectionCheck";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { useCallback, useEffect, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -17,11 +22,11 @@ export interface SystemSettingsPayload {
 
 const SOURCE_LABELS: Record<CapabilityConfigView["source"], string> = {
   admin: "Clé enregistrée ici",
-  env: "Variables d'environnement (.env)",
+  env: "Clé du serveur de l’application",
   none: "Aucune",
 };
 
-const DATE_FORMATTER = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const dateFormatter = (locale: string) => new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 async function putSettings(body: unknown): Promise<string | null> {
   const response = await fetch("/api/admin/platform-settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -34,6 +39,8 @@ async function putSettings(body: unknown): Promise<string | null> {
  *  Modifier. Le formulaire de modification n'apparaît qu'au clic sur « Modifier » — la liste reste
  *  lisible d'un coup d'œil, y compris à 390 px. */
 function CapabilityRow({ view, onChanged }: { view: CapabilityConfigView; onChanged: () => Promise<void> }) {
+  const ui = useTranslations();
+
   const [open, setOpen] = useState(false);
   const [provider, setProvider] = useState(view.provider ?? view.providers[0]?.id ?? "");
   const [apiKey, setApiKey] = useState("");
@@ -64,11 +71,13 @@ function CapabilityRow({ view, onChanged }: { view: CapabilityConfigView; onChan
 
   async function run(action: () => Promise<string | null>, success: string) {
     setBusy(true); setError(""); setNotice(""); setTestResult(null);
-    const failure = await action();
-    setBusy(false);
-    if (failure) { setError(failure); return; }
-    setNotice(success);
-    await onChanged();
+    try {
+      const failure = await action();
+      if (failure) { setError(failure); return; }
+      setNotice(success);
+      await onChanged();
+    } catch { setError("Connexion interrompue. Vos réglages n’ont pas pu être confirmés. Réessayez."); }
+    finally { setBusy(false); }
   }
 
   const saveModel = () => run(async () => {
@@ -109,73 +118,77 @@ function CapabilityRow({ view, onChanged }: { view: CapabilityConfigView; onChan
   return <Card className="capability-card" data-capability={view.capability}>
     <div className="capability-summary">
       <div className="capability-identity">
-        <h3>{view.label}</h3>
-        <p>Source plateforme : {SOURCE_LABELS[view.source]}{view.maskedKey ? ` · ${view.maskedKey}` : ""}{view.updatedAt ? ` · ${DATE_FORMATTER.format(new Date(view.updatedAt))}` : ""}</p>
+        <h3>{ui(view.label)}</h3>
+        <p>{ui("Source plateforme : ")}{ui(SOURCE_LABELS[view.source])}{ui(view.maskedKey ? ` · ${view.maskedKey}` : "")}{ui(view.updatedAt ? ` · ${dateFormatter(ui.formatLocale).format(new Date(view.updatedAt))}` : "")}</p>
       </div>
       <dl className="capability-facts">
-        <div><dt>Provider</dt><dd data-field="provider">{view.provider ?? (view.source === "env" ? "défini par .env" : "—")}</dd></div>
-        <div><dt>Modèle</dt><dd data-field="model">{view.effectiveModel ?? "—"}{view.modelOverride ? " (surchargé)" : ""}</dd></div>
-        <div><dt>Statut</dt><dd><span className={`badge ${!view.enabled ? "badge-neutral" : view.configured ? "badge-green" : "badge-neutral"}`} data-field="status">{!view.enabled ? "Désactivé" : view.configured ? "Actif" : "Non configuré"}</span></dd></div>
+        <div><dt>{ui("Fournisseur")}</dt><dd data-field="provider">{ui(view.provider ?? (view.source === "env" ? "défini par .env" : "—"))}</dd></div>
+        <div><dt>{ui("Modèle")}</dt><dd data-field="model">{ui(view.effectiveModel ?? "—")}{ui(view.modelOverride ? " (surchargé)" : "")}</dd></div>
+        <div><dt>{ui("Statut")}</dt><dd><span className={`badge ${!view.enabled ? "badge-neutral" : view.configured ? "badge-green" : "badge-neutral"}`} data-field="status">{ui(!view.enabled ? "Désactivé" : view.configured ? "Actif" : "Non configuré")}</span></dd></div>
       </dl>
-      <Button type="button" variant="secondary" onClick={() => setOpen(!open)} data-action="edit" aria-expanded={open}>{open ? "Fermer" : "Modifier"}</Button>
+      <Button type="button" variant="secondary" onClick={() => setOpen(!open)} data-action="edit" aria-expanded={open}>{ui(open ? "Fermer" : "Modifier")}</Button>
     </div>
 
     {open && <div className="capability-editor">
       <label className="capability-field">
-        <span>Provider</span>
-        <select value={provider} onChange={(event) => { setProvider(event.target.value); setModels([]); }} disabled={busy || view.providers.length === 0} data-field="provider-select">
+        <span>{ui("Fournisseur")}</span>
+        <select value={provider} onChange={(event) => { setProvider(event.target.value); setModel(""); setApiKey(""); setModels([]); }} disabled={busy || view.providers.length === 0} data-field="provider-select">
           {view.providers.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
         </select>
       </label>
 
       <label className="capability-field">
-        <span>Modèle par défaut</span>
+        <span>{ui("Modèle par défaut")}</span>
         {models.length > 0
           ? <select value={model} onChange={(event) => setModel(event.target.value)} disabled={busy} data-field="model-select">
-              <option value="">Défaut du code{view.effectiveModel ? ` — ${view.effectiveModel}` : ""}</option>
+              <option value="">{ui("Défaut du code")}{ui(view.effectiveModel ? ` — ${view.effectiveModel}` : "")}</option>
               {models.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
             </select>
-          : <input type="text" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy} data-field="model-input" placeholder={view.effectiveModel ?? "identifiant du modèle chez le fournisseur"} />}
+          : <input type="text" autoComplete="off" spellCheck={false} value={model} onChange={(event) => setModel(event.target.value)} disabled={busy} data-field="model-input" placeholder={ui(view.effectiveModel ?? "identifiant du modèle chez le fournisseur")} />}
       </label>
-      <p className="capability-hint">{models.length > 0
+      <p className="capability-hint">{ui("Ce champ attend un identifiant de modèle, pas votre adresse e-mail ni votre clé API. La clé se saisit dans le champ sécurisé ci-dessous.")}</p>
+      <p className="capability-hint">{ui(models.length > 0
         ? "Liste fournie par le fournisseur lui-même — aucun modèle n'est inventé ici. Laisser « Défaut du code » retire la surcharge."
-        : "Ce fournisseur ne publie pas de catalogue de modèles interrogeable (ou aucune clé n'est encore enregistrée) : saisissez l'identifiant exact du modèle chez lui. Un champ vide retire la surcharge."}</p>
+        : "Ce fournisseur ne publie pas de catalogue de modèles interrogeable (ou aucune clé n'est encore enregistrée) : saisissez l'identifiant exact du modèle chez lui. Un champ vide retire la surcharge.")}</p>
       <div className="capability-actions">
-        <Button type="button" onClick={saveModel} disabled={busy} data-action="save-model">Enregistrer le modèle</Button>
-        <Button type="button" variant="quiet" onClick={toggleEnabled} disabled={busy} data-action="toggle-enabled">{view.enabled ? "Désactiver la capacité" : "Activer la capacité"}</Button>
+        <Button type="button" onClick={saveModel} disabled={busy} data-action="save-model">{ui("Enregistrer le modèle")}</Button>
+        <Button type="button" variant="quiet" onClick={toggleEnabled} disabled={busy} data-action="toggle-enabled">{ui(view.enabled ? "Désactiver la capacité" : "Activer la capacité")}</Button>
       </div>
 
       {compatibleInfo && <>
         {compatibleInfo.requiresLabel && <label className="capability-field">
-          <span>Nom du fournisseur</span>
-          <input type="text" value={label} onChange={(event) => setLabel(event.target.value)} disabled={busy} data-field="provider-label" placeholder="Mon endpoint interne" maxLength={60} />
+          <span>{ui("Nom du fournisseur")}</span>
+          <input type="text" value={label} onChange={(event) => setLabel(event.target.value)} disabled={busy} data-field="provider-label" placeholder={ui("Mon endpoint interne")} maxLength={60} />
         </label>}
         <label className="capability-field">
-          <span>Base URL{compatibleInfo.requiresBaseUrl ? "" : " (facultatif)"}</span>
-          <input type="text" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} disabled={busy} data-field="base-url" placeholder={compatibleInfo.defaultBaseUrl || "https://api.exemple.com/v1"} spellCheck={false} />
+          <span>{ui("Base URL")}{ui(compatibleInfo.requiresBaseUrl ? "" : " (facultatif)")}</span>
+          <input type="text" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} disabled={busy} data-field="base-url" placeholder={ui(compatibleInfo.defaultBaseUrl || "https://api.exemple.com/v1")} spellCheck={false} />
         </label>
-        <p className="capability-hint">HTTPS obligatoire, adresses internes refusées. {compatibleInfo.defaultBaseUrl ? `Vide = ${compatibleInfo.defaultBaseUrl}.` : "Cette passerelle exige sa propre base URL."}</p>
+        <p className="capability-hint">{ui("HTTPS obligatoire, adresses internes refusées. ")}{ui(compatibleInfo.defaultBaseUrl ? ui("Vide = {0}.", compatibleInfo.defaultBaseUrl) : "Cette passerelle exige sa propre base URL.")}</p>
       </>}
 
+      {view.capability!=="email"&&<AiConnectionCheck choice={{capability:view.capability,source:"credits",provider:view.provider||undefined,model:view.effectiveModel||undefined}} label={ui("Tester la clé active de l’application")} />}
       <div className="capability-secret">
-        <span className="capability-secret-label">Clé API — {view.configured && view.maskedKey ? `enregistrée (${view.maskedKey})` : "non enregistrée"}</span>
-        <p className="capability-hint">Une clé enregistrée n&apos;est jamais réaffichée. Changer de provider suppose d&apos;enregistrer la clé de ce provider : un provider sans sa clé ne serait qu&apos;un réglage décoratif.</p>
+        <span className="capability-secret-label">{ui("Clé API — ")}{ui(view.maskedKey ? ui("enregistrée ({0})", view.maskedKey) : view.source === "env" && view.configured ? "fournie par le serveur" : "non enregistrée")}</span>
+        <p className="capability-hint">{ui("Une clé enregistrée n'est jamais réaffichée. Changer de provider suppose d'enregistrer la clé de ce provider : un provider sans sa clé ne serait qu'un réglage décoratif.")}</p>
         <div className="capability-actions">
-          <input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder="Nouvelle clé API…" autoComplete="off" disabled={busy} data-field="api-key" />
-          <Button type="button" variant="secondary" onClick={testConnection} disabled={busy} data-action="test-key">Tester</Button>
-          <Button type="button" onClick={saveKey} disabled={busy} data-action="save-key">Remplacer</Button>
-          {view.source === "admin" && <Button type="button" variant="quiet" onClick={removeKey} disabled={busy} data-action="delete-key">Supprimer</Button>}
+          <input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={ui("Nouvelle clé API…")} autoComplete="off" disabled={busy} data-field="api-key" />
+          <Button type="button" variant="secondary" onClick={testConnection} disabled={busy} data-action="test-key">{ui("Tester")}</Button>
+          <Button type="button" onClick={saveKey} disabled={busy} data-action="save-key">{ui("Remplacer")}</Button>
+          {view.source === "admin" && <Button type="button" variant="quiet" onClick={removeKey} disabled={busy} data-action="delete-key">{ui("Supprimer")}</Button>}
         </div>
       </div>
 
-      {testResult && <p className={testResult.ok ? "provider-test-ok" : "upload-error"} data-field="test-result">{testResult.message}</p>}
-      {notice && <p className="provider-test-ok" data-field="notice">{notice}</p>}
-      {error && <p className="upload-error" data-field="error">{error}</p>}
+      {testResult && <p className={testResult.ok ? "provider-test-ok" : "upload-error"} data-field="test-result">{ui(testResult.message)}</p>}
+      {notice && <p className="provider-test-ok" data-field="notice">{ui(notice)}</p>}
+      {error && <p className="upload-error" data-field="error">{ui(error)}</p>}
     </div>}
   </Card>;
 }
 
 function QuotaRow({ view, bounds, onChanged }: { view: QuotaConfigView; bounds: { min: number; max: number }; onChanged: () => Promise<void> }) {
+  const ui = useTranslations();
+
   const [value, setValue] = useState(String(view.limit));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -194,12 +207,12 @@ function QuotaRow({ view, bounds, onChanged }: { view: QuotaConfigView; bounds: 
 
   return <Card className="setting-row" data-quota={view.capability}>
     <div>
-      <h3>{view.label}</h3>
-      <p>Appels autorisés par utilisateur et par mois. Défaut : {view.defaultLimit}.{view.overridden ? " Valeur personnalisée active." : ""} {error && <span className="upload-error">{error}</span>}{notice && <span className="provider-test-ok">{notice}</span>}</p>
+      <h3>{ui(view.label)}</h3>
+      <p>{ui("Appels autorisés par utilisateur et par mois. Défaut : ")}{view.defaultLimit}.{ui(view.overridden ? " Valeur personnalisée active." : "")} {error && <span className="upload-error">{ui(error)}</span>}{notice && <span className="provider-test-ok">{ui(notice)}</span>}</p>
     </div>
     <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
       <input type="number" min={bounds.min} max={bounds.max} value={value} onChange={(event) => setValue(event.target.value)} disabled={busy} data-field="quota-input" style={{ width: 96 }} />
-      <Button type="button" onClick={save} disabled={busy} data-action="save-quota">Enregistrer</Button>
+      <Button type="button" onClick={save} disabled={busy} data-action="save-quota">{ui("Enregistrer")}</Button>
     </div>
   </Card>;
 }
@@ -210,6 +223,8 @@ function QuotaRow({ view, bounds, onChanged }: { view: QuotaConfigView; bounds: 
  *  être ajouté quand plusieurs modèles servent la même capacité à des coûts différents ; c'est
  *  alors le modèle qui a répondu qui décide du débit. */
 function CreditPriceRow({ view, bounds, onChanged }: { view: CreditPriceView; bounds: { min: number; max: number }; onChanged: () => Promise<void> }) {
+  const ui = useTranslations();
+
   const [value, setValue] = useState(view.credits === null ? "" : String(view.credits));
   const [model, setModel] = useState("");
   const [modelValue, setModelValue] = useState("");
@@ -242,19 +257,19 @@ function CreditPriceRow({ view, bounds, onChanged }: { view: CreditPriceView; bo
   return <Card className="setting-row" data-credit-price={view.capability} style={{ flexDirection: "column", alignItems: "stretch" }}>
     <div style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
       <div>
-        <h3>{view.label}</h3>
-        <p data-field="credit-estimate">{view.estimateLabel}{view.configured ? "" : " — aucun crédit ne sera débité"} {error && <span className="upload-error">{error}</span>}{notice && <span className="provider-test-ok">{notice}</span>}</p>
+        <h3>{ui(view.label)}</h3>
+        <p data-field="credit-estimate">{ui(view.estimateLabel)}{ui(view.configured ? "" : " — aucun crédit ne sera débité")} {error && <span className="upload-error">{ui(error)}</span>}{notice && <span className="provider-test-ok">{ui(notice)}</span>}</p>
       </div>
       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
         <input type="number" min={bounds.min} max={bounds.max} placeholder="—" value={value} onChange={(event) => setValue(event.target.value)} disabled={busy} data-field="credit-input" style={{ width: 96 }} />
-        <Button type="button" onClick={() => save()} disabled={busy} data-action="save-credit-price">Enregistrer</Button>
+        <Button type="button" onClick={() => save()} disabled={busy} data-action="save-credit-price">{ui("Enregistrer")}</Button>
       </div>
     </div>
-    {view.models.length > 0 && <p className="page-description" style={{ margin: "8px 0 0" }}>Par modèle : {view.models.map((entry) => `${entry.model} = ${entry.credits}`).join(" · ")}</p>}
+    {view.models.length > 0 && <p className="page-description" style={{ margin: "8px 0 0" }}>{ui("Par modèle : ")}{ui(view.models.map((entry) => `${entry.model} = ${entry.credits}`).join(" · "))}</p>}
     <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, flexWrap: "wrap" }}>
-      <input type="text" placeholder="modèle (facultatif)" value={model} onChange={(event) => setModel(event.target.value)} disabled={busy} data-field="credit-model" style={{ flex: "1 1 220px" }} />
-      <input type="number" min={bounds.min} max={bounds.max} placeholder="crédits" value={modelValue} onChange={(event) => setModelValue(event.target.value)} disabled={busy} data-field="credit-model-price" style={{ width: 96 }} />
-      <Button type="button" variant="secondary" onClick={addModel} disabled={busy} data-action="add-credit-model">Prix par modèle</Button>
+      <input type="text" placeholder={ui("modèle (facultatif)")} value={model} onChange={(event) => setModel(event.target.value)} disabled={busy} data-field="credit-model" style={{ flex: "1 1 220px" }} />
+      <input type="number" min={bounds.min} max={bounds.max} placeholder={ui("crédits")} value={modelValue} onChange={(event) => setModelValue(event.target.value)} disabled={busy} data-field="credit-model-price" style={{ width: 96 }} />
+      <Button type="button" variant="secondary" onClick={addModel} disabled={busy} data-action="add-credit-model">{ui("Prix par modèle")}</Button>
     </div>
   </Card>;
 }
@@ -264,6 +279,9 @@ function CreditPriceRow({ view, bounds, onChanged }: { view: CreditPriceView; bo
  *  du resolveur (aucun appel payant), le modèle est celui que prendra le prochain appel, et les
  *  quotas sont ceux que consomme consumeQuota. Aucune valeur secrète n'est jamais rendue. */
 export function AdminSystemSettings({ initial }: { initial: SystemSettingsPayload }) {
+  const [section, setSection] = useState("connections");
+  const ui = useTranslations();
+
   const [data, setData] = useState(initial);
 
   const refresh = useCallback(async () => {
@@ -272,29 +290,12 @@ export function AdminSystemSettings({ initial }: { initial: SystemSettingsPayloa
     setData(await response.json() as SystemSettingsPayload);
   }, []);
 
-  return <>
-    <p className="eyebrow" style={{ marginTop: 4 }}>Capacités IA</p>
-    <div className="settings-list" style={{ marginBottom: 36 }}>
-      {data.capabilities.map((view) => <CapabilityRow key={view.capability} view={view} onChanged={refresh} />)}
-    </div>
-
-    <p className="eyebrow">Quotas mensuels par utilisateur</p>
-    <div className="settings-list" style={{ marginBottom: 36 }}>
-      {data.quotas.map((view) => <QuotaRow key={view.capability} view={view} bounds={data.quotaBounds} onChanged={refresh} />)}
-    </div>
-
-    {/* Prix en crédits : la seule autorité de ce que coûte une génération (ticket « CRÉDITS »). */}
-    <p className="eyebrow">Prix en crédits par génération</p>
-    <div className="settings-list" style={{ marginBottom: 36 }}>
-      {data.creditPrices.map((view) => <CreditPriceRow key={view.capability} view={view} bounds={data.creditPriceBounds} onChanged={refresh} />)}
-    </div>
-
-    <p className="eyebrow">Réglages non modifiables depuis l&apos;interface</p>
-    <div className="settings-list">
-      {data.envOnly.map((entry) => <Card className="setting-row" key={entry.key} data-env-only={entry.key}>
-        <div><h3>{entry.label}</h3><p><code>{entry.key}</code> — {entry.reason}</p></div>
-        <span className="badge badge-neutral">.env uniquement</span>
-      </Card>)}
-    </div>
-  </>;
+  return <section className={styles.console}>
+    <header className={styles.header}><div><h2>{ui("L’IA, sous votre contrôle.")}</h2><p>{ui("Vérifiez les connexions, choisissez les modèles et maîtrisez l’usage. Aucun test ne lance de génération.")}</p></div><Link href="/admin/utilisateurs">{ui("Gérer les accès des clients →")}</Link></header>
+    <nav className={styles.tabs} aria-label={ui("Réglages de l’application")}>{([['connections','Connexions IA'],['quotas','Quotas par défaut'],['prices','Tarifs en crédits'],['server','Serveur']] as const).map(([id,label],i)=><button type="button" key={id} aria-pressed={section===id} onClick={()=>setSection(id)}><span>{i+1}</span>{ui(label)}</button>)}</nav>
+    {section==='connections' && <><p className={styles.hint}>{ui("Ces clés appartiennent à l’application. Ouvrez un atelier pour tester sa clé active ou modifier son fournisseur. Votre clé personnelle se gère dans Paramètres → IA.")}</p><div className="settings-list">{data.capabilities.map(view=><CapabilityRow key={view.capability} view={view} onChanged={refresh}/>)}</div></>}
+    {section==='quotas' && <><p className={styles.hint}>{ui("Nombre maximal de demandes par client et par mois, avec une clé de l’application ou une clé personnelle. Les exceptions se règlent dans Utilisateurs → IA & quotas. Un quota n’est pas un solde de crédits.")}</p><div className="settings-list">{data.quotas.map(view=><QuotaRow key={view.capability} view={view} bounds={data.quotaBounds} onChanged={refresh}/>)}</div></>}
+    {section==='prices' && <><p className={styles.hint}>{ui("Crédits Real3DRender facturés au client lorsqu’il utilise une clé de l’application. Une clé personnelle reste facturée directement par son fournisseur.")}</p><div className="settings-list">{data.creditPrices.map(view=><CreditPriceRow key={view.capability} view={view} bounds={data.creditPriceBounds} onChanged={refresh}/>)}</div></>}
+    {section==='server' && <><p className={styles.hint}>{ui("Paramètres de déploiement en lecture seule. Aucun secret n’est affiché ici.")}</p><div className="settings-list">{data.envOnly.map(entry=><Card className="setting-row" key={entry.key} data-env-only={entry.key}><div><h3>{ui(entry.label)}</h3><p><code>{ui(entry.key)}</code> — {ui(entry.reason)}</p></div><span className="badge badge-neutral">{ui("Configuration serveur")}</span></Card>)}</div></>}
+  </section>;
 }

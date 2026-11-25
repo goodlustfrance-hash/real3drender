@@ -60,9 +60,9 @@ test("le logo ne peut pas être déformé, ni doublé d'un texte « Real3DRender
 
 test("le logo est présent à TOUS les emplacements du ticket, à une taille lisible", () => {
   const places: Array<[string[], RegExp]> = [
-    [["src", "components", "layout", "AppShellClient.tsx"], /BrandLockup width=\{1[2-9]\d\}/],       // sidebar utilisateur (dashboard, Studio, bibliothèque…)
-    [["src", "components", "layout", "AdminShell.tsx"], /BrandLockup width=\{1[2-9]\d\}/],           // Super Admin
-    [["src", "components", "layout", "HeaderClient.tsx"], /BrandLockup width=\{\d{2,3}\}/],          // homepage
+    [["src", "components", "layout", "AppShellClient.tsx"], /BrandTile size=\{4[0-9]\}/],       // sidebar utilisateur (dashboard, Studio, bibliothèque…)
+    [["src", "components", "layout", "AdminShell.tsx"], /BrandTile size=\{4[0-9]\}/],           // Super Admin
+    [["src", "components", "layout", "Navbar.jsx"], /BrandLockup width=\{\d{2,3}\}/],          // homepage
     [["src", "components", "layout", "Footer.tsx"], /BrandLockup width=\{1\d\d\}/],                  // footer
     [["src", "app", "connexion", "page.tsx"], /BrandLockup width=\{1[5-9]\d\}/],                     // connexion
     [["src", "app", "inscription", "page.tsx"], /BrandLockup width=\{1[5-9]\d\}/],                   // inscription
@@ -98,8 +98,11 @@ test("l'intro : détourée, bornée à ~1 s, jamais répétée, et sans mouvemen
   assert.ok(!brandSource.includes("BRAND_LOGO_SPLASH_SRC"));
   // La signature, écrite une seule fois dans la source.
   assert.ok(intro.includes("De vos idées à l'espace réel."));
-  // Elle n'est montée QUE sur la page d'accueil.
-  assert.ok(read("src", "app", "page.tsx").includes("<BrandIntro />"));
+  // La refonte Onyx révèle directement le hero : l'ancien rideau d'introduction
+  // reste compatible pour les anciennes pages, mais n'intercepte plus l'accueil.
+  const home = read("src", "app", "page.tsx");
+  assert.ok(home.includes("<CinematicHero />"));
+  assert.ok(!home.includes("<BrandIntro />"));
   assert.ok(intro.includes(INTRO_SESSION_KEY) && intro.includes("sessionStorage"));
   // La marque est posée sur la RACINE du document, hors de l'arbre React : retirer le nœud ne
   // suffisait pas — React le recréait depuis sa charge utile et l'intro revenait sur l'accueil.

@@ -203,7 +203,9 @@ export function readMenuiserieSchedule(input: {
     }
     if (hits >= 2) referenceColumns.push(column);
   }
-  if (referenceColumns.length === 0) return null;
+  // A detected grid may use REF: A1 and separate width/height columns.
+  // Its lines must not disable the header-based reader for that documented layout.
+  if (referenceColumns.length === 0) return readScheduleRows(input);
 
   for (const reference of referenceColumns) {
     const resolved = resolveColumns(grid, reference);
@@ -351,7 +353,7 @@ function readScheduleRows(input: { texts: GridTextItem[]; documentId: string; do
   for (const row of rows) {
     if (row.some((item) => /^ref\b/i.test(item.text.trim())) || !row.some((item) => /^\d{3,4}$/.test(item.text.trim()))) { merged.push(row); continue; }
     const host = withReference
-      .filter((candidate) => Math.abs(candidate[0].y - row[0].y) <= 12 && !merged.includes(candidate))
+      .filter((candidate) => Math.abs(candidate[0].y - row[0].y) <= 12)
       .sort((first, second) => Math.abs(first[0].y - row[0].y) - Math.abs(second[0].y - row[0].y))[0];
     if (host) host.push(...row);
     else merged.push(row);
@@ -363,7 +365,10 @@ function readScheduleRows(input: { texts: GridTextItem[]; documentId: string; do
     const word = header.find((item) => pattern.test(item.text));
     return word ? word.x : null;
   };
-  const widthAnchor = anchorOf(HEADER_WIDTH), heightAnchor = anchorOf(HEADER_HEIGHT);
+  const widthAnchor = anchorOf(HEADER_WIDTH), heightAnchor = anchorOf(HEADER_HEIGHT), quantityAnchor = anchorOf(HEADER_QUANTITY);
+  const referenceAnchor = anchorOf(HEADER_REFERENCE)!;
+  const referenceEnd = (referenceAnchor + (anchorOf(/descriptions?/i) ?? widthAnchor!)) / 2;
+  const inReferenceColumn = (item: GridTextItem) => item.x >= referenceAnchor - 20 && item.x < referenceEnd;
 
   const items: JoineryItem[] = [];
   const unreadable: MenuiserieScheduleReading["unreadable"] = [];
@@ -372,11 +377,12 @@ function readScheduleRows(input: { texts: GridTextItem[]; documentId: string; do
     // Le repère ouvre la fiche : « REF: A10 », « A5 », ou « REF : M1 ». Sur un scan, l'OCR confond
     // chiffres et lettres voisines (5→S, 6→G, 0→O) : cette correction ne s'applique QUE dans une
     // rangée qui se désigne elle-même comme fiche (« REF » imprimé), jamais au texte libre d'un plan.
-    const hasRefLabel = row.some((item) => /^ref\b|:$/i.test(item.text.trim()));
+    const hasRefLabel = row.some((item) => inReferenceColumn(item) && /^ref\b/i.test(item.text.trim()));
     const words = row.filter((item) => item.text.toUpperCase() !== "REF:" && item.text !== ":");
-    const OCR_CONFUSIONS: Record<string, string> = { O: "0", S: "5", G: "6", I: "1", Z: "2", T: "7", B: "8" };
+    // T peut être aussi bien un 1 qu'un 7 sur un scan : ne pas créer une référence arbitraire.
+    const OCR_CONFUSIONS: Record<string, string> = { O: "0", S: "5", G: "6", I: "1", Z: "2", B: "8" };
     const readReference = (text: string): { label: string } | null => {
-      const trimmed = text.trim().toUpperCase();
+      const trimmed = text.trim().toUpperCase().replace(/^REF\s*:\s*/, '');
       const strict = REFERENCE.exec(trimmed);
       if (strict) return { label: `${strict[1]}-${Number(strict[2])}` };
       if (!hasRefLabel || !/^[A-Z]/.test(text.trim())) return null;
@@ -385,14 +391,17 @@ function readScheduleRows(input: { texts: GridTextItem[]; documentId: string; do
       const digits = [...loose[2]].map((character) => OCR_CONFUSIONS[character] ?? character).join("");
       return /^\d{1,2}$/.test(digits) ? { label: `${loose[1]}-${Number(digits)}` } : null;
     };
-    const referenceWord = words.find((item) => readReference(item.text) !== null);
-    if (!referenceWord) continue;
+    const referenceWord = words.find((item) => inReferenceColumn(item) && readReference(item.text) !== null);
+    if (!referenceWord) {
+      if (hasRefLabel) unreadable.push({ reference: null, reason: "Référence illisible sur une rangée du tableau." });
+      continue;
+    }
     const reference = readReference(referenceWord.text)!;
     const label = reference.label;
     // Les nombres de TOUTE la rangée : l'ordre des mots d'un OCR dispersé n'est pas garanti, et la
     // colonne d'un nombre se lit à sa POSITION, pas à sa place dans le flux. Les doublons des deux
     // passes OCR (même valeur, même colonne) ne comptent qu'une fois.
-    const numbers = words.filter((item) => /^\d{3,4}$/.test(item.text.trim()))
+    const numbers = words.filter((item) => /^\d{2,4}$/.test(item.text.trim()))
       .filter((item, index, all) => !all.slice(0, index).some((previous) => previous.text.trim() === item.text.trim() && Math.abs(previous.x - item.x) <= 15));
     const description = words.filter((item) => item !== referenceWord && !/^\d{1,4}$/.test(item.text.trim())).map((item) => item.text).join(" ");
     // Chaque nombre rejoint la colonne sous laquelle il est imprimé — sa position, pas son ordre :
@@ -400,10 +409,10 @@ function readScheduleRows(input: { texts: GridTextItem[]; documentId: string; do
     const columnOf = (item: GridTextItem): "width" | "height" | "quantity" | null => {
       if (widthAnchor === null) return null;
       if (item.x < widthAnchor - 20) return null;
-      // Un nombre de 3-4 chiffres est une cote centimétrique : Largeur puis Hauteur par proximité
-      // d'ancre. Un nombre de 1-2 chiffres à droite des cotes est la quantité, pas une cote.
-      if (!/^\d{3,4}$/.test(item.text.trim())) return "quantity";
+      // La colonne, et non le nombre de chiffres, distingue une largeur de 60/90 cm
+      // d'une quantité de 60/90 ouvrages. Une case vide ne décale aucune colonne.
       const toWidth = Math.abs(item.x - widthAnchor), toHeight = heightAnchor === null ? Infinity : Math.abs(item.x - heightAnchor);
+      if (quantityAnchor !== null && Math.abs(item.x - quantityAnchor) < Math.min(toWidth, toHeight)) return "quantity";
       return toHeight < toWidth ? "height" : "width";
     };
     let width: number | null = null, height: number | null = null;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activeImageFor, previousVersionId, downloadFileNameFor } from "../src/lib/photo-redesign/photo-redesign-history.ts";
+import { latestUsablePhotoVersion, photoFramingIssue, activeImageFor, previousVersionId, downloadFileNameFor } from "../src/lib/photo-redesign/photo-redesign-history.ts";
 import type { PhotoRedesignProposal } from "../src/lib/projects/project-types.ts";
 
 function proposal(id: string, image: string): PhotoRedesignProposal {
@@ -71,4 +71,13 @@ test("downloadFileNameFor normalise jpeg en .jpg", () => {
 test("downloadFileNameFor retombe sur .jpg pour un type inattendu, jamais une exception", () => {
   assert.equal(downloadFileNameFor("data:application/octet-stream;base64,aaa", "photo"), "photo.jpg");
   assert.equal(downloadFileNameFor("pas-une-data-uri", "photo"), "photo.jpg");
+});
+
+test("bad framing follows version lineage, while reopening chooses a sound original or version", () => {
+ const bad = {...V1,framingChanged:{source:"1000x667",result:"864x1184"}};
+ const child = {...V2,basedOn:V1.id};
+ assert.equal(photoFramingIssue([bad,child],child.id),bad.framingChanged);
+ assert.equal(latestUsablePhotoVersion([bad,child]),null);
+ assert.equal(latestUsablePhotoVersion([bad,child,proposal("good","image")]),"good");
+ assert.equal(photoFramingIssue([{...V1,basedOn:V2.id},{...V2,basedOn:V1.id}],V1.id),undefined);
 });

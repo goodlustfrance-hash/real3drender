@@ -85,3 +85,10 @@ secrets.json
 uploads/
 # Public copies may contain administrator-uploaded media.
 /public/media/
+.env
+.env.*
+node_modules/
+.next/
+dist/
+uploads/
+*.log

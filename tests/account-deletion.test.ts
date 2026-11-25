@@ -37,7 +37,7 @@ test("supprime projets, clés, fichiers, puis la fiche utilisateur", async () =>
   assert.deepEqual(outcome, { ok: true, projects: 2, productsDeleted: 2, productsUnpublished: 1 });
   assert.ok(trace.includes("projet:p1") && trace.includes("projet:p2"));
   assert.ok(trace.includes("clés"));
-  assert.deepEqual(removed, [`/data/renders/${U1}`, `/data/videos/${U1}`, `/data/video-jobs/${U1}`, `/data/quotas/${U1}.json`]);
+  assert.deepEqual(removed, [`/data/renders/${U1}`, `/data/project-deliverables/${U1}`, `/data/professional-profiles/${U1}`, `/data/videos/${U1}`, `/data/video-jobs/${U1}`, `/data/quotas/${U1}.json`]);
 });
 
 test("la fiche utilisateur part EN DERNIER", async () => {

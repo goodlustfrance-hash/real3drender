@@ -1,3 +1,4 @@
+import { getTranslations } from "@/lib/i18n/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
@@ -7,7 +8,8 @@ import { ProjectDocumentsPanel } from "@/components/projects/ProjectDocumentsPan
 import { ProjectStudio } from "@/components/projects/ProjectStudio";
 import { PhotoStudio } from "@/components/projects/PhotoStudio";
 import { getSession } from "@/lib/auth/session";
-import { isAdminUser } from "@/lib/auth/users";
+import { professionMode } from "@/lib/auth/profession-access";
+import { getProfile, isAdminUser } from "@/lib/auth/users";
 import { projectStore } from "@/lib/projects/project-store";
 import { hasCurrentReconstruction } from "@/lib/building/reconstruct";
 import { readSpaceLabels } from "@/lib/plan-import/space-label-reader";
@@ -26,6 +28,8 @@ import { resolveToolAction } from "@/lib/workspace/tool-catalog";
 // — voir la note dans /projets/page.tsx). Cette route ne sert donc plus qu'un vrai projet : SSR à
 // la demande (cookies() via getSession()), plus de branche statique à générer au build.
 export default async function ProjectDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ outil?: string; produit?: string }> }) {
+  const ui = await getTranslations();
+
 	const { id } = await params;
 	// ?outil=… : une page /outils/[slug] ouvre le projet SUR le bon panneau du Studio.
 	const query = await searchParams;
@@ -79,7 +83,7 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
 	// Client Component ne peut pas importer un module server-only sans faire échouer le build, voir
 	// l'erreur Turbopack "You're importing a module that depends on next/headers" corrigée ici).
 	if (saved.sourceType === "photo") {
-		const navGroups = getAppNavigation(getFeatureStatus(), await isAdminUser(user.userId));
+		const navGroups = getAppNavigation(getFeatureStatus(), await isAdminUser(user.userId), professionMode(await getProfile(user)));
 		return <PhotoStudio projectId={saved.id} projectName={saved.name} initialPhoto={saved.photo} initialProposals={saved.photoProposals} navGroups={navGroups} />;
 	}
 
@@ -97,13 +101,13 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
 	return <AppShell>
 		<div className="detail-hero">
 			<div>
-				<p className="eyebrow">Projet / {sourceTypeLabel(saved.sourceType)}</p>
+				<p className="eyebrow">{ui("Projet / ")}{ui(sourceTypeLabel(saved.sourceType))}</p>
 				<h1>{saved.name}</h1>
-				<p>Déposez les plans de niveaux, les coupes et les façades de ce dossier, vérifiez leur classement, puis créez le bâtiment 3D.</p>
+				<p>{ui("Déposez les plans de niveaux, les coupes et les façades de ce dossier, vérifiez leur classement, puis créez le bâtiment 3D.")}</p>
 			</div>
-			<Badge tone="neutral">Dossier en cours</Badge>
+			<Badge tone="neutral">{ui("Dossier en cours")}</Badge>
 		</div>
-		<ProjectDocumentsPanel projectId={saved.id} title="Documents de ce projet" ctaLabel="Créer mon bâtiment 3D ↗" busyLabel="Création du bâtiment…" />
+		<ProjectDocumentsPanel projectId={saved.id} title={ui("Documents de ce projet")} ctaLabel="Créer mon bâtiment 3D ↗" busyLabel="Création du bâtiment…" />
 		{/* « Analyse du plan — Aucun plan » (ticket « CRÉER MON BÂTIMENT 3D NE FAIT RIEN », point 4).
 		    Ce panneau est l'ANCIEN parcours : un fichier unique envoyé à l'analyse d'image. Dans un
 		    dossier déjà déposé, décomposé page par page et contrôlé sur ses traits vectoriels, il
@@ -112,8 +116,8 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
 		    la seule façon de commencer. */}
 		{saved.documents.length === 0 && <PlanAnalysisPanel projectId={saved.id} initialPlan={saved.plan} initialEdits={saved.edits} />}
 		<div className="detail-back">
-			<Link href="/projets" className="text-link">← Tous mes projets</Link>
-			<Link href="/dashboard" className="text-link">Revenir au parcours ↗</Link>
+			<Link href="/projets" className="text-link">{ui("← Tous mes projets")}</Link>
+			<Link href="/dashboard" className="text-link">{ui("Revenir au parcours ↗")}</Link>
 		</div>
 	</AppShell>;
 }

@@ -92,6 +92,7 @@
    panneau reste en bas. */
 .studio-inspector > .source-issue { flex: 0 0 auto; }
 .studio-inspector > .entity-panel, .studio-inspector > .inspector-panel { flex: 1 0 auto; height: auto; max-height: none; overflow: visible; }
+.studio-inspector > .video-studio-panel { margin-top: 0; border: 0; border-radius: 0; }
 /* Décorer garde ses onglets visibles et fait défiler sa liste : il remplit exactement la colonne. */
 .studio-inspector > .decor-stack { flex: 1 1 auto; height: auto; }
 .studio-summary-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1px; margin-top: 18px; border: 1px solid var(--border); background: var(--border); }
@@ -134,6 +135,8 @@
 .edit-actions button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .edit-actions button.is-selected { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-hover); }
 .edit-actions button:disabled { opacity: .42; cursor: not-allowed; }
+.opening-dimensions .opening-dimensions-apply { background: var(--accent); color: var(--background); border-color: var(--accent); font-weight: 600; }
+.opening-dimensions .opening-dimensions-apply:hover:not(:disabled) { background: var(--accent-hover); color: var(--background); }
 .edit-rejected { margin: 11px 0 0; padding: 8px 9px; border-radius: var(--radius-sm); background: rgba(201, 112, 102, 0.16); color: var(--danger); font-size: 10px; }
 .edit-invalidation { margin: 9px 0 0; color: var(--text-muted); font-size: 9px; }
 .entity-panel-note { margin: auto 0 0; padding-top: 18px; color: var(--text-muted); font-size: 9px; line-height: 1.6; }
@@ -788,7 +791,14 @@
 /* `RoomWorkshopPanel` (créer une pièce cotée, délimiter une zone) a quitté la barre flottante pour
    le panneau contextuel, sous le sélecteur de pièces : il y coule dans le flux comme les autres
    sections, au lieu de se poser en surimpression sur la scène. */
-.studio-inspector .room-workshop { position: static; inset: auto; width: auto; max-height: none; margin: 0 14px 18px; padding: 12px; box-shadow: none; }
+.studio-inspector .room-workshop { position: static; inset: auto; flex: 0 0 auto; min-width: 0; width: auto; max-height: none; overflow: visible; margin: 0 14px 18px; padding: 12px; border-radius: 12px; box-shadow: none; }
+/* The inspector owns scrolling. Shrinking this disclosure creates a 26px scrollbox, even open. */
+.studio-inspector .room-workshop > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 4px; list-style: none; font-size: 13px; line-height: 1.5; color: var(--text-primary); }
+.studio-inspector .room-workshop > summary::-webkit-details-marker { display: none; }
+.studio-inspector .room-workshop > summary::after { content: ""; flex: 0 0 7px; width: 7px; height: 7px; margin-right: 4px; border-right: 2px solid var(--text-secondary); border-bottom: 2px solid var(--text-secondary); transform: rotate(45deg); }
+.studio-inspector .room-workshop[open] > summary::after { transform: rotate(225deg); }
+.studio-inspector .room-workshop[open] { border-color: var(--accent); }
+.studio-inspector .room-workshop > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
 .studio-inspector .room-workshop svg { background: #ece9e3; border-radius: 6px; }
 
 /* Mesures de fluidité — preview uniquement (NEXT_PUBLIC_STUDIO_PROBE=1). */
@@ -902,3 +912,26 @@
    mais TransformControls (three.js) le REMET à `auto` chaque fois qu'il se détache — changement d'objet
    ou de mode : au doigt, le navigateur reprenait alors le glisser pour faire défiler ou zoomer la page. */
 .real3d-scene canvas { touch-action: none !important; }
+
+/* Direct selection: meaning and removal precede materials and technical data. */
+.studio-inspector .selection-actions { display: grid; gap: 14px; margin: 16px 0 22px; padding: 18px; border: 1px solid #cbd5c6; border-radius: 18px; background: #f4f6ef; color: #263f32; }
+.selection-actions form { display: grid; gap: 12px; }
+.selection-actions-heading { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.selection-actions-heading svg { flex-shrink: 0; }
+.studio-inspector .selection-actions p { margin: 0; font-size: 12px; line-height: 1.6; color: #556558; }
+.selection-actions label { display: grid; gap: 6px; font-size: 12px; font-weight: 600; }
+.studio-inspector .selection-actions input, .studio-inspector .selection-actions select { width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid #c9d1c4; border-radius: 10px; background: white; color: #263f32; font: inherit; font-size: 14px; }
+.studio-inspector .selection-actions button, .selection-restores button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; width: 100%; padding: 10px 12px; border: 1px solid #c9d1c4; border-radius: 11px; font-size: 13px; font-weight: 600; background: white; color: #314a39; transition: background .15s; }
+.studio-inspector .selection-actions .selection-primary { color: white; background: #355941; border-color: #355941; }
+.studio-inspector .selection-actions .selection-primary:hover:not(:disabled) { background: #254531; }
+.studio-inspector .selection-actions button:disabled { opacity: .6; cursor: default; }
+.selection-actions :is(button, input, select):focus-visible, .room-chooser-edit:focus-visible { outline: 3px solid #a5bda1; outline-offset: 3px; }
+.selection-removal { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid #d8dfd3; }
+.studio-inspector .selection-actions .selection-delete { border-color: #e0c5bc; background: #fff9f6; color: #9c4434; }
+.studio-inspector .selection-actions .selection-delete:hover { background: #f6e6df; }
+.selection-saved { display: flex; gap: 6px; align-items: center; font-size: 12px; color: #355941; }
+.studio-inspector .selection-actions .edit-rejected { color: #923f32; }
+.room-chooser-grid > li > button.room-chooser-edit { margin-top: 5px; display: block; min-height: 40px; text-align: center; background: #edf2e7; color: #355941; font-size: 12px; font-weight: 600; }
+.selection-restores { margin: 16px 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
+.selection-restores summary { cursor: pointer; font-size: 13px; }
+.selection-restores button { margin-top: 8px; }

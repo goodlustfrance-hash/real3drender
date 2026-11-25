@@ -28,10 +28,10 @@ export interface AdoptSampleDependencies {
   findSample?: (slug: string) => SampleProject | undefined;
 }
 
-/** Nom de la copie : il DIT que ce projet vient d'une démonstration, pour que personne ne le
+/** Nom de la copie : il DIT que ce projet vient d'un modèle, pour que personne ne le
  *  confonde plus tard avec un dossier client. L'utilisateur reste libre de le renommer. */
 export function sampleCopyName(sample: SampleProject): string {
-  return `${sample.title} (copie démo)`;
+  return `${sample.title} (copie du modèle)`;
 }
 
 export function createAdoptSampleHandler(deps: AdoptSampleDependencies): (request: Request, context: { params: Promise<{ slug: string }> }) => Promise<Response> {
@@ -41,7 +41,7 @@ export function createAdoptSampleHandler(deps: AdoptSampleDependencies): (reques
       const user = await deps.requireUser();
       const { slug } = await context.params;
       const sample = findSample(slug);
-      if (!sample) return Response.json({ error: "Projet démo introuvable.", code: "SAMPLE_NOT_FOUND" }, { status: 404 });
+      if (!sample) return Response.json({ error: "Projet introuvable.", code: "SAMPLE_NOT_FOUND" }, { status: 404 });
 
       const project = await deps.store.create({ userId: user.userId, name: sampleCopyName(sample), sourceType: "plan-analysis" });
       await deps.store.savePlanIfOwned(project.id, user.userId, buildSamplePlan(sample));
@@ -50,7 +50,7 @@ export function createAdoptSampleHandler(deps: AdoptSampleDependencies): (reques
       return Response.json({ projectId: project.id, name: sampleCopyName(sample) }, { status: 201 });
     } catch (error) {
       if (error instanceof AuthError) return Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 });
-      return Response.json({ error: "La copie du projet démo a échoué.", code: "SAMPLE_COPY_FAILED" }, { status: 500 });
+      return Response.json({ error: "La copie du projet a échoué.", code: "SAMPLE_COPY_FAILED" }, { status: 500 });
     }
   };
 }

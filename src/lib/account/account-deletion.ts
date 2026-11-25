@@ -89,6 +89,8 @@ export async function deleteAccount(userId: string, deps: AccountDeletionDeps): 
   // 4. Fichiers utilisateur restants : rendus, vidéos, travaux vidéo, compteurs de quota.
   for (const path of [
     join(deps.dataDir, "renders", userId),
+    join(deps.dataDir, "project-deliverables", userId),
+    join(deps.dataDir, "professional-profiles", userId),
     join(deps.dataDir, "videos", userId),
     join(deps.dataDir, "video-jobs", userId),
     join(deps.dataDir, "quotas", `${userId}.json`),

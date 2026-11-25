@@ -18,11 +18,20 @@
 // pdfjs est importé DYNAMIQUEMENT (module serveur uniquement).
 import type { VectorSegment } from "./pdf-vector-walls.ts";
 
+export interface PdfCurve {
+  points: Array<{ x: number; y: number }>;
+  colour: string;
+  width: number;
+  paint: number;
+}
+
 export interface PdfVectorPage {
   /** Dimensions de la page, en points. */
   width: number;
   height: number;
   segments: VectorSegment[];
+  /** Original Bézier control points, kept separately from the legacy wall segments. */
+  curves?: PdfCurve[];
   /** Nombre d'images bitmap rencontrées : une page essentiellement raster en contient beaucoup et
    *  ne doit PAS être traitée comme vectorielle. */
   images: number;
@@ -30,7 +39,7 @@ export interface PdfVectorPage {
    *  réellement imprimées, et à NOMMER les espaces que les murs referment ; jamais à deviner la
    *  géométrie. La position est celle du COIN du texte ; `width`/`height` permettent d'en déduire
    *  le centre, seul point qui tombe réellement dans la pièce où le nom est écrit. */
-  texts: Array<{ text: string; x: number; y: number; width?: number; height?: number }>;
+  texts: Array<{ text: string; x: number; y: number; width?: number; height?: number; rotation?: number }>;
 }
 
 /** LES SEULS TEXTES DE LA PAGE, sans rejouer ses chemins. Une planche de maçonnerie porte 27 000
@@ -54,6 +63,7 @@ function readTexts(content: { items: unknown[] }, pageHeight: number): PdfVector
     if (!Array.isArray(transform) || transform.length < 6) continue;
     texts.push({
       text: item.str.trim(), x: transform[4], y: pageHeight - transform[5],
+      rotation: Math.atan2(-transform[1], transform[0]),
       ...(typeof item.width === "number" ? { width: item.width } : {}),
       ...(typeof item.height === "number" ? { height: item.height } : {}),
     });
@@ -101,6 +111,7 @@ export async function extractPdfVectorPage(bytes: ArrayBuffer, pageNumber: numbe
   let fillColour = "#000000";
   const stack: Array<{ matrix: number[]; lineWidth: number; strokeColour: string; fillColour: string }> = [];
   const segments: VectorSegment[] = [];
+  const curves: PdfCurve[] = [];
   let images = 0;
 
   // La couleur d'un segment est celle de l'opérateur qui l'a peint : le contour d'une surface
@@ -149,10 +160,10 @@ export async function extractPdfVectorPage(bytes: ArrayBuffer, pageNumber: numbe
       } else if (op === 1) {
         points.push(applyMatrix(matrix, source[cursor++], source[cursor++]));
       } else if (op === 2) {
-        // Une courbe est réduite à sa corde : ce module ne cherche pas les arrondis, il cherche des
-        // murs, qui sont droits. Une corde ne crée aucun trait qui n'existe pas.
-        cursor += 4;
-        points.push(applyMatrix(matrix, source[cursor++], source[cursor++]));
+        const controls = [points.at(-1), applyMatrix(matrix, source[cursor++], source[cursor++]), applyMatrix(matrix, source[cursor++], source[cursor++]), applyMatrix(matrix, source[cursor++], source[cursor++])];
+        if (controls.every((point): point is [number, number] => !!point)) curves.push({ points: controls.map(([x, y]) => ({ x, y })), width, colour: FILL_ONLY.has(paint) ? fillColour : strokeColour, paint });
+        // Preserve the historic wall extraction; symbol readers use the real curve above.
+        points.push(controls[3]!);
       } else if (op === 3) {
         cursor += 2;
         points.push(applyMatrix(matrix, source[cursor++], source[cursor++]));
@@ -165,5 +176,5 @@ export async function extractPdfVectorPage(bytes: ArrayBuffer, pageNumber: numbe
 
   const texts = readTexts(await page.getTextContent(), viewport.height);
 
-  return { width: viewport.width, height: viewport.height, segments, images, texts };
+  return { width: viewport.width, height: viewport.height, segments, curves, images, texts };
 }

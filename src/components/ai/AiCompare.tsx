@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { useEffect, useMemo, useState } from "react";
 import type { CompatibleModel } from "@/lib/ai-guard/provider-catalog";
 import type { CreditCapability } from "@/lib/credits/credit-pricing";
@@ -23,6 +25,8 @@ export function AiCompare({ capability, task, provider, modelA, disabled, onRun,
   disabled: boolean;
   onRun: (modelB: string) => void;
 }) {
+  const ui = useTranslations();
+
   const [open, setOpen] = useState(false);
   const [modelB, setModelB] = useState("");
   const [confirmedKey, setConfirmedKey] = useState<string | null>(null);
@@ -54,29 +58,29 @@ export function AiCompare({ capability, task, provider, modelA, disabled, onRun,
   const candidateValid = loadError !== catalogKey && candidates.some(entry => entry.profile.model === modelB);
 
   if (!open) {
-    return <button type="button" className="button button-secondary button-quiet" data-testid="compare-open" disabled={disabled} onClick={() => setOpen(true)}>⇄ Comparer 2 IA</button>;
+    return <button type="button" className="button button-secondary button-quiet" data-testid="compare-open" disabled={disabled} onClick={() => setOpen(true)}>{ui("⇄ Comparer 2 IA")}</button>;
   }
 
   return <div className="structure-group ai-compare" data-section="compare">
-    <p className="structure-group-title">Comparer 2 IA</p>
-    <p className="edit-hint">Même photo, même zone, même produit, même demande. Seul le modèle change.</p>
-    <p className="ai-compare-line"><strong>A</strong> — {modelA || `modèle par défaut de ${provider}`}</p>
+    <p className="structure-group-title">{ui("Comparer 2 IA")}</p>
+    <p className="edit-hint">{ui("Même photo, même zone, même produit, même demande. Seul le modèle change.")}</p>
+    <p className="ai-compare-line"><strong>A</strong> — {ui(modelA || ui("modèle par défaut de {0}", provider))}</p>
     <label className="ai-compare-line"><strong>B</strong>
-      <select className="render-model-select" aria-label="Second modèle à comparer" value={modelB} onChange={(event) => { setModelB(event.target.value); setConfirmedKey(null); }}>
-        <option value="">Choisir un modèle…</option>
-        {candidates.map((entry) => <option key={entry.profile.model} value={entry.profile.model}>{entry.profile.model}{entry.profile.verifiedCapabilities.length > 0 ? " · essais réels disponibles" : " · capacités annoncées"}</option>)}
+      <select className="render-model-select" aria-label={ui("Second modèle à comparer")} value={modelB} onChange={(event) => { setModelB(event.target.value); setConfirmedKey(null); }}>
+        <option value="">{ui("Choisir un modèle…")}</option>
+        {candidates.map((entry) => <option key={entry.profile.model} value={entry.profile.model}>{ui(entry.profile.model)}{ui(entry.profile.verifiedCapabilities.length > 0 ? " · essais réels disponibles" : " · capacités annoncées")}</option>)}
       </select>
     </label>
-    {loadError === catalogKey && <p role="alert">La liste des IA est indisponible. Actualisez la page avant de préparer une comparaison.</p>}
-    {candidates.length === 0 && <p className="edit-hint" data-testid="compare-no-candidate">Aucun second modèle capable de cette tâche n&apos;est disponible chez ce fournisseur.</p>}
+    {loadError === catalogKey && <p role="alert">{ui("La liste des IA est indisponible. Actualisez la page avant de préparer une comparaison.")}</p>}
+    {candidates.length === 0 && <p className="edit-hint" data-testid="compare-no-candidate">{ui("Aucun second modèle capable de cette tâche n'est disponible chez ce fournisseur.")}</p>}
 
     {candidateValid && !confirmed && <div className="ai-compare-confirm" data-testid="compare-confirm">
-      <p>Cette comparaison générera <strong>2 images</strong> et <strong>doublera le coût</strong> de cette opération.</p>
-      <button type="button" className="button button-secondary" onClick={() => setConfirmedKey(confirmationKey)}>J&apos;ai compris, préparer la comparaison</button>
+      <p>{ui("Cette comparaison générera ")}<strong>{ui("2 images")}</strong> {ui(" et ")}<strong>{ui("doublera le coût")}</strong> {ui(" de cette opération.")}</p>
+      <button type="button" className="button button-secondary" onClick={() => setConfirmedKey(confirmationKey)}>{ui("J'ai compris, préparer la comparaison")}</button>
     </div>}
 
-    {candidateValid && confirmed && <button type="button" className="button button-primary" data-testid="compare-run" disabled={disabled} onClick={() => onRun(modelB)}>Générer les 2 versions</button>}
-    <button type="button" className="button button-secondary button-quiet" onClick={() => { setOpen(false); setConfirmedKey(null); }}>Annuler la comparaison</button>
+    {candidateValid && confirmed && <button type="button" className="button button-primary" data-testid="compare-run" disabled={disabled} onClick={() => onRun(modelB)}>{ui("Générer les 2 versions")}</button>}
+    <button type="button" className="button button-secondary button-quiet" onClick={() => { setOpen(false); setConfirmedKey(null); }}>{ui("Annuler la comparaison")}</button>
   </div>;
 }
 
@@ -85,12 +89,14 @@ export function AiCompare({ capability, task, provider, modelA, disabled, onRun,
  *  le fournisseur n'est jamais renvoyé au client (il reste dans le journal serveur) : le coût que
  *  l'utilisateur voit est celui en crédits, annoncé avant le clic. */
 export function AiCompareResult({ a, b }: { a: { image: string; provider?: string; model?: string; durationMs: number }; b: { image: string; provider?: string; model?: string; durationMs: number } }) {
+  const ui = useTranslations();
+
   return <div className="ai-compare-result" data-testid="compare-result">
     {([["A", a], ["B", b]] as const).map(([label, entry]) => (
       <figure key={label} className="ai-compare-pane">
-        <figcaption><strong>{label}</strong> — {entry.provider ?? "fournisseur inconnu"} · {entry.model ?? "modèle par défaut"} · {(entry.durationMs / 1000).toFixed(1)} s</figcaption>
+        <figcaption><strong>{ui(label)}</strong> — {ui(entry.provider ?? "fournisseur inconnu")} · {ui(entry.model ?? "modèle par défaut")} · {ui((entry.durationMs / 1000).toFixed(1))} s</figcaption>
         {/* eslint-disable-next-line @next/next/no-img-element -- data URL générée, jamais une ressource statique du site */}
-        <img src={entry.image} alt={`Version ${label}`} />
+        <img src={entry.image} alt={ui("Version {0}", label)} />
       </figure>
     ))}
   </div>;

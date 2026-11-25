@@ -260,7 +260,7 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
     // fiche par fiche (ticket « MENUISERIES + FAÇADES + COUPES + HSP »). Une valeur lue sur une
     // coupe vaut pour le niveau entier : l'appliquer par-dessus remplacerait une donnée précise par
     // une moyenne, et effacerait la seule chose que le repérage apportait.
-    const withVertical = <T extends Opening>(opening: T): T => (opening.type !== "window" || opening.joinery !== undefined ? opening : {
+    const withVertical = <T extends Opening>(opening: T): T => (opening.type !== "window" || opening.joinery !== undefined || (opening.heightStatus === "known" && opening.elevationZ !== undefined) ? opening : {
       ...opening,
       ...(verticalOpening?.sillHeight && (opening.elevationZ === undefined || opening.elevationZ === 0) ? { elevationZ: verticalOpening.sillHeight.value } : {}),
       ...(verticalOpening?.height && opening.height === undefined ? { height: verticalOpening.height.value } : {}),

@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -11,6 +13,8 @@ import { useRouter } from "next/navigation";
 // pourrait diverger. window.prompt/window.confirm : boîtes de dialogue natives, accessibles au
 // clavier et au tactile sans construire un système de modales dédié pour cette passe.
 export function ProjectCardMenu({ projectId, projectName }: { projectId: string; projectName: string }) {
+  const ui = useTranslations();
+
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -122,7 +126,7 @@ export function ProjectCardMenu({ projectId, projectName }: { projectId: string;
         ref={triggerRef}
         type="button"
         className="project-card-menu-trigger"
-        aria-label={`Actions pour ${projectName}`}
+        aria-label={ui("Actions pour {0}", projectName)}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={busy}
@@ -132,9 +136,9 @@ export function ProjectCardMenu({ projectId, projectName }: { projectId: string;
       </button>
       {open && menuPos && typeof document !== "undefined" && createPortal(
         <div ref={dropdownRef} className="project-card-menu-dropdown" role="menu" style={{ top: menuPos.top, left: menuPos.left }}>
-          <button type="button" role="menuitem" onClick={(event) => { stop(event); void handleRename(); }}>Renommer</button>
-          <button type="button" role="menuitem" onClick={(event) => { stop(event); void handleDuplicate(); }}>Dupliquer</button>
-          <button type="button" role="menuitem" className="project-card-menu-danger" onClick={(event) => { stop(event); void handleDelete(); }}>Supprimer</button>
+          <button type="button" role="menuitem" onClick={(event) => { stop(event); void handleRename(); }}>{ui("Renommer")}</button>
+          <button type="button" role="menuitem" onClick={(event) => { stop(event); void handleDuplicate(); }}>{ui("Dupliquer")}</button>
+          <button type="button" role="menuitem" className="project-card-menu-danger" onClick={(event) => { stop(event); void handleDelete(); }}>{ui("Supprimer")}</button>
         </div>,
         document.body,
       )}

@@ -17,8 +17,10 @@ import type { PdfPageType } from "../projects/pdf-page-classification.ts";
 import { readAltitudeMarks, readCeilingHeights, readVoidLabels, type AltitudeMark, type CeilingHeightMark } from "./document-marks.ts";
 import { readMenuiserieSchedule, type MenuiserieScheduleReading } from "./menuiserie-schedule.ts";
 import { readPlanMarks, type PlanMark } from "./joinery-matching.ts";
+import { readFlatRoofLines, type FlatRoofLine } from './traced-roofs.ts';
 
 export interface PageEnrichmentRead {
+  flatRoofLines?: FlatRoofLine[];
   architecturalEvidence?: ArchitecturalEvidence[];
   /** Repères d'altitude d'une façade ou d'une coupe. */
   altitudes: AltitudeMark[];
@@ -85,7 +87,8 @@ export async function readPageEnrichment(input: {
   const meta = { documentId: input.documentId, documentName: input.documentName, page: input.pageNumber };
 
   if (FACADE_OR_SECTION.has(role)) {
-    return { ...empty, metresPerPoint: perPoint, altitudes: readAltitudeMarks({ texts: page.texts, ...meta }) };
+    return { ...empty, metresPerPoint: perPoint, altitudes: readAltitudeMarks({ texts: page.texts, ...meta }),
+      ...(perPoint ? { flatRoofLines: readFlatRoofLines(page, perPoint, input.documentId, input.pageNumber) } : {}) };
   }
   if (SCHEDULE.has(role)) {
     const segments = page.segments;
@@ -96,10 +99,10 @@ export async function readPageEnrichment(input: {
     // passes se FUSIONNENT dans le même repère — une valeur lue par l'une complète l'autre, aucune
     // ne remplace une lecture plus sûre.
     let schedule = readMenuiserieSchedule({ segments, texts, ...meta });
-    if (schedule && schedule.unreadable.length > 0) {
+    if (schedule && (schedule.unreadable.length > 0 || schedule.items.some(item => item.height === 0))) {
       const zone = scheduleZoneOf(texts);
       if (zone) {
-        const zoomed = await ocrRasterZone(input.bytes, input.pageNumber, zone.y0, zone.y1).catch(() => []);
+        const zoomed = await ocrRasterZone(input.bytes, input.pageNumber, zone.y0, zone.y1, { tableRules: true }).catch(() => []);
         if (zoomed.length > 0) {
           // Les mots des deux passes se FUSIONNENT dans le même repère : chaque rognage d'un scan
           // dégrade se lit différemment par le moteur, et ce que l'un rate, l'autre le garde —

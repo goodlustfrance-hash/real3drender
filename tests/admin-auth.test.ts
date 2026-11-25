@@ -84,7 +84,7 @@ test("listAll() : isolation totale, chaque compte reste distinct (jamais fusionn
   assert.deepEqual(new Set(list.map((user) => user.email)), new Set(["u1@example.com", "u2@example.com"]));
 });
 
-test("toute route /api/admin appelle requireAdmin, sans exception", async () => {
+test("toute route /api/admin impose requireAdmin ou la garde plus stricte requireSuperAdmin", async () => {
   // Passe « PATCH PRODUIT COURT », point 2. Garde structurelle : le jour où une route admin est
   // ajoutée sans sa vérification de rôle, ce test échoue — plutôt qu'une API ouverte découverte en
   // production. On lit les fichiers plutôt que d'énumérer une liste, qui deviendrait périmée.
@@ -104,6 +104,7 @@ test("toute route /api/admin appelle requireAdmin, sans exception", async () => 
   for (const path of routes) {
     const source = readFileSync(path, "utf8");
     const name = path.replace(process.cwd(), "");
+    // requireSuperAdmin est plus strict que requireAdmin et protège également ces routes.
     // Deux formes légitimes coexistent dans le code : la route appelle requireAdmin() elle-même, ou
     // elle l'INJECTE dans une fabrique de handler (createUploadCommonAssetFileHandler…), qui
     // l'appelle et mappe ForbiddenError -> 403 (voir common-catalog-handler.ts et ses tests). Les
@@ -112,12 +113,12 @@ test("toute route /api/admin appelle requireAdmin, sans exception", async () => 
     // porte requireAdmin et qu'elle transmet à la fabrique. Elle est tout aussi protégée, mais son
     // propre texte ne contient pas le mot — sans cette lecture des imports, la garde tombait en
     // erreur sur une route pourtant correcte (cas réel : api/admin/platform-settings).
-    const guarded = /requireAdmin/.test(source) || [...source.matchAll(/from "@\/lib\/([^"]+)"/g)].some((match) => {
+    const guarded = /require(?:Super)?Admin/.test(source) || [...source.matchAll(/from "@\/lib\/([^"]+)"/g)].some((match) => {
       const candidate = join(process.cwd(), "src", "lib", `${match[1]}.ts`);
-      try { return /requireAdmin/.test(readFileSync(candidate, "utf8")); } catch { return false; }
+      try { return /require(?:Super)?Admin/.test(readFileSync(candidate, "utf8")); } catch { return false; }
     });
     assert.ok(guarded, `${name} n'utilise pas requireAdmin`);
-    const delegates = /create[A-Za-z]*Handler\(\{[\s\S]*?requireAdmin/.test(source) || !/requireAdmin/.test(source);
+    const delegates = /create[A-Za-z]*Handler\(\{[\s\S]*?require(?:Super)?Admin/.test(source) || !/require(?:Super)?Admin/.test(source);
     if (!delegates) assert.match(source, /ForbiddenError/, `${name} appelle requireAdmin mais ne renvoie pas 403 pour un non-admin`);
   }
 });

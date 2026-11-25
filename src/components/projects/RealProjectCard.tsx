@@ -1,10 +1,12 @@
+"use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
 import Link from "next/link";
 import { Badge } from "@/components/ui/Badge";
 import { sourceTypeLabel, type ProjectSummary } from "@/lib/projects/project-types";
 import { ProjectCardMenu } from "./ProjectCardMenu";
 
-function formatUpdatedAt(iso: string): string {
-  return new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+function formatUpdatedAt(iso: string, locale: string): string {
+  return new Date(iso).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
 }
 
 // Réutilise exactement les classes de ProjectCard.tsx (.project-card/.project-card-body/
@@ -18,11 +20,13 @@ function formatUpdatedAt(iso: string): string {
 // (Renommer/Dupliquer/Supprimer), tous deux au même niveau — un <button> ne peut structurellement
 // pas vivre DANS un <a> (HTML invalide, comportement de clic ambigu).
 export function RealProjectCard({ project }: { project: ProjectSummary }) {
+  const ui = useTranslations();
+
   return <div className="project-card">
-    <Link href={`/projets/${project.id}`} className="project-card-link" aria-label={`Ouvrir ${project.name}`}>
+    <Link href={`/projets/${project.id}`} className="project-card-link" aria-label={ui("Ouvrir {0}", project.name)}>
       <div className="project-card-body">
-        <div className="project-card-top"><div><h3>{project.name}</h3><p>{sourceTypeLabel(project.sourceType)}</p></div><span className="arrow">↗</span></div>
-        <div className="project-meta"><Badge tone={project.hasScene ? "green" : "neutral"}>{project.hasScene ? "Analysé" : "Brouillon"}</Badge><span>{formatUpdatedAt(project.updatedAt)}</span></div>
+        <div className="project-card-top"><div><h3>{project.name}</h3><p>{ui(sourceTypeLabel(project.sourceType))}</p></div><span className="arrow">↗</span></div>
+        <div className="project-meta"><Badge tone={project.hasScene ? "green" : "neutral"}>{ui(project.hasScene ? "Analysé" : "Brouillon")}</Badge><span>{ui(formatUpdatedAt(project.updatedAt, ui.formatLocale))}</span></div>
       </div>
     </Link>
     <ProjectCardMenu projectId={project.id} projectName={project.name} />

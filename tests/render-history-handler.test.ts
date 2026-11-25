@@ -36,6 +36,30 @@ test("GET liste : 401 sans authentification", async () => {
   assert.equal(response.status, 401);
 });
 
+test("la galerie de comparaison retrouve une image rejetée sans la proposer comme rendu validé", async () => {
+  const renders = await freshStore();
+  const saved = await renders.save({ userId: "user-1", projectId: "project-1", image: PNG_DATA_URL, quality: "high", architectureValidation: { mode: "enforced", potentialVerdict: "REJECTED", calibrated: false, status: "measured", archiveErrors: [] } });
+  const list = createRenderListHandler({ requireUser: authenticated, renders });
+  assert.equal((await (await list(new Request("http://localhost"), context("project-1"))).json()).renders.length, 0);
+  const gallery = await (await list(new Request("http://localhost?review=1"), context("project-1"))).json();
+  assert.equal(gallery.renders[0].id, saved.id);
+  assert.equal(gallery.renders[0].review.status, "rejected");
+  const file = createRenderFileHandler({ requireUser: authenticated, renders });
+  assert.equal((await file(new Request("http://localhost"), context("project-1", saved.id))).status, 409);
+  const download = await file(new Request("http://localhost?review=1&download=illustration"), context("project-1", saved.id));
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get("X-Render-Validation"), "unverified");
+  assert.equal(download.headers.get("Content-Disposition"), `attachment; filename="illustration-non-validee-real3drender-${saved.id}.png"`);
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()), Buffer.from(PNG_DATA_URL.split(",")[1], "base64"));
+  assert.equal((await renders.get({ userId: "user-1", projectId: "project-1", renderId: saved.id }))?.metadata.review?.status, "rejected");
+  const foreignList = createRenderListHandler({ requireUser: async () => ({ userId: "other", email: "other@example.invalid" }), renders });
+  assert.equal((await (await foreignList(new Request("http://localhost?review=1"), context("project-1"))).json()).renders.length, 0);
+  const foreignFile = createRenderFileHandler({ requireUser: async () => ({ userId: "other", email: "other@example.invalid" }), renders });
+  assert.equal((await foreignFile(new Request("http://localhost?review=1&download=illustration"), context("project-1", saved.id))).status, 404);
+  const anonymousFile = createRenderFileHandler({ requireUser: unauthenticated, renders });
+  assert.equal((await anonymousFile(new Request("http://localhost?review=1&download=illustration"), context("project-1", saved.id))).status, 401);
+});
+
 test("GET comparaison : sert les octets bruts en attente avec le bon Content-Type, jamais un JSON", async () => {
   const renders = await freshStore();
   const saved = await renders.save({ userId: "user-1", projectId: "project-1", image: PNG_DATA_URL, quality: "preview" });

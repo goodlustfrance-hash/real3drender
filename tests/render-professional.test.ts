@@ -18,9 +18,10 @@ test('professional presets persist edits/duplicates/reset and every appearance c
  const edited='Prompt final modifié : '+presetPrompt(custom);
  const input=buildImageRenderInput({snapshot,referenceImage:'data:image/png;base64,AA==',captureWidth:1000,captureHeight:500,quality:'high',finalPrompt:edited});
  assert.equal(input.finalPrompt,edited);assert.equal(input.width,1536);
- assert.equal(buildRenderInstruction(snapshot,undefined,undefined,edited),edited);
+ const instruction=buildRenderInstruction(snapshot,undefined,undefined,edited);
+ assert.ok(instruction.includes(edited));assert.match(instruction,/PRESERVE EXACT ARCHITECTURAL GEOMETRY/);
  const original=globalThis.fetch;let body:any;
- globalThis.fetch=async(_url,init)=>{body=JSON.parse(init!.body as string);return Response.json({choices:[{message:{images:[{image_url:{url:input.referenceImage}}]}}]});};
+ globalThis.fetch=async(_url,init)=>{if(!init?.body)return Response.json({data:[]});body=JSON.parse(init.body as string);return Response.json({choices:[{message:{images:[{image_url:{url:input.referenceImage}}]}}]});};
  try{await new OpenRouterImageRenderProvider({apiKey:'test-only',model:'test-image',source:'platform'}).render(input);}finally{globalThis.fetch=original;}
  assert.equal(body.messages[0].content,LOCK_SYSTEM);assert.match(body.messages[0].content,/STRICT ARCHITECTURAL PRESERVATION/);assert.ok(body.messages[1].content[0].text.includes(edited));assert.ok(body.messages[1].content[0].text.includes('1536'));
  assert.equal(fidelityLabel({potentialVerdict:'ACCEPTED',calibrated:false}),'À vérifier');assert.equal(fidelityLabel({potentialVerdict:'REJECTED',calibrated:false}),'Architecture dérivée');

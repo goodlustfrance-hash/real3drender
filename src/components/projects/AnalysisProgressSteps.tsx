@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { OperationProgress } from "@/components/ui/OperationProgress";
 import { PIPELINE_STEPS } from "@/lib/ui/operation-progress";
 
@@ -20,9 +22,11 @@ export function AnalysisProgressSteps({ active, persist = false, activeStep = nu
   startedAt?: number | null;
   label?: string;
 }) {
+  const ui = useTranslations();
+
   if (!active) return null;
   // L'étape d'enregistrement n'est listée que lorsqu'une sauvegarde a réellement lieu (projectId
   // transmis à l'analyse) — sinon elle n'appartient pas à ce traitement.
   const steps = persist ? PIPELINE_STEPS.planAnalysis : PIPELINE_STEPS.planAnalysis.slice(0, -1);
-  return <OperationProgress label={label} steps={steps} activeStep={activeStep} percent={percent} startedAt={startedAt} />;
+  return <OperationProgress label={ui(label)} steps={steps} activeStep={activeStep} percent={percent} startedAt={startedAt} />;
 }

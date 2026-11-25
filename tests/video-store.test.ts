@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+const VALID_MP4 = "data:video/mp4;base64," + readFileSync(new URL("./fixtures/video/moving-panel-720p.mp4", import.meta.url)).toString("base64");
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, readFile, readdir } from "node:fs/promises";
@@ -11,8 +13,19 @@ async function freshStore() {
   return { store: createFileVideoStore(dir), dir };
 }
 
-const MP4_DATA_URL = "data:video/mp4;base64,AAAAtest==";
+const MP4_DATA_URL = VALID_MP4;
 const SOURCE: VideoSource = { kind: "photo", projectId: "project-1", versionId: null };
+
+test("a playable nonconforming delivery remains readable, with measured warnings after reload", async () => {
+  const { store } = await freshStore();
+  const saved = await store.save({ userId: "user-1", projectId: "project-1", video: MP4_DATA_URL, source: SOURCE, mode: "produit", style: "cinematique", duration: 8, format: "9:16", prompt: "" });
+  const file = await store.getFile({ userId: "user-1", projectId: "project-1", videoId: saved.id });
+  assert.ok(file);
+  assert.deepEqual(file.metadata.technicalCheck?.warnings, ["duration", "format"]);
+  assert.equal(file.metadata.duration, 8);
+  assert.ok(Math.abs(file.metadata.technicalCheck!.durationSeconds - 5) < .1);
+  assert.deepEqual(file.bytes, Buffer.from(MP4_DATA_URL.split(",")[1], "base64"));
+});
 
 test("save() écrit la vidéo décodée et une métadonnée JSON séparée, sous <dataDir>/<userId>/<projectId>/<id>.*, jamais dans SavedProject", async () => {
   const { store, dir } = await freshStore();
@@ -22,6 +35,9 @@ test("save() écrit la vidéo décodée et une métadonnée JSON séparée, sous
   assert.equal(metadata.userId, "user-1");
   assert.equal(metadata.projectId, "project-1");
   assert.equal(metadata.mimeType, "video/mp4");
+  assert.equal(metadata.technicalCheck?.width, 1280);
+  assert.equal(metadata.technicalCheck?.height, 720);
+  assert.ok((metadata.technicalCheck?.frameCount ?? 0) > 100);
   assert.deepEqual(metadata.source, SOURCE);
 
   const projectDir = join(dir, "user-1", "project-1");
@@ -51,7 +67,7 @@ test("save() rejette une image (pas une vidéo) : même contrainte, un data URI 
 
 test("save() conserve providerName/model/costUsd/product quand fournis, les omet sinon (jamais undefined explicite dans le JSON persisté)", async () => {
   const { store } = await freshStore();
-  const withExtras = await store.save({ userId: "user-1", projectId: "project-1", video: MP4_DATA_URL, source: SOURCE, mode: "produit", style: "produit", duration: 10, format: "1:1", prompt: "travelling lent", providerName: "openrouter", model: "bytedance/seedance-1.5-pro", costUsd: 0.231, product: { brandId: "ikea", sku: "SKU-123" } });
+  const withExtras = await store.save({ userId: "user-1", projectId: "project-1", video: MP4_DATA_URL, source: SOURCE, mode: "produit", style: "produit", duration: 5, format: "16:9", prompt: "travelling lent", providerName: "openrouter", model: "bytedance/seedance-1.5-pro", costUsd: 0.231, product: { brandId: "ikea", sku: "SKU-123" } });
   assert.equal(withExtras.providerName, "openrouter");
   assert.equal(withExtras.costUsd, 0.231);
   assert.deepEqual(withExtras.product, { brandId: "ikea", sku: "SKU-123" });
@@ -67,7 +83,7 @@ test("list() renvoie les vidéos du projet, les plus récentes en premier", asyn
   const { store } = await freshStore();
   const first = await store.save({ userId: "user-1", projectId: "project-1", video: MP4_DATA_URL, source: SOURCE, mode: "produit", style: "cinematique", duration: 5, format: "16:9", prompt: "premier" });
   await new Promise((resolve) => setTimeout(resolve, 2));
-  const second = await store.save({ userId: "user-1", projectId: "project-1", video: MP4_DATA_URL, source: SOURCE, mode: "avant-apres", style: "immobilier", duration: 10, format: "9:16", prompt: "second" });
+  const second = await store.save({ userId: "user-1", projectId: "project-1", video: MP4_DATA_URL, source: SOURCE, mode: "avant-apres", style: "immobilier", duration: 5, format: "16:9", prompt: "second" });
   const list = await store.list({ userId: "user-1", projectId: "project-1" });
   assert.deepEqual(list.map((item) => item.id), [second.id, first.id]);
 });

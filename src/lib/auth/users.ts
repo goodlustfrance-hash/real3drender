@@ -19,6 +19,7 @@ export interface BootstrapUserEnv { AUTH_USER_EMAIL?: string; AUTH_USER_PASSWORD
 // rôle persisté. L'adresse configurée restait donc connectable et pleinement administratrice même
 // absente de la base — et aucune action d'administration ne pouvait la retirer.
 export async function verifyCredentials(email: string, password: string, env: BootstrapUserEnv = process.env, users: UserStore = defaultUserStore): Promise<AuthenticatedUser | null> {
+  if (email.length > 254 || password.length > 128) return null;
   const authenticated = await users.verify(email, password);
   if (authenticated) return authenticated;
   const configured = configuredBootstrapAccount(env);
@@ -32,10 +33,10 @@ export async function verifyCredentials(email: string, password: string, env: Bo
 // user-store.ts. `email` ne peut jamais coïncider avec le compte bootstrap configuré : un tel essai
 // échoue proprement en EMAIL_TAKEN (l'inscription ne doit jamais pouvoir usurper ou redéfinir le
 // compte d'amorçage).
-export async function registerUser(email: string, password: string, env: BootstrapUserEnv = process.env, users: UserStore = defaultUserStore): Promise<RegisterOutcome> {
+export async function registerUser(email: string, password: string, env: BootstrapUserEnv = process.env, users: UserStore = defaultUserStore, profile?: ProfileUpdate): Promise<RegisterOutcome> {
   const configuredEmail = env.AUTH_USER_EMAIL;
   if (configuredEmail && email.trim().toLowerCase() === configuredEmail.trim().toLowerCase()) return { ok: false, reason: "EMAIL_TAKEN" };
-  return users.register(email, password);
+  return users.register(email, password, profile);
 }
 
 // Compte bootstrap : toujours considéré comme vérifié (aucun champ `emailVerified` n'existe pour
@@ -99,7 +100,7 @@ export async function changePassword(userId: string, oldPassword: string, newPas
 // Étape "PASSE FONCTIONNELLE UX" — paramètres réellement éditables. Compte bootstrap : aucun profil
 // fichier n'existe pour lui (voir isEmailVerified ci-dessus, même principe) — renvoie un profil vide
 // plutôt qu'une exception, jamais un champ inventé.
-export async function getProfile(user: AuthenticatedUser, users: UserStore = defaultUserStore): Promise<{ displayName?: string; company?: string; accountType?: StoredUser["accountType"]; professionalRole?: StoredUser["professionalRole"]; accountMode?: StoredUser["accountMode"]; companyProfile?: StoredUser["companyProfile"] }> {
+export async function getProfile(user: AuthenticatedUser, users: UserStore = defaultUserStore): Promise<ProfileUpdate> {
   if (user.userId === BOOTSTRAP_USER_ID) return {};
   return (await users.getProfile(user.userId)) ?? {};
 }

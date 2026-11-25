@@ -1,3 +1,4 @@
+import { downloadFilename } from "../download-filename.ts";
 // Routes du DAT : génération (POST), historique (GET) et téléchargement.
 //
 // Le PDF est produit à partir du VRAI projet — plan analysé, éditions du Studio, analyse croisée
@@ -6,7 +7,7 @@
 // fournir (maître d'ouvrage, adresse, destination) viennent du formulaire et sont historisées avec
 // la version.
 import { Buffer } from "node:buffer";
-import { AuthError } from "../auth/errors.ts";
+import { AuthError, ForbiddenError } from "../auth/errors.ts";
 import type { AuthenticatedUser } from "../auth/users.ts";
 import type { ProjectPlan } from "../../types";
 import type { SceneEdits, SceneEditsDocument } from "../3d/types";
@@ -76,7 +77,7 @@ function readMeta(body: unknown): DatMeta {
   };
 }
 
-const failure = (error: unknown): Response | null => (error instanceof AuthError ? Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 }) : null);
+const failure = (error: unknown): Response | null => (error instanceof ForbiddenError ? Response.json({ error: "Cet espace est réservé aux architectes et cabinets d’architecture.", code: "FORBIDDEN" }, { status: 403 }) : error instanceof AuthError ? Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 }) : null);
 
 export function createDatGenerateHandler(deps: DatDeps) {
   return async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -181,7 +182,7 @@ export function createDatDownloadHandler(deps: Pick<DatDeps, "requireUser" | "re
         headers: {
           "Content-Type": "application/pdf",
           // `attachment` : un DAT se télécharge, il ne s'ouvre pas dans l'onglet — c'est un livrable.
-          "Content-Disposition": `attachment; filename="${file.record.filename}"`,
+          "Content-Disposition": `attachment; filename="${downloadFilename(file.record.filename)}"`,
           "Content-Length": String(file.bytes.byteLength),
           "Cache-Control": "private, no-store",
         },

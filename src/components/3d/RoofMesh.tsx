@@ -6,21 +6,21 @@ import * as THREE from "three";
 import type { ThreeEvent } from "@react-three/fiber";
 import { roofGeometry } from "@/lib/3d/roof";
 import { toMeters } from "@/lib/3d/coordinates";
-import { customMaterial, sceneMaterial } from "@/components/3d/materials";
+import { surfaceMaterial, sceneMaterial, DEFAULT_WALL_COLOR } from "@/components/3d/materials";
 import { findMaterialDefinition } from "@/lib/3d/material-catalog";
-import type { RoofDefinition, SceneSelection } from "@/lib/3d/types";
+import type { RoofDefinition, SceneSelection, SurfaceMaterialOverride } from "@/lib/3d/types";
 import type { PlanUnit } from "@/types";
 
 // Toit V1 (étape "AUTHORING 3D + BIBLIOTHÈQUE PRO", point 1). Toute la géométrie vient de
 // roofGeometry() : ce composant ne calcule AUCUNE pente ni position lui-même — la même fonction
 // alimente les tests, il ne peut donc pas exister deux vérités sur la forme du toit.
-// Un materialId inconnu retombe sur le matériau de mur par défaut, exactement comme WallMesh /
+// Un materialId inconnu retombe sur le matériau de toiture par défaut, exactement comme WallMesh /
 // RoomSurface : jamais un plantage parce qu'un catalogue a changé.
 //
 // LES PIGNONS. Un toit à deux pans posé sur des murs de hauteur constante laisse, à chaque bout,
 // un triangle vide entre le haut des murs et le faîtage : le bâtiment était ouvert au vent. Les
 // deux pignons sont fermés dans le plan des façades d'extrémité, du haut des murs au faîtage.
-const GABLE_MATERIAL = new THREE.MeshStandardMaterial({ color: "#d9d3c7", roughness: 0.9, side: THREE.DoubleSide });
+const GABLE_MATERIAL = new THREE.MeshStandardMaterial({ color: DEFAULT_WALL_COLOR, roughness: 0.9, side: THREE.DoubleSide });
 
 function gableGeometry(roof: RoofDefinition, unit: PlanUnit): THREE.BufferGeometry | null {
   if (roof.outline || roof.kind !== "gable" || roof.ridgeHeight <= 0) return null;
@@ -36,16 +36,17 @@ function gableGeometry(roof: RoofDefinition, unit: PlanUnit): THREE.BufferGeomet
   return geometry;
 }
 
-function RoofMeshComponent({ roof, unit, isSelected, onSelect }: { roof: RoofDefinition; unit: PlanUnit; isSelected: boolean; onSelect: (selection: SceneSelection) => void }) {
+function RoofMeshComponent({ roof, unit, isSelected, onSelect, override, inheritedMaterialId }: { roof: RoofDefinition; override?: SurfaceMaterialOverride; inheritedMaterialId?: string | null; unit: PlanUnit; isSelected: boolean; onSelect: (selection: SceneSelection) => void }) {
   const outlines = useMemo(() => roofOutlineGeometries(roof, unit), [roof, unit]);
   useEffect(() => () => outlines.forEach(g=>g.dispose()), [outlines]);
   const geometry = roof.outline ? {panels:[]} : roofGeometry(roof, unit);
   const gables = useMemo(() => gableGeometry(roof, unit), [roof, unit]);
   useEffect(() => () => gables?.dispose(), [gables]);
-  const definition = roof.materialId ? findMaterialDefinition(roof.materialId) : undefined;
-  const material = isSelected ? sceneMaterial("wall-selected") : definition ? customMaterial(definition) : sceneMaterial("wall");
+  const materialId = inheritedMaterialId ?? roof.materialId;
+  const definition = materialId ? findMaterialDefinition(materialId) : undefined;
+  const material = definition ? surfaceMaterial(definition, override) : sceneMaterial(isSelected ? "wall-selected" : "roof");
   return <group name="roof" userData={{ entityId: "roof", entityType: "roof" }} onClick={(event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); onSelect({ entityId: "roof", entityType: "roof", levelId: roof.levelId }); }}>
-    {roof.sections?.map((section,i)=><RoofMeshComponent key={`section-${i}`} roof={section} unit={unit} isSelected={isSelected} onSelect={onSelect}/>)}
+    {roof.sections?.map((section,i)=><RoofMeshComponent key={`section-${i}`} roof={section} override={override} inheritedMaterialId={materialId} unit={unit} isSelected={isSelected} onSelect={onSelect}/>)}
     {outlines.map((outline,i)=><mesh key={`outline-${i}`} geometry={outline} material={material} castShadow receiveShadow />)}
     {geometry.panels.map((panel) => (
       <mesh castShadow receiveShadow key={panel.id} name={panel.id} position={[panel.center.x, panel.center.y, panel.center.z]} rotation={[panel.rotation.x, panel.rotation.y, panel.rotation.z]} material={material}>

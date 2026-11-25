@@ -38,5 +38,8 @@ export interface PortfolioItem {
 export type PublicPortfolioItem = Omit<PortfolioItem, "published">;
 export function toPublicPortfolioItem(item: PortfolioItem): PublicPortfolioItem {
   const { id, title, description, category, mediaType, mediaFile, posterFile, gallery, projectId, isDemo, displayOrder, createdAt, updatedAt } = item;
-  return { id, title, description, category, mediaType, mediaFile, posterFile, gallery, projectId, isDemo, displayOrder, createdAt, updatedAt };
+  // Les anciennes fiches conservent leurs données ; seul leur libellé public est actualisé.
+  const publicTitle = isDemo ? title.replace(/\s*[-–—·]\s*d[ée]mo(?:nstration)?s?\s*$/iu, "") : title;
+  const publicDescription = isDemo ? description?.replace(/\bde démonstration\b/giu, "d'exemple") : description;
+  return { id, title: publicTitle, description: publicDescription, category, mediaType, mediaFile, posterFile, gallery, projectId, isDemo, displayOrder, createdAt, updatedAt };
 }

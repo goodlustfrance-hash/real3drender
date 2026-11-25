@@ -9,6 +9,15 @@ import { capabilitiesFor, missingCapabilities, modelSupportsTask, rankModelsForT
 const GEMINI = "google/gemini-3.1-flash-image";
 const KONTEXT = "black-forest-labs/flux-kontext-pro";
 
+test("les lots de meubles utilisent la capacité documentée sans élargir les autres modèles", () => {
+  assert.equal(capabilitiesFor("openrouter", GEMINI).maxReferenceImages, 14);
+  assert.equal(capabilitiesFor("google", "gemini-3.1-flash-image").maxReferenceImages, 14);
+  assert.equal(rankModelsForTask("openrouter", [{ id: GEMINI }], "photo-replace", 14).length, 1);
+  assert.equal(rankModelsForTask("openrouter", [{ id: GEMINI }], "photo-replace", 15).length, 0);
+  assert.equal(capabilitiesFor("openrouter", "google/gemini-2.5-flash-image").maxReferenceImages, 3);
+  assert.equal(capabilitiesFor("fal", "fal-ai/nano-banana/edit").maxReferenceImages, 4);
+});
+
 test("un modèle mono-référence n'est JAMAIS proposé pour remplacer un produit", () => {
   // Le produit est une image SUPPLÉMENTAIRE : sans multi-références, le modèle ne le voit pas.
   assert.equal(modelSupportsTask("replicate", KONTEXT, "photo-replace"), false);
@@ -40,7 +49,9 @@ test("un modèle inconnu ne reçoit aucune capacité qualitative inventée", () 
   assert.equal(profile.evidence, "declared");
   // Une simple modalité image ne prouve ni la suppression ni la préservation architecturale.
   assert.equal(modelSupportsTask("openrouter", "acme/mystere-v9", "photo-remove"), false);
-  assert.equal(modelSupportsTask("openrouter", "acme/mystere-v9", "render-architecture"), false);
+  // Rendering can be attempted from an image without pretending the model guarantees fidelity.
+  assert.equal(modelSupportsTask("openrouter", "acme/mystere-v9", "render-architecture"), true);
+  assert.equal(profile.capabilities.includes('architecture_preservation'), false);
 });
 
 test("un fournisseur sans client d'édition d'image n'exécute aucune tâche image", () => {

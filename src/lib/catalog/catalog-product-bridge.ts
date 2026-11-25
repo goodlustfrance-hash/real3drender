@@ -20,7 +20,7 @@ const ASSET_CATEGORY_BY_PRODUCT_CATEGORY: Partial<Record<CatalogProductCategory,
   // Ticket « ASSETS IMPORTÉS → STUDIO » : sans ces deux entrées, un palmier (catégorie "plante") ou
   // un tapis importé produisait `null` — il était bien enregistré dans la bibliothèque, puis
   // introuvable dans le Studio. Le produit existait, il n'était simplement jamais plaçable.
-  plante: "Plantes", tapis: "Tapis",
+  plante: "Plantes", tapis: "Tapis", autre: "Décoration",
 };
 const MATERIAL_CATEGORY_BY_PRODUCT_CATEGORY: Partial<Record<CatalogProductCategory, MaterialCategory>> = {
   peinture: "Peinture", sol: "Bois", pierre: "Pierre", carrelage: "Carrelage",

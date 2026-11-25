@@ -3,6 +3,9 @@ import type { VectorPlanGeometry, VectorSegment } from "../lib/plan-import/pdf-v
 
 /** Evidence stays in the original PDF coordinate system, before level registration. */
 export interface PdfArchitectureEvidence {
+  /** A companion's explicit masonry fill, registered and checked against the primary sheet. */
+  filledMasonry?: { page: number; registration: import('../lib/plan-import/raster-symbol-registration.ts').RasterRegistration; faceSupport: number };
+  roofTrace?: import('../lib/plan-import/roof-traces.ts').PlanRoofTrace;
   /** Classification amont raster, y compris les faces ambiguës non converties en murs. */
   rasterJoineryDecisions?: import("../lib/plan-import/raster-vectorize.ts").RasterJoineryDecision[];
   /** CLASSIFICATION SÉMANTIQUE DES PRIMITIVES, quand la plume ne triait pas : ce qui a été écarté

@@ -1,3 +1,4 @@
+import { getTranslations } from "@/lib/i18n/server";
 import { NewProjectForm } from "@/components/projects/NewProjectForm";
 import { BackLink } from "@/components/ui/BackLink";
 import { AppShell } from "@/components/layout/AppShell";
@@ -18,6 +19,8 @@ import { readPhotoEntryPoint } from "@/lib/photo-redesign/photo-redesign-actions
 // du compte connecté : un identifiant qui ne lui appartient pas est simplement ignoré, jamais
 // affiché — le paramètre d'URL ne peut donc pas servir à lire le catalogue de quelqu'un d'autre.
 export default async function NewProjectPage({ searchParams }: { searchParams: Promise<{ type?: string; style?: string; produits?: string; action?: string }> }) {
+  const ui = await getTranslations();
+
   const { type, style, produits, action } = await searchParams;
   const initialMode = type === "photo" ? "photo" : type === "plan" ? "plan" : "choose";
   const initialInspiration = typeof style === "string" && style.length > 0 && style.length <= 40 ? style : null;
@@ -47,7 +50,9 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
   // du serveur, jamais du navigateur — le formulaire ne fait que l'afficher.
   const formats = await resolveArchitectureFormats();
   return <AppShell>
-    <BackLink href="/projets" label="Retour aux projets" />
-    <NewProjectForm initialMode={initialMode} initialInspiration={initialInspiration} initialProducts={initialProducts} initialEntryPoint={initialEntryPoint} formats={formats} />
+    <BackLink href="/projets" label={ui("Retour aux projets")} />
+    {/* A different creation intent starts a different form, including its local photo actions.
+        Next preserves client state across query-only navigation unless this identity changes. */}
+    <NewProjectForm key={JSON.stringify([initialMode, initialEntryPoint, initialInspiration, requestedIds])} initialMode={initialMode} initialInspiration={initialInspiration} initialProducts={initialProducts} initialEntryPoint={initialEntryPoint} formats={formats} />
   </AppShell>;
 }

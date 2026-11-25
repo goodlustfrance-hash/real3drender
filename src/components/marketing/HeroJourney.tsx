@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
@@ -22,6 +24,8 @@ import { HERO_STEP_SECONDS, cycleStep, swipeDelta, type HeroJourneyStep } from "
 // Sous `prefers-reduced-motion`, l'animation n'existe pas : pas de lecture automatique, pas de
 // zoom, changement d'étape immédiat — le sélecteur reste entièrement utilisable.
 export function HeroJourney({ steps }: { steps: HeroJourneyStep[] }) {
+  const ui = useTranslations();
+
   // L'étape affichée et celle qui s'en va (elle joue sa pose de sortie) : un seul état, mis à jour d'un bloc.
   const [{ active, previous }, setSequence] = useState<{ active: number; previous: number | null }>({ active: 0, previous: null });
   // Les images suivantes ne sont montées qu'une fois la première affichée (voir `ready`) : le navigateur ne
@@ -36,6 +40,7 @@ export function HeroJourney({ steps }: { steps: HeroJourneyStep[] }) {
   const mediaRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<Array<HTMLButtonElement | null>>([]);
   const touch = useRef<{ x: number; y: number } | null>(null);
+  const suppressImageClick = useRef(false);
 
   const go = useCallback((next: number) => setSequence((state) => (next === state.active ? state : { active: next, previous: state.active })), []);
   const step = useCallback((delta: number) => setSequence((state) => ({ active: cycleStep(state.active, delta, steps.length), previous: state.active })), [steps.length]);
@@ -94,19 +99,24 @@ export function HeroJourney({ steps }: { steps: HeroJourneyStep[] }) {
       data-paused={paused ? "true" : "false"}
       style={{ "--hj-seconds": `${current.seconds ?? HERO_STEP_SECONDS}s` } as CSSProperties}
       aria-roledescription="carrousel"
-      aria-label="Du plan 2D au rendu photoréaliste"
+      aria-label={ui("Du plan 2D au rendu photoréaliste")}
       onMouseEnter={() => setHeld(true)}
       onMouseLeave={() => setHeld(false)}
       onFocusCapture={() => setHeld(true)}
       onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHeld(false); }}
+      onPointerDown={() => { suppressImageClick.current = false; }}
       onTouchStart={(event) => { const point = event.touches[0]; touch.current = point ? { x: point.clientX, y: point.clientY } : null; }}
       onTouchEnd={(event) => {
         const start = touch.current, point = event.changedTouches[0];
         touch.current = null;
         if (!start || !point) return;
-        const delta = swipeDelta(point.clientX - start.x, point.clientY - start.y);
+        const dx = point.clientX - start.x, dy = point.clientY - start.y;
+        // Un glissement ne doit pas déclencher aussi le clic synthétique du navigateur.
+        suppressImageClick.current = Math.abs(dx) > 12 || Math.abs(dy) > 12;
+        const delta = swipeDelta(dx, dy);
         if (delta) step(delta);
       }}
+      onTouchCancel={() => { touch.current = null; suppressImageClick.current = true; }}
     >
       <div ref={mediaRef} className="hj-media" aria-hidden="true">
         {steps.map((item, index) => (index === 0 || armed) && (
@@ -120,30 +130,47 @@ export function HeroJourney({ steps }: { steps: HeroJourneyStep[] }) {
         ))}
       </div>
       <div className="hero-overlay" aria-hidden="true" />
+      <button type="button" className="hj-image-action" onClick={(event) => {
+        if (event.detail > 0 && suppressImageClick.current) return;
+        setArmed(true);
+        step(1);
+      }}>
+        <span className="container hj-image-hint-position">
+          <span className="hj-image-hint">
+            <span className="hj-image-hint-icon" aria-hidden="true">▶</span>
+            <span className="hj-image-hint-text">
+              <strong className="hj-image-hint-desktop">{ui("Cliquez sur l’image")}</strong>
+              <strong className="hj-image-hint-touch">{ui("Touchez l’image")}</strong>
+              <small>{ui("Pour voir l’animation, étape par étape")}</small>
+            </span>
+          </span>
+        </span>
+      </button>
 
       <div className="container hero-cinematic-inner hj-inner">
         <div className="hero-lead hj-lead">
           <p className="eyebrow hero-eyebrow hj-eyebrow">
-            <span>Real3DRender</span>
-            <span className="hj-eyebrow-step" key={current.id}>Étape {String(active + 1).padStart(2, "0")} · {current.label}</span>
+            <span>{ui("Real3DRender")}</span>
+            <span className="hj-eyebrow-step" key={current.id}>{ui("Étape ")}{ui(String(active + 1).padStart(2, "0"))} · {ui(current.label)}</span>
           </p>
           <h1 className="hero-display hj-title">
             {steps.map((item, index) => (
               <span key={item.id} className="hj-title-line" data-active={index === active ? "true" : "false"} aria-hidden={index === active ? undefined : true}>
-                {item.headline[0]}<em>{item.headline[1]}</em>
+                {ui(item.headline[0])}<em>{ui(item.headline[1])}</em>
               </span>
             ))}
           </h1>
           {/* Annoncé aux lecteurs d'écran seulement quand la lecture automatique est suspendue. */}
           <div className="hj-copy" aria-live={paused ? "polite" : "off"}>
             {steps.map((item, index) => (
-              <p key={item.id} className="hero-copy hero-copy-cinematic hj-copy-line" data-active={index === active ? "true" : "false"} aria-hidden={index === active ? undefined : true}>{item.copy}</p>
+              <p key={item.id} className="hero-copy hero-copy-cinematic hj-copy-line" data-active={index === active ? "true" : "false"} aria-hidden={index === active ? undefined : true}>{ui(item.copy)}</p>
             ))}
           </div>
           <div className="hero-actions hj-actions">
-            <Link href="/projets/nouveau" className="button button-primary button-lg hj-cta"><span key={current.id} className="hj-cta-label">{current.primaryCta}</span><span className="hj-cta-arrow" aria-hidden="true">→</span></Link>
-            <Link href={current.secondary.href} className="button button-ghost button-lg"><span key={current.id} className="hj-cta-label">{current.secondary.label}</span></Link>
+            <Link href="/projets/nouveau" className="button button-primary button-lg hj-cta"><span key={current.id} className="hj-cta-label">{ui(current.primaryCta)}</span><span className="hj-cta-arrow" aria-hidden="true">→</span></Link>
+            <Link href={current.secondary.href} className="button button-ghost button-lg"><span key={current.id} className="hj-cta-label">{ui(current.secondary.label)}</span></Link>
           </div>
+          <Link href="#nouveautes" className="hj-discover">{ui('Nouveau · Meubles sur mesure, logos & dossiers PDF')} <span aria-hidden="true">↓</span></Link>
         </div>
 
         <div className="hj-side">
@@ -152,10 +179,10 @@ export function HeroJourney({ steps }: { steps: HeroJourneyStep[] }) {
           {armed && (
             <button type="button" className="hj-origin" data-visible={active > 0 ? "true" : "false"} tabIndex={active > 0 ? 0 : -1} aria-hidden={active > 0 ? undefined : true} onClick={() => go(0)}>
               <span className="hj-origin-frame"><Image src={steps[0].image} alt="" fill sizes="120px" style={{ objectFit: "cover" }} /></span>
-              <span className="hj-origin-text"><small>Plan d&apos;origine</small><strong>Tout ceci vient de ce plan</strong><em>Revoir le plan <span aria-hidden="true">↺</span></em></span>
+              <span className="hj-origin-text"><small>{ui("Plan d'origine")}</small><strong>{ui("Tout ceci vient de ce plan")}</strong><em>{ui("Revoir le plan ")}<span aria-hidden="true">↺</span></em></span>
             </button>
           )}
-          <div className="hj-steps" role="tablist" aria-label="Étapes du parcours" onKeyDown={onKeyDown}>
+          <div className="hj-steps" role="tablist" aria-label={ui("Étapes du parcours")} onKeyDown={onKeyDown}>
             {steps.map((item, index) => (
               <button
                 key={item.id}
@@ -168,8 +195,8 @@ export function HeroJourney({ steps }: { steps: HeroJourneyStep[] }) {
                 data-state={index === active ? "active" : index < active ? "done" : "todo"}
                 onClick={() => go(index)}
               >
-                <span className="text-numeric hj-step-num">{String(index + 1).padStart(2, "0")}</span>
-                <span className="hj-step-text"><strong>{item.label}</strong><small>{item.caption}</small></span>
+                <span className="text-numeric hj-step-num">{ui(String(index + 1).padStart(2, "0"))}</span>
+                <span className="hj-step-text"><strong>{ui(item.label)}</strong><small>{ui(item.caption)}</small></span>
                 <span className="hj-step-bar" aria-hidden="true">
                   {/* La fin de CETTE animation fait avancer le hero : c'est l'horloge de la lecture automatique. */}
                   <span className="hj-step-fill" key={index === active ? `run-${active}` : "rest"} onAnimationEnd={index === active ? () => step(1) : undefined} />
@@ -180,8 +207,8 @@ export function HeroJourney({ steps }: { steps: HeroJourneyStep[] }) {
         </div>
       </div>
 
-      <p className="hj-note">Visuels d&apos;illustration</p>
-      <span className="hero-scroll-cue" aria-hidden="true">Défiler</span>
+      <p className="hj-note">{ui("Visuels d'illustration")}</p>
+      <span className="hero-scroll-cue" aria-hidden="true">{ui("Défiler")}</span>
       <span className="hero-fade" aria-hidden="true" />
     </section>
   );

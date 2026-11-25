@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import type { MediaLibraryItem } from "@/lib/media/media-library-types";
@@ -21,6 +23,8 @@ const ACCEPT_ALL = `${ACCEPT_IMAGES},video/mp4,video/webm`;
 type Dialog = { kind: "assign"; item: MediaLibraryItem } | { kind: "delete"; item: MediaLibraryItem } | null;
 
 export function AdminMediaLibrary({ initial }: { initial: MediaLibraryItem[] }) {
+  const ui = useTranslations();
+
   const [items, setItems] = useState(initial);
   const [group, setGroup] = useState("tous");
   const [search, setSearch] = useState("");
@@ -76,31 +80,31 @@ export function AdminMediaLibrary({ initial }: { initial: MediaLibraryItem[] }) 
   }
 
   return <div className="media-library">
-    {error && <p className="upload-error" role="alert">{error}</p>}
-    {notice && <p className="form-notice" role="status">{notice}</p>}
+    {error && <p className="upload-error" role="alert">{ui(error)}</p>}
+    {notice && <p className="form-notice" role="status">{ui(notice)}</p>}
 
     <form className="form-card card media-upload" onSubmit={(event) => { event.preventDefault(); void upload(event.currentTarget); }}>
-      <h3>Ajouter des médias</h3>
-      <p className="form-hint">Images JPG, PNG ou WEBP · Vidéos MP4 ou WEBM. Plusieurs fichiers à la fois. Un média ajouté rejoint la bibliothèque&nbsp;: il n&apos;apparaît sur le site que lorsque vous l&apos;affectez à un emplacement.</p>
-      <div className="field"><label htmlFor="m-files">FICHIERS</label><input id="m-files" name="files" type="file" accept={ACCEPT_ALL} multiple required /></div>
+      <h3>{ui("Ajouter des médias")}</h3>
+      <p className="form-hint">{ui("Images JPG, PNG ou WEBP · Vidéos MP4 ou WEBM. Plusieurs fichiers à la fois. Un média ajouté rejoint la bibliothèque : il n'apparaît sur le site que lorsque vous l'affectez à un emplacement.")}</p>
+      <div className="field"><label htmlFor="m-files">{ui("FICHIERS")}</label><input id="m-files" name="files" type="file" accept={ACCEPT_ALL} multiple required /></div>
       <div className="field-row">
-        <div className="field"><label htmlFor="m-category">CATÉGORIE (FACULTATIF)</label><input id="m-category" name="category" placeholder="Intérieur, Extérieur, Produit…" /></div>
-        <div className="field"><label htmlFor="m-license">LICENCE (SI MÉDIA EXTERNE)</label><input id="m-license" name="license" placeholder="Licence Pexels, CC0…" /></div>
+        <div className="field"><label htmlFor="m-category">{ui("CATÉGORIE (FACULTATIF)")}</label><input id="m-category" name="category" placeholder={ui("Intérieur, Extérieur, Produit…")} /></div>
+        <div className="field"><label htmlFor="m-license">{ui("LICENCE (SI MÉDIA EXTERNE)")}</label><input id="m-license" name="license" placeholder={ui("Licence Pexels, CC0…")} /></div>
       </div>
       <div className="field-row">
-        <div className="field"><label htmlFor="m-author">AUTEUR (SI CONNU)</label><input id="m-author" name="author" /></div>
-        <div className="field"><label htmlFor="m-source">URL SOURCE (SI MÉDIA EXTERNE)</label><input id="m-source" name="source" type="url" placeholder="https://…" /></div>
+        <div className="field"><label htmlFor="m-author">{ui("AUTEUR (SI CONNU)")}</label><input id="m-author" name="author" /></div>
+        <div className="field"><label htmlFor="m-source">{ui("URL SOURCE (SI MÉDIA EXTERNE)")}</label><input id="m-source" name="source" type="url" placeholder={ui("https://…")} /></div>
       </div>
-      <p className="form-hint">Sans source renseignée, le média est enregistré comme «&nbsp;Fourni par Real3DRender / Super Admin&nbsp;». La provenance n&apos;est jamais perdue&nbsp;: celle d&apos;un média remplacé est conservée dans son historique.</p>
-      <Button type="submit" disabled={uploading}>{uploading ? "Import en cours…" : "Ajouter ↗"}</Button>
+      <p className="form-hint">{ui("Sans source renseignée, le média est enregistré comme « Fourni par Real3DRender / Super Admin ». La provenance n'est jamais perdue : celle d'un média remplacé est conservée dans son historique.")}</p>
+      <Button type="submit" disabled={uploading}>{ui(uploading ? "Import en cours…" : "Ajouter ↗")}</Button>
     </form>
 
     <div className="media-toolbar">
       <div className="catalog-filters">
-        <button type="button" className={`filter ${group === "tous" ? "active" : ""}`} onClick={() => setGroup("tous")}>Tous ({items.length})</button>
-        {groups.map(([id, label]) => <button type="button" key={id} className={`filter ${group === id ? "active" : ""}`} onClick={() => setGroup(id)}>{label} ({items.filter((item) => item.group === id).length})</button>)}
+        <button type="button" className={`filter ${group === "tous" ? "active" : ""}`} onClick={() => setGroup("tous")}>{ui("Tous (")}{items.length})</button>
+        {groups.map(([id, label]) => <button type="button" key={id} className={`filter ${group === id ? "active" : ""}`} onClick={() => setGroup(id)}>{ui(label)} ({items.filter((item) => item.group === id).length})</button>)}
       </div>
-      <input className="media-search" type="search" value={search} placeholder="Rechercher un média, un usage…" onChange={(event) => setSearch(event.target.value)} aria-label="Rechercher un média" />
+      <input className="media-search" type="search" value={search} placeholder={ui("Rechercher un média, un usage…")} onChange={(event) => setSearch(event.target.value)} aria-label={ui("Rechercher un média")} />
     </div>
 
     <div className="media-grid">
@@ -110,42 +114,41 @@ export function AdminMediaLibrary({ initial }: { initial: MediaLibraryItem[] }) 
             {item.kind === "video"
               ? <video src={`${item.url}?v=${encodeURIComponent(item.updatedAt ?? "")}`} muted playsInline preload="metadata" />
               /* eslint-disable-next-line @next/next/no-img-element -- l'optimiseur d'images sert une version mise en cache : ici il FAUT voir les octets réels, y compris juste après un remplacement */
-              : <img src={`${item.url}?v=${encodeURIComponent(item.updatedAt ?? "")}`} alt={item.alt ?? item.title ?? item.filename} loading="lazy" />}
-            <span className="media-kind">{item.kind === "video" ? "Vidéo" : "Image"}</span>
+              : <img src={`${item.url}?v=${encodeURIComponent(item.updatedAt ?? "")}`} alt={ui(item.alt ?? item.title ?? item.filename)} loading="lazy" />}
+            <span className="media-kind">{ui(item.kind === "video" ? "Vidéo" : "Image")}</span>
           </div>
 
           <div className="media-body">
             <h3>{item.title ?? item.filename}</h3>
             <p className="media-file">{item.legacyPath ?? item.filename}</p>
-            {!item.legacyPath && <p className="media-file" data-media-storage>Stocké hors du code · {item.storage}</p>}
+            {!item.legacyPath && <p className="media-file" data-media-storage>{ui("Stocké hors du code · ")}{ui(item.storage)}</p>}
             <p className="media-specs">
-              {[item.width && item.height ? `${item.width} × ${item.height}` : null, formatDuration(item.durationSeconds), item.bytes ? formatBytes(item.bytes) : null, item.category].filter(Boolean).join(" · ") || "Dimensions non lisibles dans ce fichier"}
+              {ui([item.width && item.height ? `${item.width} × ${item.height}` : null, formatDuration(item.durationSeconds), item.bytes ? formatBytes(item.bytes) : null, item.category].filter(Boolean).join(" · ") || "Dimensions non lisibles dans ce fichier")}
             </p>
-            {item.description && <p className="media-description">{item.description}</p>}
+            {item.description && <p className="media-description">{ui(item.description)}</p>}
 
             <div className="media-usage">
-              <p className="text-label">Utilisé dans</p>
+              <p className="text-label">{ui("Utilisé dans")}</p>
               {item.usages.length > 0
-                ? <ul>{item.usages.map((usage) => <li key={usage}>{usage}</li>)}</ul>
-                : <p className="media-unused">Aucun emplacement — ce média n&apos;est affiché nulle part.</p>}
+                ? <ul>{item.usages.map((usage) => <li key={usage}>{ui(usage)}</li>)}</ul>
+                : <p className="media-unused">{ui("Aucun emplacement — ce média n'est affiché nulle part.")}</p>}
             </div>
 
             {item.provenance && <p className="media-provenance">
-              <span className="text-label">Provenance</span>
-              {item.provenance.note}
-              {item.provenance.license ? ` · ${item.provenance.license}` : ""}
-              {item.provenance.url && <> · <a href={item.provenance.url} target="_blank" rel="noreferrer noopener" className="text-link">source ↗</a></>}
+              <span className="text-label">{ui("Provenance")}</span>
+              {ui(item.provenance.note)}
+              {ui(item.provenance.license ? ` · ${item.provenance.license}` : "")}
+              {item.provenance.url && <> · <a href={item.provenance.url} target="_blank" rel="noreferrer noopener" className="text-link">{ui("source ↗")}</a></>}
             </p>}
-            {item.history && item.history.length > 0 && <p className="media-history">{item.history.length} version{item.history.length > 1 ? "s" : ""} précédente{item.history.length > 1 ? "s" : ""} conservée{item.history.length > 1 ? "s" : ""} — provenance d&apos;origine préservée.</p>}
+            {item.history && item.history.length > 0 && <p className="media-history">{item.history.length} {ui(" version")}{ui(item.history.length > 1 ? "s" : "")} {ui(" précédente")}{ui(item.history.length > 1 ? "s" : "")} {ui(" conservée")}{ui(item.history.length > 1 ? "s" : "")} {ui(" — provenance d'origine préservée.")}</p>}
 
             {editing === item.id && <MediaMetadataForm item={item} busy={busyKey === item.id} onCancel={() => setEditing(null)}
               onSubmit={(patch) => { setEditing(null); void call(item.id, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) }, "Informations enregistrées."); }} />}
 
             <div className="media-actions">
-              <button type="button" className="button button-quiet" onClick={() => setEditing(editing === item.id ? null : item.id)}>{editing === item.id ? "Fermer" : "Modifier"}</button>
+              <button type="button" className="button button-quiet" onClick={() => setEditing(editing === item.id ? null : item.id)}>{ui(editing === item.id ? "Fermer" : "Modifier")}</button>
               <label className="button button-quiet media-replace">
-                Remplacer
-                <input type="file" accept={item.kind === "video" ? "video/mp4,video/webm" : ACCEPT_IMAGES} hidden disabled={busyKey === item.id}
+                {ui("Remplacer")}<input type="file" accept={item.kind === "video" ? "video/mp4,video/webm" : ACCEPT_IMAGES} hidden disabled={busyKey === item.id}
                   onChange={(event) => {
                     const file = event.target.files?.[0];
                     event.target.value = "";
@@ -154,15 +157,15 @@ export function AdminMediaLibrary({ initial }: { initial: MediaLibraryItem[] }) 
                     void call(item.id, { method: "POST", body }, `Média remplacé — les ${item.usages.length || "autres"} emplacement(s) qui l'utilisent affichent déjà la nouvelle version.`);
                   }} />
               </label>
-              {item.origin === "admin" && <button type="button" className="button button-quiet" onClick={() => setDialog({ kind: "assign", item })}>Utiliser pour…</button>}
-              {item.replacedAt && <button type="button" className="button button-quiet" disabled={busyKey === item.id} onClick={() => void call(item.id, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "restore" }) }, "Version précédente restaurée.")}>Restaurer</button>}
-              <button type="button" className="button button-quiet" data-danger disabled={busyKey === item.id || !item.deletable} title={item.deleteBlockedReason} onClick={() => setDialog({ kind: "delete", item })}>Supprimer</button>
+              {item.origin === "admin" && <button type="button" className="button button-quiet" onClick={() => setDialog({ kind: "assign", item })}>{ui("Utiliser pour…")}</button>}
+              {item.replacedAt && <button type="button" className="button button-quiet" disabled={busyKey === item.id} onClick={() => void call(item.id, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "restore" }) }, "Version précédente restaurée.")}>{ui("Restaurer")}</button>}
+              <button type="button" className="button button-quiet" data-danger disabled={busyKey === item.id || !item.deletable} title={ui(item.deleteBlockedReason)} onClick={() => setDialog({ kind: "delete", item })}>{ui("Supprimer")}</button>
             </div>
-            {!item.deletable && <p className="media-locked">{item.deleteBlockedReason}</p>}
+            {!item.deletable && <p className="media-locked">{ui(item.deleteBlockedReason)}</p>}
           </div>
         </article>
       ))}
-      {shown.length === 0 && <div className="empty-state"><h3>Aucun média</h3><p>Aucun média ne correspond à ce filtre.</p></div>}
+      {shown.length === 0 && <div className="empty-state"><h3>{ui("Aucun média")}</h3><p>{ui("Aucun média ne correspond à ce filtre.")}</p></div>}
     </div>
 
     {dialog?.kind === "assign" && <AssignDialog source={dialog.item} targets={items.filter((item) => item.origin === "code" && item.kind === dialog.item.kind)} busy={busyKey === dialog.item.id}
@@ -171,13 +174,13 @@ export function AdminMediaLibrary({ initial }: { initial: MediaLibraryItem[] }) 
 
     {dialog?.kind === "delete" && <div className="modal-backdrop" role="presentation" onClick={() => setDialog(null)}>
       <div className="product-modal confirm-modal" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-        <button className="modal-close" onClick={() => setDialog(null)} aria-label="Fermer">×</button>
-        <p className="eyebrow">Action irréversible</p>
-        <h2>Supprimer «&nbsp;{dialog.item.title ?? dialog.item.filename}&nbsp;» ?</h2>
-        <p className="confirm-note">Le fichier sera effacé du serveur. Ce média n&apos;est utilisé à aucun emplacement&nbsp;: aucune page ne peut être cassée par cette suppression.</p>
+        <button className="modal-close" onClick={() => setDialog(null)} aria-label={ui("Fermer")}>×</button>
+        <p className="eyebrow">{ui("Action irréversible")}</p>
+        <h2>{ui("Supprimer « ")}{dialog.item.title ?? dialog.item.filename}&nbsp;» ?</h2>
+        <p className="confirm-note">{ui("Le fichier sera effacé du serveur. Ce média n'est utilisé à aucun emplacement : aucune page ne peut être cassée par cette suppression.")}</p>
         <div className="confirm-actions">
-          <button type="button" className="button button-secondary" onClick={() => setDialog(null)}>Annuler</button>
-          <button type="button" className="button button-danger" disabled={busyKey === dialog.item.id} onClick={() => void call(dialog.item.id, { method: "DELETE" }, "Média supprimé.")}>Supprimer définitivement</button>
+          <button type="button" className="button button-secondary" onClick={() => setDialog(null)}>{ui("Annuler")}</button>
+          <button type="button" className="button button-danger" disabled={busyKey === dialog.item.id} onClick={() => void call(dialog.item.id, { method: "DELETE" }, "Média supprimé.")}>{ui("Supprimer définitivement")}</button>
         </div>
       </div>
     </div>}
@@ -185,41 +188,45 @@ export function AdminMediaLibrary({ initial }: { initial: MediaLibraryItem[] }) 
 }
 
 function MediaMetadataForm({ item, busy, onCancel, onSubmit }: { item: MediaLibraryItem; busy: boolean; onCancel: () => void; onSubmit: (patch: Record<string, string>) => void }) {
+  const ui = useTranslations();
+
   const [title, setTitle] = useState(item.title ?? "");
   const [description, setDescription] = useState(item.description ?? "");
   const [alt, setAlt] = useState(item.alt ?? "");
   const [category, setCategory] = useState(item.category ?? "");
   return <form className="media-edit" onSubmit={(event) => { event.preventDefault(); onSubmit({ title, description, alt, category }); }}>
-    <div className="field"><label htmlFor={`t-${item.id}`}>TITRE</label><input id={`t-${item.id}`} value={title} onChange={(event) => setTitle(event.target.value)} /></div>
-    <div className="field"><label htmlFor={`a-${item.id}`}>TEXTE ALTERNATIF</label><input id={`a-${item.id}`} value={alt} onChange={(event) => setAlt(event.target.value)} placeholder="Ce que montre l'image, pour la lecture d'écran" /></div>
-    <div className="field"><label htmlFor={`d-${item.id}`}>DESCRIPTION</label><textarea id={`d-${item.id}`} rows={2} value={description} onChange={(event) => setDescription(event.target.value)} /></div>
-    <div className="field"><label htmlFor={`c-${item.id}`}>CATÉGORIE</label><input id={`c-${item.id}`} value={category} onChange={(event) => setCategory(event.target.value)} /></div>
+    <div className="field"><label htmlFor={`t-${item.id}`}>{ui("TITRE")}</label><input id={`t-${item.id}`} value={title} onChange={(event) => setTitle(event.target.value)} /></div>
+    <div className="field"><label htmlFor={`a-${item.id}`}>{ui("TEXTE ALTERNATIF")}</label><input id={`a-${item.id}`} value={alt} onChange={(event) => setAlt(event.target.value)} placeholder={ui("Ce que montre l'image, pour la lecture d'écran")} /></div>
+    <div className="field"><label htmlFor={`d-${item.id}`}>{ui("DESCRIPTION")}</label><textarea id={`d-${item.id}`} rows={2} value={description} onChange={(event) => setDescription(event.target.value)} /></div>
+    <div className="field"><label htmlFor={`c-${item.id}`}>{ui("CATÉGORIE")}</label><input id={`c-${item.id}`} value={category} onChange={(event) => setCategory(event.target.value)} /></div>
     <div className="media-edit-actions">
-      <button type="button" className="button button-quiet" onClick={onCancel}>Annuler</button>
-      <button type="submit" className="button button-primary" disabled={busy}>Enregistrer</button>
+      <button type="button" className="button button-quiet" onClick={onCancel}>{ui("Annuler")}</button>
+      <button type="submit" className="button button-primary" disabled={busy}>{ui("Enregistrer")}</button>
     </div>
   </form>;
 }
 
 function AssignDialog({ source, targets, busy, onCancel, onConfirm }: { source: MediaLibraryItem; targets: MediaLibraryItem[]; busy: boolean; onCancel: () => void; onConfirm: (targetId: string) => void }) {
+  const ui = useTranslations();
+
   const [target, setTarget] = useState(targets[0]?.id ?? "");
   const chosen = targets.find((item) => item.id === target);
   return <div className="modal-backdrop" role="presentation" onClick={onCancel}>
     <div className="product-modal confirm-modal" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-      <button className="modal-close" onClick={onCancel} aria-label="Fermer">×</button>
-      <p className="eyebrow">Affecter un média</p>
-      <h2>Utiliser «&nbsp;{source.title ?? source.filename}&nbsp;» pour…</h2>
-      <p className="confirm-note">L&apos;emplacement choisi affichera ce média partout où il est utilisé. La version actuelle est sauvegardée et reste restaurable&nbsp;; sa provenance est conservée.</p>
+      <button className="modal-close" onClick={onCancel} aria-label={ui("Fermer")}>×</button>
+      <p className="eyebrow">{ui("Affecter un média")}</p>
+      <h2>{ui("Utiliser « ")}{source.title ?? source.filename}{ui(" » pour…")}</h2>
+      <p className="confirm-note">{ui("L'emplacement choisi affichera ce média partout où il est utilisé. La version actuelle est sauvegardée et reste restaurable ; sa provenance est conservée.")}</p>
       <div className="field">
-        <label htmlFor="assign-target">EMPLACEMENT</label>
+        <label htmlFor="assign-target">{ui("EMPLACEMENT")}</label>
         <select id="assign-target" value={target} onChange={(event) => setTarget(event.target.value)}>
-          {targets.map((item) => <option key={item.id} value={item.id}>{item.groupLabel} — {item.legacyPath ?? item.filename}{item.usages.length ? ` (${item.usages.length} usage${item.usages.length > 1 ? "s" : ""})` : " (non utilisé)"}</option>)}
+          {targets.map((item) => <option key={item.id} value={item.id}>{ui(item.groupLabel)} — {item.legacyPath ?? item.filename}{ui(item.usages.length ? ui(" ({0} usage{1})", item.usages.length, item.usages.length > 1 ? "s" : "") : " (non utilisé)")}</option>)}
         </select>
       </div>
-      {chosen && <p className="confirm-note">{chosen.usages.length ? `Sera visible dans : ${chosen.usages.join(", ")}.` : "Cet emplacement n'est référencé nulle part : le média ne sera visible sur aucune page."}</p>}
+      {chosen && <p className="confirm-note">{ui(chosen.usages.length ? ui("Sera visible dans : {0}.", chosen.usages.join(", ")) : "Cet emplacement n'est référencé nulle part : le média ne sera visible sur aucune page.")}</p>}
       <div className="confirm-actions">
-        <button type="button" className="button button-secondary" onClick={onCancel}>Annuler</button>
-        <button type="button" className="button button-primary" disabled={busy || !target} onClick={() => onConfirm(target)}>Utiliser ce média</button>
+        <button type="button" className="button button-secondary" onClick={onCancel}>{ui("Annuler")}</button>
+        <button type="button" className="button button-primary" disabled={busy || !target} onClick={() => onConfirm(target)}>{ui("Utiliser ce média")}</button>
       </div>
     </div>
   </div>;

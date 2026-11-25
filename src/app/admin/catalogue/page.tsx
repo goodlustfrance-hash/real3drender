@@ -1,3 +1,4 @@
+import { getTranslations } from "@/lib/i18n/server";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { BackLink } from "@/components/ui/BackLink";
 import { catalogProductStore } from "@/lib/catalog/catalog-product-store";
@@ -13,6 +14,8 @@ import { AdminCommonCatalogManager } from "@/components/admin/AdminCommonCatalog
 // règles de suppression ne sont pas les mêmes — un asset commun du code s'archive, un produit
 // vendeur se supprime — les présenter ensemble rendrait cette différence illisible.
 export default async function AdminCataloguePage() {
+  const ui = await getTranslations();
+
   const [products, document, usages] = await Promise.all([catalogProductStore.listAll(), commonCatalogStore.read(), countCommonAssetUsagesByAsset()]);
   // Chaque asset est annoté de ce qui décide de sa suppression (point 12B) : `deletable` (ajouté
   // depuis l'admin — un asset livré dans le code n'est jamais supprimable) et le nombre de projets
@@ -29,21 +32,21 @@ export default async function AdminCataloguePage() {
 
   return (
     <>
-      <BackLink href="/admin" label="Retour au dashboard admin" />
-      <PageHeader eyebrow="Console Admin" title="Catalogue" description={`${assets.length} assets communs (${published} publiés) et ${products.length} produit${products.length > 1 ? "s" : ""} vendeur — publier, masquer, archiver, réorganiser.`} />
+      <BackLink href="/admin" label={ui("Retour au dashboard admin")} />
+      <PageHeader eyebrow={ui("Console Admin")} title={ui("Catalogue")} description={ui("{0} assets communs ({1} publiés) et {2} produit{3} vendeur — publier, masquer, archiver, réorganiser.", assets.length, published, products.length, products.length > 1 ? "s" : "")} />
 
       <section>
         <div className="library-section">
-          <div><h2>Collection Real3DRender</h2><p>Assets livrés avec l&apos;application et assets ajoutés depuis l&apos;administration. Un asset du code s&apos;archive, jamais ne se supprime.</p></div>
-          <span className="library-section-count">{assets.length} assets</span>
+          <div><h2>{ui("Collection Real3DRender")}</h2><p>{ui("Assets livrés avec l'application et assets ajoutés depuis l'administration. Un asset du code s'archive, jamais ne se supprime.")}</p></div>
+          <span className="library-section-count">{assets.length} {ui(" assets")}</span>
         </div>
         <AdminCommonCatalogManager initialAssets={assets} initialCategories={categories} />
       </section>
 
       <section>
         <div className="library-section">
-          <div><h2>Produits vendeurs</h2><p>Les fiches produits créées par les comptes de la plateforme.</p></div>
-          <span className="library-section-count">{products.length} produit{products.length > 1 ? "s" : ""}</span>
+          <div><h2>{ui("Produits vendeurs")}</h2><p>{ui("Les fiches produits créées par les comptes de la plateforme.")}</p></div>
+          <span className="library-section-count">{products.length} {ui(" produit")}{ui(products.length > 1 ? "s" : "")}</span>
         </div>
         <AdminCatalogTable products={products} />
       </section>

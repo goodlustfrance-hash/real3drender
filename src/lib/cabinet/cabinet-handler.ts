@@ -4,7 +4,7 @@
 // ni de l'URL. Un utilisateur ne peut donc ni lire, ni écrire, ni réutiliser l'identité ou le logo
 // d'un autre cabinet — exigence explicite du ticket.
 import { Buffer } from "node:buffer";
-import { AuthError } from "../auth/errors.ts";
+import { AuthError, ForbiddenError } from "../auth/errors.ts";
 import type { AuthenticatedUser } from "../auth/users.ts";
 import { CABINET_LOGO_MAX_BYTES, CABINET_LOGO_TYPES, sanitizeCabinetIdentity, type CabinetIdentity } from "./cabinet-identity.ts";
 
@@ -17,7 +17,7 @@ export interface CabinetDeps {
   deleteLogo: (userId: string) => Promise<CabinetIdentity>;
 }
 
-const failure = (error: unknown): Response | null => (error instanceof AuthError ? Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 }) : null);
+const failure = (error: unknown): Response | null => (error instanceof ForbiddenError ? Response.json({ error: "Cet espace est réservé aux architectes et cabinets d’architecture.", code: "FORBIDDEN" }, { status: 403 }) : error instanceof AuthError ? Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 }) : null);
 
 export function createCabinetReadHandler(deps: Pick<CabinetDeps, "requireUser" | "get">) {
   return async function GET() {

@@ -1,3 +1,5 @@
+import styles from "@/components/workspace/GraphicFeatures.module.css";
+import { getTranslations } from "@/lib/i18n/server";
 import Image from "next/image";
 import { BackLink } from "@/components/ui/BackLink";
 import Link from "next/link";
@@ -24,6 +26,8 @@ export function generateStaticParams() {
 }
 
 export default async function ToolDetailPage({ params }: { params: Promise<{ slug: string }> }) {
+  const ui = await getTranslations();
+
   const { slug } = await params;
   const tool = findTool(slug);
   if (!tool) notFound();
@@ -48,8 +52,8 @@ export default async function ToolDetailPage({ params }: { params: Promise<{ slu
   const family = TOOL_CATALOG.filter((item) => item.family === tool.family && item.id !== tool.id).slice(0, 4);
 
   return <AppShell>
-      <BackLink href="/outils" label="Retour aux outils" />
-    <p className="eyebrow" style={{ marginBottom: 10 }}><Link href="/outils" className="text-link">Les outils</Link> / {tool.family}</p>
+      <BackLink href="/outils" label={ui("Retour aux outils")} />
+    <p className="eyebrow" style={{ marginBottom: 10 }}><Link href="/outils" className="text-link">{ui("Les outils")}</Link> / {ui(tool.family)}</p>
 
     <article className="tool-detail">
       <div className="tool-detail-visual">
@@ -63,21 +67,29 @@ export default async function ToolDetailPage({ params }: { params: Promise<{ slu
             : <span className="tool-detail-icon" aria-hidden="true"><Icon name={tool.icon} size={46} /></span>}
       </div>
       <div className="tool-detail-body">
-        <h1>{tool.label}</h1>
-        <p className="tool-detail-lead">{tool.description}</p>
-        <p className="tool-detail-text">{tool.detail}</p>
+        <h1>{ui(tool.label)}</h1>
+        <p className="tool-detail-lead">{ui(tool.description)}</p>
+        <p className="tool-detail-text">{ui(tool.detail)}</p>
+        {tool.guide && <section className={styles.instructions} aria-label={ui("Guide d’utilisation")}>
+          <span className={styles.badge}>{ui(tool.guide.cost)}</span>
+          <h2>{ui("À quoi ça sert ?")}</h2>
+          <p>{ui(tool.guide.benefit)}</p>
+          <p><strong>{ui("Pour qui ?")}</strong> {ui(tool.guide.audience)}</p>
+          <h2>{ui("Comment l’utiliser")}</h2>
+          <ol>{tool.guide.steps.map(step => <li key={step}>{ui(step)}</li>)}</ol>
+        </section>}
         <div className="tool-detail-actions">
-          <Link href={target} className="button button-primary">{needsProject ? "Créer un projet" : tool.cta} ↗</Link>
-          {secondary && <Link href={secondary.href} className="button button-secondary">{secondary.label}</Link>}
+          <Link href={target} className="button button-primary">{ui(needsProject ? "Créer un projet" : tool.cta)} ↗</Link>
+          {secondary && <Link href={secondary.href} className="button button-secondary">{ui(secondary.label)}</Link>}
         </div>
-        {needsProject && <p className="tool-detail-note">Cet outil s&apos;utilise à l&apos;intérieur d&apos;un projet. Vous n&apos;en avez pas encore : importez un plan, puis revenez ici.</p>}
+        {needsProject && <p className="tool-detail-note">{ui("Cet outil s'utilise à l'intérieur d'un projet. Vous n'en avez pas encore : importez un plan, puis revenez ici.")}</p>}
       </div>
     </article>
 
     {family.length > 0 && <>
-      <div className="subhead" style={{ marginTop: 44 }}><h2>Dans la même famille</h2></div>
+      <div className="subhead" style={{ marginTop: 44 }}><h2>{ui("Dans la même famille")}</h2></div>
       <div className="catalog-filters">
-        {family.map((item) => <Link key={item.id} href={`/outils/${item.id}`} className="filter"><Icon name={item.icon} size={14} /> {item.label}</Link>)}
+        {family.map((item) => <Link key={item.id} href={`/outils/${item.id}`} className="filter"><Icon name={item.icon} size={14} /> {ui(item.label)}</Link>)}
       </div>
     </>}
   </AppShell>;

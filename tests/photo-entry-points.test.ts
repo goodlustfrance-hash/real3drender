@@ -28,6 +28,7 @@ test("les trois exemples du ticket atteignent l'action annoncée", () => {
   assert.equal(readPhotoEntryPoint("material")?.action, "material");
   // Et l'action rapide correspondante est cochée à l'arrivée, pas seulement le verbe.
   assert.equal(readPhotoEntryPoint("change")?.actionId, "replace-furniture");
+  assert.equal(readPhotoEntryPoint("product")?.actionId, "replace-furniture", "le parcours produit présélectionne aussi l’intention visible");
 });
 
 test("une valeur inconnue ne présélectionne RIEN plutôt que de choisir à la place de l'utilisateur", () => {

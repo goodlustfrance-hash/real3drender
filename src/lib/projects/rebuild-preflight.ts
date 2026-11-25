@@ -1,5 +1,6 @@
 import type { ArchitectureAnalysis } from "../architecture/architecture-analysis.ts";
 import { NORMALIZABLE_RASTER_TYPES } from "../plan-import/raster-normalization.ts";
+import { svgImportAdapter } from "../plan-import/svg-import-adapter.ts";
 import { validatedSectionReading } from "../architecture/validated-section-reading.ts";
 // CE QU'UNE RECONSTRUCTION VA RÉELLEMENT COÛTER, AVANT DE LA LANCER (ticket « STUDIO : RELANCER LA
 // RECONSTRUCTION DU DOSSIER », point 5).
@@ -97,7 +98,8 @@ export async function inspectRebuildAiUsage(deps: RebuildPreflightDeps): Promise
   const levelKeys = floors.map((document) => levelKeyOf(document.level as Exclude<ProjectDocument["level"], null>));
 
   for (const document of floors) {
-    if (deps.isCad?.({ filename: document.filename, mimeType: document.mimeType })) { local += 1; continue; }
+    const origin = document.sourceDocumentId ? deps.documents.find(entry => entry.id === document.sourceDocumentId) ?? document : document;
+    if (svgImportAdapter.supports(origin) || deps.isCad?.({ filename: origin.filename, mimeType: origin.mimeType })) { local += 1; continue; }
     // UN PLAN IMAGE se lit sur son dessin, localement (ticket « FIDÉLITÉ AU PLAN SOURCE ») : l'appel
     // payant ne fait plus que nommer ses pièces et classer ses baies. S'il n'est pas mesurable,
     // l'analyse proposera une géométrie — et elle sera jugée sur le dessin, donc à confirmer.

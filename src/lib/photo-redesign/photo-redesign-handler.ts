@@ -1,3 +1,7 @@
+import { clientAiAccessResponse } from '../ai-guard/client-ai-policy.ts';
+import { parsePhotoEdits, photoEditsTask } from "./photo-edits.ts";
+import { photoFramingIssue } from "./photo-redesign-history.ts";
+import { isPhotoDesignBrief, copyPhotoDesignBrief } from "./photo-design-brief.ts";
 import { createHash } from "node:crypto";
 import { photoTaskFor } from "./photo-redesign-actions.ts";
 import { validateGlbReference } from "./product-glb-reference.ts";
@@ -29,7 +33,7 @@ import { creditsBusyResponse, insufficientCreditsResponse } from "../credits/cre
 // ProjectDesignReader) : vérifie la propriété ET le sourceType du projet (jamais un plan-analysis,
 // voir l'étape : un projet "photo" est un parcours entièrement distinct), puis persiste la
 // proposition via appendPhotoProposal — jamais create()/list()/savePlanIfOwned.
-export interface ProjectPhotoRedesignReader { getForUser(id: string, userId: string): Promise<{ sourceType: string } | null>; }
+export interface ProjectPhotoRedesignReader { getForUser(id: string, userId: string): Promise<{ sourceType: string; photoProposals?: PhotoRedesignProposal[] } | null>; }
 export interface ProjectPhotoRedesignWriter { appendPhotoProposal(id: string, userId: string, params: { photo: string; proposal: PhotoRedesignProposal }): Promise<{ photo: string | null; photoProposals: PhotoRedesignProposal[] }>; }
 
 const AI_CAPABILITY = "photo-redesign";
@@ -69,7 +73,7 @@ export interface PhotoRedesignRouteDependencies {
   resolveProducts?: (selections: PhotoProductSelection[], userId: string) => Promise<PhotoProductReference[]>;
 }
 
-interface PhotoRedesignRequestBody { timeoutMs?: unknown; glbReferences?: unknown; photo?: unknown; prompt?: unknown; basedOnVersionId?: unknown; zone?: unknown; zoneAction?: unknown; product?: unknown; productSelections?: unknown; references?: unknown; requestId?: unknown; source?: unknown; provider?: unknown; model?: unknown; }
+interface PhotoRedesignRequestBody { edits?: unknown; designBrief?: unknown; timeoutMs?: unknown; glbReferences?: unknown; photo?: unknown; prompt?: unknown; basedOnVersionId?: unknown; zone?: unknown; zoneAction?: unknown; product?: unknown; productSelections?: unknown; references?: unknown; requestId?: unknown; source?: unknown; provider?: unknown; model?: unknown; }
 
 /** Clé d'idempotence du clic (ticket « CRÉDITS ») — même rôle que dans render-handler.ts et
  *  video-handler.ts : un rejeu technique ne peut pas débiter deux fois la même génération. */
@@ -158,11 +162,14 @@ export function createPhotoRedesignHandler(deps: PhotoRedesignRouteDependencies)
         const body = (await request.json().catch(() => null)) as PhotoRedesignRequestBody | null;
         const rawProductImage = body && typeof body.product === "object" && body.product !== null ? (body.product as Record<string, unknown>).image : undefined;
         if (!body || photoTooLarge(body.photo) || photoTooLarge(rawProductImage)) return Response.json({ error: "La photo transmise est invalide ou trop volumineuse.", code: "PHOTO_REDESIGN_INVALID_INPUT" }, { status: 400 });
+        if (body.designBrief !== undefined && !isPhotoDesignBrief(body.designBrief)) return Response.json({ error: "Le brief de conception est invalide. Vérifiez les réglages choisis.", code: "PHOTO_REDESIGN_INVALID_INPUT" }, { status: 400 });
+        const designBrief = body.designBrief === undefined ? undefined : copyPhotoDesignBrief(body.designBrief);
+        if (designBrief && (body.zone != null || body.product != null || (Array.isArray(body.references) && body.references.length) || (Array.isArray(body.productSelections) && body.productSelections.length))) return Response.json({ error: "Le parcours global et la retouche ciblée doivent être réalisés dans deux versions séparées.", code: "PHOTO_REDESIGN_INVALID_INPUT" }, { status: 400 });
         // zone/zoneAction (étape "édition ciblée par zone") : FACULTATIFS — une action sans zone
         // est ignorée (jamais transmise seule, sans signification), une zone sans action retombe
         // sur "change" (comportement par défaut le plus naturel d'une sélection).
         const zone = parseZone(body.zone);
-        const zoneAction = zone ? (parseZoneAction(body.zoneAction) ?? "change") : undefined;
+        let zoneAction = zone ? (parseZoneAction(body.zoneAction) ?? "change") : undefined;
         // product (étape "Produit → Pièce") : FACULTATIF — une consigne (`prompt`) vide n'est
         // refusée par le service QUE si aucun produit n'est fourni (voir isValidPhotoRedesignInput).
         const product = parseProduct(body.product);
@@ -191,7 +198,17 @@ export function createPhotoRedesignHandler(deps: PhotoRedesignRouteDependencies)
         // serveur n'a pas pu résoudre (asset supprimé, produit d'un autre compte non publié) est
         // simplement absent — jamais un produit fantôme sans image.
         const products = references.length > 0 ? buildOrderedReferences(references, resolved) : resolved;
+        if (body.edits === undefined && !zoneAction && products.some(item => item.zone)) zoneAction = parseZoneAction(body.zoneAction) ?? "change";
         if (resolved.length !== selections.length) return Response.json({ error: "Un produit sélectionné n'est plus disponible.", code: "PHOTO_REDESIGN_INVALID_INPUT" }, { status: 400 });
+        let edits: ReturnType<typeof parsePhotoEdits> | undefined;
+        if (body.edits !== undefined) {
+          try {
+            if (designBrief || body.zone != null || body.zoneAction != null || body.product != null || body.productSelections != null) throw new Error('Utilisez uniquement les retouches numérotées pour cette génération.');
+            if (body.references !== undefined && (!Array.isArray(body.references) || body.references.length !== references.length)) throw new Error('La sélection de produits est invalide ou trop longue.');
+            edits = parsePhotoEdits(body.edits, products.length);
+            for (const edit of edits) if (edit.referenceIndex !== undefined) products[edit.referenceIndex].zone = edit.zone;
+          } catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'Retouches invalides.', code: 'PHOTO_REDESIGN_INVALID_INPUT' }, { status: 400 }); }
+        }
         if (zoneAction === "remove" && (product || products.length)) return Response.json({ error: "Pour supprimer un objet, retirez les références produit : aucun nouveau produit ne doit être ajouté.", code: "PHOTO_REDESIGN_INVALID_INPUT" }, { status: 400 });
         if (zoneAction === "material" && products.some(p => p.modelUrl)) return Response.json({ error: "Pour intégrer ce modèle 3D, choisissez Changer ou Ajouter.", code: "PHOTO_REDESIGN_INVALID_INPUT" }, { status: 400 });
         for (const item of products) {
@@ -204,23 +221,22 @@ export function createPhotoRedesignHandler(deps: PhotoRedesignRouteDependencies)
             return Response.json({ error: error instanceof Error ? error.message : "Référence GLB invalide.", code: "PHOTO_REDESIGN_INVALID_INPUT" }, { status: 400 });
           }
         }
-        const input = { signal: request.signal, ...(typeof body.timeoutMs === "number" && Number.isFinite(body.timeoutMs) && body.timeoutMs > 0 ? { timeoutMs: Math.min(body.timeoutMs, 110_000) } : {}), photo: body.photo as string, prompt: typeof body.prompt === "string" ? body.prompt : "", zone, zoneAction, product, ...(products.length > 0 ? { products } : {}) };
+        const input = { ...(edits ? { edits } : {}), ...(designBrief ? { designBrief } : {}), signal: request.signal, ...(typeof body.timeoutMs === "number" && Number.isFinite(body.timeoutMs) && body.timeoutMs > 0 ? { timeoutMs: Math.min(body.timeoutMs, 110_000) } : {}), photo: body.photo as string, prompt: typeof body.prompt === "string" ? body.prompt : "", zone, zoneAction, product, ...(products.length > 0 ? { products } : {}) };
         // basedOnVersionId (étape "Photo Studio V1") : l'id de la version ACTIVE côté client au
         // moment de la génération, uniquement une métadonnée de lignage pour l'historique (voir
         // PhotoRedesignProposal.basedOn) — jamais revalidé contre l'historique réellement persisté
         // (aucune décision de sécurité ni de persistance n'en dépend, seul `input.photo` détermine
         // ce qui est réellement envoyé au fournisseur).
         const basedOn = typeof body.basedOnVersionId === "string" ? body.basedOnVersionId : null;
+        if (photoFramingIssue(project.photoProposals ?? [], basedOn)) return Response.json({ error: "Cette version a changé de cadrage. Revenez à la photo originale avant de générer.", code: "PHOTO_REDESIGN_INVALID_INPUT" }, { status: 400 });
 
         // Quota de stockage puis quota mensuel d'appels (étape "FINAL LAUNCH BLOCKERS") : même
         // principe et même ordre que render-handler.ts.
         if ((await deps.getStorageBytes(user.userId)) >= STORAGE_QUOTA_BYTES) return storageQuotaExceededResponse();
-        const quotaDecision = await deps.consumeQuota({ userId: user.userId, capability: "photo-redesign", limit: quotaLimit("photo-redesign") });
-        if (!quotaDecision.allowed) return quotaExceededResponse(quotaDecision);
         // CHOIX DE L'IA (points 7, 11 et 13). `selection` est ce que l'utilisateur a demandé ;
         // `resolution` est ce que le serveur peut réellement honorer. Quand les deux divergent, on
         // le DIT — on ne substitue jamais un autre fournisseur en silence.
-        const selection = parseAiKeySelection({ ...body, taskType: photoTaskFor({ zone: !!zone, zoneAction: zoneAction ?? "change", hasProduct: !!product || products.length > 0 }) }, "photo-redesign", "PHOTO_REDESIGN");
+        const selection = parseAiKeySelection({ ...body, taskType: edits ? photoEditsTask(edits, products.length) : photoTaskFor({ zone: !!zone || products.some(item => !!item.zone), zoneAction: zoneAction ?? "change", hasProduct: !!product || products.length > 0 }) }, "photo-redesign", "PHOTO_REDESIGN");
         if (isRenderSelectionError(selection)) return Response.json({ error: selection.message, code: selection.code }, { status: 400 });
         const resolution: PhotoProviderResolution | null = deps.providerFactoryFor ? deps.providerFactoryFor(selection, user.userId) : null;
         if (resolution && "error" in resolution) {
@@ -234,6 +250,11 @@ export function createPhotoRedesignHandler(deps: PhotoRedesignRouteDependencies)
           const effective = parseAiKeySelection({ ...selection, provider: provider.providerName ?? selection.provider, model: provider.model }, "photo-redesign", "PHOTO_REDESIGN");
           if (isRenderSelectionError(effective)) return Response.json({ error: effective.message, code: effective.code }, { status: 400 });
         }
+
+        const accessDenied = clientAiAccessResponse(user.userId, resolution?.source ?? 'platform');
+        if (accessDenied) return accessDenied;
+        const quotaDecision = await deps.consumeQuota({ userId: user.userId, capability: "photo-redesign", limit: quotaLimit("photo-redesign", user.userId) });
+        if (!quotaDecision.allowed) return quotaExceededResponse(quotaDecision);
 
         // CRÉDITS : estimate → reserve → generate → commit, release si la génération échoue.
         const photoReference = typeof body.requestId === "string" && body.requestId.trim().length > 0 && body.requestId.length <= MAX_REQUEST_ID_LENGTH ? body.requestId.trim() : crypto.randomUUID();
@@ -250,11 +271,11 @@ export function createPhotoRedesignHandler(deps: PhotoRedesignRouteDependencies)
         let charged = false;
         try {
           const result = paidResult = await new PhotoRedesignService(() => provider).redesign(input);
+          if (result.validationFailure) throw new PhotoRedesignError("PHOTO_REDESIGN_INVALID_RESULT", result.validationFailure);
           if (hold?.status === "reserved" && deps.credits) {
             await deps.credits.commit({ userId: user.userId, reservationId: hold.reservationId, capability: "photo-redesign", provider: result.providerName, ...(result.model ? { model: result.model } : {}) });
             charged = true;
           }
-          if (result.validationFailure) throw new PhotoRedesignError("PHOTO_REDESIGN_INVALID_RESULT", result.validationFailure);
           // Journalisation serveur uniquement : provider/modèle/durée/succès/coût — jamais la
           // photo, le prompt de l'utilisateur ou l'image générée (même liste blanche stricte que
           // AiCallLogEntry, voir ai-call-log.ts).
@@ -278,7 +299,7 @@ export function createPhotoRedesignHandler(deps: PhotoRedesignRouteDependencies)
             ...(item.category ? { category: item.category } : {}),
             ...(item.zone ? { zone: item.zone } : {}),
           }));
-          const proposal: PhotoRedesignProposal = { ...(result.resolution ? { resolution: result.resolution } : {}), ...(result.framingChanged ? { framingChanged: result.framingChanged } : {}), ...(result.referenceImageCount !== undefined ? { referenceImageCount: result.referenceImageCount } : {}), requestId: loggedRequestId, ...(result.productIntegration ? { productIntegration: result.productIntegration } : {}), ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}), durationMs: Date.now() - requestAt, taskType: selection.taskType, id: crypto.randomUUID(), prompt: input.prompt.trim(), image: result.image, createdAt: new Date().toISOString(), basedOn, ...(zone ? { zone, zoneAction } : {}), ...(product ? { product: productMeta } : {}), ...(productsMeta.length > 0 ? { products: productsMeta } : {}), ...(result.providerName ? { providerName: result.providerName } : {}), ...(result.model ? { model: result.model } : {}) };
+          const proposal: PhotoRedesignProposal = { ...(edits ? { edits } : {}), ...(designBrief ? { designBrief } : {}), ...(result.resolution ? { resolution: result.resolution } : {}), ...(result.framingChanged ? { framingChanged: result.framingChanged } : {}), ...(result.referenceImageCount !== undefined ? { referenceImageCount: result.referenceImageCount } : {}), requestId: loggedRequestId, ...(result.productIntegration ? { productIntegration: result.productIntegration } : {}), ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}), durationMs: Date.now() - requestAt, taskType: selection.taskType, id: crypto.randomUUID(), prompt: input.prompt.trim(), image: result.image, createdAt: new Date().toISOString(), basedOn, ...(zone ? { zone, zoneAction } : {}), ...(product ? { product: productMeta } : {}), ...(productsMeta.length > 0 ? { products: productsMeta } : {}), ...(result.providerName ? { providerName: result.providerName } : {}), ...(result.model ? { model: result.model } : {}) };
           // Une proposition générée avec succès est renvoyée à l'utilisateur même si sa
           // PERSISTANCE échoue (disque indisponible) : même principe que trySavePlan
           // (plan-analyze-handler.ts) — un échec d'écriture ne doit jamais transformer une

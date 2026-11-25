@@ -13,7 +13,11 @@
 // échoue proprement (`ok: false`) — jamais un succès simulé (voir createNullEmailSender). Une
 // réponse 2xx de Resend dont le corps n'a pas la forme attendue (`{ id: string }`) est elle aussi
 // traitée comme un échec (`INVALID_RESPONSE`), jamais comme un succès présumé.
-export type EmailTemplate = "verify-email" | "password-reset" | "contact-message" | "contact-confirmation";
+import { platformCapabilityOverride, resolvePlatformProviderKey } from "../ai-guard/provider-config-store.ts";
+
+export type EmailTemplate = "verify-email" | "password-reset" | "contact-message" | "contact-confirmation" | "client-signup";
+
+export interface SignupEmailPayload { firstName: string; lastName: string; company: string; phone: string; email: string; accountType: string; verified: boolean; }
 
 // Contenu d'un message envoyé depuis /contact (étape "PASSE FONCTIONNELLE UX", page 14) — toujours
 // injecté dans le HTML via escapeHtml() (voir renderEmail ci-dessous) : ne jamais accepter le HTML
@@ -28,7 +32,8 @@ export type EmailMessage =
        *  ci-dessous : voir la règle "ne jamais logger le token / le lien complet". */
       actionUrl: string;
     }
-  | { to: string; template: "contact-message" | "contact-confirmation"; contact: ContactEmailPayload };
+  | { to: string; template: "contact-message" | "contact-confirmation"; contact: ContactEmailPayload }
+  | { to: string; template: "client-signup"; signup: SignupEmailPayload };
 
 export type EmailSendFailureReason =
   | "NO_PROVIDER_CONFIGURED"
@@ -72,7 +77,7 @@ const BRAND = { bg: "#f4f1ec", card: "#ffffff", text: "#17191f", muted: "#6b6560
 // fond dedans, et reste lisible chez les clients mail qui forcent un fond clair.
 const EMAIL_LOGO_URL = "https://real3drender.com/brand/real3drender-logo-v3-transparent.png";
 
-function emailShell(title: string, bodyHtml: string): string {
+function emailShell(title: string, bodyHtml: string, footer = "Si vous n’êtes pas à l’origine de cette demande, ignorez simplement cet email."): string {
   return `<!doctype html><html><body style="margin:0;padding:32px 16px;background:${BRAND.bg};font-family:Helvetica,Arial,sans-serif;">
 <table role="presentation" width="100%" style="max-width:480px;margin:0 auto;background:${BRAND.card};border-radius:12px;overflow:hidden;">
 <tr><td style="padding:26px 32px;background:#17191f;text-align:center;">
@@ -81,7 +86,7 @@ function emailShell(title: string, bodyHtml: string): string {
 <tr><td style="padding:32px;">
 <h1 style="margin:0 0 16px;font-size:22px;color:${BRAND.text};">${title}</h1>
 ${bodyHtml}
-<p style="margin:32px 0 0;font-size:12px;color:${BRAND.muted};">Si vous n'êtes pas à l'origine de cette demande, ignorez simplement cet email.</p>
+<p style="margin:32px 0 0;font-size:12px;color:${BRAND.muted};">${footer}</p>
 </td></tr>
 </table>
 </body></html>`;
@@ -99,6 +104,15 @@ function escapeHtml(input: string): string {
 }
 
 function renderEmail(message: EmailMessage): { subject: string; html: string; text: string } {
+  if ("signup" in message) {
+    const s = message.signup;
+    const rows = [["Nom", s.lastName], ["Prénom", s.firstName], ["Entreprise", s.company || "Non renseignée"], ["Email", s.email], ["Téléphone", s.phone || "Non renseigné"], ["Type de compte", s.accountType], ["Vérification email", s.verified ? "Vérifié par Google" : "En attente de confirmation"]];
+    return {
+      subject: "Nouveau client inscrit — Real3DRender",
+      html: emailShell("Nouvelle inscription client", `<p>Un client vient de créer son compte.</p><dl>${rows.map(([label, value]) => `<dt><strong>${label}</strong></dt><dd style="margin:4px 0 16px">${escapeHtml(value)}</dd>`).join("")}</dl><p>Le type de compte décrit l’usage du client et ne lui accorde aucun droit administrateur.</p>`, "Notification destinée à l’équipe Real3DRender."),
+      text: `Nouvelle inscription client\n\n${rows.map(([label, value]) => `${label} : ${value}`).join("\n")}\n\nNotification destinée à l’équipe Real3DRender.`,
+    };
+  }
   // Narrowing par présence de propriété ("contact" in message) plutôt que par littéral de
   // `template` seul : fiable quel que soit la façon dont TypeScript infère les deux variantes de
   // l'union EmailMessage (voir ContactEmailPayload ci-dessus).
@@ -193,7 +207,16 @@ function createResendEmailSender(env: Record<string, string | undefined>, fetchI
   };
 }
 
+export function platformEmailEnvironment(env: Record<string, string | undefined>, enabled: boolean, key: { provider: string; apiKey: string } | null): Record<string, string | undefined> {
+  if (!enabled) return { ...env, EMAIL_PROVIDER: "" };
+  return key ? { ...env, EMAIL_PROVIDER: key.provider, RESEND_API_KEY: key.provider === "resend" ? key.apiKey : undefined } : env;
+}
+function configuredEmailEnvironment(env: Record<string, string | undefined>) {
+  // Transactional mail belongs to the platform, never to a client's personal API key.
+  return env === process.env ? platformEmailEnvironment(env, platformCapabilityOverride("email").enabled, resolvePlatformProviderKey("email")) : env;
+}
 export function createEmailSender(env: Record<string, string | undefined> = process.env, fetchImpl: typeof fetch = fetch): EmailSender {
+  env = configuredEmailEnvironment(env);
   if (env.EMAIL_PROVIDER === "resend") return createResendEmailSender(env, fetchImpl);
   return createNullEmailSender();
 }
@@ -202,7 +225,9 @@ export function createEmailSender(env: Record<string, string | undefined> = proc
 // /mot-de-passe-oublie (voir CLAUDE.md : jamais présenter une fonctionnalité comme indisponible
 // alors qu'elle l'est réellement, ni l'inverse) — ne déclenche jamais d'appel réseau.
 export function isEmailProviderConfigured(env: Record<string, string | undefined> = process.env): boolean {
+  env = configuredEmailEnvironment(env);
   return env.EMAIL_PROVIDER === "resend" && Boolean(env.RESEND_API_KEY) && Boolean(env.EMAIL_FROM);
 }
 
-export const emailSender: EmailSender = createEmailSender();
+// Resolve on each send so changes made in administration apply without restarting the server.
+export const emailSender: EmailSender = { send: message => createEmailSender().send(message) };

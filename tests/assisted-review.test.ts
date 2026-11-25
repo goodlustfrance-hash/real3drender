@@ -141,6 +141,29 @@ test("« Porte » déplace réellement l'élément dans la bonne liste — sinon
   assert.equal(after.doors[0].provenance?.source, "user");
 });
 
+test("annuler un changement de type restaure l'ouverture sans laisser une porte ou fenêtre en double", () => {
+  for (const originalType of ["opening", "door", "window"] as const) {
+    for (const answer of ["door", "window", "not-opening", "unknown"] as const) {
+      const original = { ...opening("target", 2, 0, originalType), height: 1.7, elevationZ: .45 };
+      const p = plan({
+        openings: originalType === "opening" ? [original] : [],
+        doors: originalType === "door" ? [{ ...original, type: "door" }] : [],
+        windows: originalType === "window" ? [{ ...original, type: "window" }] : [],
+      });
+      // An unrelated opening must survive, including its documentary dimensions.
+      p.openings.push({ ...opening("untouched", 8, 0, "opening", 1), height: 2.2 });
+      const question = assistedQuestions(p).find(item => item.targetIds.includes("target"))!;
+      const after = applyAssistedDecision(p, question, answer, "u", "2026-10-06T00:00:00Z");
+      const restored = undoLastAssistedDecision(after);
+      const sorted = (items: Opening[]) => [...items].sort((a, b) => a.id.localeCompare(b.id));
+      for (const family of ["doors", "windows", "openings"] as const) {
+        assert.deepEqual(sorted(restored[family]), sorted(p[family]), `${originalType} → ${answer} → undo: ${family}`);
+      }
+      assert.equal(storedDecisions(restored).length, 0);
+    }
+  }
+});
+
 test("« Je ne sais pas » ne touche PAS au plan, mais retire la question", () => {
   const p = plan({ walls: [...frame, wall("a", 0, 5, 10, 5, 0.4)] });
   const after = applyAssistedDecision(p, assistedQuestions(p)[0], "unknown", "u", "2026-01-01T00:00:00Z");

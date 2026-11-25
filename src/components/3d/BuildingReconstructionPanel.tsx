@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { ELEMENT_STATUS_LABELS, type BuildingReconstruction, type ElementStatus, type StatusCount } from "@/lib/building/building-model";
 import { FIDELITY_MISMATCH_MESSAGE } from "@/lib/plan-import/source-fidelity";
 
@@ -24,7 +26,9 @@ const roofLabel = (building: BuildingReconstruction): string => {
 };
 
 export function BuildingReconstructionPanel({ building, pro = false, hideEntries = false }: { building?: BuildingReconstruction | null; pro?: boolean; hideEntries?: boolean }) {
-  if (!building) return <p className="panel-hint" data-section="building-reconstruction">Ce plan n’a pas encore été reconstruit en bâtiment : relancez « Créer mon bâtiment 3D ».</p>;
+  const ui = useTranslations();
+
+  if (!building) return <p className="panel-hint" data-section="building-reconstruction">{ui("Ce plan n’a pas encore été reconstruit en bâtiment : relancez « Créer mon bâtiment 3D ».")}</p>;
   const totals = sum([building.statuses.walls, building.statuses.openings, building.statuses.slabs, building.statuses.roof]);
   const problems = building.validation.checks.filter((check) => check.status !== "pass");
   // Un bâtiment cohérent mais qui ne suit pas son plan image n'est ni « contrôlé » ni « incomplet » :
@@ -33,30 +37,30 @@ export function BuildingReconstructionPanel({ building, pro = false, hideEntries
   const walls = building.statuses.walls;
   const wallCount = ORDER.reduce((total, status) => total + walls[status], 0);
   return <section data-section="building-reconstruction" data-valid={building.validation.ok ? "true" : "false"}>
-    <p className="side-label">{unfaithful ? FIDELITY_MISMATCH_MESSAGE : !building.validation.ok ? "Maison à vérifier" : building.validation.incomplete || building.validation.sourceCorrespondence === 'unverified' ? "Maison à compléter" : "Géométrie contrôlée"}</p>
+    <p className="side-label">{ui(unfaithful ? FIDELITY_MISMATCH_MESSAGE : !building.validation.ok ? "Maison à vérifier" : building.validation.incomplete || building.validation.sourceCorrespondence === 'unverified' ? "Maison à compléter" : "Géométrie contrôlée")}</p>
     <dl className="panel-hint" data-field="building-contracts">
-      <dt>Géométrie construisible</dt><dd>{building.validation.geometryConstructible ? 'Oui' : 'À corriger'}</dd>
-      <dt>Correspondance au plan</dt><dd>{building.validation.sourceCorrespondence === 'supported' ? 'Appuyée par les preuves disponibles' : building.validation.sourceCorrespondence === 'user_confirmed' ? 'Confirmée par vous' : building.validation.sourceCorrespondence === 'mismatch' ? 'Écart avec le dessin' : 'À vérifier'}</dd>
-      <dt>Éléments à compléter</dt><dd>{building.validation.incomplete ?? building.unresolved.length}</dd>
+      <dt>{ui("Géométrie construisible")}</dt><dd>{ui(building.validation.geometryConstructible ? 'Oui' : 'À corriger')}</dd>
+      <dt>{ui("Correspondance au plan")}</dt><dd>{ui(building.validation.sourceCorrespondence === 'supported' ? 'Appuyée par les preuves disponibles' : building.validation.sourceCorrespondence === 'user_confirmed' ? 'Confirmée par vous' : building.validation.sourceCorrespondence === 'mismatch' ? 'Écart avec le dessin' : 'À vérifier')}</dd>
+      <dt>{ui("Éléments à compléter")}</dt><dd>{building.validation.incomplete ?? building.unresolved.length}</dd>
     </dl>
     <p className="panel-hint">
-      {wallCount} mur{wallCount > 1 ? "s" : ""} · {building.openings.cut} ouverture{building.openings.cut > 1 ? "s" : ""} percée{building.openings.cut > 1 ? "s" : ""} · {building.slabs.length} dalle{building.slabs.length > 1 ? "s" : ""} · {roofLabel(building)}.
+      {wallCount} {ui(" mur")}{ui(wallCount > 1 ? "s" : "")} · {building.openings.cut} {ui(" ouverture")}{ui(building.openings.cut > 1 ? "s" : "")} {ui(" percée")}{ui(building.openings.cut > 1 ? "s" : "")} · {building.slabs.length} {ui(" dalle")}{ui(building.slabs.length > 1 ? "s" : "")} · {ui(roofLabel(building))}.
     </p>
     <p className="panel-hint" data-field="reconstruction-statuses">
-      {ORDER.filter((status) => totals[status] > 0).map((status) => `${ELEMENT_STATUS_LABELS[status]} : ${totals[status]}`).join(" · ")}
+      {ui(ORDER.filter((status) => totals[status] > 0).map((status) => `${ui(ELEMENT_STATUS_LABELS[status])} : ${totals[status]}`).join(" · "))}
     </p>
     {problems.map((check) => <div className="source-issue" key={check.id} data-check={check.id} data-check-status={check.status}>
-      <strong>{check.status === "fail" ? "À corriger" : "À vérifier"} — {check.label}</strong>
-      <p>{check.measured}</p>
+      <strong>{ui(check.status === "fail" ? "À corriger" : "À vérifier")} — {ui(check.label)}</strong>
+      <p>{ui(check.measured)}</p>
     </div>)}
     {!hideEntries && building.unresolved.length > 0 && <details>
-      <summary>Éléments à confirmer ou non intégrés ({building.unresolved.length})</summary>
-      <ul>{building.unresolved.map((entry) => <li key={`${entry.kind}:${entry.id}`} data-unresolved={entry.kind}>{ELEMENT_STATUS_LABELS[entry.status]} — {entry.reason}</li>)}</ul>
+      <summary>{ui("Éléments à confirmer ou non intégrés (")}{building.unresolved.length})</summary>
+      <ul>{building.unresolved.map((entry) => <li key={`${entry.kind}:${entry.id}`} data-unresolved={entry.kind}>{ui(ELEMENT_STATUS_LABELS[entry.status])} — {ui(entry.reason)}</li>)}</ul>
     </details>}
     {pro && <details>
-      <summary>Étapes de la reconstruction</summary>
-      <ol>{building.stages.map((stage) => <li key={stage.stage}><strong>{stage.label}</strong> — {stage.summary}</li>)}</ol>
-      <ul>{building.validation.checks.map((check) => <li key={check.id} data-check-status={check.status}>{check.status === "pass" ? "✓" : check.status === "warn" ? "!" : "✗"} {check.label} — {check.measured}</li>)}</ul>
+      <summary>{ui("Étapes de la reconstruction")}</summary>
+      <ol>{building.stages.map((stage) => <li key={stage.stage}><strong>{ui(stage.label)}</strong> — {ui(stage.summary)}</li>)}</ol>
+      <ul>{building.validation.checks.map((check) => <li key={check.id} data-check-status={check.status}>{ui(check.status === "pass" ? "✓" : check.status === "warn" ? "!" : "✗")} {ui(check.label)} — {ui(check.measured)}</li>)}</ul>
     </details>}
   </section>;
 }

@@ -1,4 +1,4 @@
-import { requireUser } from "@/lib/auth/session";
+import { requireArchitect as requireUser } from "@/lib/auth/require-architect";
 import { projectStore } from "@/lib/projects/project-store";
 import { projectDocumentFileStore } from "@/lib/projects/project-document-store";
 import { renderStore } from "@/lib/render/render-store";

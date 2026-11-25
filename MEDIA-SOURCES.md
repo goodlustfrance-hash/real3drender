@@ -411,3 +411,24 @@ que ci-dessus. Ils ne sont jamais servis en direct : toujours par `next/image` (
   sous la galerie le dit. La page `/portfolio` garde les vrais médias.
 
 Le manifeste passe à 107 fichiers.
+
+## Portfolio publié — sélection premium (27 octobre 2026)
+
+À la demande explicite du propriétaire, douze fiches publiées sont renouvelées selon
+`docs/evidence/portfolio-premium/replacement-plan.json`. Ce ticket étend au portfolio l’usage
+des visuels d’illustration décrits ci-dessus : les légendes sont réécrites et les fiches portent
+« Étude d’ambiance ». Elles ne sont plus décrites comme des résultats réels du Studio.
+Les quatre autres fiches, leurs médias et les projets clients restent inchangés.
+
+- Réemploi des images locales du propriétaire : villas, jardin, mobilier et atelier ;
+  `villa-golden-hour.webp` et `villa-coast.webp` sont les conversions WebP des deux PNG
+  méditerranéens référencés dans le manifeste.
+- Trois illustrations créées avec l’outil imagegen : `mira-showroom.webp`,
+  `villa-autumn.webp`, `pool-blue-hour.webp`. Sources PNG dans
+  `output/imagegen/portfolio-premium/`, versions WebP dans `public/media/portfolio-premium/`.
+  Mira utilise la photo du canapé fournie comme référence ; la légende indique la mise en scène IA.
+- Le film et son poster proviennent du film architectural déjà licencié dans
+  `public/media/onyx/LICENSE.md` (David Pickup / Pexels). La légende conserve l’attribution.
+- Les dossiers originaux sont sauvegardés avant remplacement dans `backups/portfolio-premium-*`.
+  Le script `scripts/refresh-portfolio-premium.ts` utilise le stockage portfolio existant et refuse
+  d’écraser une modification administrative plus récente. Il ne modifie aucun projet privé.

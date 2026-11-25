@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+const VALID_MP4 = "data:video/mp4;base64," + readFileSync(new URL("./fixtures/video/moving-panel-720p.mp4", import.meta.url)).toString("base64");
 import assert from "node:assert/strict";
 import test from "node:test";
 import { processVideoJob, sweepStuckVideoJobsOnStartup, VIDEO_INTERRUPTED_CODE, VIDEO_INTERRUPTED_MESSAGE } from "../src/lib/video/video-job-processor.ts";
@@ -5,9 +7,10 @@ import type { VideoJobInput } from "../src/lib/video/video-job-processor.ts";
 import type { VideoGenerationProvider, VideoGenerationResult } from "../src/lib/video/types.ts";
 import type { VideoJob, VideoJobPatch } from "../src/lib/video/video-job-store.ts";
 import type { VideoSaveParams } from "../src/lib/video/video-store.ts";
+import type { CreditGate } from "../src/lib/credits/credit-gate.ts";
 
 const JOB = { id: "job-1", userId: "user-1", projectId: "project-1" };
-const BASE_INPUT: VideoJobInput = { source: { kind: "photo", projectId: "project-1", versionId: null }, referenceImage: "data:image/jpeg;base64,secret-reference-image", mode: "produit", style: "cinematique", duration: 5, format: "16:9", prompt: "instruction confidentielle du client" };
+const BASE_INPUT: VideoJobInput = { source: { kind: "photo", projectId: "project-1", versionId: null }, referenceImage: "data:image/png;base64," + readFileSync(new URL("./fixtures/video/reference.png", import.meta.url)).toString("base64"), mode: "produit", style: "cinematique", duration: 5, format: "16:9", prompt: "instruction confidentielle du client" };
 
 function fakeJobStore(initial: VideoJob) {
   const jobs = new Map<string, VideoJob>([[initial.id, initial]]);
@@ -37,11 +40,44 @@ function releaseTracker() { let count = 0; return { release: () => { count += 1;
 
 const startingJob: VideoJob = { id: "job-1", projectId: "project-1", userId: "user-1", status: "queued", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), mode: "produit", style: "cinematique", duration: 5, format: "16:9", source: BASE_INPUT.source };
 
+test("a corrupt delivered MP4 is never saved or charged, and the reservation is released", async () => {
+  const jobStore = fakeJobStore(startingJob), videos = fakeVideos();
+  let released = 0, committed = 0;
+  const gate = { async release() { released++; }, async commit() { committed++; } } as unknown as CreditGate;
+  await processVideoJob(JOB, BASE_INPUT, { jobs:jobStore, videos, providerFactory:providerReturning({video:"data:video/mp4;base64,"+Buffer.from("not an mp4").toString("base64")}), log:()=>{}, release:()=>{}, credits:{gate,reservationId:"held-credit",userId:JOB.userId} });
+  assert.equal(jobStore.jobs.get(JOB.id)?.errorCode,"VIDEO_INVALID_RESULT");
+  assert.equal(videos.saveCalls.length,0); assert.equal(committed,0); assert.equal(released,1);
+});
+
+test("a playable delivery with a different duration is saved, measured and refunded without resubmitting", async () => {
+  const jobStore = fakeJobStore(startingJob), videos = fakeVideos();
+  let calls = 0, released = 0, committed = 0;
+  const gate = { async release() { released++; }, async commit() { committed++; } } as unknown as CreditGate;
+  const provider = { async generate() { calls++; return { video: VALID_MP4, providerJobId: "remote-video-1", costUsd: .15 }; } };
+  await processVideoJob(JOB, { ...BASE_INPUT, duration: 8 }, { jobs: jobStore, videos, providerFactory: () => provider, log: () => {}, release: () => {}, credits: { gate, reservationId: "held", userId: JOB.userId } });
+  assert.equal(calls, 1);
+  assert.equal(videos.saveCalls.length, 1);
+  assert.equal(videos.saveCalls[0].video, VALID_MP4);
+  assert.equal(jobStore.jobs.get(JOB.id)?.status, "completed");
+  assert.equal(jobStore.jobs.get(JOB.id)?.providerJobId, "remote-video-1");
+  assert.equal(released, 1); assert.equal(committed, 0);
+});
+
+test("a corrupt delivery retains a safe provider receipt and does not hide provider charges", async () => {
+  const jobStore = fakeJobStore(startingJob), videos = fakeVideos();
+  const logs: Array<{ costUsd?: number }> = [];
+  await processVideoJob(JOB, BASE_INPUT, { jobs: jobStore, videos, providerFactory: providerReturning({ video: "data:video/mp4;base64," + Buffer.from("broken mp4").toString("base64"), providerJobId: "remote-video-2", costUsd: .15 }), log: entry => logs.push(entry), release: () => {} });
+  const job = jobStore.jobs.get(JOB.id)!;
+  assert.equal(job.status, "failed"); assert.equal(job.providerJobId, "remote-video-2");
+  assert.equal(job.validationReason, "container"); assert.equal(job.costUsd, .15);
+  assert.equal(logs[0].costUsd, .15); assert.equal(videos.saveCalls.length, 0);
+});
+
 test("succès : le job passe par 'processing' puis 'completed' avec le videoId réel, la vidéo est sauvegardée", async () => {
   const jobStore = fakeJobStore(startingJob);
   const videos = fakeVideos();
   const tracker = releaseTracker();
-  await processVideoJob(JOB, BASE_INPUT, { jobs: jobStore, videos, providerFactory: providerReturning({ video: "data:video/mp4;base64,generated" }), log: () => {}, release: tracker.release });
+  await processVideoJob(JOB, BASE_INPUT, { jobs: jobStore, videos, providerFactory: providerReturning({ video: VALID_MP4 }), log: () => {}, release: tracker.release });
   assert.deepEqual(jobStore.updates.map((u) => u.status), ["processing", "completed"]);
   const final = jobStore.jobs.get("job-1")!;
   assert.equal(final.status, "completed");
@@ -96,7 +132,7 @@ test("persistance échouée après une génération réussie : job en échec exp
   const jobStore = fakeJobStore(startingJob);
   const videos = { async save() { throw new Error("disque indisponible"); } };
   const tracker = releaseTracker();
-  await processVideoJob(JOB, BASE_INPUT, { jobs: jobStore, videos, providerFactory: providerReturning({ video: "data:video/mp4;base64,generated" }), log: () => {}, release: tracker.release });
+  await processVideoJob(JOB, BASE_INPUT, { jobs: jobStore, videos, providerFactory: providerReturning({ video: VALID_MP4 }), log: () => {}, release: tracker.release });
   const final = jobStore.jobs.get("job-1")!;
   assert.equal(final.status, "failed");
   assert.equal(final.errorCode, "VIDEO_SAVE_FAILED");
@@ -106,7 +142,7 @@ test("persistance échouée après une génération réussie : job en échec exp
 
 test("release() est appelé exactement une fois, aussi bien en succès qu'en échec", async () => {
   const successTracker = releaseTracker();
-  await processVideoJob(JOB, BASE_INPUT, { jobs: fakeJobStore(startingJob), videos: fakeVideos(), providerFactory: providerReturning({ video: "data:video/mp4;base64,x" }), log: () => {}, release: successTracker.release });
+  await processVideoJob(JOB, BASE_INPUT, { jobs: fakeJobStore(startingJob), videos: fakeVideos(), providerFactory: providerReturning({ video: VALID_MP4 }), log: () => {}, release: successTracker.release });
   assert.equal(successTracker.count(), 1);
 
   const failureTracker = releaseTracker();
@@ -116,7 +152,7 @@ test("release() est appelé exactement une fois, aussi bien en succès qu'en éc
 
 test("journalisation d'un succès : jamais l'image de référence, l'instruction ni la vidéo générée", async () => {
   const logCalls: Record<string, unknown>[] = [];
-  const result: VideoGenerationResult = { video: "data:video/mp4;base64,generated-secret-bytes", providerName: "openrouter", model: "bytedance/seedance-1.5-pro", costUsd: 0.115 };
+  const result: VideoGenerationResult = { video: VALID_MP4, providerName: "openrouter", model: "bytedance/seedance-1.5-pro", costUsd: 0.115 };
   await processVideoJob(JOB, BASE_INPUT, { jobs: fakeJobStore(startingJob), videos: fakeVideos(), providerFactory: providerReturning(result), log: (entry) => logCalls.push(entry as unknown as Record<string, unknown>), release: () => {} });
   assert.equal(logCalls.length, 1);
   const entry = logCalls[0];

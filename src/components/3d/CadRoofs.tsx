@@ -5,10 +5,10 @@ import type { ThreeEvent } from "@react-three/fiber";
 import type { CadRoof, PlanUnit } from "@/types";
 import type { SceneSelection, SurfaceMaterialOverride } from "@/lib/3d/types";
 import { toMeters } from "@/lib/3d/coordinates";
-import { pitchedRoofGeometry } from "@/lib/3d/cad-roof-geometry";
+import { pitchedRoofGeometry, roofClosureGeometry } from "@/lib/3d/cad-roof-geometry";
 import { keptRoofs } from "@/lib/cad/cad-roofs";
 import { findMaterialDefinition } from "@/lib/3d/material-catalog";
-import { sceneMaterial, surfaceMaterial } from "@/components/3d/materials";
+import { sceneMaterial, surfaceMaterial, DEFAULT_WALL_COLOR } from "@/components/3d/materials";
 
 /** LES TOITS LUS SUR LES PLANS D'ÉTAGE (ticket « DERET COMPLET »). Un toit à pans est dessiné pan par
  *  pan, relevé à la pente supposée depuis son égout ; un toit plat ou une terrasse est une dalle
@@ -19,6 +19,7 @@ const DEFAULTS: Record<CadRoof["kind"], THREE.Material> = {
   flat: new THREE.MeshStandardMaterial({ color: "#d8d3c9", roughness: 0.9 }),
   terrace: new THREE.MeshStandardMaterial({ color: "#c9bfae", roughness: 0.85 }),
 };
+const CLOSURE_MATERIAL = new THREE.MeshStandardMaterial({ color: DEFAULT_WALL_COLOR, roughness: .9, side: THREE.DoubleSide });
 
 function shapeOf(roof: CadRoof, unit: PlanUnit): THREE.Shape | null {
   if (roof.outline.length < 3) return null;
@@ -35,25 +36,36 @@ function shapeOf(roof: CadRoof, unit: PlanUnit): THREE.Shape | null {
   return shape;
 }
 
-function RoofPiece({ roof, unit, selected, onSelect, materialId, override }: { roof: CadRoof; unit: PlanUnit; selected: boolean; onSelect?: (selection: SceneSelection) => void; materialId?: string; override?: SurfaceMaterialOverride }) {
-  const slab = useMemo(() => { const shape = shapeOf(roof, unit); return shape ? new THREE.ExtrudeGeometry(shape, { depth: roof.thickness, bevelEnabled: false }) : null; }, [roof, unit]);
+function RoofPiece({ roof, unit, selected, onSelect, materialId, override, closureMaterialId, closureOverride, closureSelected }: { roof: CadRoof; unit: PlanUnit; selected: boolean; onSelect?: (selection: SceneSelection) => void; materialId?: string; override?: SurfaceMaterialOverride; closureMaterialId?: string; closureOverride?: SurfaceMaterialOverride; closureSelected?: boolean }) {
+  const slab = useMemo(() => { if (roof.vertexElevations) return null; const shape = shapeOf(roof, unit); return shape ? new THREE.ExtrudeGeometry(shape, { depth: roof.thickness, bevelEnabled: false }) : null; }, [roof, unit]);
   const panes = useMemo(() => {
     if (roof.kind !== "pitched") return null;
-    const { positions, indices } = pitchedRoofGeometry(roof, unit);
+    const { positions, indices, uvs } = pitchedRoofGeometry(roof, unit);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    if (uvs) geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     return geometry;
   }, [roof, unit]);
-  useEffect(() => () => { slab?.dispose(); panes?.dispose(); }, [slab, panes]);
+  const closures = useMemo(() => {
+    const { positions, indices, uvs } = roofClosureGeometry(roof, unit);
+    if (!positions.length) return null;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    if (uvs) geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setIndex(indices); geometry.computeVertexNormals(); return geometry;
+  }, [roof, unit]);
+  useEffect(() => () => { slab?.dispose(); panes?.dispose(); closures?.dispose(); }, [slab, panes, closures]);
   const definition = materialId ? findMaterialDefinition(materialId) : undefined;
-  const material = selected ? sceneMaterial("room-selected") : definition ? surfaceMaterial(definition, override) : DEFAULTS[roof.kind];
+  const closureDefinition = closureMaterialId ? findMaterialDefinition(closureMaterialId) : undefined;
+  const material = definition ? surfaceMaterial(definition, override) : selected ? sceneMaterial("room-selected") : DEFAULTS[roof.kind];
   const pick = (event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); onSelect?.({ entityId: roof.id, entityType: "surface", levelId: roof.levelId, surfaceKind: roof.kind === "terrace" ? "roof-terrace" : "roof" }); };
   const userData = { entityId: roof.id, entityType: "surface", surfaceKind: roof.kind, levelId: roof.levelId, reconstructionNote: roof.reason };
   return <group name={roof.id} userData={userData}>
     {slab && <mesh geometry={slab} material={material} rotation={[Math.PI / 2, 0, 0]} position={[0, roof.elevationZ + roof.thickness, 0]} receiveShadow castShadow onClick={pick} />}
     {panes && <mesh geometry={panes} material={material} receiveShadow castShadow onClick={pick} />}
+    {closures && <mesh name={`${roof.id}:wall-closures`} geometry={closures} material={closureDefinition ? surfaceMaterial(closureDefinition, closureOverride) : closureSelected ? sceneMaterial("wall-selected") : CLOSURE_MATERIAL} receiveShadow castShadow onClick={event=>{event.stopPropagation();onSelect?.({entityId:`${roof.id}:wall-closures`,entityType:"surface",levelId:roof.levelId,surfaceKind:"other"});}} />}
   </group>;
 }
 
@@ -61,7 +73,7 @@ function CadRoofsComponent({ roofs, unit, visibleLevelIds, selection, onSelect, 
   const shown = keptRoofs(roofs).filter((roof) => !roof.levelId || visibleLevelIds.has(roof.levelId) || (!!roof.drawnOnLevelId && visibleLevelIds.has(roof.drawnOnLevelId)));
   if (shown.length === 0) return null;
   return <group name="cad-roofs">
-    {shown.map((roof) => <RoofPiece key={roof.id} roof={roof} unit={unit} selected={selection?.entityType === "surface" && selection.entityId === roof.id} onSelect={onSelect} materialId={surfaceMaterials?.[roof.id]} override={materialOverrides?.[roof.id]} />)}
+    {shown.map((roof) => <RoofPiece key={roof.id} roof={roof} unit={unit} selected={selection?.entityType === "surface" && selection.entityId === roof.id} onSelect={onSelect} materialId={surfaceMaterials?.[roof.id]} override={materialOverrides?.[roof.id]} closureMaterialId={surfaceMaterials?.[`${roof.id}:wall-closures`]} closureOverride={materialOverrides?.[`${roof.id}:wall-closures`]} closureSelected={selection?.entityId===`${roof.id}:wall-closures`} />)}
   </group>;
 }
 

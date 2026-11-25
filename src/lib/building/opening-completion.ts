@@ -96,9 +96,10 @@ export function completeOpenings(plan: ProjectPlan, exteriorWallIds: ReadonlySet
     if (opening.canonical?.physicalStatus === "ambiguous") return unresolve(opening, "needs_confirmation", "plusieurs murs peuvent porter cette ouverture");
     const evidenceBlock = openingEvidenceBlock(source);
     if (evidenceBlock) return unresolve(source, 'needs_confirmation', evidenceBlock);
-    // Une ouverture rapprochée d'une preuve documentaire est découpée par la réconciliation, qui
-    // porte ses propres dimensions : elle est lue, pas complétée.
-    if (opening.documentaryOpening) {
+    // Les ouvertures documentaires et canoniques gardent les dimensions et hôtes lus. La
+    // vérification de découpe ci-dessous signale les mesures absentes ou incompatibles,
+    // sans inventer une hauteur, réduire une baie composée ou déplacer ses jambages.
+    if (opening.documentaryOpening || opening.canonical) {
       retained.add(opening.id);
       if (source.reconstructionStatus === "needs_confirmation") return unresolve(opening, "needs_confirmation", source.reconstructionNote ?? "preuve restant à confirmer");
       return withStatus(opening, "documented", []);
@@ -235,7 +236,7 @@ export function completeOpenings(plan: ProjectPlan, exteriorWallIds: ReadonlySet
   let openings = generic.filter((opening) => opening.type === "opening");
 
   // DOUBLONS ET CONFLITS, mur par mur.
-  const all = [...doors, ...windows, ...openings].filter((opening) => retained.has(opening.id) && !opening.documentaryOpening && opening.hostWallId);
+  const all = [...doors, ...windows, ...openings].filter((opening) => retained.has(opening.id) && !opening.documentaryOpening && !opening.canonical && opening.hostWallId);
   const dropped = new Set<string>();
   const conflicts = new Map<string, string>();
   const byWall = new Map<string, Opening[]>();
@@ -315,5 +316,8 @@ export function completeOpenings(plan: ProjectPlan, exteriorWallIds: ReadonlySet
   report.notCut = [...retained].filter((id) => !cut.has(id)).map((id) => ({ id, reason: rejection.get(id) ?? "absente de la géométrie" }));
   report.retained = retained.size;
   report.cut = [...retained].filter((id) => cut.has(id)).length;
+  // Un refus déjà enregistré est rencontré avant le contrôle final au passage suivant.
+  // Son ordre d'affichage reste stable après sauvegarde et nouvelle reconstruction.
+  report.unresolved.sort((a, b) => a.id.localeCompare(b.id));
   return { plan: next, report };
 }

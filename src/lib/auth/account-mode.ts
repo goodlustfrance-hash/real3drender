@@ -9,9 +9,9 @@
 //     reste setRole(), appelée uniquement depuis /admin par un super_admin déjà authentifié.
 // Autrement dit : aucun choix public d'inscription ne peut donner le moindre droit d'administration.
 //
-// Le mode PERSONNALISE, il ne restreint pas. Il change l'ordre des raccourcis, les textes du
-// tableau de bord et la première suggestion — jamais l'accès à un outil. Un particulier garde
-// l'accès aux outils avancés, un architecte à Photo Studio, un vendeur à la création de projets.
+// Le mode personnalise les raccourcis et les livrables. Le cabinet et ses DAT sont réservés au
+// profil architecture (profession-access.ts), sans conférer de droit d'administration.
+// Les outils de création, Photo Studio et projets restent partagés entre les métiers.
 import type { SceneActionId } from "../../components/3d/SceneActionBar";
 
 export type AccountMode = "individual" | "architecture" | "design" | "real_estate" | "seller";
@@ -73,8 +73,8 @@ export const ACCOUNT_MODE_CATALOG: Record<AccountMode, AccountModeDefinition> = 
     id: "individual",
     label: "Particulier",
     tagline: "Imaginer, rénover et aménager mon logement.",
-    image: "/media/tools/salon-contemporain.webp",
-    imageAlt: "Salon contemporain aménagé, canapé clair et grande baie vitrée",
+    image: "/media/premium/auth-interior-premium-v1.webp",
+    imageAlt: "Salon lumineux en pierre et bois, canapé en lin et jardin intérieur",
     heroTitle: "Que voulez-vous changer chez vous ?",
     heroSubtitle: "Partez d'une photo de votre pièce ou du plan de votre logement : tout se transforme ensuite dans le même espace.",
     shortcutsTitle: "Pour votre logement",
@@ -92,8 +92,8 @@ export const ACCOUNT_MODE_CATALOG: Record<AccountMode, AccountModeDefinition> = 
     id: "architecture",
     label: "Architecte / Cabinet",
     tagline: "Plans multi-niveaux, coupes, façades, 3D, rendus, visites 360°, DAT.",
-    image: "/media/tools/plan-2d.webp",
-    imageAlt: "Plan d'architecte coté : murs, ouvertures, noms et surfaces de pièces",
+    image: "/media/premium/structure-premium-v1.webp",
+    imageAlt: "Maquette architecturale en coupe, pièces et ouvertures autour d’un patio",
     heroTitle: "Votre dossier, du plan au document technique.",
     heroSubtitle: "Déposez les plans de niveaux, les coupes et les façades : Real3DRender en fait un seul bâtiment, puis les rendus, la visite et le DAT.",
     shortcutsTitle: "Pour votre cabinet",
@@ -115,8 +115,8 @@ export const ACCOUNT_MODE_CATALOG: Record<AccountMode, AccountModeDefinition> = 
     id: "design",
     label: "Designer / Décorateur / Graphiste 3D",
     tagline: "Transformer des espaces, matériaux, mobilier, rendus et présentations.",
-    image: "/media/tools/interieur-loft.webp",
-    imageAlt: "Intérieur de loft habillé : canapé en cuir, matières et lumière naturelle",
+    image: "/media/premium/design-materials-premium-v1.webp",
+    imageAlt: "Palette de matières : travertin, lin, noyer et bronze",
     heroTitle: "Transformez l'espace, gardez l'architecture.",
     heroSubtitle: "Photo réelle ou scène 3D : matières, mobilier et lumière se composent dans le même outil, jusqu'à l'image de présentation.",
     shortcutsTitle: "Pour vos projets de décoration",
@@ -134,8 +134,8 @@ export const ACCOUNT_MODE_CATALOG: Record<AccountMode, AccountModeDefinition> = 
     id: "real_estate",
     label: "Promoteur / Immobilier",
     tagline: "Valoriser des programmes, logements, extérieurs, rendus et visites.",
-    image: "/media/tools/rendu-exterieur-premium.webp",
-    imageAlt: "Rendu extérieur d'une villa contemporaine avec terrasse et jardin",
+    image: "/media/premium/auth-villa-premium-v1.webp",
+    imageAlt: "Villa contemporaine en pierre avec piscine et jardin méditerranéen",
     heroTitle: "Donnez à voir vos programmes.",
     heroSubtitle: "Du plan commercial aux rendus, aux extérieurs et à la visite 360° : de quoi présenter un bien avant qu'il n'existe.",
     shortcutsTitle: "Pour vos programmes",
@@ -153,8 +153,8 @@ export const ACCOUNT_MODE_CATALOG: Record<AccountMode, AccountModeDefinition> = 
     id: "seller",
     label: "Vendeur / Fabricant",
     tagline: "Importer mon catalogue, visualiser mes produits chez le client et créer des supports commerciaux.",
-    image: "/media/tools/produit-piece-premium.webp",
-    imageAlt: "Meuble mis en scène dans un intérieur réel, prêt pour une présentation commerciale",
+    image: "/media/premium/furniture-premium-v1.webp",
+    imageAlt: "Fauteuil en noyer et tissu bouclé dans un intérieur en pierre",
     heroTitle: "Vos produits, chez vos clients.",
     heroSubtitle: "Importez votre catalogue une fois, puis placez n'importe quel produit dans la pièce d'un client et produisez vos visuels.",
     shortcutsTitle: "Pour votre catalogue",

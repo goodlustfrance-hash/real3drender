@@ -18,8 +18,8 @@ export type DetectedElementType = "furniture" | "sanitary" | "kitchen" | "outlet
  *  et au contrôle « hauteur libre + dalle = altitude du niveau suivant » (ticket « MENUISERIES +
  *  FAÇADES + COUPES + HSP », point 7). */
 export interface Level { userConfirmedAt?: string; role?: "floor" | "roof" | "roof_terrace"; id: string; name: string; index: number; elevationZ: number; height: number; heightStatus?: "known" | "preview-default"; slabThickness?: number; commercialName?: string; unit: PlanUnit; provenance?: Provenance; }
-export interface Room { id: string; name: string; type: string; estimatedArea?: number; position: Coordinate; dimensions?: Dimensions; polygon?: Coordinate[]; levelId?: string; ceilingHeight?: number; confidence: number; provenance?: Provenance; /** Statut de reconstruction (voir lib/building/building-model.ts). */ reconstructionStatus?: import("../lib/building/building-model").ElementStatus; reconstructionNote?: string; }
-export interface Wall { architecturalRole?: "unconfirmed" | "wall"; userConfirmation?: { fields: string[]; confirmedAt: string; source: "user" }; documentaryFinish?: import("../lib/architecture/documented-presentation").SurfaceFinish; canonical?: CanonicalMapping; id: string; start: Coordinate; end: Coordinate; thickness?: number; estimatedThickness?: number; thicknessStatus: "known" | "unknown"; height: number; heightStatus?: "known" | "derived-from-level" | "preview-default"; baseElevationZ: number; levelId?: string; connectedWallIds?: string[]; confidence: number; provenance?: Provenance; /** Statut de reconstruction (voir lib/building/building-model.ts). */ reconstructionStatus?: import("../lib/building/building-model").ElementStatus; reconstructionNote?: string; }
+export interface Room { semanticSource?: "user"; id: string; name: string; type: string; estimatedArea?: number; position: Coordinate; dimensions?: Dimensions; polygon?: Coordinate[]; levelId?: string; ceilingHeight?: number; confidence: number; provenance?: Provenance; /** Statut de reconstruction (voir lib/building/building-model.ts). */ reconstructionStatus?: import("../lib/building/building-model").ElementStatus; reconstructionNote?: string; }
+export interface Wall { /** Full-height gaps proven by a named exterior recess and two interrupted source faces. Ratios on the unchanged source axis. */ sourceVoids?: Array<{ from: number; to: number; page: number; reason: string }>; architecturalRole?: "unconfirmed" | "wall"; userConfirmation?: { fields: string[]; confirmedAt: string; source: "user" }; documentaryFinish?: import("../lib/architecture/documented-presentation").SurfaceFinish; canonical?: CanonicalMapping; id: string; start: Coordinate; end: Coordinate; thickness?: number; estimatedThickness?: number; thicknessStatus: "known" | "unknown"; height: number; heightStatus?: "known" | "derived-from-level" | "preview-default"; baseElevationZ: number; levelId?: string; connectedWallIds?: string[]; confidence: number; provenance?: Provenance; /** Statut de reconstruction (voir lib/building/building-model.ts). */ reconstructionStatus?: import("../lib/building/building-model").ElementStatus; reconstructionNote?: string; }
 /** La FICHE MENUISERIE d'une ouverture, quand le repérage du dossier a pu lui être rapproché
  *  (ticket « MENUISERIES + FAÇADES + COUPES + HSP », points 2 et 3). Elle porte ce qu'un plan ne
  *  peut pas dire — nature, hauteur, allège, matériau — et garde d'où elle vient : sans `method` ni
@@ -244,6 +244,8 @@ export interface SiteBoundaryWall {
   confidence: number;
 }
 export interface SitePlan {
+  /** Existing site carried with the same PDF drawing after a rebuild; not a new scale validation. */
+  rebuildRegistration?: { page: number; scale: number; offset: Coordinate; method: 'identical-primary-pdf-traces' };
   documentId: string;
   documentName: string;
   page: number;
@@ -284,6 +286,10 @@ export interface CadRoof {
   holes?: Coordinate[][];
   /** Les pans dessinés d'un toit à pans, tels quels : chaque face fermée par les arêtiers. */
   panes?: Coordinate[][];
+  /** Absolute heights of each pane vertex, reconciled from the plan trace and elevations. */
+  vertexElevations?: number[][];
+  /** Vertical closures above the existing walls, in plan XY / absolute Z metres. */
+  closures?: Array<Array<Coordinate & { z: number }>>;
   /** Base de la couverture (dessus des murs couverts), mètres. */
   elevationZ: number;
   thickness: number;
@@ -301,7 +307,7 @@ export interface CadRoof {
 /** LA COUVERTURE QUE LE DOSSIER COTE, en altitudes absolues lues sur les façades — jamais
  *  supposée. Absente quand la planche ne cote ni sa sablière ni son faîtage : l'outil propose alors
  *  la couverture d'aperçu, comme avant. */
-export interface DocumentedRoof { /** Altitude de naissance des pans (sablière), en mètres. */ eavesZ: number; /** Altitude du faîtage, en mètres. */ ridgeZ: number }
+export interface DocumentedRoof { /** Altitude de naissance des pans (sablière), en mètres. */ eavesZ: number; /** Altitude du faîtage, en mètres. */ ridgeZ: number; /** Explicit traced roofs replace the legacy bounding-box roof. */ traced?: boolean }
 /** `sheet` : où ce niveau est dessiné sur la PLANCHE CAD dont il est extrait (mètres, repère de la
  *  planche) — `origin` est le point de la planche devenu l'origine du plan du niveau. Présent
  *  seulement quand la planche n'est ni pivotée ni d'unité supposée (voir multi-level-plan.ts). */

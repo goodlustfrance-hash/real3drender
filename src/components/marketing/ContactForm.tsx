@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { useState } from "react";
 
 const SUBJECTS: Array<[string, string]> = [
@@ -25,6 +27,8 @@ const ERROR_MESSAGES: Record<string, string> = {
 // la navigation au clavier (tabIndex=-1, aria-hidden) — un humain ne le remplit jamais, un bot
 // générique qui remplit tous les champs le déclenche.
 export function ContactForm() {
+  const ui = useTranslations();
+
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [errorCode, setErrorCode] = useState<string | null>(null);
 
@@ -54,25 +58,25 @@ export function ContactForm() {
   if (status === "sent") {
     return (
       <div className="contact-sent">
-        <p className="auth-success">Votre message a bien été envoyé. Nous reviendrons vers vous rapidement.</p>
+        <p className="auth-success">{ui("Votre message a bien été envoyé. Nous reviendrons vers vous rapidement.")}</p>
       </div>
     );
   }
 
   return (
     <form onSubmit={handleSubmit} className="contact-form">
-      {status === "error" && <p className="upload-error" role="alert">{ERROR_MESSAGES[errorCode ?? ""] ?? "Une erreur est survenue. Réessayez plus tard."}</p>}
-      <div className="field"><label htmlFor="contact-name">NOM</label><input id="contact-name" name="name" type="text" required maxLength={120} placeholder="Votre nom" /></div>
-      <div className="field"><label htmlFor="contact-email">EMAIL</label><input id="contact-email" name="email" type="email" required placeholder="vous@entreprise.fr" /></div>
-      <div className="field"><label htmlFor="contact-subject">SUJET</label>
+      {status === "error" && <p className="upload-error" role="alert">{ui(ERROR_MESSAGES[errorCode ?? ""] ?? "Une erreur est survenue. Réessayez plus tard.")}</p>}
+      <div className="field"><label htmlFor="contact-name">{ui("NOM")}</label><input id="contact-name" name="name" type="text" required maxLength={120} placeholder={ui("Votre nom")} /></div>
+      <div className="field"><label htmlFor="contact-email">{ui("EMAIL")}</label><input id="contact-email" name="email" type="email" required placeholder={ui("vous@entreprise.fr")} /></div>
+      <div className="field"><label htmlFor="contact-subject">{ui("SUJET")}</label>
         <select id="contact-subject" name="subject" required defaultValue="">
-          <option value="" disabled>Choisissez un sujet</option>
-          {SUBJECTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          <option value="" disabled>{ui("Choisissez un sujet")}</option>
+          {SUBJECTS.map(([value, label]) => <option key={value} value={value}>{ui(label)}</option>)}
         </select>
       </div>
-      <div className="field"><label htmlFor="contact-message">MESSAGE</label><textarea id="contact-message" name="message" required minLength={10} maxLength={4000} rows={6} placeholder="Votre message" /></div>
-      <div className="contact-honeypot" aria-hidden="true"><label htmlFor="contact-website">Site web</label><input id="contact-website" name="website" type="text" tabIndex={-1} autoComplete="off" /></div>
-      <button type="submit" className="button button-primary" disabled={status === "sending"}>{status === "sending" ? "Envoi..." : "Envoyer le message ↗"}</button>
+      <div className="field"><label htmlFor="contact-message">{ui("MESSAGE")}</label><textarea id="contact-message" name="message" required minLength={10} maxLength={4000} rows={6} placeholder={ui("Votre message")} /></div>
+      <div className="contact-honeypot" aria-hidden="true"><label htmlFor="contact-website">{ui("Site web")}</label><input id="contact-website" name="website" type="text" tabIndex={-1} autoComplete="off" /></div>
+      <button type="submit" className="button button-primary" disabled={status === "sending"}>{ui(status === "sending" ? "Envoi..." : "Envoyer le message ↗")}</button>
     </form>
   );
 }

@@ -6,9 +6,27 @@ import { ocrDataDir } from '../projects/pdf-page-ocr.ts';
 import { binarizeAdaptive, estimateSkew, vectorizeRasterPlan } from './raster-vectorize.ts';
 import type { PdfVectorPage } from './pdf-vector-extract.ts';
 import type { VectorSegment } from './pdf-vector-walls.ts';
+import { withoutTableRules } from './raster-table-ocr.ts';
+import { detectDrawingBounds, drawingPixels, type DrawingBounds } from './raster-sheet-layout.ts';
+import { readRasterColourJoinery, type RasterColourJoinery } from './raster-colour-joinery.ts';
 
 export interface RasterText { text:string; x:number; y:number; confidence:number; bounds:{x0:number;y0:number;x1:number;y1:number} }
-export interface RasterPage extends PdfVectorPage { sourceKind:'raster'; texts:RasterText[]; raster:{scale:number;pixelWidth:number;pixelHeight:number;deskewDegrees?:number}; waterZones?:RasterWaterZone[] }
+export interface RasterPage extends PdfVectorPage { sourceKind:'raster'; texts:RasterText[]; raster:{scale:number;pixelWidth:number;pixelHeight:number;deskewDegrees?:number}; waterZones?:RasterWaterZone[]; drawingBounds?:DrawingBounds }
+
+/** Read coloured symbols from the original pixels, independently of the cached monochrome
+ * vectors. The existing OCR cache and masonry extraction remain unchanged. */
+export async function extractPdfColourJoinery(bytes:ArrayBuffer,pageNumber:number,page:RasterPage):Promise<RasterColourJoinery[]> {
+ if(Math.abs(page.raster.deskewDegrees??0)>.05)return []; // coordinates would need the same deskew transform
+ const key=createHash('sha256').update(new Uint8Array(bytes)).update(`:colour-joinery-v2:${pageNumber}`).digest('hex');
+ const dir=process.env.PDF_PRIMITIVES_CACHE_DIR??join(process.cwd(),'data','pdf-primitives'),file=join(dir,`${key}.json`);
+ try{return JSON.parse(await readFile(file,'utf8')) as RasterColourJoinery[];}catch{}
+ const scale=page.raster.scale,rendered=await renderPdfPage(bytes,pageNumber,scale);
+ const {createCanvas,loadImage}=await import('@napi-rs/canvas');
+ const image=await loadImage(Buffer.from(rendered.bytes)),canvas=createCanvas(image.width,image.height),ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);
+ const pixels=drawingPixels(ctx.getImageData(0,0,image.width,image.height).data,image.width,image.height,scale,page.drawingBounds);
+ const symbols=readRasterColourJoinery(pixels,image.width,image.height,scale);
+ await mkdir(dir,{recursive:true});await writeFile(file,JSON.stringify(symbols));return symbols;
+}
 
 /** Straight ink runs, in page coordinates. No wall, level or dimension is inferred here.
  *  L'épaisseur de plume est NORMALISÉE : un scan compressé étale une même plume sur 0,25 / 0,75 /
@@ -53,11 +71,15 @@ export function segmentsFromMask(ink:Uint8Array,width:number,height:number,scale
  *  chiffres d'un tableau scanné (largeurs, quantités) sont illisibles à l'échelle de rendu d'une
  *  page entière ; la même bande, seule et grossie, se lit. Les mots reviennent dans le MÊME repère
  *  de page que la première passe — ils se fusionnent, ils ne la remplacent pas. */
-export async function ocrRasterZone(bytes:ArrayBuffer,pageNumber:number,y0:number,y1:number):Promise<RasterText[]> {
+export async function ocrRasterZone(bytes:ArrayBuffer,pageNumber:number,y0:number,y1:number,options:{tableRules?:boolean}={}):Promise<RasterText[]> {
  const scale=6,rendered=await renderPdfPage(bytes,pageNumber,scale);
  const [{createCanvas,loadImage},{createWorker,PSM}]=await Promise.all([import('@napi-rs/canvas'),import('tesseract.js')]);
  const image=await loadImage(Buffer.from(rendered.bytes)),canvas=createCanvas(image.width,Math.max(1,Math.round((y1-y0)*scale)));
  canvas.getContext('2d').drawImage(image,0,Math.round(y0*scale),image.width,canvas.height,0,0,image.width,canvas.height);
+ if(options.tableRules){
+  const ctx=canvas.getContext('2d'),data=ctx.getImageData(0,0,canvas.width,canvas.height);
+  data.data.set(withoutTableRules(data.data,canvas.width,canvas.height));ctx.putImageData(data,0,0);
+ }
  const worker=await createWorker('fra',1,{langPath:ocrDataDir(),cachePath:ocrDataDir(),gzip:false});
  const texts:RasterText[]=[];
  try {
@@ -227,7 +249,7 @@ export async function loadPlanImage(bytes:ArrayBuffer):Promise<PlanImage> {
 /** Un plan IMAGE (PNG, JPEG, WEBP) devient la même RasterPage qu'une page PDF scannée : mêmes
  *  traits, même OCR positionné, mêmes zones d'eau — donc le même pipeline canonique ensuite. */
 export async function extractImageRasterPage(bytes:ArrayBuffer,loaded?:PlanImage):Promise<RasterPage> {
- const key=createHash('sha256').update(new Uint8Array(bytes)).update(':image-raster-v2').digest('hex');
+ const key=createHash('sha256').update(new Uint8Array(bytes)).update(':image-raster-v3').digest('hex');
  const dir=process.env.PDF_PRIMITIVES_CACHE_DIR??join(process.cwd(),'data','pdf-primitives'),file=join(dir,`${key}.json`);
  try{return JSON.parse(await readFile(file,'utf8')) as RasterPage;}catch{}
  const {default:sharp}=await import('sharp');
@@ -247,13 +269,15 @@ export async function extractImageRasterPage(bytes:ArrayBuffer,loaded?:PlanImage
    texts.push({text:word.text.trim(),x:b.x0/ocrScale,y:b.y1/ocrScale,confidence:word.confidence/100,bounds:{x0:b.x0/ocrScale,y0:b.y0/ocrScale,x1:b.x1/ocrScale,y1:b.y1/ocrScale}});
   }
  } finally {await worker.terminate();}
- const vectorized=vectorizeRasterPlan(pixels,width,height,scale,texts);
- const page:RasterPage={width:width/scale,height:height/scale,segments:vectorized.segments,images:1,texts,sourceKind:'raster',raster:{scale,pixelWidth:width,pixelHeight:height,deskewDegrees:image.deskewDegrees+vectorized.deskewDegrees},waterZones:detectWaterZones(pixels,vectorized.textured,width,height,scale)};
+ const drawingBounds=detectDrawingBounds(pixels,width,height,scale,texts);
+ const geometryPixels=drawingPixels(pixels,width,height,scale,drawingBounds);
+ const vectorized=vectorizeRasterPlan(geometryPixels,width,height,scale,texts);
+ const page:RasterPage={width:width/scale,height:height/scale,segments:vectorized.segments,images:1,texts,sourceKind:'raster',raster:{scale,pixelWidth:width,pixelHeight:height,deskewDegrees:image.deskewDegrees+vectorized.deskewDegrees},waterZones:detectWaterZones(geometryPixels,vectorized.textured,width,height,scale),drawingBounds};
  await mkdir(dir,{recursive:true});await writeFile(file,JSON.stringify(page));return page;
 }
 
 export async function extractPdfRasterPage(bytes:ArrayBuffer,pageNumber:number):Promise<RasterPage> {
- const key=createHash('sha256').update(new Uint8Array(bytes)).update(`:raster-v6:${pageNumber}`).digest('hex');
+ const key=createHash('sha256').update(new Uint8Array(bytes)).update(`:raster-v7:${pageNumber}`).digest('hex');
  const dir=process.env.PDF_PRIMITIVES_CACHE_DIR??join(process.cwd(),'data','pdf-primitives'),file=join(dir,`${key}.json`);
  try{return JSON.parse(await readFile(file,'utf8')) as RasterPage;}catch{}
  const scale=3,rendered=await renderPdfPage(bytes,pageNumber,scale);
@@ -285,7 +309,9 @@ export async function extractPdfRasterPage(bytes:ArrayBuffer,pageNumber:number):
  // LA VECTORISATION ARCHITECTURALE : binarisation adaptative, redressement du penchement,
  // effacement des textes — puis traits. Le masque NET sert aux MURS ; les TEXTURES (eau) se
  // lisent sur le masque d'avant effacement, où le hachuris n'a pas été raturé avec les mots.
- const vectorized=vectorizeRasterPlan(pixels,image.width,image.height,scale,texts);
- const page:RasterPage={width:rendered.width/scale,height:rendered.height/scale,segments:vectorized.segments,images:1,texts,sourceKind:'raster',raster:{scale,pixelWidth:image.width,pixelHeight:image.height,deskewDegrees:vectorized.deskewDegrees},waterZones:detectWaterZones(pixels,vectorized.textured,image.width,image.height,scale)};
+ const drawingBounds=detectDrawingBounds(pixels,image.width,image.height,scale,texts);
+ const geometryPixels=drawingPixels(pixels,image.width,image.height,scale,drawingBounds);
+ const vectorized=vectorizeRasterPlan(geometryPixels,image.width,image.height,scale,texts);
+ const page:RasterPage={width:rendered.width/scale,height:rendered.height/scale,segments:vectorized.segments,images:1,texts,sourceKind:'raster',raster:{scale,pixelWidth:image.width,pixelHeight:image.height,deskewDegrees:vectorized.deskewDegrees},waterZones:detectWaterZones(geometryPixels,vectorized.textured,image.width,image.height,scale),drawingBounds};
  await mkdir(dir,{recursive:true});await writeFile(file,JSON.stringify(page));return page;
 }

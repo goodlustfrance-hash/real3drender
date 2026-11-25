@@ -1,6 +1,8 @@
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { preparePresentation } from './presentation-quality.ts';
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { deviceFacts } from './pathtracing/preflight.ts';
+import { rasterSettings } from './raster-policy.ts';
+import { rasterAntialias } from './raster-antialias.ts';
 import { HalfFloatType, LinearSRGBColorSpace, RGBAFormat, UnsignedByteType, Vector2, WebGLRenderTarget, type Camera, type Scene, type WebGLRenderer } from 'three';
 
 export function exportDimensions(width: number, height: number, longEdge: number, maxTextureSize: number) {
@@ -10,17 +12,21 @@ export function exportDimensions(width: number, height: number, longEdge: number
   return {width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))};
 }
 /** Render directly at the final resolution. Never resize a screenshot or alter the camera/edits. */
-export function capturePresentation(gl:WebGLRenderer,scene:Scene,camera:Camera,longEdge:number, quality: "studio" | "presentation" = "studio") {
+export function capturePresentation(gl:WebGLRenderer,scene:Scene,camera:Camera,longEdge:number, quality: "studio" | "presentation" = "studio", aspect?: number) {
+  const admission=rasterSettings(deviceFacts(gl),longEdge,quality);
+  longEdge=admission.longEdge;quality=admission.quality;
   const started=performance.now();
   const size=gl.getDrawingBufferSize(new Vector2());
+  if (aspect) size.y = size.x / aspect;
   const {width,height}=exportDimensions(size.x,size.y,longEdge,gl.capabilities.maxTextureSize);
-  const target=new WebGLRenderTarget(width,height,{format:RGBAFormat,type:UnsignedByteType});
+  const target=new WebGLRenderTarget(width,height,{format:RGBAFormat,type:UnsignedByteType,depthBuffer:false});
+  const encoded=target.clone();
   // OutputPass writes encoded display bytes; keep the target untagged to avoid
   // a second sRGB encoding by the framebuffer.
   const linear=new WebGLRenderTarget(width,height,{format:RGBAFormat,type:HalfFloatType});
   linear.texture.colorSpace=LinearSRGBColorSpace;
   if(quality==='presentation')linear.samples=Math.min(4,gl.capabilities.maxSamples);
-  const output=new OutputPass();
+  const {output,smoothing}=rasterAntialias(width,height);
   const previous=gl.getRenderTarget();
   let prepared:ReturnType<typeof preparePresentation>|undefined;
   let ao:GTAOPass|undefined;
@@ -42,7 +48,10 @@ export function capturePresentation(gl:WebGLRenderer,scene:Scene,camera:Camera,l
     }
     // Three omits tone mapping on offscreen targets. Apply the same exposure and
     // output transfer explicitly, preserving HDR values until this final pass.
-    output.render(gl,target,outputInput,0,false);
+    output.render(gl,encoded,outputInput,0,false);
+    // Offscreen Studio targets do not inherit the canvas antialias option.
+    // A bounded FXAA pass also smooths textures/foliage, on every export route.
+    smoothing.render(gl,target,encoded,0,false);
     const pixels=new Uint8Array(width*height*4);gl.readRenderTargetPixels(target,0,0,width,height,pixels);
     const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
     const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Capture indisponible');
@@ -50,8 +59,8 @@ export function capturePresentation(gl:WebGLRenderer,scene:Scene,camera:Camera,l
     for(let y=0;y<height;y++)image.data.set(pixels.subarray(y*width*4,(y+1)*width*4),(height-1-y)*width*4);
     ctx.putImageData(image,0,0);
     const dataUrl=canvas.toDataURL('image/png');
-    const metadata={mode:quality==='presentation'?'WebGL · reflets locaux + occlusion GTAO':'WebGL Studio',width,height,calculationMs:Math.round(performance.now()-started),camera:{position:camera.position.toArray(),quaternion:camera.quaternion.toArray(),projection:camera.projectionMatrix.toArray()},diagnostics:prepared?.diagnostics};
+    const metadata={mode:quality==='presentation'?'WebGL · reflets locaux + occlusion GTAO':'WebGL Studio',antialiasing:'FXAA',width,height,warning:admission.warning,calculationMs:Math.round(performance.now()-started),camera:{position:camera.position.toArray(),quaternion:camera.quaternion.toArray(),projection:camera.projectionMatrix.toArray()},diagnostics:prepared?.diagnostics};
     console.info('presentation-export',JSON.stringify(metadata));
     return {dataUrl,width,height,metadata};
-  } finally {prepared?.restore();gl.setRenderTarget(previous);ao?.dispose();shaded?.dispose();target.dispose();linear.dispose();output.dispose();}
+  } finally {prepared?.restore();gl.setRenderTarget(previous);ao?.dispose();shaded?.dispose();target.dispose();encoded.dispose();linear.dispose();output.dispose();smoothing.dispose();}
 }

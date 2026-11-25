@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { useEffect, useState } from "react";
 import { Icon, type IconName } from "@/components/ui/Icon";
 
@@ -22,6 +24,8 @@ export function StudioMobileBar({ roomLabel, onRoom, onDone, view, onAdd, more, 
   more: MobileMoreItem[];
   notice?: string | null;
 }) {
+  const ui = useTranslations();
+
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -30,23 +34,23 @@ export function StudioMobileBar({ roomLabel, onRoom, onDone, view, onAdd, more, 
     return () => window.removeEventListener("keydown", close);
   }, [open]);
   return <>
-    <nav className="studio-mobile-bar" aria-label="Commandes essentielles">
+    <nav className="studio-mobile-bar" aria-label={ui("Commandes essentielles")}>
       {onDone
-        ? <button type="button" className="studio-mobile-done" onClick={onDone}><Icon name="check" size={18} /><span>Terminé</span></button>
-        : <button type="button" className="studio-mobile-room" onClick={onRoom} aria-label={`Pièce : ${roomLabel}`}><Icon name="plan" size={18} /><span>{roomLabel}</span></button>}
-      <button type="button" onClick={view.onSelect} aria-label={view.ariaLabel}><Icon name={view.icon} size={18} /><span>{view.label}</span></button>
-      <button type="button" className="studio-mobile-add" onClick={onAdd}><Icon name="plus" size={18} /><span>Ajouter</span></button>
-      <button type="button" className="studio-mobile-more-toggle" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((value) => !value)}><Icon name="tools" size={18} /><span>Plus</span></button>
+        ? <button type="button" className="studio-mobile-done" onClick={onDone}><Icon name="check" size={18} /><span>{ui("Terminé")}</span></button>
+        : <button type="button" className="studio-mobile-room" onClick={onRoom} aria-label={ui("Pièce : {0}", roomLabel)}><Icon name="plan" size={18} /><span>{roomLabel}</span></button>}
+      <button type="button" onClick={view.onSelect} aria-label={ui(view.ariaLabel)}><Icon name={view.icon} size={18} /><span>{ui(view.label)}</span></button>
+      <button type="button" className="studio-mobile-add" onClick={onAdd}><Icon name="plus" size={18} /><span>{ui("Ajouter")}</span></button>
+      <button type="button" className="studio-mobile-more-toggle" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((value) => !value)}><Icon name="tools" size={18} /><span>{ui("Plus")}</span></button>
     </nav>
-    {open && <div className="studio-mobile-more" role="dialog" aria-label="Plus de commandes">
+    {open && <div className="studio-mobile-more" role="dialog" aria-label={ui("Plus de commandes")}>
       <div className="studio-mobile-more-head">
-        <strong>Plus de commandes</strong>
-        <button type="button" onClick={() => setOpen(false)}>Fermer</button>
+        <strong>{ui("Plus de commandes")}</strong>
+        <button type="button" onClick={() => setOpen(false)}>{ui("Fermer")}</button>
       </div>
-      {notice && <p className="studio-mobile-more-notice" role="alert">{notice}</p>}
+      {notice && <p className="studio-mobile-more-notice" role="alert">{ui(notice)}</p>}
       <div className="studio-mobile-more-grid">
         {more.map((item) => <button key={item.id} type="button" disabled={item.disabled} aria-pressed={item.pressed} onClick={() => { setOpen(false); item.onSelect(); }}>
-          {item.icon && <Icon name={item.icon} size={17} />}<span>{item.label}</span>
+          {item.icon && <Icon name={item.icon} size={17} />}<span>{ui(item.label)}</span>
         </button>)}
       </div>
     </div>}

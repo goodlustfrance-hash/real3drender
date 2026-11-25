@@ -1,3 +1,5 @@
+"use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
 import Image from "next/image";
 import Link from "next/link";
 import { Icon } from "@/components/ui/Icon";
@@ -12,10 +14,12 @@ import type { IndividualStarter as Starter } from "@/lib/workspace/individual-jo
 // Aucune capacité ajoutée ici : chaque carte ouvre un écran qui existe déjà, choisi en fonction de
 // ce que le compte possède au moment où la page est rendue.
 export function IndividualStarter({ starter }: { starter: Starter }) {
+  const ui = useTranslations();
+
   return <section className="workspace-section starter" data-testid="individual-starter">
     <div className="subhead">
-      <h2>Par où commencer ?</h2>
-      <Link href="/aide" className="text-link">Besoin d&apos;aide ? ↗</Link>
+      <h2>{ui("Par où commencer ?")}</h2>
+      <Link href="/aide" className="text-link">{ui("Besoin d'aide ? ↗")}</Link>
     </div>
 
     <div className="starter-grid">
@@ -26,18 +30,18 @@ export function IndividualStarter({ starter }: { starter: Starter }) {
             <span className="starter-overlay" aria-hidden="true" />
           </span>
           <span className="starter-body">
-            <strong>{action.title}</strong>
-            <small>{action.copy}</small>
-            <span className="starter-cta">{action.cta} <Icon name="arrow-right" size={14} /></span>
+            <strong>{ui(action.title)}</strong>
+            <small>{ui(action.copy)}</small>
+            <span className="starter-cta">{ui(action.cta)} <Icon name="arrow-right" size={14} /></span>
           </span>
         </Link>
       ))}
     </div>
 
     <div className="starter-secondary" data-testid="starter-secondary">
-      <span className="starter-secondary-label">Et aussi</span>
+      <span className="starter-secondary-label">{ui("Et aussi")}</span>
       {starter.secondary.map((item) => (
-        <Link key={item.id} href={item.href} className="starter-chip" data-secondary={item.id}>{item.label}</Link>
+        <Link key={item.id} href={item.href} className="starter-chip" data-secondary={item.id}>{ui(item.label)}</Link>
       ))}
     </div>
   </section>;

@@ -10,7 +10,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     const { id, jobId } = await context.params;
     if (!await projectStore.getForUser(id, user.userId)) return Response.json({ error: "Projet introuvable." }, { status: 404 });
     const evidence = await renderEvidenceStore.read({ userId: user.userId, projectId: id, jobId });
-    return Response.json(evidence, { headers: { "Cache-Control": "private, no-store", "Content-Disposition": 'attachment; filename="render-evidence.json"' } });
+    return Response.json(evidence, { headers: { "Cache-Control": "private, no-store", "Content-Disposition": 'attachment; filename="render-real3drender-evidence.json"' } });
   } catch (error) {
     if (error instanceof AuthError) return Response.json({ error: "Authentification requise." }, { status: 401 });
     return Response.json({ error: "Preuve de rendu indisponible." }, { status: 404 });

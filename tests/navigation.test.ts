@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getAppNavigation } from "../src/config/navigation.ts";
+import { getAppNavigation, isAppNavigationActive } from "../src/config/navigation.ts";
 import { getFeatureStatus } from "../src/lib/feature-status.ts";
 
 function findItem(groups: ReturnType<typeof getAppNavigation>, label: string) {
@@ -55,4 +55,19 @@ test("getAppNavigation : aucun élément ACTIVÉ ne pointe vers \"#\" (un lien a
       if (!item.disabled) assert.notEqual(item.href, "#", `${item.label} activé ne doit pas pointer vers #`);
     }
   }
+});
+
+test("les trois studios ouvrent leur intention propre et un seul est sélectionné", () => {
+  const nav = getAppNavigation(getFeatureStatus({ PHOTO_REDESIGN_PROVIDER: "configured" }));
+  const studios = ["Plan Studio", "Photo Studio", "Produit → Pièce"].map((name) => findItem(nav, name)!);
+  assert.equal(new Set(studios.map((item) => item.href)).size, 3);
+  for (const selected of studios) {
+    const url = new URL(selected.href, "https://example.test");
+    assert.deepEqual(studios.filter((item) => isAppNavigationActive(url.pathname, item.href, url.searchParams)).map((item) => item.label), [selected.label]);
+    assert.equal(isAppNavigationActive(url.pathname, "/projets", url.searchParams), false);
+    assert.equal(isAppNavigationActive(url.pathname, "/projets/nouveau", url.searchParams), true, "entrée mobile Créer active");
+  }
+  assert.equal(isAppNavigationActive("/projets/mon-projet", "/projets", new URLSearchParams()), true);
+  assert.equal(isAppNavigationActive("/dashboard", "/projets", new URLSearchParams()), false);
+  assert.ok(studios.every((item) => !isAppNavigationActive("/projets/nouveau", item.href, new URLSearchParams())), "aucun studio présélectionné sur le choix initial");
 });

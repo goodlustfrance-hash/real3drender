@@ -1,6 +1,9 @@
+import { withCatalogMembership } from "@/lib/catalog/catalog-membership";
+import { requireUser } from "@/lib/auth/session";
 import { commonCatalogStore } from "@/lib/catalog/common-catalog-store";
 import { createReadCommonAssetFileHandler } from "@/lib/catalog/common-catalog-handler";
 
-// Publique par nécessité : la scène 3D de n'importe quel utilisateur doit pouvoir charger le
-// modèle/la miniature d'un asset du catalogue commun, comme elle charge /models/... .
-export const GET = createReadCommonAssetFileHandler({ store: commonCatalogStore });
+const readCatalog = createReadCommonAssetFileHandler({ store: commonCatalogStore });
+
+// Catalogue metadata and uploaded files are available only to signed-in members.
+export const GET = withCatalogMembership(requireUser, readCatalog);

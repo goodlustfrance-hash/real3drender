@@ -1,3 +1,5 @@
+import { parsePhotoEdits } from "./photo-edits.ts";
+import { isPhotoDesignBrief } from "./photo-design-brief.ts";
 import type { PhotoRedesignInput, PhotoRedesignProvider, PhotoRedesignResult } from "./types";
 import { getPhotoRedesignProvider } from "./photo-redesign-provider.ts";
 import { isValidPhotoZone } from "./photo-zone.ts";
@@ -39,6 +41,7 @@ export function isValidPhotoRedesignInput(value: unknown): value is PhotoRedesig
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
   if (!isDataPhotoUrl(candidate.photo)) return false;
+  if (candidate.designBrief !== undefined && (!isPhotoDesignBrief(candidate.designBrief) || candidate.zone !== undefined || candidate.product !== undefined || (Array.isArray(candidate.products) && candidate.products.length > 0))) return false;
   if (typeof candidate.prompt !== "string") return false;
   const trimmed = candidate.prompt.trim();
   if (trimmed.length > MAX_PROMPT_LENGTH) return false;
@@ -52,7 +55,11 @@ export function isValidPhotoRedesignInput(value: unknown): value is PhotoRedesig
     if (!products.every(isValidPhotoProductReference)) return false;
   }
   const hasProduct = candidate.product !== undefined || (Array.isArray(products) && products.length > 0);
-  if (!hasProduct && trimmed.length === 0) return false;
+  if (candidate.edits !== undefined) {
+    if (candidate.designBrief !== undefined || candidate.zone !== undefined || candidate.zoneAction !== undefined || candidate.product !== undefined) return false;
+    try { parsePhotoEdits(candidate.edits, Array.isArray(products) ? products.length : 0); } catch { return false; }
+  }
+  if (!hasProduct && !candidate.designBrief && !candidate.edits && trimmed.length === 0) return false;
   if (candidate.product !== undefined && !isValidPhotoProductReference(candidate.product)) return false;
   // zone/zoneAction (étape "édition ciblée par zone") : FACULTATIFS, mais une fois présents,
   // strictement validés — une zone hors cadre ou une action inconnue est refusée ici, jamais

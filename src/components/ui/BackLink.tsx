@@ -1,3 +1,5 @@
+"use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
 import Link from "next/link";
 
 /** Retour EXPLICITE et DÉTERMINISTE (ticket « FINITION ADMIN & VITRINE », point 2).
@@ -8,5 +10,7 @@ import Link from "next/link";
  *  destination est écrite dans la page qui affiche le lien, donc toujours connue, toujours interne,
  *  et identique au clavier, à la souris et au doigt. */
 export function BackLink({ href, label }: { href: string; label: string }) {
-  return <Link href={href} className="back-link" data-back-link><span aria-hidden="true">←</span>{label}</Link>;
+  const ui = useTranslations();
+
+  return <Link href={href} className="back-link" data-back-link><span aria-hidden="true">←</span>{ui(label)}</Link>;
 }

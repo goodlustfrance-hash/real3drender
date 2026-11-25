@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import type { Level, PlanUnit, ProjectPlan, Room } from "@/types";
 import { toMeters } from "@/lib/3d/coordinates";
 import { roomOpeningCount } from "@/lib/3d/workshop-room";
@@ -28,7 +30,7 @@ const toConfirm = (room: Room) => room.reconstructionStatus === "needs_confirmat
  *  séjour. La dalle déduite ne le sait pas (elle couvre tout l'étage) — le nom écrit, si. */
 const isVoid = isVoidRoom;
 
-export function RoomChooser({ rooms, levels, activeLevelId, unit, plan, title, onChooseLevel, onEnter, onWhole, onFixBoundary, hint }: {
+export function RoomChooser({ rooms, levels, activeLevelId, unit, plan, title, onChooseLevel, onEnter, onWhole, onFixBoundary, onEdit, hint }: {
   rooms: Room[];
   levels: Level[];
   activeLevelId: string | null;
@@ -39,9 +41,12 @@ export function RoomChooser({ rooms, levels, activeLevelId, unit, plan, title, o
   onChooseLevel: (levelId: string) => void;
   onEnter: (roomId: string) => void;
   onWhole?: () => void;
+  onEdit?: (roomId: string) => void;
   /** Ouvrir les outils de structure pour tracer la limite qui manque. */
   onFixBoundary?: () => void;
 }) {
+  const ui = useTranslations();
+
   const shown = rooms.filter((room) => !activeLevelId || !room.levelId || room.levelId === activeLevelId);
   const voids = shown.filter(isVoid);
   const sure = shown.filter((room) => !toConfirm(room) && !isVoid(room));
@@ -64,29 +69,31 @@ export function RoomChooser({ rooms, levels, activeLevelId, unit, plan, title, o
       </svg>
       <span className="room-chooser-name">
         {room.name}
-        {room.reconstructionStatus === "documented" && <em title="Nom écrit sur le plan du dossier">plan</em>}
-        {hasDrawnName(room) && <em className="is-drawn" title={room.reconstructionNote}>d&apos;après le dessin</em>}
-        {toConfirm(room) && <em className="is-unsure" title={room.reconstructionNote ?? "Contour à confirmer"}>à confirmer</em>}
+        {room.semanticSource === "user" && <em>{ui("défini par vous")}</em>}
+        {room.semanticSource !== "user" && room.reconstructionStatus === "documented" && <em title={ui("Nom écrit sur le plan du dossier")}>{ui("plan")}</em>}
+        {room.semanticSource !== "user" && hasDrawnName(room) && <em className="is-drawn" title={ui(room.reconstructionNote)}>{ui("d'après le dessin")}</em>}
+        {toConfirm(room) && <em className="is-unsure" title={ui(room.reconstructionNote ?? "Contour à confirmer")}>{ui("à confirmer")}</em>}
       </span>
       <span className="room-chooser-meta">
-        {room.estimatedArea !== undefined ? `${(room.estimatedArea * squareMetre).toFixed(1)} m²` : "Surface non renseignée"}
-        {room.levelId && levels.length > 1 ? ` · ${levels.find((level) => level.id === room.levelId)?.name ?? "Niveau"}` : ""}
-        {(() => {
+        {ui(room.estimatedArea !== undefined ? `${(room.estimatedArea * squareMetre).toFixed(1)} m²` : "Surface non renseignée")}
+        {ui(room.levelId && levels.length > 1 ? ` · ${levels.find((level) => level.id === room.levelId)?.name ?? "Niveau"}` : "")}
+        {ui((() => {
           const { doors, windows } = roomOpeningCount(room, plan);
-          return doors + windows > 0 ? ` · ${[doors ? `${doors} porte${doors > 1 ? "s" : ""}` : "", windows ? `${windows} fenêtre${windows > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ")}` : "";
-        })()}
+          return doors + windows > 0 ? ` · ${[doors ? ui("{0} porte{1}", doors, doors > 1 ? "s" : "") : "", windows ? ui("{0} fenêtre{1}", windows, windows > 1 ? "s" : "") : ""].filter(Boolean).join(", ")}` : "";
+        })())}
       </span>
-      <span className="room-chooser-action">Aménager</span>
+      <span className="room-chooser-action">{ui("Aménager")}</span>
     </button>
+    {onEdit && <button className="room-chooser-edit" type="button" aria-label={ui("Nommer et définir {0}", room.name)} onClick={() => onEdit(room.id)}>{ui("Nommer / définir")}</button>}
   </li>;
 
-  return <section className="room-chooser" aria-label="Choisir la pièce à aménager">
-    <h3>{title ?? "Choisissez la pièce à aménager"}</h3>
-    {levels.length > 1 && <div className="room-chooser-levels" role="group" aria-label="Niveau">
+  return <section className="room-chooser" data-guide="room-list" aria-label={ui("Choisir la pièce à aménager")}>
+    <h3>{ui(title ?? "Choisissez la pièce à aménager")}</h3>
+    {levels.length > 1 && <div className="room-chooser-levels" role="group" aria-label={ui("Niveau")}>
       {levels.map((level) => <button key={level.id} type="button" aria-pressed={level.id === activeLevelId} className={level.id === activeLevelId ? "is-active" : undefined} onClick={() => onChooseLevel(level.id)}>{level.name}</button>)}
     </div>}
     {shown.length === 0
-      ? <p className="entity-panel-empty">Aucune pièce exploitable sur ce niveau. Créez-en une avec ses cotes, ou délimitez une zone à aménager.</p>
+      ? <p className="entity-panel-empty">{ui("Aucune pièce exploitable sur ce niveau. Créez-en une avec ses cotes, ou délimitez une zone à aménager.")}</p>
       : activeLevelId || levels.length <= 1
         ? <ul className="room-chooser-grid">{sure.map(card)}</ul>
         // SANS NIVEAU CHOISI, LA LISTE SUIT LA MAISON : RDC d'abord, puis les étages, chacun avec
@@ -100,16 +107,16 @@ export function RoomChooser({ rooms, levels, activeLevelId, unit, plan, title, o
           </div>;
         })}</>}
     {unsure.length > 0 && <details className="room-chooser-unsure">
-      <summary>{unsure.length} espace{unsure.length > 1 ? "s" : ""} à confirmer</summary>
-      <p className="entity-panel-note">Fermés par la géométrie mais sans nom lu sur le plan, et trop petits pour être une pièce à coup sûr : placard, gaine ou dégagement. Vous pouvez les aménager, leur contour reste à vérifier.</p>
+      <summary>{unsure.length} {ui(" espace")}{ui(unsure.length > 1 ? "s" : "")} {ui(" à confirmer")}</summary>
+      <p className="entity-panel-note">{ui("Fermés par la géométrie mais sans nom lu sur le plan, et trop petits pour être une pièce à coup sûr : placard, gaine ou dégagement. Vous pouvez les aménager, leur contour reste à vérifier.")}</p>
       <ul className="room-chooser-grid">{unsure.map(card)}</ul>
     </details>}
-    {voids.length > 0 && <p className="entity-panel-note room-chooser-voids"><strong>Sans plancher :</strong> {voids.map((room) => `${room.name} (${room.estimatedArea !== undefined ? `${(room.estimatedArea * squareMetre).toFixed(1)} m²` : "surface inconnue"})`).join(", ")} — le dossier le nomme comme un vide ; rien ne s&rsquo;y pose.</p>}
+    {voids.length > 0 && <p className="entity-panel-note room-chooser-voids"><strong>{ui("Sans plancher :")}</strong> {voids.map((room) => `${room.name} (${room.estimatedArea !== undefined ? `${(room.estimatedArea * squareMetre).toFixed(1)} m²` : "surface inconnue"})`).join(", ")} {ui(" — le dossier le nomme comme un vide ; rien ne s’y pose.")}</p>}
     {orphans.length > 0 && <div className="room-chooser-orphans">
-      <p className="entity-panel-note"><strong>Nommés sur le plan, sans limite fermée :</strong> {[...new Set(orphans.map((space) => space.label))].join(", ")}. Le dossier écrit ce nom, mais aucun mur ni aucune baie n&rsquo;y referme d&rsquo;espace — tracez la limite manquante pour pouvoir y entrer.</p>
-      {onFixBoundary && <button type="button" onClick={onFixBoundary}>Corriger la limite</button>}
+      <p className="entity-panel-note"><strong>{ui("Nommés sur le plan, sans limite fermée :")}</strong> {ui([...new Set(orphans.map((space) => space.label))].join(", "))}{ui(". Le dossier écrit ce nom, mais aucun mur ni aucune baie n’y referme d’espace — tracez la limite manquante pour pouvoir y entrer.")}</p>
+      {onFixBoundary && <button type="button" onClick={onFixBoundary}>{ui("Corriger la limite")}</button>}
     </div>}
-    {hint && <p className="entity-panel-note">{hint}</p>}
-    {onWhole && <button type="button" className="room-chooser-whole" onClick={onWhole}>Voir toute la maison</button>}
+    {hint && <p className="entity-panel-note">{ui(hint)}</p>}
+    {onWhole && <button type="button" className="room-chooser-whole" onClick={onWhole}>{ui("Voir toute la maison")}</button>}
   </section>;
 }

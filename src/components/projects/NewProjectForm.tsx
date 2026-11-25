@@ -1,4 +1,7 @@
 "use client";
+import { WorkshopInvitation } from "@/components/object-workshop/WorkshopInvitation";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import Image from "next/image";
 import { RoomDimensionsForm } from "./RoomDimensionsForm";
 import { useRouter } from "next/navigation";
@@ -36,27 +39,29 @@ type StartMode = "choose" | "plan" | "photo" | "room";
 // scripts/render-demo-plan.mjs), un intérieur premium, et un produit réellement intégré dans une
 // pièce. Le troisième point de départ, « Produit → Pièce », n'était pas proposé ici alors qu'il
 // s'agit du parcours principal d'un vendeur : il ouvre le même Photo Studio, avec un produit.
-const START_CHOICES: Array<{ mode: "plan" | "photo"; eyebrow: string; title: string; copy: string; image: string; alt: string }> = [
+const START_CHOICES: Array<{ mode: "plan" | "photo"; action?: "product"; eyebrow: string; title: string; copy: string; image: string; alt: string }> = [
   { mode: "plan", eyebrow: "Plan", title: "Importer un plan", copy: "Déposez tous les documents de votre projet — RDC, étages, toiture, façades — et obtenez une scène 3D à l'échelle.", image: "/media/tools/plan-2d.webp", alt: "Plan architectural coté : murs, portes, fenêtres, noms des pièces et dimensions" },
   { mode: "photo", eyebrow: "Photo", title: "Transformer une pièce", copy: "Importez la photo d'une pièce réelle et imaginez-y un nouvel intérieur, sans toucher à son architecture.", image: "/media/tools/salon-contemporain.webp", alt: "Salon contemporain aménagé : canapé d'angle, table basse, tapis, escalier ouvert et cuisine en enfilade" },
-  { mode: "photo", eyebrow: "Vendeur", title: "Produit → Pièce", copy: "Placez vos propres produits dans la photo de la pièce d'un client, à la bonne échelle.", image: "/media/tools/produit-piece-premium.webp", alt: "Canapé chesterfield bleu clairement identifiable, intégré dans un salon élégant" },
+  { mode: "photo", action: "product", eyebrow: "Vendeur", title: "Produit → Pièce", copy: "Placez vos propres produits dans la photo de la pièce d'un client, à la bonne échelle.", image: "/media/tools/produit-piece-premium.webp", alt: "Canapé chesterfield bleu clairement identifiable, intégré dans un salon élégant" },
 ];
 
-function StartChoiceCards({ onChoose }: { onChoose: (mode: "plan" | "photo") => void }) {
+function StartChoiceCards({ onChoose }: { onChoose: (mode: "plan" | "photo", action?: "product") => void }) {
+  const ui = useTranslations();
+
   return <div className="start-choice-grid">
     {START_CHOICES.map((choice) => (
-      <button type="button" key={choice.title} className="start-choice-card" data-start={choice.title} onClick={() => onChoose(choice.mode)}>
+      <button type="button" key={choice.title} className="start-choice-card" data-start={choice.title} onClick={() => onChoose(choice.mode, choice.action)}>
         <span className="start-choice-visual">
           {/* `sizes` doit décrire la largeur RÉELLE de la carte, pas une estimation : la grille est à deux
               colonnes dans un conteneur borné, soit ~545 px par carte sur desktop. La valeur précédente
               (340 px) faisait télécharger une image trop petite pour la boîte qui l'affiche — visible
               comme un léger flou, et franchement mou sur un écran à densité double. */}
-          <Image src={choice.image} alt={choice.alt} fill sizes="(max-width: 900px) 100vw, 560px" style={{ objectFit: "cover" }} />
+          <Image src={choice.image} alt={ui(choice.alt)} fill sizes="(max-width: 900px) 100vw, 560px" style={{ objectFit: "cover" }} />
         </span>
         <span className="start-choice-body">
-          <span className="eyebrow">{choice.eyebrow}</span>
-          <h3>{choice.title}</h3>
-          <p>{choice.copy}</p>
+          <span className="eyebrow">{ui(choice.eyebrow)}</span>
+          <h3>{ui(choice.title)}</h3>
+          <p>{ui(choice.copy)}</p>
           <span className="start-choice-arrow" aria-hidden="true">→</span>
         </span>
       </button>
@@ -70,6 +75,8 @@ function StartChoiceCards({ onChoose }: { onChoose: (mode: "plan" | "photo") => 
  *  le premier écran de choix est alors simplement déjà franchi, jamais supprimé (le bouton retour
  *  "Changer de mode" reste disponible comme avant). */
 export function NewProjectForm({ initialMode = "choose", initialInspiration = null, initialProducts = [], initialEntryPoint = null, formats = [] }: { initialMode?: StartMode; initialInspiration?: string | null; initialProducts?: PhotoProductChoice[]; initialEntryPoint?: PhotoEntryPoint | null; formats?: FormatSupport[] } = {}) {
+  const ui = useTranslations();
+
 	const router = useRouter();
 	const [mode, setMode] = useState<StartMode>(initialMode);
 	// Libellé de la zone de dépôt construit à partir des formats RÉELLEMENT acceptés par ce serveur.
@@ -153,28 +160,30 @@ export function NewProjectForm({ initialMode = "choose", initialInspiration = nu
 
 	if (mode === "room") return <RoomDimensionsForm onBack={() => setMode("choose")} />;
 	if (mode === "choose") return <>
-		<header className="page-header"><div><p className="eyebrow">Étape 01 / Nouveau projet</p><h1>Comment souhaitez-<br />vous commencer ?</h1><p className="page-description">Choisissez le point de départ qui correspond à votre intention.</p></div></header>
-		<StartChoiceCards onChoose={setMode} />
-        <button type="button" className="button button-secondary" onClick={() => setMode("room")}>Créer une pièce par ses cotes</button>
+		<header className="page-header"><div><p className="eyebrow">{ui("Étape 01 / Nouveau projet")}</p><h1>{ui("Comment souhaitez-")}<br />{ui("vous commencer ?")}</h1><p className="page-description">{ui("Choisissez le point de départ qui correspond à votre intention.")}</p></div></header>
+		<WorkshopInvitation compact />
+		<StartChoiceCards onChoose={(next, action) => router.push(`/projets/nouveau?type=${next}${action ? `&action=${action}` : ""}`)} />
+        <button type="button" className="button button-secondary" onClick={() => setMode("room")}>{ui("Créer une pièce par ses cotes")}</button>
 	</>;
 
 	if (mode === "photo") return <>
-		<header className="page-header"><div><p className="eyebrow">Étape 01 / Transformer une pièce</p><h1>Imaginez un nouvel<br />intérieur.</h1><p className="page-description">Importez une photo réelle, décrivez l&apos;ambiance souhaitée : comparez chaque proposition à votre photo originale avant de la retenir.</p></div></header>
-		<button type="button" className="text-link" style={{ marginBottom: 22 }} onClick={() => photoProjectId ? router.push("/projets/nouveau") : setMode("choose")}>← Changer de parcours</button>
+		<header className="page-header"><div><p className="eyebrow">{ui("Photo Studio / Créer une proposition")}</p><h1>{initialEntryPoint?.label ? ui(initialEntryPoint.label) : ui("Intérieurs, façades et jardins.")}</h1><p className="page-description">{ui("Partez d’une photo, choisissez votre objectif et comparez vos propositions.")}</p></div></header>
+		<button type="button" className="text-link" style={{ marginBottom: 22 }} onClick={() => router.push("/projets/nouveau")}>{ui("← Changer de parcours")}</button>
 		{/* Le Photo Studio n'est plus contraint par la largeur d'un formulaire (760 px) : il
 		   occupe toute la largeur disponible pour que la scène soit réellement grande (point 11). */}
 		<div className="form-card card photo-studio-card">
-			{!photoProjectId && <div className="field"><label htmlFor="photo-project-name">Nom du projet (facultatif)</label><input id="photo-project-name" placeholder="Ex. Salon lumineux — nommé automatiquement si vous le laissez vide" value={photoProjectName} onChange={(event) => setPhotoProjectName(event.target.value)} /></div>}
-			<PhotoRedesignForm photo={photoApi.photo} proposals={photoApi.proposals} activeProposalId={photoApi.activeProposalId} status={photoApi.status} error={photoApi.error || photoCreateError} prompt={photoApi.prompt} onPromptChange={photoApi.setPrompt} onSelectFile={photoApi.selectFile} onGenerate={handlePhotoGenerate} onSelectProposal={photoApi.selectProposal} onUndo={photoApi.undo} canUndo={photoApi.canUndo} zone={photoApi.zone} zoneAction={photoApi.zoneAction} onZoneChange={photoApi.setZone} onZoneActionChange={photoApi.setZoneAction} references={photoApi.references} onAddUploadReference={photoApi.addUploadReference} onRemoveReference={photoApi.removeReference} onSetReferenceZone={photoApi.setReferenceZone} actionIds={photoApi.actionIds} onToggleAction={photoApi.toggleAction} inspiration={photoApi.inspiration} onInspirationChange={photoApi.setInspiration} composedPrompt={photoApi.composedPrompt} selectedProducts={photoApi.selectedProducts} onToggleProduct={photoApi.toggleProduct} ai={photoApi.ai} onAiChange={photoApi.setAi} task={photoApi.task} resultSource={photoApi.resultSource} mode={studioMode} onModeChange={setStudioMode} projectId={photoProjectId ?? undefined} onImported={(asset) => void photoApi.addImportedReference(asset)} onCompare={photoProjectId ? (modelB) => void photoApi.generateComparison(photoProjectId, modelB) : undefined} comparison={photoApi.comparison} onPreviewProducts={handlePhotoPreview} onCancelGeneration={photoApi.cancelGeneration} savingPhoto={photoApi.savingPhoto} preparingProducts={photoApi.preparingProducts} glbReferences={photoApi.glbReferences} glbPlacementPreview={photoApi.glbPlacementPreview} glbCamera={photoApi.glbCamera} onGlbCameraChange={photoApi.setGlbCamera} />
+			{!photoProjectId && <div className="field"><label htmlFor="photo-project-name">{ui("Nom du projet (facultatif)")}</label><input id="photo-project-name" placeholder={ui("Ex. Salon lumineux — nommé automatiquement si vous le laissez vide")} value={photoProjectName} onChange={(event) => setPhotoProjectName(event.target.value)} /></div>}
+			<PhotoRedesignForm edits={photoApi.edits} onEditsChange={photoApi.setEdits} designBrief={photoApi.designBrief} onDesignBriefChange={photoApi.setDesignBrief} photo={photoApi.photo} proposals={photoApi.proposals} activeProposalId={photoApi.activeProposalId} status={photoApi.status} error={photoApi.error || photoCreateError} prompt={photoApi.prompt} onPromptChange={photoApi.setPrompt} onSelectFile={photoApi.selectFile} onGenerate={handlePhotoGenerate} onSelectProposal={photoApi.selectProposal} onUndo={photoApi.undo} canUndo={photoApi.canUndo} zone={photoApi.zone} zoneAction={photoApi.zoneAction} onZoneChange={photoApi.setZone} onZoneActionChange={photoApi.setZoneAction} references={photoApi.references} onAddUploadReference={photoApi.addUploadReference} onRemoveReference={photoApi.removeReference} onSetReferenceZone={photoApi.setReferenceZone} actionIds={photoApi.actionIds} onToggleAction={photoApi.toggleAction} inspiration={photoApi.inspiration} onInspirationChange={photoApi.setInspiration} composedPrompt={photoApi.composedPrompt} selectedProducts={photoApi.selectedProducts} onToggleProduct={photoApi.toggleProduct} ai={photoApi.ai} onAiChange={photoApi.setAi} task={photoApi.task} resultSource={photoApi.resultSource} mode={studioMode} onModeChange={setStudioMode} projectId={photoProjectId ?? undefined} onImported={(asset) => void photoApi.addImportedReference(asset)} onCompare={photoProjectId ? (modelB) => void photoApi.generateComparison(photoProjectId, modelB) : undefined} comparison={photoApi.comparison} onPreviewProducts={handlePhotoPreview} onCancelGeneration={photoApi.cancelGeneration} savingPhoto={photoApi.savingPhoto} preparingProducts={photoApi.preparingProducts} glbReferences={photoApi.glbReferences} glbPlacementPreview={photoApi.glbPlacementPreview} glbCamera={photoApi.glbCamera} onGlbCameraChange={photoApi.setGlbCamera} />
 		</div>
 	</>;
 
 	return <>
-		<header className="page-header"><div><p className="eyebrow">Étape 01 / Nouveau projet</p><h1>Quel projet souhaitez-<br />vous créer ?</h1><p className="page-description">Commencez par choisir le contexte qui correspond le mieux à votre intention.</p></div></header>
-		<button type="button" className="text-link" style={{ marginBottom: 22 }} onClick={() => setMode("choose")}>← Changer de parcours</button>
-		<div className="choice-grid">{choices.map((choice, index) => <button className={`choice ${selected === choice.id ? "selected" : ""}`} key={choice.id} onClick={() => setSelected(choice.id)}><span className="choice-number">0{index + 1}</span><h3>{choice.title}</h3><p>{choice.text}</p></button>)}</div>
-		<div className="form-card card">
-			<div className="field"><label htmlFor="project-name">Nom du projet (facultatif)</label><input id="project-name" placeholder="Ex. Résidence Horizon — nommé automatiquement si vous le laissez vide" value={projectName} onChange={(event) => setProjectName(event.target.value)} /></div>
+		<header className="page-header"><div><p className="eyebrow">{ui("Étape 01 / Nouveau projet")}</p><h1>{ui("Quel projet souhaitez-")}<br />{ui("vous créer ?")}</h1><p className="page-description">{ui("Commencez par choisir le contexte qui correspond le mieux à votre intention.")}</p></div></header>
+		<button type="button" className="text-link" style={{ marginBottom: 22 }} onClick={() => router.push("/projets/nouveau")}>{ui("← Changer de parcours")}</button>
+		<WorkshopInvitation compact />
+		<div className="choice-grid">{choices.map((choice, index) => <button type="button" aria-pressed={selected === choice.id} className={`choice ${selected === choice.id ? "selected" : ""}`} key={choice.id} onClick={() => setSelected(choice.id)}><span className="choice-number">0{index + 1}</span><h3>{ui(choice.title)}</h3><p>{ui(choice.text)}</p></button>)}</div>
+		<div className="form-card card plan-import-card">
+			<div className="field"><label htmlFor="project-name">{ui("Nom du projet (facultatif)")}</label><input id="project-name" placeholder={ui("Ex. Résidence Horizon — nommé automatiquement si vous le laissez vide")} value={projectName} onChange={(event) => setProjectName(event.target.value)} /></div>
 
 			{/* Le dossier complet du projet : RDC, étages, toiture, terrasse, plan de masse, coupes,
 			   façades et images de référence — déposés ensemble, classés, puis analysés en UN SEUL
@@ -182,7 +191,7 @@ export function NewProjectForm({ initialMode = "choose", initialInspiration = nu
 			<ProjectDocumentsPanel
 				projectId={projectId}
 				ensureProjectId={ensureProjectId}
-				title="Déposez tous les documents de votre projet"
+				title={ui("Déposez tous les documents de votre projet")}
 				ctaLabel="Analyser et créer mon projet 3D ↗"
 				busyLabel="Analyse en cours…"
 				accept={formats.length > 0 ? acceptAttributeFor(formats) : ".pdf,.png,.jpg,.jpeg,.webp,.svg,.dxf"}
@@ -190,16 +199,16 @@ export function NewProjectForm({ initialMode = "choose", initialInspiration = nu
 				onRebuilt={(id) => router.push(`/projets/${id}`)}
 			/>
 
-			{createError && <p className="upload-error" role="alert">{createError}</p>}
-			<p className="page-description" style={{ margin: "14px 0 22px" }}>Plusieurs plans, niveaux, coupes et façades peuvent appartenir au MÊME projet : déposez-les ensemble, ils forment un seul bâtiment. Un croquis ou un dessin scanné passe par ce même import — la précision reste celle d&apos;une image, pas d&apos;un plan CAD. Un SVG, un DXF, un DWG ou un IFC est converti à partir de sa géométrie (murs détectés, pas d&apos;analyse IA).</p>
+			{createError && <p className="upload-error" role="alert">{ui(createError)}</p>}
+			<p className="page-description" style={{ margin: "14px 0 22px" }}>{ui("Plusieurs plans, niveaux, coupes et façades peuvent appartenir au MÊME projet : déposez-les ensemble, ils forment un seul bâtiment. Un croquis ou un dessin scanné passe par ce même import — la précision reste celle d'une image, pas d'un plan CAD. Un SVG, un DXF, un DWG ou un IFC est converti à partir de sa géométrie (murs détectés, pas d'analyse IA).")}</p>
 			{/* Formats acceptés : une ligne, pas une colonne de statuts (ticket « FINITION PRODUIT »).
 			   La liste vient des statuts RÉELS de ce serveur — et un format indisponible est le seul
 			   à garder une mention, avec ce qu'il faut faire. */}
 			{formats.length > 0 && <div className="format-accepted" data-field="formats">
-				<p className="format-accepted-title">Formats acceptés</p>
-				<p className="format-accepted-list">{availableLabels}</p>
+				<p className="format-accepted-title">{ui("Formats acceptés")}</p>
+				<p className="format-accepted-list">{ui(availableLabels)}</p>
 				{missingFormats.map((format) => (
-					<p key={format.id} className="format-accepted-missing" data-format={format.id} data-status={format.status} title={format.note}>{format.label} — {format.id === "dwg" ? "nécessite l'activation du moteur DWG sur ce serveur" : "moteur non activé sur ce serveur"}</p>
+					<p key={format.id} className="format-accepted-missing" data-format={format.id} data-status={format.status} title={ui(format.note)}>{ui(format.label)} — {ui(format.id === "dwg" ? "nécessite l'activation du moteur DWG sur ce serveur" : "moteur non activé sur ce serveur")}</p>
 				))}
 			</div>}
 		</div>

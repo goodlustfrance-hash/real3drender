@@ -19,7 +19,7 @@ async function fixtures() {
   const product: PhotoProductReference = { image: rgb, modelUrl: "/catalog/object.glb", glb: { modelUrl: "/catalog/object.glb", rgb, silhouette, dimensions: { width: 1, depth: 1, height: 1 }, camera: { azimuth: 25, elevation: 12, fov: 40 }, renderMs: 5 } };
   return { photo, background, product };
 }
-test("final photo retains model pixels and holes, with the original room outside the selected zone", async () => {
+test("final photo keeps generated occlusions without re-pasting raw model pixels, and preserves the room outside the zone", async () => {
   const { photo, background, product } = await fixtures();
   const prepared = (await prepareProductIntegration(photo, [product], { x: .25, y: .2, width: .5, height: .6 }))!;
   const result = await integrateProductLayers(prepared, background);
@@ -27,9 +27,9 @@ test("final photo retains model pixels and holes, with the original room outside
   const at = (x: number, y: number) => [...pixels.subarray((y * 80 + x) * 3, (y * 80 + x) * 3 + 3)];
   assert.deepEqual(at(0, 0), [0, 0, 255]);
   const { x, y } = prepared.layers[0].rect;
-  assert.deepEqual(at(x + 5, y + 5), [0, 255, 0]);
+  assert.deepEqual(at(x + 5, y + 5), [255, 0, 0]);
   assert.deepEqual(at(x + 29, y + 5), [255, 0, 0]);
-  assert.equal(prepared.layers[0].proof.method, "immutable-model-rgb");
+  assert.equal(prepared.layers[0].proof.method, "ai-model-reference");
 });
 test("a false silhouette, no zone or changed camera frame fails explicitly", async () => {
   const { photo, background, product } = await fixtures();
@@ -46,7 +46,7 @@ test("dimensions permit uniform unit conversion and rounding, never independent 
   assert.throws(() => uniformProductScale({ width: 2, depth: 1, height: .8 }, { width: 2, depth: 2, height: .8 }), /proportions/);
 });
 
-test("the provider sees the product in place and the edit guide protects its actual silhouette", async () => {
+test("the local placement preview retains the real model silhouette", async () => {
   const { photo, product } = await fixtures();
   const prepared = (await prepareProductIntegration(photo, [product], { x: .25, y: .2, width: .5, height: .6 }))!;
   const placed = await buildProductPlacementReference(prepared);

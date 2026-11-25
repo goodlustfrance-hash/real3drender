@@ -1,3 +1,6 @@
+import { AiConnectionPanel } from "@/components/ai/AiConnectionCheck";
+import { getTranslations } from "@/lib/i18n/server";
+import skin from "@/components/layout/WorkspaceSkin.module.css";
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -36,15 +39,15 @@ import { datStore } from "@/lib/dat/dat-store";
 // que passé en paramètre depuis DashboardPage : la règle ESLint react-hooks/purity interdit un
 // appel impur directement dans le corps d'un composant, même Server Component — jamais réellement
 // "réconcilié" côté client, mais l'analyse statique ne fait pas cette distinction.
-function formatRelativeTime(iso: string): string {
+function formatRelativeTime(iso: string, ui: Awaited<ReturnType<typeof getTranslations>>): string {
   const diffMs = Date.now() - new Date(iso).getTime();
   const minutes = Math.round(diffMs / 60_000);
-  if (minutes < 1) return "à l'instant";
-  if (minutes < 60) return `il y a ${minutes} min`;
+  if (minutes < 1) return ui("à l'instant");
+  if (minutes < 60) return ui("il y a {0} min", minutes);
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `il y a ${hours} h`;
+  if (hours < 24) return ui("il y a {0} h", hours);
   const days = Math.round(hours / 24);
-  return `il y a ${days} j`;
+  return ui("il y a {0} j", days);
 }
 
 // Espace de travail (étape "CONSOLIDATION PRODUIT", points 4/5/6/29) : le tableau de bord
@@ -54,6 +57,8 @@ function formatRelativeTime(iso: string): string {
 // produits, usage disque mesuré. Une carte de création n'apparaît que si sa capacité est réellement
 // active (feature-status.ts), jamais une promesse.
 export default async function DashboardPage() {
+  const ui = await getTranslations();
+
   const user = await getSession();
   if (!user) redirect("/connexion?from=/dashboard");
 
@@ -268,13 +273,13 @@ export default async function DashboardPage() {
   // parcours réellement différent : importer un plan, partir d'une photo, mettre un produit en
   // situation. Toujours affichées.
   const entryCards = [
-    { id: "plan", title: "Plan → 3D", copy: "Importez un plan, obtenez une scène 3D à l'échelle.", href: "/projets/nouveau?type=plan", media: "/media/tools/plan-2d.webp", available: status.planStudio, feature: true },
-    { id: "photo", title: "Transformer une photo", copy: "La photo d'une pièce réelle, redécorée sans toucher à son architecture.", href: "/projets/nouveau?type=photo", media: "/media/tools/salon-contemporain.webp", available: status.photoStudio, feature: true },
+    { id: "plan", title: "Importer un plan", copy: "Déposez votre dossier, puis vérifiez sa lecture en 3D.", href: "/projets/nouveau?type=plan", media: "/media/tools/plan-2d.webp", available: status.planStudio, feature: true },
+    { id: "photo", title: "Repenser une pièce", copy: "Explorez de nouvelles ambiances à partir de votre photo.", href: "/projets/nouveau?type=photo", media: "/media/tools/salon-contemporain.webp", available: status.photoStudio, feature: true },
     // `action=product` (raccourci existant, voir PHOTO_ENTRY_POINTS) : sans lui, cette carte et
     // « Transformer une photo » menaient à la MÊME page sous deux promesses — constaté au
     // navigateur. Le raccourci ouvre Photo Studio sur l'intention « Remplacer un objet », donc
     // directement sur le choix du produit : la porte est enfin distincte de sa voisine.
-    { id: "product", title: "Visualiser mes produits", copy: "Vos produits dans la pièce d'un client.", href: "/projets/nouveau?type=photo&action=product", media: "/media/tools/produit-piece-premium.webp", available: status.photoStudio, feature: false },
+    { id: "product", title: "Mettre un produit en scène", copy: "Imaginez votre mobilier dans un intérieur qui lui ressemble.", href: "/projets/nouveau?type=photo&action=product", media: "/media/tools/produit-piece-premium.webp", available: status.photoStudio, feature: false },
   ];
   // CE QUI VIENT APRÈS UN PROJET, ET QUI N'A DE SENS QU'AVEC UN PROJET (ticket « LIVRAISON
   // PRODUIT », point 2 : « pas de choix techniques avant de commencer »).
@@ -304,29 +309,70 @@ export default async function DashboardPage() {
     { id: "Extérieur", copy: "Jardin, terrasse, piscine, saisons.", media: "/media/tools/piscine.webp" },
   ];
 
-  return <AppShell>
-    {/* 1. QUE VOULEZ-VOUS CRÉER ? — recomposé au point 8 : les grandes entrées visuelles passent
-       AVANT tout le reste, la barre de recherche s'intègre à l'en-tête, et le tableau de bord
-       administratif disparaît complètement de la première hauteur d'écran. */}
-    <header className="ws-hero">
-      <div className="ws-hero-text">
-        {/* Identité du compte : qui est connecté, et avec quel mode d'utilisation. Le lien
-           « Ajouter mon nom » n'apparaît QUE si rien n'est renseigné — jamais un nom deviné à
-           partir de l'adresse. */}
+  const guideCandidate = projects.find(project => project.sourceType === "plan-analysis" || project.sourceType === "room" || project.sourceType === "ifc");
+  const guideSaved = guideCandidate ? await projectStore.getForUser(guideCandidate.id, user.userId) : null;
+  const guideProject = guideSaved?.plan ? guideCandidate : null;
+  const guideHref = guideProject ? `/projets/${guideProject.id}?guide=1` : "/decouvrir/villa-architecture?guide=1";
+  const t = (fr: string, en: string) => ui.locale === "en" ? en : fr;
+  const latest = recentProjects[0];
+  const latestCover = latest ? coverByProject.get(latest.id) : undefined;
+  const latestNext = latest ? individual?.nextByProject.get(latest.id) ?? designer?.nextByProject.get(latest.id) ?? promoter?.nextByProject.get(latest.id) : null;
+
+  return <AppShell><div className="dashboard-premium">
+    <header className="dashboard-welcome">
         <div className="ws-identity" data-testid="account-identity">
-          <p className="ws-identity-name">{identity.title}</p>
-          <p className="ws-identity-mode">{identity.subtitle}{identity.isFallback && <> · <Link href="/parametres?tab=profil" className="text-link">Ajouter mon nom</Link></>}</p>
+          <p className="ws-identity-name">{ui(identity.title.startsWith("Bienvenue, ") ? ui("Bienvenue, {0}", identity.title.slice(11)) : identity.title)}</p>
+          <p className="ws-identity-mode">{ui(identity.modeLabel)}{identity.organisation && identity.subtitle.includes(" — ") ? ` — ${identity.organisation}` : ""}{identity.isFallback && <> · <Link href="/parametres?tab=profil" className="text-link">{ui("Ajouter mon nom")}</Link></>}</p>
         </div>
-        <p className="eyebrow">Espace de travail</p>
-        <h1 className="text-display ws-hero-title">{mode.heroTitle}</h1>
-        <p className="ws-hero-sub">{mode.heroSubtitle}</p>
-      </div>
       <WorkspaceSearch projects={projects.map((project) => ({ id: project.id, name: project.name, typeLabel: sourceTypeLabel(project.sourceType) }))} />
     </header>
 
-    {/* 1 bis. RACCOURCIS DU MODE — ce que ce profil d'utilisateur fait le plus souvent, en tête.
-       Aucun outil n'est retiré aux autres modes : ce bloc AJOUTE un chemin court, il ne ferme
-       aucune porte (toutes les sections suivantes restent identiques pour tous les modes). */}
+    <div className="dashboard-feature-grid">
+      <section className="dashboard-hero" aria-labelledby="dashboard-title">
+        <Image src="/media/home/premium/render-exterior.webp" alt="" fill sizes="(max-width: 700px) 100vw, (max-width: 1100px) 70vw, 800px" className="dashboard-hero-image" priority />
+        <div className="dashboard-hero-shade" />
+        <div className="dashboard-hero-copy">
+          <p className="dashboard-kicker"><span /> {ui(" L'espace des possibles")}</p>
+          <h1 id="dashboard-title">{ui("Donnez vie")}<br />{ui("à vos ")}<em>{ui("espaces.")}</em></h1>
+          <p>{ui("Un plan, une photo, une idée.")}<br />{ui("Votre prochain projet commence ici.")}</p>
+          <Link href="#demarrer" className="button dashboard-hero-cta">{ui("À vous de créer ")}<Icon name="arrow-right" size={18} /></Link>
+        </div>
+        <span className="dashboard-image-caption">{ui("Inspiration · Architecture & lumière")}</span>
+      </section>
+
+      <section className="dashboard-resume" aria-labelledby="resume-title">
+        <p className="dashboard-kicker"><Icon name={latest ? "projects" : "sparkle"} size={16} /> {ui(latest ? "Reprendre le fil" : "Bienvenue dans votre studio")}</p>
+        <div className={`dashboard-resume-visual${latestCover ? " has-cover" : ""}`}>
+          {latestCover ? <Image src={latestCover} alt={ui("Dernier rendu de votre projet")} fill sizes="350px" style={{ objectFit: "cover" }} unoptimized /> : <span className="dashboard-project-symbol"><Icon name={latest?.sourceType === "photo" ? "photo" : "plan"} size={58} /></span>}
+          <span className="dashboard-resume-type">{ui(latest ? sourceTypeLabel(latest.sourceType) : "Un premier pas, plein d’idées")}</span>
+        </div>
+        <h2 id="resume-title">{ui(latest?.name ?? "Et si on commençait ?")}</h2>
+        <p className="dashboard-resume-note">{ui(latest ? ui("Modifié {0}", formatRelativeTime(latest.updatedAt, ui)) : "Choisissez un point de départ. Vous pourrez avancer à votre rythme.")}</p>
+        <Link className="dashboard-resume-link" href={latest ? latestNext?.href ?? `/projets/${latest.id}` : firstCta.href}>{ui(latest ? latestNext?.cta ?? "Ouvrir mon projet" : firstCta.label)}<Icon name="arrow-right" size={17} /></Link>
+      </section>
+    </div>
+
+    <section className={skin.learn} aria-label={t("Apprendre à utiliser le Studio", "Learn to use Studio")}>
+      <span className={skin.learnIcon}><Icon name="help" size={25} /></span>
+      <div><h2>{t("Les bons gestes, au bon moment.", "The right steps, at the right time.")}</h2><p>{t("Portes, fenêtres, pièces, matières et rendus : le tutoriel vous montre où cliquer dans la 3D.", "Doors, windows, rooms, materials and renders: the guide shows you where to click in 3D.")}</p></div>
+      <Link href={guideHref}>{t(guideProject ? "Me guider dans mon projet" : "Essayer avec un exemple", guideProject ? "Guide me in my project" : "Try it with an example")}<Icon name="arrow-right" size={17} /></Link>
+    </section>
+
+    <section className="dashboard-start" id="demarrer" aria-labelledby="start-title">
+      <div className="subhead"><div><p className="dashboard-section-kicker">{ui("À vous de jouer")}</p><h2 id="start-title">{ui("Quel est votre point de départ ?")}</h2></div><span className="dashboard-section-note">{ui("Choisissez, déposez, explorez.")}</span></div>
+      <div className="dashboard-start-grid">
+        {entryCards.filter((card) => card.available).map((card, index) => <Link key={card.id} href={card.href} className={`dashboard-start-card is-${card.id}`}>
+          <span className="dashboard-start-visual">
+            <Image src={card.media} alt="" fill sizes="(max-width: 700px) 100vw, (max-width: 1100px) 45vw, 380px" style={{ objectFit: "cover" }} />
+            <span className="dashboard-start-tag"><Icon name={card.id === "plan" ? "plan" : card.id === "photo" ? "photo" : "product"} size={14} />{ui(card.id === "plan" ? "Plan 2D → 3D" : card.id === "photo" ? "Photo → Ambiance" : "Produit → Intérieur")}</span>
+          </span>
+          <span className="dashboard-start-body"><span className="dashboard-start-number">0{index + 1}</span><strong>{ui(card.title)}</strong><small>{ui(card.copy)}</small><span className="dashboard-start-arrow" aria-hidden="true"><Icon name="arrow-right" size={19} /></span></span>
+        </Link>)}
+      </div>
+    </section>
+
+    {simplified && <details className="dashboard-guide">
+      <summary><span className="dashboard-guide-icon"><Icon name="layers" size={20} /></span><span><strong>{ui("Un guide pour chaque étape")}</strong><small>{ui("Votre parcours ")}{ui(mode.label).toLowerCase()}{ui(", du premier document au résultat.")}</small></span><span className="dashboard-guide-toggle"><span>{ui("Voir mon parcours")}</span><Icon name="plus" size={18} /></span></summary>
     {journey && <ArchitectJourney journey={journey} />}
     {individual && <IndividualStarter starter={individual.starter} />}
     {seller && <SellerJourney journey={seller} />}
@@ -339,21 +385,23 @@ export default async function DashboardPage() {
     {mode.nextStep && !nextStepDone && !seller && (
       <Link href={mode.nextStep.href} className="card mode-next-step" data-next-step={mode.id}>
         <div>
-          <p className="eyebrow">Pour aller plus loin</p>
-          <h2>{mode.nextStep.label}</h2>
-          <p>{mode.nextStep.copy}</p>
+          <p className="eyebrow">{ui("Pour aller plus loin")}</p>
+          <h2>{ui(mode.nextStep.label)}</h2>
+          <p>{ui(mode.nextStep.copy)}</p>
         </div>
         <span className="mode-next-step-cta" aria-hidden="true"><Icon name="arrow-right" size={18} /></span>
       </Link>
     )}
+    </details>}
 
 
     {/* 2. MES PROJETS — UNIQUEMENT les projets de ce compte (ticket « MES PROJETS ≠ PROJETS DÉMO »).
        Les projets démo vivaient ici, mêlés aux vrais : sur un compte neuf, les seules vignettes
        visibles étaient donc des démonstrations, et « Projets récents » mentait sur son contenu.
        Ils ont désormais leur propre section, plus bas, et ne peuvent plus être confondus. */}
+    <AiConnectionPanel />
     <section className="workspace-section" data-testid="my-projects">
-      <div className="subhead"><h2>Mes projets</h2>{recentProjects.length > 0 && <Link href="/projets" className="text-link">Voir tous les projets ↗</Link>}</div>
+      <div className="subhead"><div><p className="dashboard-section-kicker">{ui("Votre collection")}</p><h2>{ui("Mes projets ")}<span className="dashboard-count">{projects.length}</span></h2></div>{recentProjects.length > 0 && <Link href="/projets" className="text-link">{ui("Tous mes projets ")}<Icon name="arrow-right" size={15} /></Link>}</div>
       {recentProjects.length > 0
         ? <div className="recent-grid">
           {recentProjects.map((project) => {
@@ -371,10 +419,10 @@ export default async function DashboardPage() {
                   : <span className="recent-card-placeholder" aria-hidden="true"><Icon name={project.sourceType === "photo" ? "photo" : "plan"} size={30} /></span>}
               </span>
               <span className="recent-card-body">
-                <small className="recent-card-type">{kindLabel ?? (next ? "Prochaine étape" : sourceTypeLabel(project.sourceType))}</small>
+                <small className="recent-card-type">{ui(kindLabel ?? (next ? "Prochaine étape" : sourceTypeLabel(project.sourceType)))}</small>
                 <strong>{project.name}</strong>
-                <small>{next ? next.title : formatRelativeTime(project.updatedAt)}</small>
-                <span className="recent-card-cta">{next ? `${next.cta} →` : "Reprendre →"}</span>
+                <small>{ui(next ? next.title : formatRelativeTime(project.updatedAt, ui))}</small>
+                <span className="recent-card-cta">{ui(next ? `${next.cta} →` : "Reprendre →")}</span>
               </span>
             </Link>;
           })}
@@ -382,37 +430,36 @@ export default async function DashboardPage() {
         : <div className="projects-empty" data-testid="projects-empty">
           <span className="projects-empty-visual" aria-hidden="true"><Image src={mode.image} alt="" fill sizes="(max-width: 900px) 100vw, 420px" style={{ objectFit: "cover" }} /></span>
           <div className="projects-empty-body">
-            <h3>Créez votre premier projet</h3>
-            <p>{mode.heroSubtitle}</p>
-            <Link href={firstCta.href} className="button button-primary button-lg" data-testid="projects-empty-cta">{firstCta.label} ↗</Link>
-            <small>Ou découvrez le produit sur un projet démo, plus bas — il ne rejoindra vos projets que si vous le dupliquez.</small>
+            <h3>{ui("Créez votre premier projet")}</h3>
+            <p>{ui(mode.heroSubtitle)}</p>
+            <Link href={firstCta.href} className="button button-primary button-lg" data-testid="projects-empty-cta">{ui(firstCta.label)} ↗</Link>
+            <small>{ui("Ou découvrez le produit sur un exemple de projet, plus bas — il ne rejoindra vos projets que si vous le dupliquez.")}</small>
           </div>
         </div>}
     </section>
 
+    <details className="dashboard-explore">
+      <summary><span><strong>{ui("Explorer tout le studio")}</strong><small>{ui("Vos raccourcis, les outils et les possibilités de création.")}</small></span><Icon name="plus" size={21} /></summary>
     <section className="workspace-section mode-shortcuts-section" data-account-mode={mode.id}>
-      <div className="subhead"><h2>{simplified ? "Accès directs" : mode.shortcutsTitle}</h2><Link href="/parametres" className="text-link">Changer de mode ↗</Link></div>
+      <div className="subhead"><h2>{ui(simplified ? "Accès directs" : mode.shortcutsTitle)}</h2><Link href="/parametres" className="text-link">{ui("Changer de mode ↗")}</Link></div>
       <div className="mode-shortcut-grid">
         {mode.shortcuts.map((shortcut) => (
           <Link key={shortcut.id} href={resolveShortcutHref(shortcut, projects[0]?.id ?? null)} className="mode-shortcut" data-shortcut={shortcut.id}>
             <span className="mode-shortcut-visual"><Image src={shortcut.media} alt="" fill sizes="(max-width: 900px) 45vw, 220px" style={{ objectFit: "cover" }} /></span>
-            <span className="mode-shortcut-body"><strong>{shortcut.label}</strong><small>{shortcut.copy}</small></span>
+            <span className="mode-shortcut-body"><strong>{ui(shortcut.label)}</strong><small>{ui(shortcut.copy)}</small></span>
           </Link>
         ))}
       </div>
     </section>
 
     <div className="create-grid">
-      {createCards.map((card, index) => (
+      {createCards.filter((card) => !entryCards.some((entry) => entry.id === card.id)).map((card) => (
         <Link key={card.id} href={card.href} className={`create-card${card.feature ? " is-feature" : ""}`}>
-          {/* La toute première carte est au-dessus de la ligne de flottaison : elle est chargée en
-              priorité, toutes les autres restent en chargement différé (comportement par défaut de
-              next/image) — c'est exactement « lazy-load hors écran ». */}
-          <Image src={card.media} alt="" fill sizes={card.feature ? "(max-width: 900px) 100vw, 50vw" : "(max-width: 900px) 50vw, 25vw"} className="create-card-image" priority={index === 0} />
+          <Image src={card.media} alt="" fill sizes="(max-width: 700px) 100vw, 380px" className="create-card-image" />
           <span className="create-card-overlay" aria-hidden="true" />
           <span className="create-card-body">
-            <strong>{card.title}</strong>
-            <small>{card.copy}</small>
+            <strong>{ui(card.title)}</strong>
+            <small>{ui(card.copy)}</small>
             <span className="create-card-cta" aria-hidden="true"><Icon name="arrow-right" size={16} /></span>
           </span>
         </Link>
@@ -421,29 +468,30 @@ export default async function DashboardPage() {
 
     {/* 3. EXPLORER LES OUTILS — image-first (point 8). Chaque famille ouvre /outils préfiltré. */}
     <section className={`workspace-section${simplified ? " is-secondary" : ""}`}>
-      <div className="subhead"><h2>Explorer les outils</h2><Link href="/outils" className="text-link">Les 33 outils ↗</Link></div>
+      <div className="subhead"><h2>{ui("Explorer les outils")}</h2><Link href="/outils" className="text-link">{ui("Tous les outils ↗")}</Link></div>
       <div className="tool-family-grid">
         {toolFamilies.map((family) => (
           <Link key={family.id} href={`/outils?famille=${encodeURIComponent(family.id)}`} className="tool-family-card">
             <Image src={family.media} alt="" fill sizes="(max-width: 900px) 50vw, 25vw" style={{ objectFit: "cover" }} />
             <span className="tool-family-overlay" aria-hidden="true" />
-            <span className="tool-family-body"><strong>{family.id}</strong><small>{family.copy}</small></span>
+            <span className="tool-family-body"><strong>{family.id}</strong><small>{ui(family.copy)}</small></span>
           </Link>
         ))}
       </div>
     </section>
+    </details>
 
     {/* 4. INSPIRATIONS — grande galerie (point 8). Chaque tuile ouvre Photo Studio avec le style
        DÉJÀ coché : un point de départ réel, jamais une image décorative. */}
     <section className={`workspace-section${simplified ? " is-secondary" : ""}`}>
-      <div className="subhead"><h2>Inspirations</h2><Link href="/inspirations" className="text-link">Toutes les inspirations ↗</Link></div>
+      <div className="subhead"><div><p className="dashboard-section-kicker">{ui("Le plein d’idées")}</p><h2>{ui("Trouvez votre ambiance")}</h2></div><Link href="/inspirations" className="text-link">{ui("Toutes les inspirations ")}<Icon name="arrow-right" size={15} /></Link></div>
       <div className="inspiration-gallery">
-        {INSPIRATION_STYLES.map((style) => (
+        {INSPIRATION_STYLES.slice(0, 4).map((style) => (
           <Link key={style.id} href={`/projets/nouveau?type=photo&style=${encodeURIComponent(style.label)}`} className="inspiration-tile">
             <Image src={style.image} alt="" fill sizes="(max-width: 900px) 50vw, 320px" className="inspiration-tile-photo" />
-            <strong>{style.label}</strong>
-            <small>{style.description}</small>
-            <span className="inspiration-tile-cta">Démarrer →</span>
+            <strong>{ui(style.label)}</strong>
+            <small>{ui(style.description)}</small>
+            <span className="inspiration-tile-cta">{ui("Démarrer →")}</span>
           </Link>
         ))}
       </div>
@@ -454,7 +502,7 @@ export default async function DashboardPage() {
        n'apparaît dans « Mes projets », et rien de ce qui y est modifié n'est enregistré. Pour
        travailler dessus, « Dupliquer dans mes projets » en crée une vraie copie personnelle. */}
     <section className="workspace-section" data-testid="demo-projects">
-      <div className="subhead"><h2>Découvrir avec un projet Démo</h2><span className="page-description" style={{ margin: 0 }}>Ils ne comptent pas dans vos projets.</span></div>
+      <div className="subhead"><h2>{ui("Découvrir avec un exemple")}</h2><span className="page-description" style={{ margin: 0 }}>{ui("Ils ne comptent pas dans vos projets.")}</span></div>
       <div className="sample-grid">
         {SAMPLE_PROJECTS.map((sample) => (
           <Link key={sample.slug} href={`/decouvrir/${sample.slug}`} className="sample-card" data-sample={sample.slug}>
@@ -462,12 +510,11 @@ export default async function DashboardPage() {
               {/* `loading="eager"` : ces trois vignettes sont la seule chose qui donne envie d'ouvrir une
                   démo — observé en production, la troisième restait un rectangle vide en chargement différé. */}
               <Image src={sample.cover} alt="" fill sizes="(max-width: 900px) 100vw, 340px" style={{ objectFit: "cover" }} loading="eager" />
-              <span className="badge badge-warm sample-card-badge">Projet Démo</span>
             </span>
             <span className="sample-card-body">
-              <strong>{sample.title}</strong>
-              <small>{sample.copy}</small>
-              <span className="sample-card-cta">Ouvrir la démo →</span>
+              <strong>{ui(sample.title)}</strong>
+              <small>{ui(sample.copy)}</small>
+              <span className="sample-card-cta">{ui("Ouvrir le projet →")}</span>
             </span>
           </Link>
         ))}
@@ -477,18 +524,18 @@ export default async function DashboardPage() {
     {/* 5. RENDUS & VIDÉOS RÉCENTS — ce que le compte a réellement produit. */}
     {(renders.length > 0 || videos.length > 0) && (
       <section className="workspace-section">
-        <div className="subhead"><h2>Vos dernières créations</h2><Link href="/rendus" className="text-link">Tous les rendus ↗</Link></div>
+        <div className="subhead"><h2>{ui("Vos dernières créations")}</h2><Link href="/rendus" className="text-link">{ui("Tous les rendus ↗")}</Link></div>
         <div className="recent-grid">
           {renders.slice(0, 4).map((render) => (
             <Link key={render.id} href={`/projets/${render.projectId}`} className="recent-card">
               <span className="recent-card-visual"><Image src={render.url} alt="" fill sizes="(max-width: 900px) 50vw, 300px" style={{ objectFit: "cover" }} unoptimized /></span>
-              <span className="recent-card-body"><small className="recent-card-type">Rendu</small><strong>{render.projectName}</strong><small>{formatRelativeTime(render.createdAt)}</small></span>
+              <span className="recent-card-body"><small className="recent-card-type">{ui("Rendu")}</small><strong>{render.projectName}</strong><small>{ui(formatRelativeTime(render.createdAt, ui))}</small></span>
             </Link>
           ))}
           {videos.slice(0, 2).map((video) => (
             <Link key={video.id} href={`/projets/${video.projectId}`} className="recent-card">
               <span className="recent-card-visual"><video src={video.url} muted playsInline preload="metadata" /></span>
-              <span className="recent-card-body"><small className="recent-card-type">Vidéo</small><strong>{video.projectName}</strong><small>{formatRelativeTime(video.createdAt)}</small></span>
+              <span className="recent-card-body"><small className="recent-card-type">{ui("Vidéo")}</small><strong>{video.projectName}</strong><small>{ui(formatRelativeTime(video.createdAt, ui))}</small></span>
             </Link>
           ))}
         </div>
@@ -498,12 +545,12 @@ export default async function DashboardPage() {
     {/* 6. STATISTIQUES — volontairement en fin de page (point 6 : "les statistiques deviennent
        secondaires"). Une carte n'est cliquable que si elle ouvre réellement une vue. */}
     <section className="workspace-section">
-      <div className="subhead"><h2>Votre compte</h2><span className="page-description" style={{ margin: 0 }}>{user.email}</span></div>
+      <div className="subhead"><h2>{ui("Votre compte")}</h2><span className="page-description" style={{ margin: 0 }}>{user.email}</span></div>
       <div className="stats-grid">
-        <Link href="/projets" className="card stat-card stat-card-link"><p>Projets</p><strong className="stat-value">{String(projects.length).padStart(2, "0")}</strong><div className="stat-foot"><span>{projects.length === 0 ? "Aucun projet pour l'instant" : "au total"}</span><span>→</span></div></Link>
-        <Link href="/rendus" className="card stat-card stat-card-link"><p>Rendus &amp; vidéos générés</p><strong className="stat-value">{usage.renderCount + usage.videoCount}</strong><div className="stat-foot"><span>{usage.renderCount} rendu{usage.renderCount > 1 ? "s" : ""} · {usage.videoCount} vidéo{usage.videoCount > 1 ? "s" : ""}</span><span>→</span></div></Link>
-        <Link href="/parametres" className="card stat-card stat-card-link"><p>Espace utilisé</p><strong className="stat-value">{formatBytes(usage.bytesUsed)}</strong><div className="stat-foot"><span>sur {formatBytes(STORAGE_QUOTA_BYTES)}</span><span>→</span></div></Link>
+        <Link href="/projets" className="card stat-card stat-card-link"><p>{ui("Projets")}</p><strong className="stat-value">{ui(String(projects.length).padStart(2, "0"))}</strong><div className="stat-foot"><span>{ui(projects.length === 0 ? "Aucun projet pour l'instant" : "au total")}</span><span>→</span></div></Link>
+        <Link href="/rendus" className="card stat-card stat-card-link"><p>{ui("Rendus & vidéos générés")}</p><strong className="stat-value">{usage.renderCount + usage.videoCount}</strong><div className="stat-foot"><span>{usage.renderCount} {ui(" rendu")}{ui(usage.renderCount > 1 ? "s" : "")} · {usage.videoCount} {ui(" vidéo")}{ui(usage.videoCount > 1 ? "s" : "")}</span><span>→</span></div></Link>
+        <Link href="/parametres" className="card stat-card stat-card-link"><p>{ui("Espace utilisé")}</p><strong className="stat-value">{ui(formatBytes(usage.bytesUsed))}</strong><div className="stat-foot"><span>{ui("sur ")}{ui(formatBytes(STORAGE_QUOTA_BYTES))}</span><span>→</span></div></Link>
       </div>
     </section>
-  </AppShell>;
+  </div></AppShell>;
 }

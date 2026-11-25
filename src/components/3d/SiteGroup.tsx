@@ -5,13 +5,14 @@ import * as THREE from "three";
 import type { ThreeEvent } from "@react-three/fiber";
 import { toMeters } from "@/lib/3d/coordinates";
 import { sceneMaterial, surfaceMaterial } from "@/components/3d/materials";
-import { findMaterialDefinition } from "@/lib/3d/material-catalog";
+import { seasonalGrassMaterial } from "@/lib/3d/season-material";
+import { findMaterialDefinition, isGrassMaterial } from "@/lib/3d/material-catalog";
 import type { SurfaceKind } from "@/lib/3d/scene-surfaces";
 import { GltfModel, ModelErrorBoundary } from "@/components/3d/FurnitureModel";
 import { PalmGrove } from "@/components/3d/PalmGrove";
 import { planSiteVegetation, type SiteVegetationPlacement } from "@/lib/3d/site-vegetation";
 import type { Coordinate, PlanUnit, SiteBoundaryWall, SitePlan } from "@/types";
-import type { BoundaryOverride, SceneSelection, SurfaceMaterialOverride } from "@/lib/3d/types";
+import type { BoundaryOverride, SceneSelection, SeasonPreset, SurfaceMaterialOverride } from "@/lib/3d/types";
 
 // L'AMÉNAGEMENT EXTÉRIEUR LU SUR LE PLAN DE MASSE (ticket « PLAN DE MASSE / AMÉNAGEMENT »).
 //
@@ -73,7 +74,7 @@ const SURFACE_COLOURS: Record<string, string> = {
 const SITE_KIND: Record<string, SurfaceKind> = { terrace: "terrace", pool_deck: "pool_deck", path: "path", steps: "path", parking: "path", lawn: "lawn", other: "other" };
 /** Le revêtement naturel d'une surface quand rien n'est choisi : un jardin est en gazon. */
 const DEFAULT_MATERIAL: Partial<Record<string, string>> = { lawn: "outdoor-grass-natural" };
-interface SurfaceHandlers { selection?: SceneSelection | null; onSelect?: (selection: SceneSelection) => void; surfaceMaterials?: Record<string, string>; materialOverrides?: Record<string, SurfaceMaterialOverride> }
+interface SurfaceHandlers { season?: SeasonPreset | null; selection?: SceneSelection | null; onSelect?: (selection: SceneSelection) => void; surfaceMaterials?: Record<string, string>; materialOverrides?: Record<string, SurfaceMaterialOverride> }
 
 const material = (colour: string, roughness = 0.9) => new THREE.MeshStandardMaterial({ color: colour, roughness });
 const cache = new Map<string, THREE.Material>();
@@ -122,7 +123,9 @@ function ExtrudedSurface({ shape, thickness, elevation, colour, name, kind, hand
   const selected = !!kind && handlers?.selection?.entityType === "surface" && handlers.selection.entityId === name;
   const materialId = handlers?.surfaceMaterials?.[name] ?? defaultMaterialId;
   const definition = materialId ? findMaterialDefinition(materialId) : undefined;
-  const surface = selected ? sceneMaterial("room-selected") : definition ? surfaceMaterial(definition, handlers?.materialOverrides?.[name]) : cached(`site:${colour}`, () => material(colour));
+  const base = definition ? surfaceMaterial(definition, handlers?.materialOverrides?.[name]) : cached(`site:${colour}`, () => material(colour));
+  const seasonal = definition && isGrassMaterial(materialId) && handlers?.season?.groundTint ? seasonalGrassMaterial(base, definition.baseColor, handlers.season.groundTint) : base;
+  const surface = selected ? sceneMaterial("room-selected") : seasonal;
   const pick = kind && handlers?.onSelect ? (event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); handlers.onSelect!({ entityId: name, entityType: "surface", surfaceKind: kind }); } : undefined;
   return <mesh
     name={name}
@@ -246,10 +249,10 @@ function BoundaryWallGroup({ boundary, unit, override, selection, onSelect }: {
   </group>;
 }
 
-function SiteGroupComponent({ site, unit, debug = false, boundaryOverride, selection, onSelect, surfaceMaterials, materialOverrides }: { site: SitePlan; unit: PlanUnit; debug?: boolean; boundaryOverride?: BoundaryOverride; selection?: SceneSelection | null; onSelect?: (selection: SceneSelection) => void; surfaceMaterials?: Record<string, string>; materialOverrides?: Record<string, SurfaceMaterialOverride> }) {
+function SiteGroupComponent({ site, unit, debug = false, boundaryOverride, selection, onSelect, surfaceMaterials, materialOverrides, season }: { season?: SeasonPreset | null; site: SitePlan; unit: PlanUnit; debug?: boolean; boundaryOverride?: BoundaryOverride; selection?: SceneSelection | null; onSelect?: (selection: SceneSelection) => void; surfaceMaterials?: Record<string, string>; materialOverrides?: Record<string, SurfaceMaterialOverride> }) {
   // Positions, envergures et contours viennent du dossier ; ce calcul ne décide que de l'habillage.
   const vegetation = useMemo(() => planSiteVegetation(site, unit), [site, unit]);
-  const handlers: SurfaceHandlers = { selection, onSelect, surfaceMaterials, materialOverrides };
+  const handlers: SurfaceHandlers = { selection, onSelect, surfaceMaterials, materialOverrides, season };
   return <group name="site-plan" userData={{ entityType: "site", documentId: site.documentId, page: site.page }}>
     {/* LE SUPPORT COMMUN, dessiné en premier : tout ce qui suit repose dessus. */}
     {site.parcel && <SiteGround parcel={site.parcel} pools={site.pools} surfaces={site.surfaces} unit={unit} handlers={handlers} />}

@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { useMemo, useState } from "react";
 import { filterAssets } from "@/lib/3d/asset-catalog";
 import { useDynamicFurnitureCatalog } from "@/components/3d/use-dynamic-furniture-catalog";
@@ -34,6 +36,8 @@ export function ReplaceFurniturePanel({ currentAssetId, mode, unit, onPick, onCl
   /** Résultat du dernier ajout à la bibliothèque, réussi ou non — jamais tu. */
   libraryNotice?: string | null;
   currentAssetId: string; mode: SceneEditMode; unit: PlanUnit; initialQuery?: string; onPick: (asset: AssetDefinition) => void; onClose: () => void }) {
+  const ui = useTranslations();
+
   // Point 5F : « Remplacer par : Ma bibliothèque · Bibliothèque commune · Importer un fichier »,
   // « sans obliger l'utilisateur à quitter son projet ». Les deux bibliothèques sont déjà réunies
   // dans la liste ci-dessous ; l'import les rejoint ici, sans changer d'écran.
@@ -48,25 +52,25 @@ export function ReplaceFurniturePanel({ currentAssetId, mode, unit, onPick, onCl
     ? filterAssets(definitions.filter((asset) => asset.id !== currentAssetId && !asset.modelRef?.startsWith("placeholder:")), { category: current.category, query })
       .sort((a, b) => Number(Boolean(b.thumbnailRef)) - Number(Boolean(a.thumbnailRef)))
     : []), [definitions, current, currentAssetId, query]);
-  return <aside className="entity-panel" aria-label="Remplacer ce mobilier">
+  return <aside className="entity-panel" aria-label={ui("Remplacer ce mobilier")}>
     <div className="entity-panel-head">
-      <p className="eyebrow">Remplacer</p>
-      <button type="button" className="entity-panel-clear" onClick={onClose}>Fermer</button>
+      <p className="eyebrow">{ui("Remplacer")}</p>
+      <button type="button" className="entity-panel-clear" onClick={onClose}>{ui("Fermer")}</button>
     </div>
     {projectId && onImported && <div className="catalog-filters" data-section="replace-source">
-      <button type="button" data-source="catalog" className={`catalog-filter${source === "catalog" ? " is-active" : ""}`} aria-pressed={source === "catalog"} onClick={() => setSource("catalog")}>Mes bibliothèques</button>
-      <button type="button" data-source="device" className={`catalog-filter${source === "device" ? " is-active" : ""}`} aria-pressed={source === "device"} onClick={() => setSource("device")}>Importer un fichier</button>
+      <button type="button" data-source="catalog" className={`catalog-filter${source === "catalog" ? " is-active" : ""}`} aria-pressed={source === "catalog"} onClick={() => setSource("catalog")}>{ui("Mes bibliothèques")}</button>
+      <button type="button" data-source="device" className={`catalog-filter${source === "device" ? " is-active" : ""}`} aria-pressed={source === "device"} onClick={() => setSource("device")}>{ui("Importer un fichier")}</button>
     </div>}
     {source === "device" && projectId && onImported && <><ImportFromDevice projectId={projectId} target="scene" onUse={onImported} onAddToLibrary={onImportedToLibrary} />
-      {libraryNotice && <p className="edit-hint" role="status" data-testid="library-notice">{libraryNotice}</p>}</>}
+      {libraryNotice && <p className="edit-hint" role="status" data-testid="library-notice">{ui(libraryNotice)}</p>}</>}
     {source === "catalog" && current && <div className="catalog-search">
-      <input type="search" aria-label="Rechercher un remplacement" placeholder={`Rechercher dans « ${current.category} »…`} value={query} onChange={(event) => setQuery(event.target.value)} />
+      <input type="search" aria-label={ui("Rechercher un remplacement")} placeholder={ui("Rechercher dans « {0} »…", current.category)} value={query} onChange={(event) => setQuery(event.target.value)} />
     </div>}
-    {source === "catalog" && !current && <p className="entity-panel-empty">Cet objet n&apos;est pas rattaché à une catégorie du catalogue : aucun remplacement compatible ne peut être proposé pour le moment.</p>}
-    {source === "catalog" && current && alternatives.length === 0 && <p className="entity-panel-empty">{query.trim().length > 0 ? `Aucun résultat pour « ${query.trim()} » dans « ${current.category} ».` : `Aucune autre option dans « ${current.category} » pour le moment. Un produit de votre bibliothèque apparaît ici dès qu'il porte un modèle 3D et cette catégorie.`}</p>}
+    {source === "catalog" && !current && <p className="entity-panel-empty">{ui("Cet objet n'est pas rattaché à une catégorie du catalogue : aucun remplacement compatible ne peut être proposé pour le moment.")}</p>}
+    {source === "catalog" && current && alternatives.length === 0 && <p className="entity-panel-empty">{ui(query.trim().length > 0 ? ui("Aucun résultat pour « {0} » dans « {1} ».", query.trim(), current.category) : ui("Aucune autre option dans « {0} » pour le moment. Un produit de votre bibliothèque apparaît ici dès qu'il porte un modèle 3D et cette catégorie.", current.category))}</p>}
     {source === "catalog" && current && alternatives.length > 0 && <div className="panel-catalog-grid" style={{ marginTop: 16 }}>
       {alternatives.map((asset) => <AssetCard key={asset.id} asset={asset} mode={mode} unit={unit} actionLabel="Remplacer" onPick={() => onPick(asset)} />)}
     </div>}
-    <p className="entity-panel-note">Position et rotation sont conservées. L&apos;échelle n&apos;est conservée que si le nouvel objet est structurellement comparable ; sinon elle repart de sa taille d&apos;origine.</p>
+    <p className="entity-panel-note">{ui("Position et rotation sont conservées. L'échelle n'est conservée que si le nouvel objet est structurellement comparable ; sinon elle repart de sa taille d'origine.")}</p>
   </aside>;
 }

@@ -1,3 +1,5 @@
+import { resolveConfiguredApiKey } from '../ai-guard/provider-config-store.ts';
+import { clientAiAccessResponse } from '../ai-guard/client-ai-policy.ts';
 // Logique de la route POST /api/projects/[id]/design-variants, même principe que
 // render-handler.ts/plan-analyze-handler.ts : aucune dépendance à next/headers, testable en Node
 // nu. route.ts se contente d'assembler les implémentations réelles.
@@ -63,7 +65,9 @@ export function createDesignVariantsHandler(deps: DesignVariantsRouteDependencie
 
         // Quota mensuel (étape "FINAL LAUNCH BLOCKERS") : voir plan-analyze-handler.ts pour le
         // même principe — consommé juste avant le déclenchement réel de l'appel, jamais avant.
-        const quotaDecision = await deps.consumeQuota({ userId: user.userId, capability: "imagine", limit: quotaLimit("imagine") });
+        const accessDenied = clientAiAccessResponse(user.userId, resolveConfiguredApiKey('design-suggestion')?.source ?? 'platform');
+        if (accessDenied) return accessDenied;
+        const quotaDecision = await deps.consumeQuota({ userId: user.userId, capability: "imagine", limit: quotaLimit("imagine", user.userId) });
         if (!quotaDecision.allowed) return quotaExceededResponse(quotaDecision);
         const provider = deps.providerFactory();
         const startedAt = Date.now();

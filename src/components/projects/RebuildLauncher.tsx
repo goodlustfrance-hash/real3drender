@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -6,6 +8,7 @@ import { OperationProgress } from "@/components/ui/OperationProgress";
 import { REBUILD_STEPS, REBUILD_STEP_LABELS } from "@/lib/projects/rebuild-steps";
 import { REBUILD_WARNING, describeAiNeeds } from "@/lib/projects/rebuild-messages";
 import { useRebuildJob } from "@/components/projects/use-rebuild-job";
+import { DossierAnalysisLauncher } from "./DossierAnalysisLauncher";
 
 // LANCER UNE RECONSTRUCTION, PARTOUT PAREIL (ticket « STUDIO : RELANCER LA RECONSTRUCTION DU
 // DOSSIER »).
@@ -31,6 +34,8 @@ export function RebuildLauncher({ projectId, disabled = false, disabledReason, c
   /** Texte propre à l'appelant affiché à côté du bouton (état du dossier, par exemple). */
   aside?: ReactNode;
 }) {
+  const ui = useTranslations();
+
   const rebuild = useRebuildJob({ projectId, ...(onRebuilt ? { onRebuilt } : {}) });
   const { phase, job, preflight, error, result, startedAt } = rebuild;
   const busy = phase !== "idle";
@@ -42,25 +47,25 @@ export function RebuildLauncher({ projectId, disabled = false, disabledReason, c
   const refused = preflight !== null && preflight.ready === false;
 
   const confirmBlock = phase === "confirm" && preflight && <div className="rebuild-confirm" data-testid="rebuild-confirm">
-    <strong>Reconstruire ce bâtiment ?</strong>
-    <p>{REBUILD_WARNING}</p>
+    <strong>{ui("Reconstruire ce bâtiment ?")}</strong>
+    <p>{ui(REBUILD_WARNING)}</p>
     {refused
-      ? <p className="rebuild-confirm-blocked" data-field="blocked">{preflight.reason}</p>
+      ? <p className="rebuild-confirm-blocked" data-field="blocked">{ui(preflight.reason)}</p>
       : <p className={needs.length > 0 ? "rebuild-confirm-ai" : "rebuild-confirm-free"} data-field="ai">
-          {describeAiNeeds(needs)}
-          {preflight.local > 0 && <span> — {preflight.local} page{preflight.local > 1 ? "s lues" : " lue"} localement, sans appel.</span>}
+          {ui(describeAiNeeds(needs))}
+          {preflight.local > 0 && <span> — {preflight.local} {ui(" page")}{ui(preflight.local > 1 ? "s lues" : " lue")} {ui(" localement, sans appel.")}</span>}
         </p>}
     {needs.length > 0 && <ul className="rebuild-confirm-list">
-      {needs.map((need) => <li key={need.documentId}><strong>{need.label}</strong> ({need.role}) — {need.reason}</li>)}
+      {needs.map((need) => <li key={need.documentId}><strong>{ui(need.label)}</strong> ({ui(need.role)}) — {ui(need.reason)}</li>)}
     </ul>}
     <div className="rebuild-confirm-actions">
-      <Button type="button" variant="secondary" onClick={rebuild.cancel}>Annuler</Button>
-      {!refused && <Button type="button" onClick={() => void rebuild.confirm()} data-testid="rebuild-continue">Continuer</Button>}
+      <Button type="button" variant="secondary" onClick={rebuild.cancel}>{ui("Annuler")}</Button>
+      {!refused && <Button type="button" onClick={() => void rebuild.confirm()} data-testid="rebuild-continue">{ui("Continuer")}</Button>}
     </div>
   </div>;
 
   const progressBlock = phase === "running" && <OperationProgress
-    label={job?.label ?? "Préparation du dossier"}
+    label={ui(job?.label ?? "Préparation du dossier")}
     steps={REBUILD_STEPS.map((step) => REBUILD_STEP_LABELS[step])}
     activeStep={job && job.stepIndex >= 0 ? job.stepIndex : null}
     startedAt={startedAt}
@@ -74,16 +79,17 @@ export function RebuildLauncher({ projectId, disabled = false, disabledReason, c
 
   if (variant === "panel") {
     return <div className="panel-group rebuild-launcher" data-section="rebuild">
-      <p className="side-label">Reconstruction</p>
+      <p className="side-label">{ui("Reconstruction")}</p>
       {confirmBlock}
       {progressBlock}
-      {error && <p className="upload-error" role="alert">{error}</p>}
-      {result && <p className="panel-hint" role="status" data-field="rebuild-result">{result}</p>}
+      {error && <p className="upload-error" role="alert">{ui(error)}</p>}
+      {result && <p className="panel-hint" role="status" data-field="rebuild-result">{ui(result)}</p>}
       {phase !== "confirm" && <button type="button" className="panel-action is-primary" onClick={() => void rebuild.check()} disabled={blocked || busy} data-testid="rebuild-project">
-        <Icon name="plan" size={15} /> {label}
+        <Icon name="plan" size={15} /> {ui(label)}
       </button>}
-      {!busy && disabledReason && <p className="panel-hint">{disabledReason}</p>}
-      {!busy && <p className="panel-hint">Repart des documents du dossier. Le bâtiment actuel reste en place tant que la reconstruction n&apos;a pas abouti.</p>}
+      {!busy && disabledReason && <p className="panel-hint">{ui(disabledReason)}</p>}
+      {!busy && <p className="panel-hint">{ui("Repart des documents du dossier. Le bâtiment actuel reste en place tant que la reconstruction n'a pas abouti.")}</p>}
+      {projectId && <DossierAnalysisLauncher key={projectId} projectId={projectId} disabled={busy || disabled} />}
     </div>;
   }
 
@@ -93,10 +99,11 @@ export function RebuildLauncher({ projectId, disabled = false, disabledReason, c
     <div className="documents-footer">
       <div>
         {aside}
-        {error && <p className="upload-error" role="alert">{error}</p>}
-        {result && <p className="documents-progress" role="status">{result}</p>}
+        {error && <p className="upload-error" role="alert">{ui(error)}</p>}
+        {result && <p className="documents-progress" role="status">{ui(result)}</p>}
       </div>
-      <Button type="button" onClick={() => void rebuild.check()} disabled={blocked || busy} data-testid="rebuild-project">{label}</Button>
+      <Button type="button" onClick={() => void rebuild.check()} disabled={blocked || busy} data-testid="rebuild-project">{ui(label)}</Button>
     </div>
+    {projectId && <DossierAnalysisLauncher key={projectId} projectId={projectId} disabled={busy || disabled} />}
   </div>;
 }

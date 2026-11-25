@@ -1,4 +1,5 @@
 "use server";
+import { guardAuthForm } from "@/lib/auth/auth-form.ts";
 import { redirect } from "next/navigation";
 import { isEmailVerified, verifyCredentials } from "@/lib/auth/users.ts";
 import { createSession } from "@/lib/auth/session.ts";
@@ -6,6 +7,8 @@ import { createSession } from "@/lib/auth/session.ts";
 export async function login(formData: FormData): Promise<void> {
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
+  const blocked = await guardAuthForm(formData, "login", email);
+  if (blocked) redirect(`/connexion?error=${blocked}`);
   const user = email && password ? await verifyCredentials(email, password) : null;
   if (!user) redirect("/connexion?error=invalid");
   await createSession(user);

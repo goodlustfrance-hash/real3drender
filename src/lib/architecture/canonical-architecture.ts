@@ -1,3 +1,4 @@
+import { bindDimensionedOpeningHosts } from '../plan-import/dimensioned-joinery.ts';
 import type { Coordinate, Opening, ProjectPlan, Wall } from "../../types/index.ts";
 import type { ArchitecturalSources, CanonicalMapping, CanonicalOpening, CanonicalWall } from "../../types/canonical-architecture.ts";
 import { createVoidEvidence } from "./opening-void-evidence.ts";
@@ -174,8 +175,8 @@ export function canonicalizeArchitecture(plan: ProjectPlan, levels: Architectura
     first.o.canonical.printedReference = mark.reference;
     first.o.canonical.mergeEvidence.push({ reason: `unambiguous printed plan mark ${mark.reference} beside the measured void; no schedule dimensions inferred`, sourceIds: first.o.canonical.sourceOpeningIds });
   }
-  return { ...plan, architecturalSources: sources, walls,
+  return bindDimensionedOpeningHosts({ ...plan, architecturalSources: sources, walls,
     doors: openings.filter((o): o is CanonicalOpening & { type: "door" } => o.type === "door"),
     windows: openings.filter((o): o is CanonicalOpening & { type: "window" } => o.type === "window"),
-    openings: openings.filter(o => o.type === "opening") };
+    openings: openings.filter(o => o.type === "opening") });
 }

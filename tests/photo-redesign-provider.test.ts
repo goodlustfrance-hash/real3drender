@@ -144,7 +144,7 @@ test("redesign() : produit + zone de destination sélectionnée — la zone déc
     async (_url, init) => { capturedBody = JSON.parse(String((init as RequestInit).body)); return jsonResponse(200, { choices: [{ message: { images: [{ image_url: { url: GENERATED_IMAGE } }] } }] }); },
     async () => {
       const zone = { x: 0.1, y: 0.1, width: 0.3, height: 0.3 };
-      await new OpenRouterPhotoRedesignProvider().redesign({ ...INPUT, zone, zoneAction: "add", product: { image: PRODUCT_IMAGE } });
+      await new OpenRouterPhotoRedesignProvider().redesign({ ...INPUT, photo: GENERATED_IMAGE, zone, zoneAction: "add", product: { image: PRODUCT_IMAGE } });
       const content = (capturedBody!.messages as Array<{ content: Array<{ type: string; text?: string; image_url?: { url: string } }> }>)[0].content;
       const text = content.find((item) => item.type === "text")?.text ?? "";
       assert.ok(text.includes("Place ce produit précisément dans la zone"));
