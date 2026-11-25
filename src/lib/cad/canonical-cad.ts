@@ -46,6 +46,39 @@ export function inferredCadUnit(document: CanonicalCADDocument): Exclude<CADUnit
   return plausible.sort((first, second) => Math.abs(median * CAD_UNIT_TO_METERS[first] - 0.33) - Math.abs(median * CAD_UNIT_TO_METERS[second] - 0.33))[0];
 }
 
+/** L'UNITÉ DÉCLARÉE EST-ELLE CONTREDITE PAR LE DESSIN ? Un export peut écrire « millimètres » dans
+ *  son en-tête et dessiner en centimètres (mesuré : un export ArchiCAD d'un restaurant, $INSUNITS=4,
+ *  dont les murs cotés « 20 » font 20 cm — lu en millimètres, le bâtiment mesurait 2,5 m de large
+ *  et ses neuf plans, séparés de moins d'un « mètre », fusionnaient en un seul).
+ *
+ *  Deux mesures INDÉPENDANTES doivent s'accorder pour passer outre la déclaration, jamais une
+ *  seule : la hauteur médiane des textes (5 cm à 2 m dans le modèle) et la médiane des cotes (une
+ *  cote de plan vit entre 30 cm et 30 m). Si l'unité déclarée les rend toutes deux invraisemblables
+ *  et qu'une autre unité les rend toutes deux plausibles, c'est celle-ci que le dessin emploie.
+ *  Sans cotes ou sans textes en nombre, la déclaration est conservée. */
+export function contradictedCadUnit(document: CanonicalCADDocument): Exclude<CADUnit, "unknown"> | null {
+  if (document.units === "unknown") return null;
+  const median = (values: number[]) => values.sort((first, second) => first - second)[Math.floor(values.length / 2)];
+  const heights = document.texts.map((text) => text.height).filter((height) => Number.isFinite(height) && height > 0);
+  const measures = document.dimensions.map((dimension) => dimension.measurement ?? 0).filter((measure) => Number.isFinite(measure) && measure > 0);
+  if (heights.length < 10 || measures.length < 10) return null;
+  const height = median(heights), measure = median(measures);
+  const plausible = (unit: CADUnit) => {
+    const factor = CAD_UNIT_TO_METERS[unit];
+    return height * factor >= 0.05 && height * factor <= 2 && measure * factor >= 0.3 && measure * factor <= 30;
+  };
+  const textOff = height * CAD_UNIT_TO_METERS[document.units] < 0.05 || height * CAD_UNIT_TO_METERS[document.units] > 2;
+  const measureOff = measure * CAD_UNIT_TO_METERS[document.units] < 0.3 || measure * CAD_UNIT_TO_METERS[document.units] > 30;
+  if (!textOff || !measureOff) return null;
+  // On reste dans le SYSTÈME déclaré : un fichier métrique mal étiqueté est en mètres, centimètres
+  // ou millimètres — jamais soudain en pouces, même si un pouce tombait par hasard dans la bande.
+  const metric = document.units === "m" || document.units === "cm" || document.units === "mm";
+  const family = metric ? (["m", "cm", "mm"] as const) : (["in", "ft"] as const);
+  const candidates = family.filter((unit) => unit !== document.units && plausible(unit));
+  if (candidates.length === 0) return null;
+  return candidates.sort((first, second) => Math.abs(height * CAD_UNIT_TO_METERS[first] - 0.33) - Math.abs(height * CAD_UNIT_TO_METERS[second] - 0.33))[0];
+}
+
 export interface CADFill { id: string; layer: string; points: CADPoint[]; sourceEntityType: "SOLID"; space?: CADSpace; block?: string }
 
 export interface CADPoint { x: number; y: number; z?: number }

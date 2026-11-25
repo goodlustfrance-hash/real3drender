@@ -63,6 +63,20 @@ export function levelFailureCause(error: unknown): Omit<RebuildDocumentFailure, 
   return { code, ...details };
 }
 
+/** Ce qu'un code d'échec veut dire pour l'utilisateur. Phrases fixes, jamais le message brut d'un
+ *  moteur ou d'un fournisseur ; un code absent d'ici n'ajoute rien au message. */
+const FAILURE_REASONS: Record<string, string> = {
+  FILE_MISSING: "Le fichier n'est plus disponible sur le serveur : déposez-le à nouveau.",
+  ENGINE_NOT_AVAILABLE: "Aucun moteur capable de lire ce format n'est activé sur le serveur.",
+  PARSE_FAILED: "Le fichier n'a pas pu être converti : enregistrez-le en DXF ou dans une version DWG antérieure, puis déposez-le à nouveau.",
+  UNSUPPORTED_FORMAT: "Ce format n'est pas pris en charge.",
+  EMPTY_GEOMETRY: "Le fichier ne contient aucun trait exploitable.",
+  CAD_UNREADABLE: "Aucun mur n'a pu être lu dans ce fichier.",
+  CAD_RECONSTRUCTION_REJECTED: "Le bâtiment reconstruit ne correspondait pas au dessin : il n'a pas été créé.",
+  AI_NOT_ALLOWED: "Ce plan est une image : sa lecture demande l'analyse par IA, qui n'a pas été autorisée.",
+  NO_SCALE: "L'échelle du plan n'a pas pu être mesurée.",
+};
+
 const planOpeningCount = (plan: ProjectPlan) => plan.doors.length + plan.windows.length + plan.openings.length;
 
 /** Ce que le plan de masse a APPORTÉ, en français, pour le panneau Sources. Compté sur ce qui a été
@@ -382,6 +396,18 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           // l'état du document dit lequel a échoué plutôt que de laisser un trou inexpliqué.
           // Sa CAUSE est gardée : code métier de l'analyse (PROVIDER_TIMEOUT, INVALID_RESULT…) et
           // mesures de la requête — liste blanche, jamais un message de fournisseur.
+          //
+          // UNE PLANCHE À PLUSIEURS DESSINS N'EST PAS UN FICHIER ILLISIBLE : elle attend que le rôle
+          // de ses dessins soit confirmé. Avalée ici, cette demande devenait « le plan n'a pas pu
+          // être lu », sans rien que l'utilisateur puisse corriger. Même réponse que pour une
+          // maquette lue d'un bloc.
+          if (error instanceof RegionConfirmationRequired) {
+            return Response.json({ error: `${document.filename} contient plusieurs dessins. Ouvrez les documents du projet et choisissez ceux à importer (rez-de-chaussée, étages, sous-sol).`, code: "REGIONS_NEED_CONFIRMATION", documentId: document.id, ambiguities: error.decision.ambiguities, regions: error.decision.proposals }, { status: 409 });
+          }
+          if (error instanceof CadReconstructionRejected) {
+            fail(document, { code: "CAD_RECONSTRUCTION_REJECTED" });
+            continue;
+          }
           fail(document, levelFailureCause(error));
         }
       }
@@ -584,8 +610,11 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         if (floors.length === 0) {
           return Response.json({ error: "Aucun plan de niveau dans ce dossier : indiquez la page qui porte le plan du RDC ou d'un étage.", code: "REBUILD_NO_LEVEL" }, { status: 409 });
         }
+        // LA RAISON EST DITE quand elle est connue et que l'utilisateur peut agir dessus : un message
+        // qui ne nomme que le fichier ne lui laisse rien à corriger.
+        const reasons = [...new Set(floors.map((document) => FAILURE_REASONS[failures.get(document.id)?.code ?? ""]).filter(Boolean))];
         return Response.json({
-          error: `${floors.length === 1 ? "Le plan de niveau du dossier n'a pas pu être lu" : `Les ${floors.length} plans de niveau du dossier n'ont pas pu être lus`} : ${floors.map((document) => document.filename).join(", ")}.`,
+          error: `${floors.length === 1 ? "Le plan de niveau du dossier n'a pas pu être lu" : `Les ${floors.length} plans de niveau du dossier n'ont pas pu être lus`} : ${floors.map((document) => document.filename).join(", ")}.${reasons.length > 0 ? ` ${reasons.join(" ")}` : ""}`,
           code: "REBUILD_LEVELS_UNREADABLE",
           failed: floors.map((document) => document.id),
           // La cause interne de chaque plan illisible : le message reste fonctionnel, la raison

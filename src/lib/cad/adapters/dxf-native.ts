@@ -19,7 +19,8 @@
 import DxfParser from "dxf-parser";
 import type { IEntity, IArcEntity, ILineEntity, ILwpolylineEntity } from "dxf-parser";
 import { CADImportError, extensionOf, type CADAdapterAvailability, type CADImportAdapter, type CADImportInput } from "../cad-adapter.ts";
-import { createCanonicalDocument, type CADPoint, type CADUnit, type CanonicalCADDocument } from "../canonical-cad.ts";
+import { contradictedCadUnit, createCanonicalDocument, type CADPoint, type CADUnit, type CanonicalCADDocument } from "../canonical-cad.ts";
+import { repairDxfPairs } from "../dxf-repair.ts";
 
 // Table $INSUNITS -> unité canonique (codes DXF standards d'un plan d'architecture). Un code absent
 // ou non mappé reste "unknown" : l'échelle est alors SUPPOSÉE, et le dit (voir canonical-to-plan).
@@ -101,7 +102,10 @@ const MAX_BLOCK_DEPTH = 8;
 
 export function readDxfDocument(text: string, filename: string): CanonicalCADDocument {
   let parsed;
-  try { parsed = new DxfParser().parseSync(text); }
+  // Un texte du dessin contenant un retour à la ligne décale toutes les paires qui le suivent :
+  // elles sont réalignées avant lecture (voir dxf-repair.ts). Un fichier sain n'est pas touché.
+  const repair = repairDxfPairs(text);
+  try { parsed = new DxfParser().parseSync(repair.text); }
   catch { throw new CADImportError("PARSE_FAILED", "Fichier DXF invalide ou corrompu.", "dxf-native"); }
   if (!parsed || !Array.isArray(parsed.entities)) throw new CADImportError("PARSE_FAILED", "Fichier DXF invalide ou corrompu.", "dxf-native");
 
@@ -140,6 +144,7 @@ export function readDxfDocument(text: string, filename: string): CanonicalCADDoc
     return raw !== undefined && raw >= 0 ? raw / 100 : undefined;
   };
   const unhandled = Object.entries(rawCounts).filter(([type]) => ["HATCH", "SPLINE", "ELLIPSE", "3DFACE", "IMAGE"].includes(type));
+  if (repair.repairedLines > 0) document.warnings.push(`${repair.repairedLines} texte(s) du dessin contenai(en)t un retour à la ligne : le fichier a été réaligné avant lecture, sans perte de géométrie.`);
   if (unhandled.length) document.warnings.push(`needs_confirmation : entités CAD non interprétées ${unhandled.map(([type, count]) => `${type}=${count}`).join(", ")} (document entier, définitions incluses, sans extrusion).`);
   if (nonzeroZ) document.warnings.push(`needs_confirmation : ${nonzeroZ} coordonnée(s) Z non nulle(s) dans le document, définitions incluses ; projection XY conservée, aucune hauteur de bâtiment déduite de ces valeurs.`);
 
@@ -255,6 +260,12 @@ export function readDxfDocument(text: string, filename: string): CanonicalCADDoc
 
   const names = declared ? Object.keys(declared) : [...seen];
   document.layers = names.map((name) => ({ name, visible: declared?.[name]?.visible !== false, color: undefined }));
+  // L'unité déclarée est confrontée au dessin une fois textes et cotes lus (voir contradictedCadUnit).
+  const actualUnit = contradictedCadUnit(document);
+  if (actualUnit) {
+    document.warnings.push(`needs_confirmation : le fichier se déclare en ${document.units}, mais ses textes et ses cotes ne sont plausibles qu'en ${actualUnit} — il est lu en ${actualUnit}. Vérifiez une dimension connue.`);
+    document.units = actualUnit;
+  }
   return document;
 }
 

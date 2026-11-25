@@ -79,6 +79,9 @@ const TITLE_RULES: TitleRule[] = [
   { pattern: /fa[cç]ade|elevation|\bpignon\b|fachada|alzado|elevaci[oó]n|prospetto|ansicht|\bgevel|立面/i, role: "elevation", level: null, confidence: 0.9 },
   { pattern: /\bcoupe\b|cross[\s_-]*section|\bsection\b(?!\s*plan)|\bcorte\b|secci[oó]n|sezione|schnitt|doorsnede|剖面|断面/i, role: "section", level: null, confidence: 0.9 },
   { pattern: /sous[\s_-]*sol|\bbasement\b|\bcave\b|\bR-1\b|s[oó]tano|subsuelo|keller|seminterrato|地下室/i, role: "floor_plan", level: -1, confidence: 0.88 },
+  // LA MEZZANINE est un niveau à part, au-dessus de celui qui la porte. Placée AVANT le
+  // rez-de-chaussée : « RDC — PLAN MEZZANINE » est le plan de la mezzanine, pas une copie du RDC.
+  { pattern: /mezzanine|\bmezanine\b|entresol|entrepiso|entresuelo|soppalco|zwischengeschoss|tussenverdieping/i, role: "floor_plan", level: 1, confidence: 0.85 },
   { pattern: /ground[\s_-]*floor|rez[\s_-]*de[\s_-]*chauss|\brdc\b|\bR\+?0\b|niveau[\s_-]*0|level[\s_-]*0|planta[\s_-]*baja|t[eé]rreo|piano[\s_-]*terra|erdgeschoss|begane[\s_-]*grond|首层|一层/i, role: "floor_plan", level: 0, confidence: 0.9 },
   { pattern: /first[\s_-]*floor|\bR\+?1\b|1(er|re|st)?[\s_-]*[ée]tage|[ée]tage[\s_-]*1\b|niveau[\s_-]*1|level[\s_-]*1|planta[\s_-]*alta|piso[\s_-]*1\b|primer[\s_-]*(piso|nivel)|1er\.?[\s_-]*(piso|nivel)|primeiro[\s_-]*(andar|pavimento)|primo[\s_-]*piano|obergeschoss|eerste[\s_-]*verdieping|二层/i, role: "floor_plan", level: 1, confidence: 0.9 },
   { pattern: /second[\s_-]*floor|\bR\+?2\b|2(e|nd|ème|eme)?[\s_-]*[ée]tage|[ée]tage[\s_-]*2\b|niveau[\s_-]*2|level[\s_-]*2|piso[\s_-]*2\b|segundo[\s_-]*(piso|nivel|andar)|2do\.?[\s_-]*(piso|nivel)|secondo[\s_-]*piano|三层/i, role: "floor_plan", level: 2, confidence: 0.9 },
@@ -95,6 +98,10 @@ const TITLE_RULES: TitleRule[] = [
  *  du contenu, et laissés tels quels ils empêchent toute reconnaissance de titre. */
 export function plainCadText(value: string): string {
   return value
+    // Bascules de soulignement, surlignement et barré : des codes SANS point-virgule, collés au mot
+    // qu'ils décorent (« \\LRDC » est « RDC » souligné). Retirés d'abord — laissés, ils collaient un
+    // « L » au titre et « RDC » n'était plus reconnu comme un niveau.
+    .replace(/\\[LlOoKk]/g, "")
     .replace(/\\[A-Za-z][^;\\]*;/g, " ")
     .replace(/\\P|\\~/g, " ")
     .replace(/[{}]/g, " ")
@@ -102,8 +109,13 @@ export function plainCadText(value: string): string {
     .trim();
 }
 
+const MAX_TITLE_LENGTH = 90;
+
 export function roleFromTitle(title: string): { role: CADViewRole; level: CADViewLevel; confidence: number } | null {
   const text = plainCadText(title);
+  // UN TITRE EST COURT. Une note de plusieurs phrases qui cite un lieu (« prévoir l'emplacement des
+  // unités dans la cave ») n'intitule aucun dessin — elle faisait d'un rez-de-chaussée un sous-sol.
+  if (text.length > MAX_TITLE_LENGTH) return null;
   for (const rule of TITLE_RULES) if (rule.pattern.test(text)) return { role: rule.role, level: rule.level, confidence: rule.confidence };
   return null;
 }
@@ -422,6 +434,19 @@ export function detectCADViews(document: CanonicalCADDocument, options: DetectCA
       const bounds = boundsOfSegments(group);
       const host = merged.find((candidate) => insideBounds(bounds, candidate.bounds, gap));
       if (host) { host.segments.push(...group); continue; }
+      // … ET DANS L'AUTRE SENS : un dessin dont l'emprise CONTIENT des groupes déjà retenus les
+      // reprend. Les groupes sont parcourus du plus fourni au plus maigre ; or un bloc sanitaire
+      // très détaillé compte plus de traits que les murs du plan qui l'entoure (mesuré : 650
+      // traits de portes et de cloisons de WC contre 85 traits de murs porteurs) — il passait
+      // donc en premier, et le plan entier devenait une SECONDE vue autour de lui.
+      const contained = merged.filter((candidate) => insideBounds(candidate.bounds, bounds, gap));
+      if (contained.length > 0) {
+        const first = merged.indexOf(contained[0]);
+        const segments = [...group, ...contained.flatMap((candidate) => candidate.segments)];
+        for (const candidate of contained) merged.splice(merged.indexOf(candidate), 1);
+        merged.splice(first, 0, { segments, bounds });
+        continue;
+      }
       merged.push({ segments: group, bounds });
     }
     // LES TITRES SÛRS RATTACHENT LEURS BANDES : sur une planche, le titre s'écrit SOUS les lignes

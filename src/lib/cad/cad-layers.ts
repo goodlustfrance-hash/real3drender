@@ -36,6 +36,11 @@ const RULES: LayerRule[] = [
   { pattern: /furn|mobilier|meuble|mueble|mobiliario|m[oó]veis|mobili\b|m[oö]bel|meubilair|\bequip|sanitari|fitting|appliance|\bplant(?!a)|v[ée]g[ée]ta|landscape|paysage|jard[ií]n|[aá]rbol|arbre|\bWC\b|kitchen[\s_-]*equip|inst[\s._-]|instala|install|hidr[aá]ul|el[eé]ctric|plomer|\bgas\b|simb|symbol|\bautos?\b|coches?|voiture|veh[ií]cul|parking/i, role: "furniture" },
   { pattern: /door|porte|puerta|\bportas?\b|t[uü]r(en)?\b|\bdeur|window|fen[eê]tre|ventana|janela|finestr|fenster|\braam|\bglaz\b|\bbaie\b|menuiserie|carpinter|cancel|ouvertur|opening|abertura|vano/i, role: "opening" },
   { pattern: /muro[\s_-]*bajo|muret|garde[\s_-]*corps|acrot[eè]re|parapet|pretil|antepecho|barandal|baranda|railing|brüstung|borstwering/i, role: "low_wall" },
+  // Calques STANDARD d'ArchiCAD, tels qu'ils sortent d'un export DWG : les murs porteurs vivent sur
+  // « Structural - Bearing », les cloisons sur « Interior - Partition ». Aucun ne contient le mot
+  // « wall » (mesuré : un restaurant exporté d'ArchiCAD dont seuls les calques de portes étaient
+  // reconnus — ses murs étaient écartés et ses portes extrudées à leur place).
+  { pattern: /structural[\s_-]+(bearing|combined)|interior[\s_-]+partition|exterior[\s_-]+(wall|shell)|\bshell\b/i, role: "wall" },
   { pattern: /wall|\bmur|muro|pared|tabique|parede|parete|mauer|\bwand|\bmuur|alvenar|mamposter/i, role: "wall" },
   { pattern: /column|poteau|colonne|columna|castillo|pilar|pilier|st[uü]tze|\bslab\b|dalle|losa|laje|beam|poutre|viga|stair|escalier|escalera|escada|treppe|porch|balcon|balcony|terrass|\bstru(ct)?\b|\bflor\b|\bfloor\b/i, role: "structure" },
 ];
@@ -69,7 +74,10 @@ export interface LayerFilter {
 /** Construit le filtre de calques d'un document RÉEL — il ne connaît que les calques présents. */
 export function layerFilterFor(layers: string[]): LayerFilter {
   const roles = new Map(layers.map((layer) => [layer, classifyLayerName(layer)] as const));
-  const named = [...roles.values()].filter((role) => role === "wall" || role === "low_wall" || role === "opening");
+  // LE FICHIER DIT OÙ SONT SES MURS seulement s'il nomme un calque de MURS. Des calques de portes
+  // et de fenêtres seuls ne le disent pas : les murs sont alors sur un calque au nom non reconnu,
+  // et l'écarter revenait à ne garder que les menuiseries — puis à les extruder comme des murs.
+  const named = [...roles.values()].filter((role) => role === "wall" || role === "low_wall");
   const prefersNamedLayers = named.length > 0;
   const allowed = prefersNamedLayers ? BUILDING_ROLES.filter((role) => role !== "other") : BUILDING_ROLES;
   const role = (layer: string): CADLayerRole => roles.get(layer) ?? classifyLayerName(layer);
