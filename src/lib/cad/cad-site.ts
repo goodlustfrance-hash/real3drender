@@ -61,6 +61,21 @@ export const polygonContains = (outer: Coordinate[], inner: Coordinate[]): boole
 
 const samePolygon = (a: Coordinate[], b: Coordinate[]) => a.length === b.length && a.every((point, index) => Math.abs(point.x - b[index].x) < 0.001 && Math.abs(point.y - b[index].y) < 0.001);
 
+/** LE CADRE D'UNE PLANCHE N'EST PAS UN TERRAIN. Un rectangle exact aux proportions d'une feuille
+ *  ISO (1 : √2) entourant le dessin est son format papier — pris pour la parcelle, il posait le
+ *  bâtiment au milieu d'un « terrain » de 2 800 m² et la vue 3D cadrait ce terrain, pas le bâtiment
+ *  (mesuré : un cadre de 63 × 44,55 m autour d'un restaurant de 27 m). */
+export function isSheetFrame(polygon: Coordinate[]): boolean {
+  const points = polygon.length === 5 && Math.hypot(polygon[0].x - polygon[4].x, polygon[0].y - polygon[4].y) < 0.001 ? polygon.slice(0, 4) : polygon;
+  if (points.length !== 4) return false;
+  const edge = (index: number) => ({ x: points[(index + 1) % 4].x - points[index].x, y: points[(index + 1) % 4].y - points[index].y });
+  const [a, b, c] = [edge(0), edge(1), edge(2)];
+  const la = Math.hypot(a.x, a.y), lb = Math.hypot(b.x, b.y), lc = Math.hypot(c.x, c.y);
+  if (la === 0 || lb === 0) return false;
+  if (Math.abs(a.x * b.x + a.y * b.y) > la * lb * 0.002 || Math.abs(la - lc) > la * 0.002) return false;
+  return Math.abs(Math.max(la, lb) / Math.min(la, lb) - Math.SQRT2) < 0.012;
+}
+
 export interface CadSiteInput {
   document: CanonicalCADDocument;
   /** Du repère du document au repère du plan (mètres). */
@@ -197,7 +212,7 @@ export function readCadSite(input: CadSiteInput): CadSiteResult {
   // --- 5. LA PARCELLE : une enceinte fermée autour du bâtiment, jamais un rectangle inventé --------
   let parcel: SiteParcel | undefined;
   if (input.buildingHint) {
-    const enclosure = shapes.filter((shape) => shape.areaM2 >= CAD_SITE.minParcelM2 && pointInPolygon(input.buildingHint!, shape.polygon)).sort((first, second) => second.areaM2 - first.areaM2)[0];
+    const enclosure = shapes.filter((shape) => shape.areaM2 >= CAD_SITE.minParcelM2 && !isSheetFrame(shape.polygon) && pointInPolygon(input.buildingHint!, shape.polygon)).sort((first, second) => second.areaM2 - first.areaM2)[0];
     if (enclosure) parcel = { polygon: enclosure.polygon, holes: pools.map((pool) => pool.polygon), areaM2: round(enclosure.areaM2), elevationZ: 0, platform: null, boundaryThickness: null, sourceDocument: input.source.filename, page: 1, confidence: 0.7 };
     else refused.push({ label: "Parcelle", reason: "Aucune limite de parcelle fermée n'est dessinée autour du bâtiment : le terrain n'est pas délimité — les jardins nommés restent des surfaces." });
   }

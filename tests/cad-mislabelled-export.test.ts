@@ -127,3 +127,14 @@ test("une façade en double trait hors calque de murs est reprise, un meuble ne 
   assert.ok(Math.abs(Math.abs(glazed[0].end.x - glazed[0].start.x) - 8) < 0.05);
   assert.ok(Math.abs(glazed[0].start.y - 0.05) < 0.01, "la paroi est posée entre ses deux traits");
 });
+
+import { isSheetFrame } from "../src/lib/cad/cad-site.ts";
+
+test("le cadre de planche au format papier n'est jamais pris pour la parcelle", () => {
+  const rect = (w: number, h: number) => [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
+  assert.equal(isSheetFrame(rect(63, 44.55)), true);
+  assert.equal(isSheetFrame([...rect(42, 29.7), { x: 0, y: 0 }]), true);
+  // Un terrain rectangulaire quelconque, ou un terrain à cinq côtés, reste un terrain.
+  assert.equal(isSheetFrame(rect(40, 25)), false);
+  assert.equal(isSheetFrame([{ x: 0, y: 0 }, { x: 63, y: 0 }, { x: 63, y: 44.55 }, { x: 30, y: 50 }, { x: 0, y: 44.55 }]), false);
+});
