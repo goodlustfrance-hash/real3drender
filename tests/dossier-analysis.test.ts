@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { selectDossierPages, validateDossierProposal } from '../src/lib/projects/dossier-analysis.ts';
+import { createDossierAnalysisHandler, type DossierDeps, type DossierJobPayload } from '../src/lib/projects/dossier-analysis-handler.ts';
+import { dossierProposalSaver, recoverDossierJobs } from '../src/lib/projects/dossier-analysis-store.ts';
+import { createFileJobStore } from '../src/lib/jobs/job-store.ts';
+import { createFileProjectStore, type SavedProject } from '../src/lib/projects/project-store.ts';
+import { createProjectDocumentFileStore } from '../src/lib/projects/project-document-store.ts';
+import { createRateLimiter } from '../src/lib/ai-guard/rate-limiter.ts';
+import { withAccountLock } from '../src/lib/credits/account-lock.ts';
+import { countCutOpenings } from '../src/lib/3d/opening-cut-count.ts';
+import { AuthError } from '../src/lib/auth/errors.ts';
+import type { ProjectDocument } from '../src/lib/projects/project-document.ts';
+
+const doc = (page: number, type: ProjectDocument['type'], extra: Partial<ProjectDocument> = {}): ProjectDocument => ({ id: `page-${page}`, projectId: 'project', sourceDocumentId: 'pdf', filename: 'building.pdf', mimeType: 'application/pdf', byteSize: 15, type, level: type === 'floor_plan' ? 0 : null, order: page, confirmedByUser: true, confidence: 1, source: 'user', analysisStatus: 'pending', createdAt: '2026-10-09', viewId: `p${page}`, ...extra });
+const origin = doc(1, 'other', { id: 'pdf', isViewSource: true, sourceDocumentId: undefined, viewId: undefined });
+const documents = [origin, doc(2, 'floor_plan'), doc(3, 'roof_plan', { level: 'roof' }), doc(4, 'elevation'), doc(5, 'section'), ...[19, 20, 22, 23, 25].map(n => doc(n, 'other', { pageType: 'menuiserie_schedule' }))];
+const raw = () => ({ unit: 'm', confidence: .9, rooms: [], levels: [{ id: 'ground', name: 'RDC', index: 0, elevationZ: 0, height: 2.8, unit: 'm' }],
+  walls: [[0,0,6,0],[6,0,6,4],[6,4,0,4],[0,4,0,0]].map(([x,y,ex,ey], index) => ({ id: `wall-${index}`, start: { x,y }, end: { x:ex,y:ey }, height: 2.8, thickness: .2, levelId: 'ground', confidence: 1 })),
+  doors: [{ id: 'door', hostWallId: 'wall-0', levelId: 'ground', position: { x:1.5,y:0 }, positionOnWall: .25, width: .9, height: 2.1, elevationZ: 0, confidence: .9 }],
+  windows: [{ id: 'window', hostWallId: 'wall-0', levelId: 'ground', position: { x:4.5,y:0 }, positionOnWall: .75, width: 1.2, height: 1.1, elevationZ: .9, confidence: .9 }], openings: [], stairs: [], detectedElements: [],
+});
+
+test('selection crosses ground plan, roof, section, facades and schedules, bounded to eight distinct pages', () => {
+  const selected = selectDossierPages(documents);
+  assert.deepEqual(selected.pages.map(page => page.page), [2,3,5,4,19,20,22,23]);
+  assert.equal(selected.omitted, 1);
+  assert.equal(selected.reason, undefined);
+  assert.equal(new Set(selected.pages.map(page => page.fileId)).size, 1);
+  assert.deepEqual(selectDossierPages([...documents, doc(2, 'floor_plan')]), selected);
+  assert.ok(!selectDossierPages([{ ...origin, excludedViewIds: ['p19'] }, ...documents.slice(1)]).pages.some(page => page.page === 19));
+});
+
+test('ambiguous or missing floor assignments block the paid call', () => {
+  assert.equal(selectDossierPages(documents.filter(page => page.type !== 'floor_plan')).reason, 'NO_FLOOR_PLAN');
+  assert.equal(selectDossierPages([origin, doc(2,'floor_plan',{level:null})]).reason, 'LEVEL_REQUIRED');
+  assert.equal(selectDossierPages([...documents, doc(6, 'floor_plan')]).reason, 'DUPLICATE_LEVEL');
+});
+
+test('real scene segmentation keeps a door and a window, including their sill heights', () => {
+  const result = validateDossierProposal(raw());
+  assert.deepEqual(result.counts, { walls:4,doors:1,windows:1,cuts:2,unresolved:0 });
+  assert.equal(countCutOpenings(result.plan), 2);
+  assert.equal(result.plan.windows[0].elevationZ, .9);
+  assert.equal(result.plan.doors[0].height, 2.1);
+  assert.equal(result.plan.provenance?.source, 'ai');
+  assert.ok(result.plan.confidence <= .65);
+});
+
+test('an empty shell, missing heights and openings extending above their hosts are refused', () => {
+  assert.throws(() => validateDossierProposal({ ...raw(), doors: [], windows: [] }), /DOSSIER_NO_OPENINGS/);
+  const high = raw(); high.windows[0].height = 4;
+  assert.throws(() => validateDossierProposal(high), /DOSSIER_OPENINGS_NOT_RENDERABLE/);
+  const missing = raw();
+  assert.throws(() => validateDossierProposal({ ...missing, doors: missing.doors.map(door => ({ ...door, height: null })), windows: [] }), /DOSSIER_OPENINGS_NOT_RENDERABLE/);
+  const overlap = raw(); overlap.windows[0] = { ...overlap.windows[0], position: {x:1.5,y:0},positionOnWall:.25 };
+  assert.throws(() => validateDossierProposal(overlap), /DOSSIER_OPENINGS_NOT_RENDERABLE/);
+});
+
+async function fixture() {
+  const root = await mkdtemp(join(tmpdir(),'dossier-test-'));
+  const jobs = createFileJobStore<DossierJobPayload>(join(root,'jobs'));
+  const queue: Array<() => Promise<void>> = [];
+  const counters = { reserve:0,release:0,commit:0,prepare:0,analyze:0,consume:0,save:0 };
+  const project = { id:'project',userId:'owner',name:'Building',documents,updatedAt:'2026-10-09',plan:null } as SavedProject;
+  const deps: DossierDeps = {
+    requireUser: async () => ({ userId:'owner',email:'test@example.invalid' }) as never,
+    getProject: async (id, userId) => id === 'project' && userId === 'owner' ? structuredClone(project) : null,
+    getFile: async ({userId}) => { assert.equal(userId,'owner'); return Buffer.from('%PDF-1.7 test'); },
+    configuration: () => ({provider:'openai',model:'test-vision',personalKey:false,price:{kind:'exact',credits:10,reserve:10}}),
+    remaining: async () => 10, consume: async () => { counters.consume++; return true; }, jobs,
+    credits: { reserve: async () => { counters.reserve++; return {status:'reserved',reservationId:'hold',credits:10}; }, release: async () => { counters.release++; }, commit: async () => { counters.commit++; } },
+    limiter: createRateLimiter(), lock: (userId,work) => withAccountLock(join(root,`${userId}.lock`),work),
+    prepare: async () => { counters.prepare++; return [{bytes:new Uint8Array([1]),mimeType:'image/png',label:'ground'}]; },
+    analyze: async () => { counters.analyze++; return validateDossierProposal(raw()); },
+    save: async () => { counters.save++; return 'new-proposal'; }, schedule: work => { queue.push(work); },
+  };
+  const handler = createDossierAnalysisHandler(deps);
+  const call = (body?: unknown, projectId = 'project', query = '') => handler(new Request(`https://test.invalid/api/projects/${projectId}/dossier-analysis${query}`, body ? {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)} : undefined), {params:Promise.resolve({id:projectId})});
+  const quote = await (await call()).json();
+  const body = {confirmed:true,requestId:'stable-request-id-12345',revision:quote.revision};
+  return {root,jobs,queue,counters,deps,project,call,body,quote,close:()=>rm(root,{recursive:true,force:true})};
+}
+
+test('preflight, missing consent, stale quote and insufficient funds never call the provider', async () => {
+  const f = await fixture();
+  try {
+    assert.equal(f.quote.pages.length,8);
+    assert.equal((await f.call({...f.body,confirmed:false})).status,400);
+    assert.equal((await f.call({...f.body,revision:'stale'})).status,409);
+    assert.equal((await f.call(f.body,'someone-elses-project')).status,404);
+    f.deps.credits.reserve = async () => ({status:'insufficient',required:10,balance:0});
+    assert.equal((await f.call(f.body)).status,402);
+    assert.equal(f.queue.length,0); assert.equal(f.counters.consume,0); assert.equal(f.counters.analyze,0);
+    f.deps.requireUser = async () => { throw new AuthError(); };
+    assert.equal((await f.call()).status,401);
+  } finally { await f.close(); }
+});
+
+test('progress and complete response survive a geometry rejection without exposing provider metadata', async () => {
+  const f = await fixture();
+  let savedResponse: unknown;
+  try {
+    f.deps.checkpoint = async (_key, response) => { savedResponse = response; };
+    f.deps.analyze = async input => {
+      f.counters.analyze++;
+      await input.onProgress?.({ phase: 'complete', receivedCharacters: 1234, generationId: 'gen-private', updatedAt: new Date().toISOString(), usage: { costUsd: .12 } });
+      await input.onResponse?.({ document: 'private geometry' });
+      throw new Error('DOSSIER_OPENINGS_NOT_RENDERABLE');
+    };
+    const started = await (await f.call(f.body)).json();
+    await f.queue[0]();
+    const { job } = await (await f.call(undefined, 'project', `?job=${started.job.id}`)).json();
+    assert.equal(job.status, 'failed');
+    assert.equal(job.errorCode, 'DOSSIER_OPENINGS_NOT_RENDERABLE');
+    assert.equal(job.progress.receivedCharacters, 1234);
+    assert.equal(job.progress.generationId, undefined);
+    assert.equal(job.progress.usage, undefined);
+    assert.deepEqual(savedResponse, { document: 'private geometry' });
+    const stored = await f.jobs.get({ userId: 'owner', projectId: 'project', jobId: job.id });
+    assert.equal(stored?.payload.responseSaved, true);
+    assert.equal(stored?.payload.progress?.generationId, 'gen-private');
+    assert.equal(f.counters.analyze, 1); assert.equal(f.counters.release, 1); assert.equal(f.counters.save, 0);
+  } finally { await f.close(); }
+});
+
+test('concurrent repeated clicks create one durable job, one charge and one editable proposal', async () => {
+  const f = await fixture();
+  try {
+    const responses = await Promise.all([f.call(f.body),f.call(f.body),f.call({...f.body,requestId:'different-request-id'})]);
+    const data = await Promise.all(responses.map(async response => { assert.equal(response.status,202); return response.json(); }));
+    assert.equal(new Set(data.map(item=>item.job.id)).size,1);
+    assert.equal(f.queue.length,1); assert.equal(f.counters.reserve,1);
+    await f.queue[0]();
+    const completed = await (await f.call(undefined,'project',`?job=${data[0].job.id}`)).json();
+    assert.equal(completed.job.status,'completed'); assert.equal(completed.job.result.projectId,'new-proposal');
+    assert.equal(completed.job.result.counts.cuts,2);
+    assert.deepEqual(f.counters,{reserve:1,release:0,commit:1,prepare:1,analyze:1,consume:1,save:1});
+    await f.call(f.body); assert.equal(f.queue.length,1);
+    assert.equal(f.project.plan,null);
+  } finally { await f.close(); }
+});
+
+test('geometric failure releases reserved credits and saves nothing; errors never disclose provider output', async () => {
+  const f = await fixture();
+  try {
+    f.deps.analyze = async () => { throw new Error('secret raw response'); };
+    await f.call(f.body); await f.queue[0]();
+    const job = (await f.jobs.list({userId:'owner',projectId:'project'}))[0];
+    assert.equal(job.status,'failed'); assert.equal(job.errorCode,'DOSSIER_ANALYSIS_FAILED');
+    assert.equal(f.counters.release,1); assert.equal(f.counters.save,0); assert.equal(f.counters.commit,0);
+    assert.ok(!JSON.stringify(job).includes('secret raw response'));
+  } finally { await f.close(); }
+});
+
+test('configuration change during preparation cancels before any paid call', async () => {
+  const f = await fixture();
+  try {
+    await f.call(f.body); f.deps.configuration = () => null; await f.queue[0]();
+    assert.equal(f.counters.analyze,0); assert.equal(f.counters.consume,0); assert.equal(f.counters.release,1);
+    assert.equal((await f.jobs.list({userId:'owner',projectId:'project'}))[0].errorCode,'DOSSIER_CHANGED');
+  } finally { await f.close(); }
+});
+
+test('proposal persistence copies the PDF once, retains page links and real cuts, and never changes source data', async () => {
+  const f = await fixture();
+  try {
+    const projects = createFileProjectStore(join(f.root,'projects')), files = createProjectDocumentFileStore(join(f.root,'files'));
+    const original = await projects.create({userId:'owner',name:'Villa',sourceType:'plan-analysis',plan:validateDossierProposal(raw()).plan});
+    await projects.saveDocumentsIfOwned(original.id,'owner',documents.map(doc=>({...doc,projectId:original.id})));
+    const source = (await projects.getForUser(original.id,'owner'))!;
+    const path = join(f.root,'projects',`${source.id}.json`), before = await readFile(path);
+    const pdf = Buffer.from('%PDF-1.7 test');
+    const id = await dossierProposalSaver(projects,files)(source,{userId:'owner',pages:selectDossierPages(source.documents).pages,files:new Map([['pdf',pdf]])},validateDossierProposal(raw()));
+    const saved = (await projects.getForUser(id,'owner'))!;
+    assert.notEqual(id,source.id); assert.equal(countCutOpenings(saved.plan!),2);
+    assert.equal(saved.documents.length,source.documents.length);
+    const savedOrigin = saved.documents.find(doc=>doc.isViewSource)!;
+    assert.ok(saved.documents.filter(doc=>!doc.isViewSource).every(doc=>doc.sourceDocumentId===savedOrigin.id));
+    assert.equal(await files.count({userId:'owner',projectId:id}),1);
+    assert.deepEqual(await files.get({userId:'owner',projectId:id,documentId:savedOrigin.id}),pdf);
+    assert.deepEqual(await readFile(path),before);
+  } finally { await f.close(); }
+});
+
+test('startup recovery refunds interrupted calls and preserves already delivered proposals without another model call', async () => {
+  const f = await fixture();
+  try {
+    const key={userId:'owner',projectId:'project'};
+    await f.jobs.create({...key,payload:{step:'reading',reservationId:'pending'}});
+    await f.jobs.create({...key,payload:{step:'saving',reservationId:'delivered',result:{projectId:'new-proposal',counts:validateDossierProposal(raw()).counts}}});
+    await recoverDossierJobs(f.jobs,f.deps.credits);
+    const jobs=await f.jobs.list(key);
+    assert.equal(jobs.filter(job=>job.status==='completed').length,1);
+    assert.equal(jobs.filter(job=>job.status==='failed').length,1);
+    assert.equal(f.counters.release,1); assert.equal(f.counters.commit,1); assert.equal(f.counters.analyze,0);
+  } finally { await f.close(); }
+});

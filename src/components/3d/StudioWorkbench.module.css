@@ -1,0 +1,105 @@
+.workbench.workbench { --accent: #30291c; --surface: #1c1b19; --background-elevated: #1c1b19; --border: #494236; --border-subtle: #494236; --text-primary: #fdfbf7; --text-secondary: #c7c1b5; --text-muted: #c7c1b5; background: #1c1b19; color: #fdfbf7; }
+.workbench :global(.studio-topbar) { height: 68px; min-height: 68px; background: #1c1b19; border-bottom: 1px solid #494236; padding: 0 22px; }
+.workbench :global(.studio-project-name) { font-size: 15px; letter-spacing: -.025em; }
+.workbench :global(.studio-save-status) { font-size: 10px; background: #1c1b19; padding: 5px 9px; border-radius: 20px; }
+.workbench :global(.studio-history button) { font-size: 0; width: 32px; padding: 0; justify-content: center; }
+.workbench :global(.studio-history button svg) { width: 16px; }
+.workbench :global(.studio-render-cta) { border-radius: 10px; min-height: 40px; background: #121212; padding: 10px 15px; font-size: 12px; box-shadow: 0 3px 8px #49423612; }
+.workbench :global(.scene-toolbar-shell) { width: 76px; background: #121212; flex-shrink: 0; }
+.workbench :global(.scene-toolbar) { width: 76px; padding: 14px 7px; gap: 6px; }
+.workbench :global(.scene-tool) { min-height: 64px; border-radius: 12px; color: #c7c1b5; }
+.workbench :global(.scene-tool.is-active) { color: #fdfbf7; background: #30291c; box-shadow: inset 3px 0 #9e8348; }
+.workbench :global(.scene-tool-label) { font-size: 10px; }
+.workbench :global(.studio-stage) { padding: 12px; gap: 0; background: #1c1b19; min-width: 0; }
+.workbench :global(.studio-room-navigation) { min-height: 42px; order: -1; padding: 0 0 10px; background: transparent; border: 0; gap: 12px; }
+.workbench :global(.canvas-room-entry) { display: flex; gap: 14px; align-items: center; padding: 0; border: 0; background: transparent; min-width: 0; }
+.workbench :global(.canvas-room-entry > div) { display: none; }
+.workbench :global(.canvas-room-entry .workshop-open) { flex: none; width: auto; min-height: 36px; border-radius: 9px; font-size: 12px; padding: 7px 12px; background: #fff; border: 1px solid #d2d7de; }
+.workbench :global(.studio-stage .level-switcher) { padding: 2px; background: transparent; border: 0; }
+.workbench :global(.studio-presentation-actions) { min-height: 44px; padding: 0 0 10px; gap: 5px; background: transparent; border: 0; }
+.workbench :global(.studio-presentation-actions > button), .workbench :global(.studio-presentation-actions > a) { font-size: 11px; min-height: 32px; padding: 6px 10px; border-radius: 8px; }
+.workbench :global(.studio-export-menu > summary) { font-size: 11px; min-height: 32px; padding: 6px 12px; border-radius: 8px; background: #1c1b19; }
+.workbench :global(.real3d-scene) { border: 1px solid #494236; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 20px #49423606; }
+.workbench :global(.view-controls) { top: 12px; right: 12px; border-radius: 12px; padding: 5px; gap: 2px; background: #1c1b19f2; box-shadow: 0 4px 20px #49423610; }
+.workbench :global(.view-controls button), .workbench :global(.view-controls select) { min-height: 32px; font-size: 10px; padding: 6px 9px; border-radius: 8px; }
+.workbench :global(.studio-inspector) { flex: 0 0 336px; background: #1c1b19; border-left: 1px solid #494236; }
+.workbench :global(.studio-inspector .entity-panel) { padding: 22px; }
+.workbench :global(.entity-panel-title) { font-size: 21px; line-height: 1.25; letter-spacing: -.04em; }
+.workbench :global(.edit-hint) { font-size: 12px; line-height: 1.65; }
+.workbench :global(.structure-group) { padding-block: 17px; border-color: #494236; }
+.workbench :global(.structure-group-title) { font-size: 11px; letter-spacing: .03em; }
+.workbench :global(.structure-howto) { padding-left: 18px; font-size: 12px; line-height: 1.6; }
+.workbench :global(.structure-howto li) { margin-bottom: 8px; }
+.workbench :global(.structure-actions .button) { min-height: 38px; border-radius: 9px; font-size: 12px; padding: 9px 12px; }
+.workbench :global(.edit-field input), .workbench :global(.structure-field-input) { border-radius: 9px; background: #1c1b19; }
+.workbench :global(.workflow-bar) { min-height: 50px; padding: 5px 20px; background: #1c1b19; border-top: 1px solid #494236; gap: 8px; }
+.workbench :global(.workflow-step) { min-height: 34px; padding: 7px 18px; border-radius: 9px; font-size: 11px; }
+.workbench :global(.workflow-step.is-active) { background: #1c1b19; border-color: #494236; color: #fdfbf7; }
+.workbench :global(.canvas-opening-status) { max-width: 280px; border-radius: 12px; background: #fffdf5f5; font-size: 11px; }
+.workbench :global(.canvas-opening-status p) { font-size: 12px; }
+.workbench :global(.room-chooser) { padding: 22px; }
+.workbench :global(.room-chooser h3) { font-size: 21px; letter-spacing: -.025em; }
+.workbench :global(.room-chooser-card) { border-radius: 12px; }
+.workbench :global(.room-chooser-edit) { margin-top: 5px; padding: 7px 9px; width: 100%; border: 1px solid #494236; border-radius: 8px; font-size: 10px; color: #fdfbf7; background: #1c1b19; cursor: pointer; }
+.helpButton { display: inline-flex; gap: 7px; align-items: center; padding: 9px 12px; font-size: 12px; font-weight: 600; border: 1px solid #494236; border-radius: 10px; background: #1c1b19; color: #fdfbf7; cursor: pointer; }
+.overview { padding: 26px 22px; }
+.eyebrow { font-size: 9px; font-weight: 700; letter-spacing: .16em; color: #c7c1b5; }
+.overviewHeading h2 { font-size: 26px; font-weight: 550; line-height: 1.18; letter-spacing: -.045em; margin: 12px 0; max-width: 230px; }
+.overviewHeading p { color: #c7c1b5; font-size: 12px; line-height: 1.7; margin: 0; }
+.metrics { display: flex; justify-content: space-between; padding: 20px 0; margin: 0 0 4px; border-bottom: 1px solid #494236; }
+.metrics > div { display: flex; flex-direction: column-reverse; gap: 3px; min-width: 56px; }
+.metrics dt { color: #c7c1b5; font-size: 10px; }
+.metrics dd { font-size: 25px; font-weight: 500; line-height: 1.2; margin: 0; letter-spacing: -.04em; }
+.quickActions { display: grid; gap: 4px; margin-block: 15px; }
+.quickActions button { display: flex; align-items: center; gap: 12px; padding: 13px 0; background: transparent; border: 0; text-align: left; color: #fdfbf7; cursor: pointer; border-radius: 10px; }
+.quickActions button:hover { background: #1c1b19; }
+.actionIcon { display: grid; place-items: center; width: 37px; height: 40px; border: 1px solid #494236; border-radius: 11px; background: #1c1b19; flex-shrink: 0; }
+.quickActions strong { display: block; font-size: 12px; font-weight: 650; }
+.quickActions small { display: block; margin-top: 4px; font-size: 10px; color: #c7c1b5; line-height: 1.4; }
+.quickActions button > svg { margin-left: auto; flex-shrink: 0; }
+.learnCard { display: flex; gap: 12px; width: 100%; padding: 16px; border: 1px solid #494236; border-radius: 13px; background: linear-gradient(120deg,#1c1b19,#1c1b19); text-align: left; color: #fdfbf7; cursor: pointer; }
+.learnCard > svg { flex-shrink: 0; }
+.learnCard strong { display: block; font-size: 12px; }
+.learnCard small { display: block; margin-top: 5px; font-size: 10px; line-height: 1.5; color: #c7c1b5; }
+.projectChecks { margin-top: 22px; border-top: 1px solid #494236; padding-top: 17px; }
+.projectChecks > summary { display: flex; gap: 7px; align-items: center; font-size: 11px; font-weight: 600; cursor: pointer; list-style: none; }
+.projectChecks > summary > svg:last-child { margin-left: auto; }
+.projectChecks > summary::-webkit-details-marker { display: none; }
+.projectChecks > p { font-size: 11px; color: #c7c1b5; line-height: 1.65; margin: 15px 0; }
+.projectChecks :global(.entity-panel) { padding: 12px 0 !important; }
+.projectChecks :global(.source-issue) { padding: 14px; margin: 12px 0; border-radius: 12px; }
+.projectChecks :global(.source-issue p) { font-size: 12px; }
+.workbench button:focus-visible, .projectChecks summary:focus-visible { outline: 2px solid #494236; outline-offset: 3px; }
+@media (max-width: 1150px) and (min-width: 761px) { .workbench :global(.studio-inspector) { flex-basis: 300px; } .workbench :global(.studio-presentation-actions > button) { padding-inline: 6px; font-size: 10px; } .workbench :global(.view-controls) { flex-wrap: wrap; max-width: calc(100% - 24px); } .helpButton > span { display: none; } }
+@media (max-width: 760px) {
+ .workbench :global(.studio-topbar) { height: 58px; min-height: 58px; padding-inline: 10px; }
+ .workbench :global(.studio-topbar-left) { gap: 6px; min-width: 0; }
+ .workbench :global(.studio-topbar-right) { gap: 5px; }
+ .workbench :global(.studio-project-name) { font-size: 12px; max-width: 130px; }
+ .workbench :global(.studio-stage) { padding: 7px; }
+ .workbench :global(.real3d-scene) { border-radius: 12px; }
+ .workbench :global(.studio-room-navigation), .workbench :global(.studio-presentation-actions) { display: none; }
+ .workbench :global(.studio-inspector) { width: auto; flex-basis: auto; border-radius: 18px 18px 0 0; background: #1c1b19; }
+ .helpButton { padding: 8px; min-width: 34px; }
+ .helpButton > span { display: none; }
+ .workbench :global(.view-controls) { top: 8px; left: 8px; right: auto; max-width: calc(100% - 16px); flex-wrap: wrap; }
+ .workbench :global(.view-controls button), .workbench :global(.view-controls select) { font-size: 10px; min-height: 30px; }
+ .workbench :global(.canvas-opening-status) { right: 8px; bottom: 62px; max-width: calc(100% - 16px); }
+ .overview { padding: 18px 22px; }
+}
+
+.workbench :global(.studio-presentation-actions > a.studio-add) { display:inline-flex; align-items:center; gap:7px; background:#1c1b19; color:#fdfbf7; text-decoration:none; }
+.workbench :global(.studio-presentation-actions [data-action="surface-colors"]) { border:1px solid #494236; background:#1c1b19; color:#fdfbf7; font-weight:650; }
+.workbench :global(.decor-tab.is-active) { color:#fdfbf7; }
+
+.workbench :global(.scene-tool:hover) { background:#121212; color:#fdfbf7; }
+.workbench :global(.scene-tool.is-active) { background:#30291c; box-shadow:inset 3px 0 #9e8348; color:#fdfbf7; }
+.workbench :global(.view-controls button.is-active) { background:#121212; color:#fdfbf7; }
+.workbench :global(.studio-presentation-actions [data-action="draw-wall"]) { background:#121212; border:1px solid #494236; color:#fdfbf7; }
+.workbench :global(.studio-presentation-actions > button),.workbench :global(.studio-presentation-actions > a) { min-height:38px; font-size:12px; }
+.workbench :global(.studio-inspector .button-primary) { background:#121212; color:#fdfbf7; border-color:#494236; }
+.workbench :global(.view-controls) { border:1px solid #494236; box-shadow:0 6px 24px #49423614; }
+.workbench :global(.canvas-transform-toolbar) { background:#1b3049; box-shadow:0 8px 26px #172b4426; }
+.workbench :global(.canvas-transform-toolbar button) { color:#e4ebf4; }
+.workbench :global(.canvas-transform-toolbar button:disabled) { color:#a1aec0; }
+@media(prefers-reduced-motion:reduce){.workbench :global(.scene-tool){transition:none}}

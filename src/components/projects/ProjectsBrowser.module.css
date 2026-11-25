@@ -1,0 +1,41 @@
+/* Keep search and sorting aligned independently of the editorial heading styles. */
+.toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 240px);
+  align-items: end;
+  gap: 16px;
+  margin: 28px 0 24px;
+}
+.field {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  font-family: var(--font-inter), sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.toolbar .field :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+.toolbar .field :is(input, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+@media (max-width: 600px) {
+  .toolbar { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .toolbar .field :is(input, select) { font-size: 16px; }
+}

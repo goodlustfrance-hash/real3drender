@@ -1,0 +1,13 @@
+.password { position: relative; width: 100%; }
+.password input { width: 100%; padding-right: 52px !important; }
+.eye { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); width: 42px; height: 42px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: #fdfbf7; cursor: pointer; }
+.eye:hover { background: #1c1b19; }
+.eye:focus-visible { outline: 2px solid #494236; outline-offset: -2px; }
+.trap { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.google { display: grid; gap: 12px; margin: 0 0 24px; }
+.google button { display: flex; justify-content: center; align-items: center; gap: 12px; min-height: 48px; width: 100%; border: 1px solid #494236; border-radius: 12px; background: #1c1b19; color: #fdfbf7; font: inherit; cursor: pointer; }
+.google button:hover { background: #1c1b19; border-color: #494236; }
+.divider { display: flex; gap: 12px; align-items: center; font-size: 12px; color: #c7c1b5; }
+.divider::before,.divider::after { content: ''; height: 1px; background: #1c1b19; flex: 1; }
+.identity { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+@media (max-width: 520px) { .identity { grid-template-columns: 1fr; gap: 0; } }

@@ -1,0 +1,31 @@
+.planner { color:#fdfbf7; margin-bottom:24px; }
+.planner h2 { font-size:25px; line-height:1.2; margin:10px 0; letter-spacing:-.03em; }
+.planner p { color:#c7c1b5; line-height:1.6; font-size:14px; }
+.eyebrow { color:#c7c1b5; font-size:10px; letter-spacing:.14em; font-weight:750; }
+.actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:9px; margin:16px 0; }
+.planner button { font:inherit; font-size:14px; cursor:pointer; border:1px solid #494236; border-radius:10px; background:#1c1b19; color:#fdfbf7; padding:12px; min-height:44px; line-height:1.4; }
+.planner button:disabled { opacity:.5; cursor:not-allowed; }
+.planner button:hover:not(:disabled) { border-color:#494236; background:#1c1b19; }
+.planner :is(button,input,select):focus-visible { outline:3px solid #9e8348; outline-offset:3px; }
+.library { background:#1c1b19; border-radius:14px; padding:18px; }
+.library p { font-size:13px; margin:8px 0; }
+.library .actions { margin-bottom:0; }
+.empty { padding:20px; border:1px dashed #494236; border-radius:12px; }
+.list { list-style:none; margin:18px 0; padding:0; display:grid; gap:14px; }
+.edit { background:#1c1b19; border:1px solid #494236; border-radius:14px; padding:16px; min-width:0; }
+.active { border:2px solid #494236; padding:15px; box-shadow:0 4px 16px #49423610; }
+.top { display:flex; gap:8px; align-items:center; margin-bottom:14px; }
+.planner .select { flex:1; display:flex; align-items:center; gap:10px; border:0; text-align:left; padding:0; min-width:0; }
+.select strong { overflow-wrap:anywhere; }
+.number { background:#30291c; color:#fdfbf7; border-radius:50%; width:28px; height:28px; display:grid; place-items:center; flex-shrink:0; font-size:13px; }
+.planner .remove { border:0; background:#1c1b19; font-size:22px; min-width:44px; padding:4px; }
+.edit label { display:grid; gap:7px; margin:12px 0; font-size:12px; font-weight:650; color:#c7c1b5; }
+.edit input,.edit select { width:100%; min-width:0; border:1px solid #494236; border-radius:9px; padding:11px; min-height:44px; font:inherit; font-size:16px; color:#fdfbf7; background:#1c1b19; }
+.planner .draw { width:100%; background:#1c1b19; margin-top:4px; }
+.coordinates { font-size:12px; margin-top:12px; }
+.coordinates summary { cursor:pointer; padding:8px 0; }
+.coordinates > div { display:grid; grid-template-columns:1fr 1fr; gap:0 12px; }
+.planner .summary { padding:16px; background:#1c1b19; border-radius:12px; color:#fdfbf7; font-weight:650; }
+.summary small { font-size:12px; font-weight:400; }
+.mode { border:1px solid #494236; border-radius:14px; padding:16px 20px; background:#1c1b19; margin-bottom:18px; font-size:14px; color:#fdfbf7; }
+.mode strong { display:block; margin-bottom:5px; }

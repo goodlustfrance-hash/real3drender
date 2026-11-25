@@ -1,0 +1,19 @@
+.console { margin:28px 0 36px; color:#fdfbf7; }
+.header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:20px; padding:26px 28px; border:1px solid #494236; border-radius:20px; background:linear-gradient(120deg,#121212,#30291c); color:#fdfbf7; }
+.header h2 { font-size:26px; font-weight:500; letter-spacing:-.035em; margin:0 0 8px; }
+.header p { margin:0; color:#fdfbf7; font-size:13px; line-height:1.6; max-width:640px; }
+.header a { background:#1c1b19; color:#fdfbf7; border-radius:10px; padding:12px 16px; text-decoration:none; font-size:13px; font-weight:600; }
+.tabs { display:flex; flex-wrap:wrap; gap:6px; border-bottom:1px solid #494236; margin:24px 0; padding-bottom:12px; }
+.tabs button { display:flex; gap:9px; align-items:center; min-height:44px; border:1px solid transparent; border-radius:10px; padding:11px 16px; background:transparent; color:#c7c1b5; cursor:pointer; font-size:13px; font-weight:600; }
+.tabs button[aria-pressed=true] { background:#1c1b19; color:#fdfbf7; border-color:#494236; box-shadow:0 3px 10px #49423607; }
+.tabs button span { display:grid; place-items:center; width:22px; height:22px; border-radius:50%; background:#1c1b19; color:#e0c371; font-size:10px; }
+.hint { line-height:1.7; color:#c7c1b5; font-size:14px; margin-bottom:22px; max-width:900px; }
+.console :global(.capability-summary) { display:grid; grid-template-columns:minmax(190px,1fr) minmax(280px,1.3fr) auto; gap:24px; align-items:center; }
+.console :global(.capability-facts) { display:grid; grid-template-columns:1fr 1.5fr auto; gap:16px; min-width:0; }
+.console :global(.capability-facts dd) { overflow-wrap:anywhere; font-size:12px; }
+.console :global(.capability-editor) { margin-top:22px; padding:24px; background:#1c1b19; border-radius:14px; border:1px solid #494236; display:grid; gap:16px; }
+.console :global(.capability-secret) { border-color:#494236; }
+@media(max-width:1100px) { .console :global(.capability-summary) { grid-template-columns:1fr auto; gap:16px; } .console :global(.capability-facts) { grid-column:1/-1; grid-row:2; } }
+@media(max-width:600px) { .header { padding:22px; } .header h2 { font-size:23px; } .tabs { display:grid; grid-template-columns:1fr 1fr; } .tabs button { padding:10px; } .console :global(.capability-editor) { padding:16px; } .console :global(.capability-facts) { grid-template-columns:1fr; gap:10px; } }
+
+.console :global(.capability-card) { max-width:none; width:100%; }

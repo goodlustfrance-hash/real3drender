@@ -1,0 +1,33 @@
+.shell { max-width: 1140px; margin: 16px auto 48px; color: var(--text-primary); }
+.hero { padding: clamp(24px, 4vw, 52px); border-radius: 28px; background: #121212; color: #fdfbf7; }
+.badge { display: inline-flex; padding: 7px 12px; border: 1px solid #494236; border-radius: 50px; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
+.hero h1 { font-size: clamp(28px, 4vw, 46px); line-height: 1.12; margin: 24px 0 16px; max-width: 750px; letter-spacing: -.04em; }
+.hero p { max-width: 690px; color: #fdfbf7; line-height: 1.7; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(250px, 1fr); gap: 24px; margin-top: 24px; align-items: start; }
+.card { border: 1px solid var(--border, #494236); background: var(--surface, #1c1b19); padding: 26px; border-radius: 24px; min-width: 0; }
+.card h2 { margin: 0 0 20px; font-size: 22px; letter-spacing: -.02em; }
+.form { display: grid; gap: 22px; }
+.field { display: grid; gap: 9px; font-size: 14px; font-weight: 600; }
+.field input, .field select { min-width: 0; width: 100%; box-sizing: border-box; padding: 13px 15px; border: 1px solid #494236; border-radius: 12px; background: #1c1b19; color: #fdfbf7; font: inherit; }
+.field input[type=file] { border: 1px dashed #494236; padding: 24px 16px; background: #1c1b19; }
+.help { font-size: 13px; color: var(--text-muted, #c7c1b5); line-height: 1.6; font-weight: 400; margin: 0; }
+.check { display: flex; align-items: flex-start; gap: 12px; padding: 18px; border-radius: 16px; background: #1c1b19; color: #fdfbf7; line-height: 1.6; font-size: 14px; }
+.check input { margin-top: 5px; flex-shrink: 0; width: 18px; height: 18px; accent-color: #3b5a47; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.submit { cursor: pointer; padding: 15px 22px; border: 0; border-radius: 14px; background: #30291c; color: #fdfbf7; font: inherit; font-weight: 600; min-height: 50px; text-align: center; text-decoration: none; }
+.submit:hover { background: #121212; }
+.submit:disabled { cursor: not-allowed; opacity: .5; }
+.secondary { padding: 12px 16px; border: 1px solid #494236; border-radius: 12px; background: transparent; color: inherit; cursor: pointer; text-decoration: none; font: inherit; }
+.quota { display: grid; gap: 10px; margin: 0 0 24px; padding-bottom: 24px; border-bottom: 1px solid #494236; }
+.quota strong { font-size: 44px; line-height: 1; font-weight: 500; }
+.steps { list-style: none; display: grid; gap: 22px; margin: 0; padding: 0; counter-reset: step; }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 30px 1fr; gap: 10px; }
+.steps li::before { content: counter(step); display: grid; place-items: center; height: 28px; border-radius: 50%; background: #1c1b19; color: #fdfbf7; font-size: 12px; }
+.steps b { display: block; font-size: 14px; margin-bottom: 5px; }
+.notice { border: 1px solid #9e8348; background: #1c1b19; color: #c7c1b5; border-radius: 14px; padding: 16px; line-height: 1.6; font-size: 14px; }
+.error { border-color: #e6b8b0; background: #fff0ed; color: #8f382a; }
+.success { border-color: #a7c9ad; background: #edf6ec; color: #30593c; }
+.progress { display: grid; gap: 12px; padding: 18px; background: #1c1b19; border-radius: 16px; }
+.progress progress { width: 100%; accent-color: #3b5a47; }
+.shell :is(button,a,input,select):focus-visible { outline: 3px solid #9e8348; outline-offset: 4px; }
+@media (max-width: 760px) { .grid { grid-template-columns: 1fr; } .card { padding: 20px; } .submit { width: 100%; } }

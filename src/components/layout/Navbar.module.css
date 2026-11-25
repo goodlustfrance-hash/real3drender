@@ -1,0 +1,8 @@
+.header :global(.site-nav-desktop) a { white-space: nowrap; }
+
+/* Keep the extra workshop entry readable before the desktop menu becomes cramped. */
+@media (max-width: 1200px) {
+  .header :global(.site-nav-desktop),
+  .header :global(.site-header-actions) { display: none; }
+  .header :global(.site-burger) { display: flex; }
+}
