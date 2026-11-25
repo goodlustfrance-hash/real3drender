@@ -1,0 +1,18 @@
+.panel { border-top: 1px solid var(--border,#494236); margin-top: 20px; padding-top: 14px; }
+.toggle { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: 12px 0; font-weight: 650; color: #fdfbf7; background: transparent; border: 0; cursor: pointer; }
+.toggle span { font-size: 22px; }
+.body { display: grid; gap: 18px; padding-block: 10px; }
+.body p,.body small { color: #c7c1b5; line-height: 1.6; font-size: 13px; }
+.body h4 { margin: 12px 0 0; }
+.permissions,.quotas { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+.permissions label { display: flex; align-items: flex-start; gap: 12px; border: 1px solid #494236; border-radius: 14px; padding: 18px; background: #1c1b19; }
+.permissions input { width: 18px; height: 18px; accent-color: #213c5a; margin-top: 2px; }
+.permissions span { display: grid; gap: 7px; }
+.quotas label { display: grid; gap: 8px; font-size: 13px; }
+.quotas input { width: 100%; background: #1c1b19; border: 1px solid #494236; border-radius: 9px; padding: 12px; color: #fdfbf7; }
+.body > button { justify-self: start; }
+.note { background: #1c1b19; padding: 12px 16px; border-radius: 10px; }
+.keys summary { cursor: pointer; font-weight: 600; padding-block: 12px; }
+.keys > div { padding-block: 16px; border-bottom: 1px solid #494236; display: grid; gap: 8px; }
+.keys span { font-size: 13px; color: #c7c1b5; }
+@media(max-width:650px) { .permissions,.quotas { grid-template-columns: 1fr; } }

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <title>Real3DRender</title>
+  <defs>
+    <linearGradient id="gold" x1="17" y1="12" x2="46" y2="53" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F6E5BD"/>
+      <stop offset=".5" stop-color="#DFB66C"/>
+      <stop offset="1" stop-color="#B5823E"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#202E29"/>
+  <rect x=".5" y=".5" width="63" height="63" rx="13.5" stroke="#DFB66C" stroke-opacity=".28"/>
+  <path fill="url(#gold)" fill-rule="evenodd" d="M16 12h18c11 0 17 6 17 15 0 7-4 12-10 14l13 12H40L27 40h-1v13H16V12Zm10 9v11h8c5 0 7-2 7-5.5S39 21 34 21h-8Z" clip-rule="evenodd"/>
+</svg>

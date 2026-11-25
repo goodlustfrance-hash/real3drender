@@ -1,0 +1,22 @@
+.dialog { width: min(1400px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 0; overflow: auto; border: 1px solid #494236; border-radius: 20px; background: #1c1b19; color: #fdfbf7; box-shadow: 0 28px 100px #49423655; }
+.dialog::backdrop { background: #121212c9; }
+.header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 24px; }
+.header h2 { margin: 8px 0; font-size: clamp(22px, 3vw, 30px); line-height: 1.2; }
+.header p,.delivery p { color: #c7c1b5; font-size: 13px; line-height: 1.6; }
+.eyebrow { font-size: 11px; letter-spacing: .14em; color: #e0c371; font-weight: 700; }
+.close { flex: none; width: 42px; height: 42px; border-radius: 50%; border: 1px solid #494236; background: #1c1b19; font-size: 24px; cursor: pointer; }
+.notice { margin: 0 24px 18px; padding: 12px 16px; border-radius: 10px; background: #1c1b19; color: #c7c1b5; font-size: 13px; line-height: 1.6; }
+.preview { margin: 0 16px; background: #e6e5df; border-radius: 12px; overflow: auto; max-height: 65dvh; }
+.preview img { display: block; width: auto; height: auto; max-width: 100%; max-height: 65dvh; margin: auto; }
+.preview[data-original] img { margin: 0; }
+.footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 24px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.secondary,.download { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 12px 16px; border: 1px solid #494236; border-radius: 10px; color: #fdfbf7; background: #1c1b19; font: inherit; font-size: 13px; text-align: center; text-decoration: none; cursor: pointer; }
+.download { color: #fdfbf7; background: #121212; border-color: #494236; font-weight: 600; }
+.delivery { margin: 18px 0; padding: 16px; border: 1px solid #494236; border-radius: 14px; background: #1c1b19; }
+.delivery h3 { margin: 0 0 14px; font-size: 18px; line-height: 1.4; }
+.thumbnail { display: block; padding: 0; width: 100%; overflow: hidden; border-radius: 10px; border: 1px solid #d5dde5; background: white; cursor: pointer; }
+.thumbnail img { display: block; width: 100%; height: auto; }
+.thumbnail span { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; color: #23374d; font-size: 13px; }
+.dialog :is(button,a):focus-visible,.delivery :is(button,a):focus-visible { outline: 3px solid #9e8348; outline-offset: 3px; }
+@media(max-width:600px) { .header { padding: 18px 16px; } .notice { margin: 0 16px 14px; } .footer { padding: 16px; } .footer>button,.actions,.actions>* { width: 100%; } }

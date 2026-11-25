@@ -1,0 +1,23 @@
+.guide { border:1px solid #494236; border-radius:16px; background:#1c1b19; color:#fdfbf7; min-width:0; }
+.launcher { width:100%; display:flex; gap:14px; align-items:center; padding:18px 20px; border:0; background:transparent; color:inherit; text-align:left; cursor:pointer; font:inherit; }
+.launcher strong { display:block; font-size:16px; }
+.launcher small { display:block; font-size:13px; color:#c7c1b5; margin-top:5px; line-height:1.5; }
+.launcher > span:last-child { margin-left:auto; font-size:25px; }
+.icon { width:36px; height:36px; display:grid; place-items:center; background:#1c1b19; border-radius:50%; flex-shrink:0; font-size:20px; font-weight:700; }
+.body { padding:0 20px 20px; max-width:760px; }
+.steps { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 20px; }
+.guide button { min-height:44px; font:inherit; cursor:pointer; }
+.steps button { min-width:44px; border:1px solid #494236; border-radius:50%; background:#1c1b19; color:#fdfbf7; }
+.steps button[aria-current] { background:#30291c; color:#fdfbf7; }
+.counter { font-size:11px; font-weight:700; letter-spacing:.12em; color:#c7c1b5; }
+.body h3 { font-size:23px; line-height:1.3; margin:8px 0 16px; }
+.body ol { padding-left:22px; font-size:15px; line-height:1.75; }
+.body li + li { margin-top:8px; }
+.tip { padding:13px 16px; background:#1c1b19; border-radius:10px; line-height:1.6; font-size:14px; }
+.show { background:#30291c; color:#fdfbf7; padding:11px 16px; border:0; border-radius:10px; }
+.notice { font-size:13px; line-height:1.6; }
+.body footer { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; margin-top:18px; }
+.body footer button { border:1px solid #494236; background:#1c1b19; color:#fdfbf7; padding:10px 14px; border-radius:10px; }
+.guide button:disabled { opacity:.45; cursor:not-allowed; }
+.guide button:focus-visible { outline:3px solid #9e8348; outline-offset:3px; }
+@media(max-width:600px) { .launcher { padding:15px; gap:10px; } .body { padding:0 15px 15px; } }

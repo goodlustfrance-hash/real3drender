@@ -1,0 +1,12 @@
+import { createDeliverableHandler } from '@/lib/deliverables/handler';
+import { identity, professionBrand, generatePdf } from '@/lib/deliverables/server';
+import { deliverableStore } from '@/lib/deliverables/store';
+import { projectData, projectVisual } from '@/lib/deliverables/project-data';
+import { projectStore } from '@/lib/projects/project-store';
+import { renderDeliverablePage } from '@/lib/deliverables/render';
+export const runtime = 'nodejs';
+const handler = createDeliverableHandler({ identity, project: (id, user) => projectStore.getForUser(id, user), data: projectData, brand: professionBrand, visual: projectVisual, store: deliverableStore, pdf: generatePdf, png: renderDeliverablePage });
+export const GET = handler;
+export const PUT = handler;
+export const POST = handler;
+export const DELETE = handler;

@@ -1,0 +1,20 @@
+.card { margin-top: 22px; padding: clamp(18px, 3vw, 28px); border: 1px solid #494236; border-radius: 22px; background: linear-gradient(145deg,#1c1b19,#1c1b19); color:#fdfbf7; display:grid; gap:14px; min-width:0; }
+.eyebrow { font-size:10px; font-weight:700; letter-spacing:.13em; text-transform:uppercase; color:#c7c1b5; }
+.card h3 { margin:0; font-size:clamp(20px,2vw,26px); line-height:1.2; font-weight:600; }
+.card p { margin:0; font-size:13px; line-height:1.7; }
+.card button, .card a { white-space:normal; height:auto; min-height:44px; text-align:center; }
+.pages { border-top:1px solid #494236; border-bottom:1px solid #494236; padding:12px 0; font-size:13px; }
+.pages summary { cursor:pointer; font-weight:600; }
+.pages ol { padding:0 0 0 18px; margin:12px 0 0; max-height:230px; overflow:auto; }
+.pages li { margin:8px 0; overflow-wrap:anywhere; line-height:1.5; }
+.price,.progress,.result { background:#1c1b19; border:1px solid #494236; padding:16px; border-radius:14px; display:grid; gap:10px; }
+.price strong { overflow-wrap:anywhere; font-size:14px; }
+.price small { font-size:11px; line-height:1.6; color:#c7c1b5; }
+.consent { display:flex; gap:12px; align-items:flex-start; font-size:13px; line-height:1.65; cursor:pointer; }
+.consent input { flex:none; width:18px; height:18px; margin-top:3px; accent-color:#365841; }
+.notice { padding:12px; background:#1c1b19; border-radius:12px; color:#e0c371; }
+.actions { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+.actions button, .actions a { background:none; border:0; padding:0; color:#c7c1b5; text-decoration:underline; text-underline-offset:4px; font-size:12px; cursor:pointer; }
+.card :focus-visible { outline:3px solid #9e8348; outline-offset:3px; }
+
+.notice small { display:block; margin-top:8px; overflow-wrap:anywhere; font-size:10px; line-height:1.6; }

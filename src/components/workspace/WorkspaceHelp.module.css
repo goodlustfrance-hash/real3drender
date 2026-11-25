@@ -1,0 +1,22 @@
+.trigger { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #494236; border-radius: 10px; min-height: 38px; padding: 8px 12px; color: #c7c1b5; background: #1c1b19; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.dialog { margin: auto; width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); padding: 0; border: 1px solid #494236; border-radius: 22px; color: #fdfbf7; background: #1c1b19; box-shadow: 0 25px 100px #49423640; overscroll-behavior: contain; }
+.dialog::backdrop { background: #12121288; backdrop-filter: blur(5px); }
+.dialog header { position: relative; padding: 32px 32px 22px; background: linear-gradient(125deg,#1c1b19,#1c1b19); }
+.kicker { font-size: 10px; font-weight: 700; letter-spacing: .18em; color: #c7c1b5; }
+.dialog h2 { font-size: 30px; font-weight: 550; line-height: 1.15; letter-spacing: -.04em; margin: 15px 40px 14px 0; }
+.dialog header > p { max-width: 440px; font-size: 13px; line-height: 1.7; color: #c7c1b5; margin: 0; }
+.close { position: absolute; right: 20px; top: 20px; display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid #494236; border-radius: 50%; background: #1c1b19; color: #c7c1b5; font-size: 23px; cursor: pointer; }
+.steps { margin: 0; padding: 8px 32px; list-style: none; }
+.steps li { display: flex; gap: 18px; padding: 24px 0; border-bottom: 1px solid #494236; }
+.steps li:last-child { border: 0; }
+.number { color: #c7c1b5; font-size: 13px; font-weight: 500; line-height: 25px; }
+.steps h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 650; margin: 0; }
+.steps h3 svg { flex-shrink: 0; }
+.steps p { margin: 10px 0 13px; color: #c7c1b5; font-size: 12px; line-height: 1.75; }
+.steps a { display: inline-flex; gap: 8px; align-items: center; font-size: 12px; font-weight: 650; color: #fdfbf7; }
+.dialog footer { display: flex; gap: 20px; align-items: center; padding: 22px 32px; background: #1c1b19; border-top: 1px solid #494236; }
+.dialog footer strong { display: block; font-size: 13px; }
+.dialog footer small { display: block; font-size: 11px; color: #c7c1b5; line-height: 1.6; margin-top: 5px; }
+.dialog footer a { flex-shrink: 0; display: flex; gap: 8px; align-items: center; padding: 12px 15px; border-radius: 10px; color: #fdfbf7; background: #30291c; font-size: 12px; font-weight: 600; }
+.dialog :is(a,button):focus-visible, .trigger:focus-visible { outline: 2px solid #494236; outline-offset: 3px; }
+@media (max-width: 700px) { .trigger > span { display: none; } .trigger { width: 36px; padding: 8px; } .dialog header { padding: 24px 22px; } .dialog h2 { font-size: 25px; } .steps { padding-inline: 22px; } .steps li { gap: 12px; padding: 20px 0; } .dialog footer { padding: 20px 22px; flex-wrap: wrap; gap: 12px; } }

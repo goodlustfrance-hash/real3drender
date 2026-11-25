@@ -1,0 +1,33 @@
+.invitation { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:clamp(24px,4vw,64px); padding:clamp(24px,5vw,72px); margin:32px auto; max-width:1560px; border:1px solid #494236; border-radius:28px; background:#121212; color:#fdfbf7; overflow:hidden; }
+.copy { min-width:0; align-self:center; }
+.kicker { display:flex; align-items:center; gap:10px; font-size:13px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:#e0c371; }
+.invitation h2 { color:#fdfbf7; font-size:clamp(30px,3.5vw,56px); font-weight:500; line-height:1.12; letter-spacing:-.04em; margin:22px 0; }
+.invitation h2 em { color:#e0c371; font-family:Georgia,serif; font-weight:400; }
+.invitation p { color:#fdfbf7; max-width:540px; font-size:16px; line-height:1.7; margin:0; }
+.steps { padding:0; list-style:none; display:flex; flex-wrap:wrap; gap:12px 24px; margin:24px 0; font-size:13px; color:#fdfbf7; }
+.steps span { color:#e0c371; margin-right:6px; font-variant-numeric:tabular-nums; }
+.invitation a.cta { display:inline-flex; align-items:center; justify-content:space-between; gap:28px; padding:16px 22px; min-height:52px; border-radius:12px; background:#30291c; color:#fdfbf7; text-decoration:none; font-size:16px; font-weight:750; transition:background .2s; }
+.invitation a.cta:hover { background:#1c1b19; }
+.cta:focus-visible { outline:3px solid #1c1b19; outline-offset:5px; }
+.copy small { display:block; color:#fdfbf7; font-size:12px; line-height:1.6; margin-top:14px; }
+.visual { min-width:0; align-self:center; background:linear-gradient(150deg,#30291c,#121212); border:1px solid #494236; border-radius:20px; padding:20px; }
+.caption { color:#fdfbf7; font-size:12px; letter-spacing:.04em; }
+.visual svg { display:block; width:100%; height:auto; }
+.swatches { display:flex; flex-wrap:wrap; align-items:center; gap:8px; color:#f5ead8; font-size:12px; }
+.swatches i { display:block; width:23px; height:23px; border-radius:50%; border:1px solid #ffffff50; }
+.swatches span { margin-left:5px; }
+.compact { padding:26px 30px; grid-template-columns:minmax(0,1fr) minmax(220px,.45fr); gap:30px; border-radius:20px; margin:24px 0; }
+.compact h2 { font-size:30px; margin:12px 0; }
+.compact h2 br { display:none; }
+.compact h2 em::before { content:" "; }
+.compact p { max-width:760px; font-size:14px; }
+.compact .steps { margin:16px 0; }
+.compact .visual { padding:16px; }
+@media(max-width:720px) {
+ .invitation,.compact { grid-template-columns:minmax(0,1fr); padding:24px; gap:26px; border-radius:20px; }
+ .invitation h2 { font-size:34px; }
+ .compact h2 { font-size:28px; }
+ .compact .visual { display:none; }
+ .steps { gap:10px 18px; }
+ .cta { width:100%; }
+}

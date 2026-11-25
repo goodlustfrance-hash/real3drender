@@ -1,0 +1,34 @@
+.guide { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 18px; margin: 8px 0; background: #1c1b19; color: #fdfbf7; border: 1px solid #494236; border-radius: 14px; }
+.guide strong { font-size: 18px; }
+.guide p { margin: 5px 0; line-height: 1.5; }
+.guide small { display: block; line-height: 1.5; }
+.guide button { flex-shrink: 0; }
+.editor { border: 1px solid #494236; background: #1c1b19; border-radius: 16px; padding: 16px; margin-bottom: 20px; color: #fdfbf7; }
+.editor h4 { margin: 0 0 8px; font-size: 19px; }
+.editor p { font-size: 14px; line-height: 1.55; }
+.editor > button { width: 100%; margin-bottom: 16px; }
+.editor details { margin-top: 16px; }
+.editor summary { cursor: pointer; font-weight: 600; margin-bottom: 10px; }
+@media (max-width: 700px) { .guide { flex-wrap: wrap; padding: 10px 12px; gap: 8px; } .guide strong { font-size: 16px; } .guide p { font-size: 13px; } .guide small { font-size: 11px; } .guide button { padding: 8px 12px; min-height: 40px; } }
+
+.drawing > :global(.studio-room-navigation) { visibility: hidden; }
+@media (max-width: 760px) {
+  .drawing:global(.studio-stage) { display: flex !important; flex-direction: column; }
+  .drawing:global(.studio-stage) > :global(.real3d-scene) { position: relative !important; inset: auto; flex: 1 1 0; height: 0; min-height: 180px; }
+  .guide { order: -1; flex: 0 0 auto; margin: 6px; }
+}
+
+.guideActions { display: flex; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
+.guideActions button { min-width: 44px; }
+
+.poseDimensions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.poseDimensions label { display: grid; gap: 3px; font-size: 12px; flex: 1; min-width: 80px; max-width: 150px; }
+.poseDimensions input { width: 100%; min-height: 38px; padding: 5px 8px; border: 1px solid #494236; border-radius: 8px; background: #1c1b19; color: #fdfbf7; }
+
+.roofDiagram { text-align: center; margin: 14px 0; padding: 8px; border: 1px solid #9e8348; background: #1c1b19; border-radius: 12px; }
+.roofDiagram > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.roofDiagram span { font-weight: 800; color: #e0c371; padding: 4px; }
+.roofDiagram strong { font-size: 12px; padding: 15px 4px; }
+.roofEdge { background: #1c1b19; border: 1px solid #9e8348; border-radius: 6px; color: #fdfbf7; padding: 3px 7px; font-weight: 800; font-size: 12px; pointer-events: none; }
+.connections { padding: 14px; margin: 14px 0; border: 1px solid #9e8348; border-radius: 12px; background: #1c1b19; }
+.connections button { width: 100%; min-height: 44px; border: 1px solid #9e8348; background: #1c1b19; color: #fdfbf7; padding: 8px; border-radius: 8px; margin: 4px 0; font-weight: 650; }

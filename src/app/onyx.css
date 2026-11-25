@@ -1,0 +1,1488 @@
+/* Real3DRender · Onyx edition
+ * Shared semantic contract: onyx surfaces, warm ivory text, restrained antique gold.
+ * Editors keep their native scroll and canvas colours. Marketing motion is opt-in.
+ */
+.onyx-edition {
+  --font-manrope: var(--font-inter);
+  --font-dm-sans: var(--font-inter);
+  --background: #0a0a0a;
+  --background-elevated: #121212;
+  --surface: #1c1b19;
+  --surface-hover: #27241f;
+  --surface-selected: #322b1d;
+  --text-primary: #fdfbf7;
+  --text-secondary: #c7c1b5;
+  --text-muted: #aaa397;
+  --border: #3b3730;
+  --border-subtle: #292722;
+  --accent: #d4af37;
+  --accent-hover: #e4c86d;
+  --accent-soft: #d4af371a;
+  --accent-text: #e0c371;
+  --accent-bright: #d4af37;
+  --ink: #fdfbf7;
+  --muted: #aaa397;
+  --line: #3b3730;
+  --paper: #121212;
+  --white: #1c1b19;
+  --sage: #302b20;
+  --lime: #d4af37;
+  --dark: #0a0a0a;
+  --success: #9fc7ac;
+  --warning: #e0bd70;
+  --danger: #efa79b;
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  --shadow-sm: 0 3px 12px #0002;
+  --shadow-md: 0 16px 40px #0003;
+  --shadow-lg: 0 30px 70px #0005;
+  background: var(--background);
+  color: var(--text-primary);
+  color-scheme: dark;
+  font-family: var(--font-inter), Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.onyx-edition ::selection {
+  background: #d4af3744;
+  color: #fdfbf7;
+}
+.onyx-edition :is(button, input, select, textarea) {
+  font-family: var(--font-inter), Arial, sans-serif;
+}
+.onyx-edition :is(h1, h2, .text-display, .text-h1, .text-h2) {
+  font-family: var(--font-editorial), Georgia, serif;
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+.onyx-edition h3 {
+  font-family: var(--font-inter), Arial, sans-serif;
+  letter-spacing: -0.025em;
+}
+.onyx-edition :is(h1, h2) em {
+  color: var(--accent-text);
+  font-weight: 400;
+}
+.onyx-edition .eyebrow {
+  color: var(--accent-text);
+  font-size: 11px;
+  letter-spacing: 0.19em;
+  font-weight: 500;
+}
+.onyx-edition
+  :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid #d4af37;
+  outline-offset: 5px;
+}
+.onyx-edition .button {
+  border-radius: 7px;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 550;
+  letter-spacing: 0.01em;
+}
+.onyx-edition .button-primary {
+  background: #d4af37;
+  border-color: #d4af37;
+  color: #121212;
+}
+.onyx-edition .button-primary:hover {
+  background: #e4c86d;
+  border-color: #e4c86d;
+}
+.onyx-edition .button-secondary {
+  color: var(--text-primary);
+  background: var(--surface);
+  border-color: var(--border);
+}
+.onyx-edition .button-quiet {
+  color: var(--text-secondary);
+}
+.onyx-edition
+  :is(
+    .filter.active,
+    .picker-tab.is-active,
+    .panel-action.is-primary,
+    .studio-mode-choice.is-active
+  ) {
+  background: #d4af37;
+  color: #121212;
+  border-color: #d4af37;
+}
+.onyx-edition
+  :is(
+    .card,
+    .form-card,
+    .table-wrap,
+    .setting-row,
+    .empty-state,
+    .project-card
+  ) {
+  background: var(--surface);
+  border-color: var(--border);
+}
+.onyx-edition .field label {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0.025em;
+  color: var(--text-secondary);
+}
+.onyx-edition :is(.field input, .field select, .field textarea, .tool-search) {
+  border: 1px solid var(--border);
+  background: var(--background-elevated);
+  color: var(--text-primary);
+  min-height: 46px;
+  border-radius: 8px;
+  padding: 11px 14px;
+  font-size: 15px;
+}
+.onyx-edition :is(input, textarea)::placeholder {
+  color: #9e978c;
+  opacity: 1;
+}
+.onyx-edition :is(input, select, textarea) {
+  accent-color: #d4af37;
+}
+.onyx-edition .page-header h1 {
+  font-family: var(--font-editorial), Georgia, serif;
+  font-size: clamp(36px, 3.8vw, 60px);
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+.onyx-edition .page-description {
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1.8;
+}
+.onyx-edition .language-switcher {
+  background: #1c1b19;
+  border-color: #3b3730;
+  color: #fdfbf7;
+}
+.onyx-edition .language-switcher select {
+  color: inherit;
+  font-size: 12px;
+}
+.onyx-edition .language-switcher option {
+  background: #121212;
+  color: #fdfbf7;
+}
+
+/* Public navigation. Focus reveals a hidden header for keyboard users. */
+.onyx-edition .couture-navbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: #0a0a0ae6;
+  border-bottom: 1px solid #fdfbf71c;
+  backdrop-filter: blur(16px);
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.onyx-edition .couture-navbar[data-hidden="true"] {
+  transform: translateY(-105%);
+  pointer-events: none;
+}
+.onyx-edition .couture-navbar:focus-within {
+  transform: none;
+  pointer-events: auto;
+}
+.onyx-edition .site-header-row {
+  width: min(1640px, calc(100% - 80px));
+  height: 86px;
+}
+.onyx-edition .site-nav-desktop {
+  gap: clamp(14px, 2vw, 32px);
+}
+.onyx-edition .site-nav-desktop a {
+  color: #bdb6aa;
+  font-size: 12px;
+  font-weight: 400;
+}
+.onyx-edition .site-nav-desktop a:is(:hover, .is-active) {
+  color: #fdfbf7;
+}
+.onyx-edition .site-nav-desktop a.is-active::after {
+  background: #d4af37;
+}
+.onyx-edition .site-header-account {
+  color: #fdfbf7;
+}
+.onyx-edition :is(.site-burger, .site-mobile-close) span {
+  background: #fdfbf7;
+}
+.onyx-edition .couture-mobile-menu {
+  background: #0a0a0a;
+  color: #fdfbf7;
+  overflow-y: auto;
+}
+.onyx-edition .couture-mobile-menu nav a {
+  font-family: var(--font-editorial), Georgia, serif;
+  font-size: clamp(30px, 7vw, 48px);
+}
+.onyx-edition .site-footer {
+  background: #080808;
+  border-top: 1px solid #2d2923;
+  margin-top: 0;
+  padding-top: 70px;
+  --text-secondary: #bdb6aa;
+  --text-muted: #a79e90;
+}
+.onyx-edition .site-footer a:hover {
+  color: #e0c371;
+}
+.onyx-edition .site-footer .text-label {
+  color: #e0c371;
+  letter-spacing: 0.18em;
+}
+.onyx-edition .site-footer-bottom {
+  border-top-color: #2d2923;
+}
+
+/* Editorial layout: generous but bounded measures, all content visible without JS. */
+.couture-public {
+  overflow: clip;
+}
+.couture-public .container {
+  width: min(1440px, calc(100% - 112px));
+}
+.couture-hero {
+  min-height: min(950px, calc(100svh - 86px));
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 32px 4vw 28px;
+  overflow: hidden;
+  isolation: isolate;
+  color: #fdfbf7;
+}
+.couture-hero-image,
+.couture-hero-veil {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+}
+.couture-hero-image img {
+  object-fit: cover;
+  object-position: center 60%;
+}
+.couture-hero-veil {
+  z-index: -1;
+  background: linear-gradient(180deg, #08080850, #08080830 30%, #080808a0);
+}
+.couture-hero-top,
+.couture-hero-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #e7dfd2;
+}
+.couture-hero-top {
+  padding-bottom: 24px;
+  border-bottom: 1px solid #fdfbf733;
+}
+.couture-hero-content {
+  width: 100%;
+  margin: 55px 0 65px;
+}
+.couture-hero-content .eyebrow {
+  color: #f2dfaa;
+}
+.onyx-edition .couture-hero-title {
+  font-size: clamp(54px, 7.5vw, 138px);
+  line-height: 0.94;
+  letter-spacing: -0.04em;
+  margin: 24px 0 40px;
+  font-weight: 400;
+}
+.couture-hero-title em {
+  white-space: nowrap;
+}
+.couture-hero-intro {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 30px;
+}
+.couture-hero-intro p {
+  color: #f2ece1;
+  font-size: 14px;
+  line-height: 1.8;
+  max-width: 350px;
+  margin: 0;
+}
+.couture-hero-bottom a {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+}
+.couture-hero-bottom a span {
+  font-size: 22px;
+}
+.couture-cta {
+  display: inline-flex;
+  gap: 35px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: 14px 22px;
+  border: 1px solid #d4af37;
+  background: #d4af37;
+  color: #121212;
+  font-size: 13px;
+  font-weight: 550;
+  transition:
+    background 0.2s,
+    transform 0.2s;
+}
+.couture-cta:hover {
+  background: #e4c86d;
+  transform: translateY(-2px);
+}
+.couture-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 0;
+  border-bottom: 1px solid #b49b65;
+  color: #e0c371;
+  font-size: 13px;
+}
+.couture-manifesto {
+  padding-block: 120px;
+  display: grid;
+  grid-template-columns: 1.4fr 0.6fr;
+  gap: 20px 80px;
+  align-items: end;
+}
+.couture-manifesto > .eyebrow {
+  grid-column: 1/-1;
+}
+.onyx-edition .couture-manifesto h2 {
+  margin: 0;
+  font-size: clamp(37px, 4.7vw, 77px);
+  line-height: 1.12;
+}
+.couture-manifesto > div {
+  max-width: 350px;
+}
+.couture-manifesto p {
+  font-size: 14px;
+  line-height: 1.9;
+}
+.couture-fine-rule {
+  display: block;
+  height: 1px;
+  width: 60px;
+  margin-bottom: 30px;
+  background: #d4af37;
+}
+.couture-section-head {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 30px;
+  margin-bottom: 35px;
+}
+.onyx-edition .couture-section-head h2 {
+  margin: 0;
+  font-size: clamp(38px, 4.3vw, 68px);
+  line-height: 1.05;
+}
+.couture-section-head > p {
+  max-width: 320px;
+  margin: 0;
+  color: #aaa397;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.couture-mutation {
+  padding: 52px max(4vw, 24px) 30px;
+  background: #121212;
+}
+.mutation-panel {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+.mutation-layer {
+  position: relative;
+  min-height: 240px;
+  overflow: hidden;
+  background: #171715;
+  border: 1px solid #39352b;
+}
+.mutation-layer img {
+  object-fit: cover;
+}
+.mutation-layer > span {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 30px 20px 15px;
+  font-size: 12px;
+  color: #fdfbf7;
+  background: linear-gradient(transparent, #000b);
+}
+.mutation-layer svg {
+  width: 100%;
+  height: 100%;
+  min-height: 240px;
+}
+.mutation-panel[data-animated] {
+  display: block;
+  position: relative;
+  height: clamp(280px, 55svh, 640px);
+}
+.mutation-panel[data-animated] .mutation-layer {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+}
+.mutation-steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  list-style: none;
+  margin: 22px 0 0;
+  padding: 0;
+  border-top: 1px solid #39352b;
+}
+.mutation-step {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 15px 0;
+  color: #aaa397;
+  font-size: 12px;
+}
+.mutation-step span {
+  font-family: var(--font-editorial), serif;
+  font-size: 24px;
+  color: #d4af37;
+}
+.mutation-step[data-active="true"] {
+  color: #fdfbf7;
+  border-top: 1px solid #d4af37;
+  margin-top: -1px;
+}
+.couture-formats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 25px;
+  padding-block: 28px;
+  border-bottom: 1px solid #302c25;
+  font-size: 11px;
+  color: #b7af9e;
+}
+.couture-formats > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 22px;
+}
+.couture-formats .is-unavailable {
+  color: #8f8779;
+}
+.couture-features {
+  padding: 65px max(4vw, 24px);
+  background: #0a0a0a;
+}
+.couture-features-layout {
+  display: grid;
+  grid-template-columns: 0.7fr 1.3fr;
+  gap: 50px;
+  align-items: stretch;
+}
+.couture-feature-tabs {
+  display: flex;
+  flex-direction: column;
+}
+.couture-feature-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 76px;
+  padding: 18px 0;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid #302c25;
+  text-align: left;
+  color: #aca598;
+  cursor: pointer;
+}
+.couture-feature-tabs button strong {
+  font-family: var(--font-editorial), serif;
+  font-size: clamp(24px, 2.6vw, 38px);
+  font-weight: 400;
+  line-height: 1.1;
+}
+.couture-feature-tabs button span {
+  font-size: 11px;
+}
+.couture-feature-tabs button > span:last-child {
+  margin-left: auto;
+  font-size: 23px;
+}
+.couture-feature-tabs button[aria-selected="true"] {
+  color: #fdfbf7;
+  border-color: #d4af37;
+}
+.couture-feature-tabs button[aria-selected="true"] > span {
+  color: #d4af37;
+}
+.couture-feature-views {
+  position: relative;
+  min-height: 440px;
+}
+.couture-feature-view {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.5s,
+    visibility 0.5s;
+  background: #171715;
+}
+.couture-feature-view.is-active {
+  opacity: 1;
+  visibility: visible;
+}
+.couture-feature-view img {
+  object-fit: cover;
+}
+.couture-feature-view > div {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 90px 30px 28px;
+  background: linear-gradient(transparent, #080808e8);
+}
+.couture-feature-view p {
+  color: #fdfbf7;
+  max-width: 440px;
+  font-size: 14px;
+}
+.couture-feature-view .couture-cta {
+  padding: 10px 16px;
+  min-height: 42px;
+  font-size: 12px;
+}
+.couture-portfolio {
+  padding: 60px max(4vw, 24px) 50px;
+  background: #121212;
+}
+.couture-portfolio-viewport {
+  overflow-x: auto;
+  scrollbar-color: #8f7846 #24211b;
+  scrollbar-width: thin;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 24px;
+}
+.couture-portfolio-viewport[data-pinned] {
+  overflow: hidden;
+}
+.couture-portfolio-rail {
+  display: flex;
+  position: relative;
+  width: max-content;
+  gap: 44px;
+  align-items: start;
+}
+.couture-portfolio-card {
+  flex: 0 0 auto;
+  width: 55vw;
+  max-width: 900px;
+  scroll-snap-align: start;
+}
+.couture-portfolio-card.is-portrait {
+  width: 31vw;
+  padding-top: 45px;
+}
+.couture-portfolio-image {
+  position: relative;
+  display: block;
+  height: clamp(240px, 49svh, 650px);
+  overflow: hidden;
+  background: #211e18;
+}
+.couture-portfolio-card.is-portrait .couture-portfolio-image {
+  height: clamp(240px, 43svh, 580px);
+}
+.couture-portfolio-image img {
+  object-fit: cover;
+  transition: transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.couture-portfolio-image:hover img {
+  transform: scale(1.045);
+}
+.couture-image-arrow {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #fdfbf780;
+  background: #12121255;
+  color: #fdfbf7;
+  font-size: 25px;
+  backdrop-filter: blur(6px);
+}
+.couture-portfolio-caption {
+  display: flex;
+  align-items: start;
+  gap: 25px;
+  margin-top: 19px;
+}
+.couture-index {
+  padding-top: 7px;
+  font-size: 11px;
+  color: #d4af37;
+}
+.couture-portfolio-caption p {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: #a99f8e;
+  text-transform: uppercase;
+  margin: 0 0 6px;
+}
+.onyx-edition .couture-portfolio-caption h3 {
+  font-family: var(--font-editorial), Georgia, serif;
+  font-size: clamp(26px, 2.4vw, 39px);
+  font-weight: 400;
+  margin: 0;
+}
+.couture-page-intro {
+  padding-block: 100px 70px;
+}
+.onyx-edition .couture-page-intro h1 {
+  font-size: clamp(52px, 6vw, 100px);
+  margin-bottom: 30px;
+}
+.couture-page-intro > p:last-child {
+  max-width: 520px;
+  font-size: 15px;
+  line-height: 1.8;
+}
+.couture-published {
+  padding-block: 90px;
+}
+.couture-invitation {
+  padding-block: 130px;
+  text-align: center;
+}
+.onyx-edition .couture-invitation h2 {
+  font-size: clamp(46px, 5.5vw, 88px);
+  margin-bottom: 40px;
+}
+.couture-invitation-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 36px;
+  flex-wrap: wrap;
+}
+.couture-invitation > p:last-child {
+  font-size: 12px;
+  margin: 30px auto 0;
+  max-width: 500px;
+}
+
+/* Contact: an editorial composition with a real, unchanged delivery flow. */
+.couture-contact {
+  padding-block: 90px;
+  display: grid;
+  grid-template-columns: 1fr 0.9fr;
+  gap: clamp(35px, 7vw, 110px);
+  align-items: start;
+}
+.onyx-edition .couture-contact h1 {
+  font-size: clamp(58px, 6vw, 94px);
+  line-height: 1;
+  margin-bottom: 30px;
+}
+.couture-contact-story > p {
+  max-width: 430px;
+  font-size: 14px;
+}
+.couture-contact-email {
+  display: inline-flex;
+  gap: 22px;
+  align-items: center;
+  color: #e0c371;
+  border-bottom: 1px solid #7c693d;
+  padding: 10px 0;
+  margin: 12px 0 40px;
+  font-size: clamp(14px, 1.5vw, 20px);
+  overflow-wrap: anywhere;
+}
+.couture-contact-image {
+  position: relative;
+  height: 330px;
+}
+.couture-contact-image img {
+  object-fit: cover;
+}
+.couture-contact-form {
+  padding: 38px;
+  border: 1px solid #443a28;
+  background: #fdfbf7;
+  color: #24211c;
+  color-scheme: light;
+  --text-primary: #24211c;
+  --text-secondary: #595348;
+  --text-muted: #70675a;
+  --surface: #f4f0e7;
+  --background-elevated: #fffdfa;
+  --border: #c9c0ae;
+  --accent-text: #806220;
+  --danger: #a43629;
+}
+.onyx-edition .couture-contact-form h2 {
+  font-size: 46px;
+  margin: 0;
+}
+.couture-contact-form .contact-form {
+  margin-top: 28px;
+}
+.couture-contact-form .contact-form .button {
+  width: 100%;
+  min-height: 50px;
+  margin-top: 12px;
+}
+.couture-contact-form .field {
+  margin-bottom: 20px;
+}
+.couture-contact-note {
+  font-size: 11px;
+  line-height: 1.7;
+  margin: 24px 0 0;
+}
+.couture-contact-note a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* Members gate: no private catalogue content is present in the guest DOM. */
+.catalogue-gateway {
+  position: relative;
+  isolation: isolate;
+  padding: 80px max(4vw, 24px);
+}
+.catalogue-gateway-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: -2;
+}
+.catalogue-gateway-backdrop img {
+  object-fit: cover;
+  filter: blur(24px) brightness(0.27);
+  transform: scale(1.08);
+}
+.catalogue-gateway-inner {
+  max-width: 1250px;
+  margin: auto;
+  display: grid;
+  grid-template-columns: 1fr 460px;
+  gap: 70px;
+  align-items: center;
+}
+.catalogue-lock {
+  display: grid;
+  place-items: center;
+  width: 65px;
+  height: 65px;
+  border: 1px solid #d4af3766;
+  color: #d4af37;
+  border-radius: 50%;
+  font-size: 30px;
+  margin-bottom: 35px;
+}
+.onyx-edition .catalogue-gateway h1 {
+  font-size: clamp(48px, 5vw, 80px);
+  margin: 0 0 32px;
+}
+.catalogue-gateway-copy p {
+  max-width: 450px;
+  font-size: 15px;
+  color: #d6cebf;
+}
+.catalogue-gateway-form {
+  padding: 30px;
+  background: #121212f2;
+  border: 1px solid #645431;
+  border-radius: 8px;
+}
+.catalogue-gateway-form .auth-form {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+}
+.catalogue-gateway-form .auth-form > p {
+  font-size: 12px;
+}
+.onyx-edition .catalogue-gateway-form h2 {
+  font-size: 40px;
+}
+.catalogue-gateway-form .field {
+  margin-bottom: 14px;
+}
+.onyx-edition .auth-panel {
+  background: #121212;
+}
+.onyx-edition .auth-form h1 {
+  font-size: 48px;
+}
+.onyx-edition .mode-card {
+  background: #1c1b19;
+  border-color: #3b3730;
+  color: #fdfbf7;
+}
+.onyx-edition .mode-card.is-selected {
+  border-color: #d4af37;
+  background: #30291c;
+}
+.onyx-edition .mode-card small {
+  color: #c7c1b5;
+}
+
+/* Operational pages: stable positions, legible labels and no marketing scroll controller. */
+body.onyx-edition .studio-shell .app-main {
+  --background: #0a0a0a;
+  --background-elevated: #121212;
+  --surface: #1c1b19;
+  --surface-hover: #27241f;
+  --surface-selected: #322b1d;
+  --border: #3b3730;
+  --border-subtle: #292722;
+  --text-primary: #fdfbf7;
+  --text-secondary: #c7c1b5;
+  --text-muted: #aaa397;
+  --accent: #d4af37;
+  --accent-hover: #e4c86d;
+  --accent-soft: #d4af371a;
+  --accent-text: #e0c371;
+  --success: #9fc7ac;
+  --danger: #efa79b;
+  --warning: #e0bd70;
+  background: #0a0a0a;
+  color: #fdfbf7;
+}
+body.onyx-edition .studio-shell .page-header h1 {
+  font-family: var(--font-editorial), Georgia, serif;
+  font-size: clamp(36px, 3.8vw, 60px);
+  color: #fdfbf7;
+}
+body.onyx-edition .studio-shell :is(.dashboard-hero h1, .dashboard-resume h2) {
+  font-family: var(--font-editorial), Georgia, serif;
+  font-weight: 400;
+}
+body.onyx-edition .studio-shell .dashboard-hero h1 {
+  font-size: clamp(42px, 4vw, 66px);
+}
+body.onyx-edition .studio-shell .dashboard-hero h1 em {
+  font-family: var(--font-editorial), Georgia, serif;
+  color: #e0c371;
+}
+body.onyx-edition .studio-shell .dashboard-hero-shade {
+  background: linear-gradient(90deg, #0a0a0ae8, #0a0a0a66 65%, #0a0a0a05);
+}
+body.onyx-edition .studio-shell :is(.sidebar, .admin-drawer) {
+  background: #121212;
+  border-right: 1px solid #302c25;
+}
+body.onyx-edition
+  .studio-shell
+  :is(.app-topbar, .mobile-nav, .admin-mobile-bar) {
+  background: #121212f2;
+  border-color: #302c25;
+  color: #fdfbf7;
+}
+body.onyx-edition .studio-shell .side-item.active {
+  background: #d4af3715;
+  color: #f4df9e;
+  box-shadow: inset 2px 0 #d4af37;
+}
+body.onyx-edition .studio-shell .studio-new-project {
+  background: #d4af37;
+  color: #121212;
+  border-color: #d4af37;
+}
+body.onyx-edition .studio-shell .button-primary {
+  background: #d4af37;
+  border-color: #d4af37;
+  color: #121212;
+}
+body.onyx-edition .studio-shell .button-primary:hover {
+  background: #e4c86d;
+}
+body.onyx-edition .studio-shell .button-secondary {
+  background: #1c1b19;
+  border-color: #3b3730;
+  color: #fdfbf7;
+}
+body.onyx-edition
+  .studio-shell
+  :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not(
+        [type="range"]
+      ),
+    select,
+    textarea
+  ) {
+  background: #121212;
+  border-color: #494236;
+  color: #fdfbf7;
+}
+body.onyx-edition
+  .studio-shell
+  :is(.setting-row h3, .studio-breadcrumb strong) {
+  color: #fdfbf7;
+}
+body.onyx-edition
+  .studio-shell
+  :is(.setting-row p, .page-description, .page-header p:not(.eyebrow)) {
+  color: #c7c1b5;
+}
+body.onyx-edition .studio-shell .setting-row p {
+  font-size: 13px;
+}
+body.onyx-edition .studio-shell :is(.eyebrow, .dashboard-section-kicker) {
+  color: #e0c371;
+}
+body.onyx-edition .studio-shell .app-content {
+  padding-top: 40px;
+}
+.onyx-edition .auth-security-page {
+  max-width: 1250px;
+  margin: 0 auto;
+}
+.onyx-edition .auth-security-page .page-header {
+  margin-block: 24px 32px;
+}
+.security-notification {
+  padding: 25px 30px;
+  margin-bottom: 30px;
+  border-left: 2px solid #d4af37;
+}
+.onyx-edition .security-notification h2 {
+  font-size: 30px;
+  margin-bottom: 14px;
+}
+.security-notification p {
+  font-size: 13px;
+  line-height: 1.8;
+  max-width: 1000px;
+}
+.security-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  align-items: start;
+}
+.security-form > .card {
+  padding: 30px;
+  min-width: 0;
+}
+.onyx-edition .security-form h2 {
+  font-size: 32px;
+  margin-bottom: 22px;
+}
+.security-form p {
+  font-size: 13px;
+  line-height: 1.85;
+}
+.security-form .field {
+  margin-top: 22px;
+}
+.security-form code {
+  display: block;
+  padding: 14px;
+  margin: 12px 0 22px;
+  background: #0a0a0a;
+  border: 1px solid #383126;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.security-form > .card > label {
+  display: flex;
+  align-items: start;
+  gap: 12px;
+  line-height: 1.65;
+  font-size: 13px;
+  margin-top: 20px;
+}
+.security-form input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 17px;
+  height: 17px;
+  margin-top: 3px;
+}
+.security-form > button {
+  grid-column: 1/-1;
+  justify-self: end;
+  min-width: 240px;
+}
+
+/* Scene chrome uses a dark surround; scene lighting/background and plan paper stay intact. */
+body.onyx-edition .studio-premium {
+  --surface: #1c1b19;
+  --background-elevated: #121212;
+  --border: #3b3730;
+  --border-subtle: #292722;
+  --text-primary: #fdfbf7;
+  --text-secondary: #c7c1b5;
+  --text-muted: #aaa397;
+  --accent: #d4af37;
+  --accent-text: #e0c371;
+  background: #0a0a0a;
+  color: #fdfbf7;
+}
+body.onyx-edition
+  .studio-premium
+  :is(
+    .studio-topbar,
+    .studio-inspector,
+    .workflow-bar,
+    .studio-mobile-bar,
+    .studio-stage
+  ) {
+  background: #121212;
+  color: #fdfbf7;
+  border-color: #3b3730;
+}
+body.onyx-edition .studio-premium :is(.scene-toolbar-shell, .scene-toolbar) {
+  background: #0a0a0a;
+}
+body.onyx-edition
+  .studio-premium
+  :is(
+    .view-controls,
+    .canvas-guide,
+    .studio-export-menu > summary,
+    .studio-export-options,
+    .workshop-open,
+    .level-switcher
+  ) {
+  background: #1c1b19f5;
+  color: #fdfbf7;
+  border-color: #3b3730;
+}
+body.onyx-edition
+  .studio-premium
+  :is(
+    .view-controls button,
+    .view-controls select,
+    .level-chip,
+    .mode-chip,
+    .workflow-step
+  ) {
+  color: #c7c1b5;
+}
+body.onyx-edition
+  .studio-premium
+  :is(
+    .view-controls .is-active,
+    .level-chip.is-active,
+    .mode-chip.is-active,
+    .workflow-step.is-active,
+    .studio-render-cta
+  ) {
+  background: #d4af37;
+  color: #121212;
+  border-color: #d4af37;
+}
+body.onyx-edition
+  .studio-premium
+  :is(
+    .scene-tool.is-active,
+    .studio-presentation-actions button[aria-pressed="true"]
+  ) {
+  background: #30291c;
+  color: #e0c371;
+}
+body.onyx-edition .studio-premium .entity-panel-title {
+  font-family: var(--font-editorial), Georgia, serif;
+  font-size: 29px;
+}
+body.onyx-edition .studio-premium :is(.panel-hint, .edit-hint) {
+  font-size: 13px;
+  line-height: 1.75;
+  color: #c7c1b5;
+}
+body.onyx-edition
+  .studio-premium
+  :is(.edit-field input, .structure-field-input, .edit-field select) {
+  background: #0a0a0a;
+  border-color: #494236;
+  color: #fdfbf7;
+}
+.onyx-edition .canvas-guide-body p,
+.onyx-edition .canvas-guide-body li small {
+  color: #bdb6aa;
+}
+.onyx-edition .canvas-guide-body li button {
+  background: #24211c;
+  color: #fdfbf7;
+  border-color: #3b3730;
+}
+
+@media (max-width: 1100px) {
+  .onyx-edition .site-header-row {
+    width: calc(100% - 40px);
+  }
+  .onyx-edition .site-header-actions .language-switcher {
+    display: none;
+  }
+  .couture-manifesto {
+    gap: 30px;
+  }
+  .catalogue-gateway-inner {
+    grid-template-columns: 1fr 430px;
+    gap: 40px;
+  }
+  .security-form {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 1023px) {
+  .couture-public .container {
+    width: calc(100% - 48px);
+  }
+  .couture-hero {
+    min-height: 720px;
+  }
+  .couture-manifesto {
+    padding-block: 80px;
+  }
+  .couture-features-layout {
+    gap: 28px;
+  }
+  .mutation-panel {
+    grid-template-columns: 1fr 1fr;
+  }
+  .couture-portfolio-card {
+    width: 70vw;
+  }
+  .couture-portfolio-card.is-portrait {
+    width: 55vw;
+  }
+  .couture-contact {
+    gap: 35px;
+  }
+  .couture-contact-form {
+    padding: 25px;
+  }
+}
+@media (max-width: 760px) {
+  .onyx-edition .site-header-row {
+    height: 70px;
+    width: calc(100% - 32px);
+  }
+  .couture-public .container {
+    width: calc(100% - 40px);
+  }
+  .couture-hero {
+    min-height: calc(100svh - 70px);
+    padding: 25px 20px;
+  }
+  .couture-hero-top {
+    font-size: 8px;
+    letter-spacing: 0.08em;
+  }
+  .couture-hero-top > span:last-child {
+    display: none;
+  }
+  .couture-hero-content {
+    margin: 60px 0;
+  }
+  .onyx-edition .couture-hero-title {
+    font-size: clamp(49px, 10vw, 78px);
+    margin-bottom: 30px;
+  }
+  .couture-hero-intro {
+    align-items: start;
+    flex-direction: column;
+    gap: 25px;
+  }
+  .couture-hero-intro p {
+    font-size: 13px;
+    max-width: 290px;
+  }
+  .couture-hero-bottom {
+    font-size: 8px;
+  }
+  .couture-hero-bottom > span:nth-child(2) {
+    display: none;
+  }
+  .couture-manifesto {
+    grid-template-columns: 1fr;
+    padding-block: 65px;
+  }
+  .couture-manifesto > div {
+    margin-top: 15px;
+  }
+  .couture-section-head {
+    align-items: start;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .couture-mutation,
+  .couture-features,
+  .couture-portfolio {
+    padding: 48px 20px 30px;
+  }
+  .mutation-panel {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+  }
+  .mutation-layer {
+    flex: 0 0 90%;
+    min-height: 290px;
+    scroll-snap-align: start;
+  }
+  .mutation-step {
+    font-size: 10px;
+    flex-direction: column;
+    align-items: start;
+    gap: 5px;
+  }
+  .mutation-step span {
+    font-size: 20px;
+  }
+  .couture-formats {
+    align-items: start;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .couture-formats > div {
+    gap: 14px;
+  }
+  .couture-features-layout {
+    grid-template-columns: 1fr;
+  }
+  .couture-feature-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 20px;
+  }
+  .couture-feature-tabs button {
+    min-height: 64px;
+    gap: 10px;
+  }
+  .couture-feature-tabs button strong {
+    font-size: 23px;
+  }
+  .couture-feature-tabs button > span:last-child {
+    display: none;
+  }
+  .couture-feature-views {
+    min-height: 400px;
+  }
+  .couture-feature-view > div {
+    padding: 65px 20px 24px;
+  }
+  .couture-portfolio-rail {
+    gap: 22px;
+  }
+  .couture-portfolio-card,
+  .couture-portfolio-card.is-portrait {
+    width: 82vw;
+    padding-top: 0;
+  }
+  .couture-portfolio-image,
+  .couture-portfolio-card.is-portrait .couture-portfolio-image {
+    height: 350px;
+  }
+  .couture-portfolio-caption {
+    gap: 15px;
+  }
+  .couture-page-intro {
+    padding-block: 65px 40px;
+  }
+  .couture-invitation {
+    padding-block: 75px;
+  }
+  .couture-contact {
+    grid-template-columns: 1fr;
+    padding-block: 50px;
+  }
+  .couture-contact-image {
+    height: 220px;
+  }
+  .couture-contact-form {
+    padding: 24px;
+  }
+  .catalogue-gateway {
+    padding: 45px 20px;
+  }
+  .catalogue-gateway-inner {
+    grid-template-columns: 1fr;
+    gap: 35px;
+  }
+  .catalogue-gateway-form {
+    padding: 22px;
+  }
+  .catalogue-lock {
+    width: 45px;
+    height: 45px;
+    margin-bottom: 25px;
+  }
+  .security-form > .card,
+  .security-notification {
+    padding: 22px;
+  }
+  .security-form > button {
+    width: 100%;
+  }
+  body.onyx-edition .studio-shell .app-content {
+    padding-top: 25px;
+  }
+  .onyx-edition :is(.field input, .field select, .field textarea) {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .onyx-edition *,
+  .onyx-edition *::before,
+  .onyx-edition *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .couture-portfolio-image:hover img {
+    transform: none;
+  }
+}
+
+/* Titles keep their editorial face even where older modules set their own font. */
+body.onyx-edition.premium-site :is(h1, h2) em {
+  font-family: var(--font-editorial), Georgia, serif;
+  color: #e0c371;
+}
+body.onyx-edition .studio-shell .dashboard-resume p {
+  color: #c7c1b5;
+}
+
+/* One muted film, paused outside the hero. Controls remain reachable above the reveal. */
+.couture-hero-film {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s;
+}
+.couture-hero-film.is-ready {
+  opacity: 1;
+}
+.couture-film-controls {
+  position: absolute;
+  right: 4vw;
+  top: 92px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 90%;
+}
+.couture-film-controls button {
+  background: #0a0a0a90;
+  border: 1px solid #fdfbf755;
+  color: #fdfbf7;
+  border-radius: 24px;
+  padding: 9px 14px;
+  font-size: 11px;
+  min-height: 40px;
+  cursor: pointer;
+}
+.couture-film-controls button[aria-pressed="true"] {
+  border-color: #d4af37;
+  color: #e0c371;
+}
+.couture-film-controls > span {
+  font-size: 11px;
+  max-width: 150px;
+}
+@media (max-width: 760px) {
+  .couture-film-controls {
+    top: 70px;
+    right: 20px;
+  }
+}
+
+body.onyx-edition .studio-premium .studio-presentation-actions {
+  background: #121212;
+  border-color: #3b3730;
+}
+body.onyx-edition .studio-premium .studio-presentation-actions > button {
+  background: #1c1b19;
+  color: #fdfbf7;
+  border-color: #494236;
+}
+body.onyx-edition .studio-premium .view-controls select {
+  background: #1c1b19;
+  color: #fdfbf7;
+  border-color: #494236;
+}
+/* Selection is a stable gold outline; material/image swatches retain their own colours. */
+body.onyx-edition .studio-shell button[aria-pressed="true"]:not(:disabled),
+body.onyx-edition .studio-premium button[aria-pressed="true"]:not(:disabled) {
+  border-color: #d4af37;
+  box-shadow: inset 0 0 0 1px #d4af37;
+}
+body.onyx-edition .studio-shell .mode-chip.is-active {
+  background: #d4af37;
+  color: #121212;
+}
+.couture-hero-word {
+  display: inline-block;
+  white-space: nowrap;
+}
+.couture-hero-letter {
+  display: inline-block;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .couture-portfolio-image:hover img {
+    animation: couture-lens 0.7s ease-out;
+  }
+}
+@keyframes couture-lens {
+  0%,
+  100% {
+    filter: blur(0);
+  }
+  30% {
+    filter: blur(0.8px);
+  }
+}
+/* Import and 2D: dark controls around an ivory drawing sheet, without recolouring plan ink. */
+body.onyx-edition :is(.analysis-dropzone,.analysis-file,.analysis-loading,.analysis-summary > div) { background:#1c1b19; color:#fdfbf7; border-color:#494236; }
+body.onyx-edition .plan-viewer { background:#fdfbf7; color:#263a31; border-color:#494236; }
+body.onyx-edition .studio-shell :is(.recent-card,.sample-card,.projects-empty) { background:#1c1b19; border-color:#494236; color:#fdfbf7; }
+body.onyx-edition .studio-shell :is(.dashboard-guide summary strong,.dashboard-explore summary strong,.dashboard-guide-toggle) { color:#c7c1b5; }
+/* The facade can be white: the hero needs a stable dark reading area on every frame. */
+.couture-hero-veil {
+ background:linear-gradient(90deg,rgba(10,10,10,.72),rgba(10,10,10,.25) 75%),linear-gradient(180deg,rgba(10,10,10,.12),rgba(10,10,10,.1) 35%,rgba(10,10,10,.55));
+}
+@media(max-width:760px) {
+ .couture-hero-veil { background:linear-gradient(180deg,rgba(10,10,10,.5),rgba(10,10,10,.62) 40%,rgba(10,10,10,.46) 70%,rgba(10,10,10,.72)); }
+}

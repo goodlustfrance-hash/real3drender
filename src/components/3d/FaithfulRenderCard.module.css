@@ -1,0 +1,24 @@
+.card { padding: 22px; border: 1px solid #494236; border-radius: 20px; background: linear-gradient(145deg,#1c1b19,#1c1b19); color: #fdfbf7; margin: 16px 0 24px; }
+.badge { display: flex; align-items: center; gap: 9px; font-size: 10px; font-weight: 700; letter-spacing: .12em; color: #c7c1b5; }
+.card h3 { font-size: 23px; line-height: 1.25; margin: 16px 0 12px; letter-spacing: -.035em; }
+.card p { font-size: 13px; line-height: 1.7; margin: 0 0 16px; }
+.field { display: grid; gap: 8px; font-size: 12px; font-weight: 600; }
+.field select { width: 100%; padding: 12px; border-radius: 11px; border: 1px solid #494236; background: #1c1b19; color: #fdfbf7; font: inherit; }
+.card .note { display: block; font-size: 11px; line-height: 1.6; margin: 10px 0 0; color: #c7c1b5; }
+.primary, .secondary { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; border-radius: 12px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; padding: 14px; min-height: 48px; margin-top: 16px; }
+.primary { background: #30291c; border: 1px solid #494236; color: #fdfbf7; box-shadow: 0 5px 12px #49423610; }
+.primary:hover { background: #121212; }
+.secondary { background: transparent; border: 1px solid #494236; color: #fdfbf7; margin-top: 8px; }
+.primary:disabled, .secondary:disabled { opacity: .5; cursor: not-allowed; }
+.card .error { color: #903b2b; background: #fae9e2; border-radius: 10px; padding: 12px; margin-top: 12px; }
+.card :is(button,select):focus-visible { outline: 3px solid #9e8348; outline-offset: 3px; }
+.finishes { margin: 20px 0; padding: 16px 0; border-block: 1px solid #d5ddcd; }
+.finishes summary { cursor: pointer; font-weight: 650; font-size: 14px; }
+.palettes { display: grid; gap: 8px; margin: 12px 0; }
+.palette { display: flex; align-items: center; gap: 12px; padding: 10px; text-align: left; background: #1c1b19; border: 1px solid #494236; border-radius: 12px; color: #fdfbf7; cursor: pointer; }
+.palette[aria-pressed=true] { border-color: #494236; box-shadow: inset 0 0 0 1px #494236; background: #1c1b19; }
+.swatch { width: 42px; height: 48px; flex: none; border-radius: 8px; background-size: cover; }
+.palette strong { display: block; font-size: 12px; }
+.palette small { display: block; margin-top: 4px; font-size: 10px; line-height: 1.5; color: #c7c1b5; }
+.check { display: flex; align-items: flex-start; gap: 8px; font-size: 11px; line-height: 1.6; margin-top: 14px; cursor: pointer; }
+.check input { accent-color: #365743; margin-top: 2px; width: 16px; height: 16px; flex: none; }

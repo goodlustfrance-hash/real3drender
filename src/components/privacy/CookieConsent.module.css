@@ -1,0 +1,44 @@
+.banner {
+  position: fixed;
+  z-index: 10000;
+  inset: auto 20px calc(20px + env(safe-area-inset-bottom));
+  margin-inline: auto;
+  width: min(1080px, calc(100% - 40px));
+  max-height: 85dvh;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: 1fr 200px;
+  gap: 28px;
+  align-items: center;
+  padding: 28px 32px;
+  border: 1px solid #6b5b30;
+  border-radius: 18px;
+  background: #121212;
+  color: #fdfbf7;
+  box-shadow: 0 16px 60px #0008;
+  font-family: var(--font-inter), Arial, sans-serif;
+}
+.eyebrow { color: #e0c371; font-size: 10px; font-weight: 600; letter-spacing: .15em; }
+.copy h2 { margin: 8px 0 12px; font-size: clamp(26px, 3vw, 34px); }
+.copy p { margin: 8px 0; font-size: 14px; line-height: 1.6; }
+.copy .detail { color: #c7c1b5; font-size: 12px; }
+.policy { display: inline-block; margin-top: 6px; color: #e0c371; font-size: 13px; text-underline-offset: 4px; text-decoration: underline; }
+.actions { display: grid; gap: 12px; }
+/* Equal size, contrast and emphasis for acceptance and refusal. */
+.actions button {
+  width: 100%; min-height: 46px; padding: 12px 18px;
+  border: 1px solid #fdfbf7; border-radius: 8px;
+  background: #fdfbf7; color: #121212; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.actions button:hover { background: #eadfca; border-color: #eadfca; }
+.manage {
+  position: fixed; z-index: 1500;
+  right: 14px; bottom: calc(12px + env(safe-area-inset-bottom));
+  min-height: 36px; padding: 7px 12px; border: 1px solid #6b5b30; border-radius: 20px;
+  color: #fdfbf7; background: #121212; font-size: 12px; cursor: pointer;
+}
+@media (max-width: 700px) {
+  .banner { inset-inline: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); width: calc(100% - 24px); padding: 20px; grid-template-columns: 1fr; gap: 16px; }
+  .actions { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .actions button { padding-inline: 10px; }
+}
