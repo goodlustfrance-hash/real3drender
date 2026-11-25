@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile, readFile, readdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import type { VideoDuration, VideoFormat, VideoMode, VideoSource, VideoStyle } from "./types";
+import type { VideoValidationReason } from "./video-validation";
 
 // Suivi asynchrone d'une génération vidéo (étape "FINITION DU WORKFLOW CORE", point 1 : supprimer
 // le 504 en repassant sur un vrai workflow asynchrone) : POST /videos crée un VideoJob et répond
@@ -30,8 +31,15 @@ export interface VideoJob {
   format: VideoFormat;
   source: VideoSource;
   videoId?: string;
+  providerName?: string;
+  model?: string;
+  keySource?: "personal" | "platform";
   error?: string;
   errorCode?: string;
+  /** Provider receipt retained even if its delivered media fails local validation. No key or URL. */
+  providerJobId?: string;
+  costUsd?: number;
+  validationReason?: VideoValidationReason;
   /** Clé d'IDEMPOTENCE d'un clic (ticket « FINITION PRODUIT — BUG VIDÉO EN DOUBLE ») : identifiant
    *  stable produit par le navigateur AU MOMENT DU CLIC et renvoyé à l'identique si la requête est
    *  rejouée (réseau instable, double soumission, retry). Deux requêtes qui la partagent désignent
@@ -48,8 +56,8 @@ export interface VideoJob {
   creditReservationId?: string;
 }
 
-export interface VideoJobCreateParams { userId: string; projectId: string; mode: VideoMode; style: VideoStyle; duration: VideoDuration; format: VideoFormat; source: VideoSource; requestId?: string; creditReservationId?: string; }
-export type VideoJobPatch = Partial<Pick<VideoJob, "status" | "videoId" | "error" | "errorCode">>;
+export interface VideoJobCreateParams { userId: string; projectId: string; mode: VideoMode; style: VideoStyle; duration: VideoDuration; format: VideoFormat; source: VideoSource; providerName?: string; model?: string; keySource?: "personal" | "platform"; requestId?: string; creditReservationId?: string; }
+export type VideoJobPatch = Partial<Pick<VideoJob, "status" | "videoId" | "error" | "errorCode" | "providerJobId" | "costUsd" | "validationReason">>;
 
 export interface VideoJobStore {
   create(params: VideoJobCreateParams): Promise<VideoJob>;
@@ -81,11 +89,11 @@ export function createFileVideoJobStore(dataDir: string): VideoJobStore {
   }
 
   return {
-    async create({ userId, projectId, mode, style, duration, format, source, requestId, creditReservationId }) {
+    async create({ userId, projectId, mode, style, duration, format, source, providerName, model, keySource, requestId, creditReservationId }) {
       const projectDir = join(dataDir, userId, projectId);
       await mkdir(projectDir, { recursive: true });
       const now = new Date().toISOString();
-      const job: VideoJob = { id: randomUUID(), projectId, userId, status: "queued", createdAt: now, updatedAt: now, mode, style, duration, format, source, ...(requestId ? { requestId } : {}), ...(creditReservationId ? { creditReservationId } : {}) };
+      const job: VideoJob = { id: randomUUID(), projectId, userId, status: "queued", createdAt: now, updatedAt: now, mode, style, duration, format, source, ...(providerName?{providerName}:{}), ...(model?{model}:{}), ...(keySource?{keySource}:{}), ...(requestId ? { requestId } : {}), ...(creditReservationId ? { creditReservationId } : {}) };
       await writeAtomic(jobPath(dataDir, userId, projectId, job.id), JSON.stringify(job));
       return job;
     },

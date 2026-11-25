@@ -1,4 +1,7 @@
 "use client";
+import { AiConnectionCheck } from "./AiConnectionCheck";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { useEffect, useMemo, useState } from "react";
 import { CreditCost } from "@/components/credits/CreditCost";
 import type { CompatibleModel } from "@/lib/ai-guard/provider-catalog";
@@ -20,10 +23,8 @@ import { aiChoiceProblem, type AiProviderAvailability } from "@/lib/ai-guard/ai-
 // capacités, tarif. Aucune clé, jamais. Les clés restent côté serveur, et c'est le serveur qui
 // revérifie le choix (voir resolveImageRenderCredentials / resolvePhotoRedesignCredentials).
 //
-// MODE SIMPLE : une seule ligne, « Recommandée automatiquement », et la raison du choix. L'utilisateur
-// n'a jamais à savoir ce qu'est un fournisseur.
-// MODE PRO : la source, le fournisseur, le modèle — filtrés sur les capacités RÉELLEMENT requises
-// par la tâche. Un modèle incapable n'est pas grisé en bas de liste : il n'est pas dans la liste.
+// Le choix de la source, du fournisseur et du modèle est accessible en Simple comme en Pro.
+// Simple ajoute une recommandation ; Pro expose aussi les capacités techniques du modèle.
 export interface AiChoiceValue { source: RenderSource; provider: string; model: string }
 
 interface KeyState { requestKey: string; providers: Array<{ id: string; name: string; availability?: AiProviderAvailability }>; models: CompatibleModel[]; configuredModel: string | null }
@@ -44,6 +45,8 @@ export function AiChoice({ referenceImageCount = 1, capability, task, mode, valu
   personalOverride?: boolean;
   onAvailabilityChange?: (reason: string | null) => void;
 }) {
+  const ui = useTranslations();
+
   const [costProblem, setCostProblem] = useState<string | null>("Vérification du coût…");
   const [loadedState, setKeyState] = useState<KeyState | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -93,69 +96,78 @@ export function AiChoice({ referenceImageCount = 1, capability, task, mode, valu
   useEffect(() => { onAvailabilityChange?.(problem ?? costProblem); }, [onAvailabilityChange, problem, costProblem]);
 
   return <div className="structure-group ai-choice" data-section="ai" data-task={task}>
-    <p className="structure-group-title">IA</p>
-    {problem && <p className="edit-hint" role="status" data-testid="ai-unavailable">{problem}</p>}
-    {(error || keyState) && <button type="button" className="button button-secondary button-quiet" onClick={() => setAttempt(current => current + 1)}>Actualiser les IA disponibles</button>}
+    <p className="structure-group-title">{ui("IA")}</p>
+    {problem && <p className="edit-hint" role="status" data-testid="ai-unavailable">{ui(problem)}</p>}
+    {(error || keyState) && <button type="button" className="button button-secondary button-quiet" onClick={() => setAttempt(current => current + 1)}>{ui("Actualiser les IA disponibles")}</button>}
 
     {/* --- MODE SIMPLE : une ligne, une raison, rien à comprendre. --- */}
     {mode === "simple" && <div className="ai-choice-auto" data-testid="ai-recommended">
-      <strong>Rendu avec {value.provider}</strong>
-      <small>Facturation : {value.source === "personal" ? "votre clé personnelle" : "crédits Real3DRender"}. Aucun changement de fournisseur sans votre choix.</small>
-      <a href="/parametres?tab=ia" target="_blank" rel="noreferrer">Configurer le rendu dans Paramètres → IA</a>
+      <strong>{ui("Rendu avec ")}{ui(value.provider)}</strong>
+      <small>{ui("Facturation : ")}{ui(value.source === "personal" ? "votre clé personnelle" : "crédits Real3DRender")}{ui(". Aucun changement de fournisseur sans votre choix.")}</small>
+      <a href="/parametres?tab=ia" target="_blank" rel="noreferrer">{ui("Configurer le rendu dans Paramètres → IA")}</a>
       {recommended
-        ? <small>{recommended.profile.model} — recommandée pour cette tâche : {taskProfile.priority.toLowerCase()}.</small>
+        ? <small>{ui(recommended.profile.model)} {ui(" — recommandée pour cette tâche : ")}{ui(taskProfile.priority.toLowerCase())}.</small>
         : models.length > 0
-          ? <small data-testid="ai-none-compatible">Aucun modèle disponible ne sait exécuter « {taskProfile.label} ». Il faut : {taskProfile.required.map((entry) => MODEL_CAPABILITY_LABELS[entry].toLowerCase()).join(", ")}.</small>
-          : <small>Aucun modèle ne sera appelé tant que sa disponibilité n&apos;est pas confirmée.</small>}
+          ? <small data-testid="ai-none-compatible">{ui("Aucun modèle disponible ne sait exécuter « ")}{ui(taskProfile.label)} {ui(" ». Il faut : ")}{ui(taskProfile.required.map((entry) => MODEL_CAPABILITY_LABELS[entry].toLowerCase()).join(", "))}.</small>
+          : <small>{ui("Aucun modèle ne sera appelé tant que sa disponibilité n'est pas confirmée.")}</small>}
     </div>}
 
-    {/* --- MODE PRO : source, fournisseur, modèle, capacités. --- */}
-    {(mode === "pro" || (keyState && !availability?.[value.source])) && <>
+    {/* Source, fournisseur et modèle restent accessibles dans tous les ateliers et les deux modes. */}
+    {<>
       <div className="render-source-grid">
         <button type="button" data-source="credits" className={`render-source${value.source === "credits" ? " is-active" : ""}`} aria-pressed={value.source === "credits"} onClick={() => onChange({ ...value, source: "credits" })}>
-          <strong>Crédits Real3DRender</strong><small>Inclus dans votre compte, décompté de votre quota mensuel.</small>
+          <strong>{ui("Crédits Real3DRender")}</strong><small>{ui("Inclus dans votre compte, décompté de votre quota mensuel.")}</small>
         </button>
         <button type="button" data-source="personal" className={`render-source${value.source === "personal" ? " is-active" : ""}`} aria-pressed={value.source === "personal"} disabled={!anyPersonalProvider} onClick={() => onChange({ ...value, source: "personal" })}>
-          <strong>Ma clé API</strong>
-          <small>{!anyPersonalProvider ? "Aucune clé personnelle confirmée pour cette fonctionnalité." : !availability?.personal ? "Une clé est disponible chez un autre fournisseur : sélectionnez-la puis choisissez ce fournisseur." : "Facturé sur votre propre compte fournisseur, sans décompte de quota."}</small>
+          <strong>{ui("Ma clé API")}</strong>
+          <small>{ui(!anyPersonalProvider ? "Aucune clé personnelle confirmée pour cette fonctionnalité." : !availability?.personal ? "Une clé est disponible chez un autre fournisseur : sélectionnez-la puis choisissez ce fournisseur." : "Facturé par votre fournisseur, sans crédit Real3DRender. Le quota de votre compte reste applicable.")}</small>
         </button>
       </div>
-      {keyState && !availability?.personal && <p className="edit-hint">Pour utiliser votre propre clé : <a href="/parametres?tab=ia" target="_blank" rel="noreferrer">Paramètres → IA → Mes clés API ↗</a></p>}
+      {keyState && !availability?.personal && <p className="edit-hint">{ui("Pour utiliser votre propre clé : ")}<a href="/parametres?tab=ia" target="_blank" rel="noreferrer">{ui("Paramètres → IA → Mes clés API ↗")}</a></p>}
 
       {keyState && keyState.providers.length > 0 && <div data-section="provider" style={{ marginTop: 10 }}>
-        <p className="structure-group-title">Fournisseur</p>
+        <p className="structure-group-title">{ui("Fournisseur")}</p>
         <div className="catalog-filters">
           {keyState.providers.map((choice) => (
-            <button key={choice.id} type="button" data-provider={choice.id} className={`catalog-filter${value.provider === choice.id ? " is-active" : ""}`} aria-pressed={value.provider === choice.id} disabled={!choice.availability?.[value.source]} title={!choice.availability?.[value.source] ? "Non configuré pour cette source et cette fonction" : undefined} onClick={() => { if (choice.id !== value.provider) onChange({ ...value, provider: choice.id, model: "" }); }}>{choice.name}{!choice.availability?.[value.source] ? " — non configuré" : ""}</button>
+            <button key={choice.id} type="button" data-provider={choice.id} className={`catalog-filter${value.provider === choice.id ? " is-active" : ""}`} aria-pressed={value.provider === choice.id} disabled={!choice.availability?.[value.source]} title={ui(!choice.availability?.[value.source] ? "Non configuré pour cette source et cette fonction" : undefined)} onClick={() => { if (choice.id !== value.provider) onChange({ ...value, provider: choice.id, model: "" }); }}>{choice.name}{ui(!choice.availability?.[value.source] ? " — non configuré" : "")}</button>
           ))}
         </div>
       </div>}
 
       {keyState && <div data-section="model" style={{ marginTop: 10 }}>
-        <p className="structure-group-title">Modèle</p>
+        <p className="structure-group-title">{ui("Modèle")}{compatible.length > 0 && ` · ${compatible.length}`}</p>
+        {capability === 'image-render' && <p className="edit-hint">{ui("Choisissez un modèle image avec votre clé actuelle. Les modèles uniquement texte ou analyse d’image ne peuvent pas créer ce rendu. La fidélité de chaque image reste à vérifier, quelle que soit la marque.")}</p>}
+        <p className="edit-hint">{ui("Un essai documenté signifie qu’une génération a déjà été vérifiée dans Real3DRender. Les autres modèles sont annoncés compatibles par le fournisseur ; leur disponibilité peut dépendre de votre clé et de votre solde.")}</p>
+        {compatible.some(entry => entry.profile.verifiedCapabilities.length > 0) && <div className="catalog-filters" aria-label={ui("Modèles avec essais documentés")}>
+          {compatible.filter(entry => entry.profile.verifiedCapabilities.length > 0).map(entry => <button type="button" className="catalog-filter" key={entry.profile.model} aria-pressed={value.model === entry.profile.model} onClick={() => onChange({ ...value, model: entry.profile.model })}>{entry.profile.model} · {ui("essai documenté")}</button>)}
+        </div>}
+
         {compatible.length > 0
-          ? <select className="render-model-select" value={value.model} onChange={(event) => onChange({ ...value, model: event.target.value })} aria-label="Modèle IA">
-            {value.model && !compatible.some(entry => entry.profile.model === value.model) && <option disabled value={value.model}>{value.model} — {chosenReferenceLimit ? `maximum ${profile?.maxReferenceImages} images, ${referenceImageCount} nécessaires` : "incompatible ou indisponible"}</option>}
-            <option value="">{recommended ? `Recommandée pour cette tâche — ${recommended.profile.model}` : "Modèle par défaut de Real3DRender"}</option>
-            {compatible.map((entry) => <option key={entry.profile.model} value={entry.profile.model}>{entry.profile.model}{entry.profile.verifiedCapabilities.length > 0 ? " · essais réels disponibles" : " · capacités annoncées"}</option>)}
+          ? <select className="render-model-select" value={value.model} onChange={(event) => onChange({ ...value, model: event.target.value })} aria-label={ui("Modèle IA")}>
+            {value.model && !compatible.some(entry => entry.profile.model === value.model) && <option disabled value={value.model}>{ui(value.model)} — {ui(chosenReferenceLimit ? ui("maximum {0} images, {1} nécessaires", profile?.maxReferenceImages, referenceImageCount) : "incompatible ou indisponible")}</option>}
+            <option value="">{ui(recommended ? ui("Recommandée pour cette tâche — {0}", recommended.profile.model) : "Modèle par défaut de Real3DRender")}</option>
+            {Array.from(new Set(compatible.map(entry => value.provider === 'openrouter' ? entry.profile.model.split('/')[0] : value.provider))).map(brand => <optgroup key={brand} label={brand}>
+              {compatible.filter(entry => value.provider !== 'openrouter' || entry.profile.model.startsWith(`${brand}/`)).map(entry => <option key={entry.profile.model} value={entry.profile.model}>{models.find(model => model.id === entry.profile.model)?.name ?? entry.profile.model}{ui(entry.profile.verifiedCapabilities.length > 0 ? " · essai documenté" : " · non testé ici")}</option>)}
+            </optgroup>)}
           </select>
-          : <p className="edit-hint" data-testid="no-models">{models.length > 0
-            ? `Aucun des ${models.length} modèles publiés par ce fournisseur ne sait exécuter « ${taskProfile.label} ».`
-            : "Ce fournisseur ne publie sa liste de modèles qu'avec une clé. Enregistrez la vôtre dans Paramètres → IA. Aucun modèle n'est inventé en attendant."}</p>}
-        {rejected.length > 0 && <p className="edit-hint" data-testid="rejected-models">{rejected.length} modèle{rejected.length > 1 ? "s" : ""} du catalogue {rejected.length > 1 ? "sont écartés" : "est écarté"} : {taskProfile.label.toLowerCase()} exige {taskProfile.required.map((entry) => MODEL_CAPABILITY_LABELS[entry].toLowerCase()).join(", ")}.</p>}
+          : <p className="edit-hint" data-testid="no-models">{ui(models.length > 0
+            ? ui("Aucun des {0} modèles publiés par ce fournisseur ne sait exécuter « {1} ».", models.length, taskProfile.label)
+            : "Ce fournisseur ne publie sa liste de modèles qu'avec une clé. Enregistrez la vôtre dans Paramètres → IA. Aucun modèle n'est inventé en attendant.")}</p>}
+        {rejected.length > 0 && <p className="edit-hint" data-testid="rejected-models">{rejected.length} {ui(" modèle")}{ui(rejected.length > 1 ? "s" : "")} {ui(" du catalogue ")}{ui(rejected.length > 1 ? "sont écartés" : "est écarté")} : {ui(taskProfile.label.toLowerCase())} {ui(" exige ")}{ui(taskProfile.required.map((entry) => MODEL_CAPABILITY_LABELS[entry].toLowerCase()).join(", "))}.</p>}
       </div>}
 
       {/* Capacités du modèle qui va RÉELLEMENT être appelé, et d'où vient l'information. */}
-      {profile && <div className="ai-capability-list" data-testid="ai-capabilities">
-        {profile.capabilities.map((entry) => <span key={entry} className="ai-capability" data-capability={entry} data-evidence={profile.verifiedCapabilities.includes(entry) ? "verified" : "declared"}>{MODEL_CAPABILITY_LABELS[entry]} · {profile.verifiedCapabilities.includes(entry) ? "vérifié ici" : "annoncé, à vérifier"}</span>)}
-        <p className="edit-hint">{profile.note}</p>
+      {mode === "pro" && profile && <div className="ai-capability-list" data-testid="ai-capabilities">
+        {profile.capabilities.map((entry) => <span key={entry} className="ai-capability" data-capability={entry} data-evidence={profile.verifiedCapabilities.includes(entry) ? "verified" : "declared"}>{ui(MODEL_CAPABILITY_LABELS[entry])} · {ui(profile.verifiedCapabilities.includes(entry) ? "vérifié ici" : "annoncé, à vérifier")}</span>)}
+        <p className="edit-hint">{ui(profile.note)}</p>
       </div>}
 
-      {chosenGaps.length > 0 && <p className="edit-rejected" role="status" data-testid="ai-gap">Ce modèle ne sait pas : {chosenGaps.map((entry) => MODEL_CAPABILITY_LABELS[entry].toLowerCase()).join(", ")}. La génération est désactivée pour ce choix ; aucun autre modèle ne sera substitué.</p>}
+      {chosenGaps.length > 0 && <p className="edit-rejected" role="status" data-testid="ai-gap">{ui("Ce modèle ne sait pas : ")}{ui(chosenGaps.map((entry) => MODEL_CAPABILITY_LABELS[entry].toLowerCase()).join(", "))}{ui(". La génération est désactivée pour ce choix ; aucun autre modèle ne sera substitué.")}</p>}
     </>}
 
     {/* Coût AVANT le clic (point 13), dans les deux modes : c'est le serveur qui décide du montant. */}
+    <AiConnectionCheck choice={{capability:capability === "video" ? "video-generation" : capability === "imagine" ? "design-suggestion" : capability,source:value.source,provider:value.provider,model:value.model||undefined}} />
     <CreditCost capability={capability} selection={value} onAvailabilityChange={setCostProblem} personalOverride={personalOverride ?? value.source === "personal"} />
-    {resultSource && <p className="edit-hint" data-testid="ai-result-source">Dernière génération : clé {resultSource === "personal" ? "personnelle" : "Real3DRender"}.</p>}
+    {resultSource && <p className="edit-hint" data-testid="ai-result-source">{ui("Dernière génération : clé ")}{ui(resultSource === "personal" ? "personnelle" : "Real3DRender")}.</p>}
   </div>;
 }

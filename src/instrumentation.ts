@@ -21,6 +21,8 @@ export async function register(): Promise<void> {
   const { rebuildJobStore } = await import("./lib/projects/rebuild-job.ts");
   const { sweepStuckRebuildJobsOnStartup } = await import("./lib/projects/rebuild-job.ts");
   await sweepStuckRebuildJobsOnStartup(rebuildJobStore);
+  const { dossierJobStore, recoverDossierJobs } = await import('./lib/projects/dossier-analysis-store.ts');
+  await recoverDossierJobs(dossierJobStore, creditGate);
   // Reprise après crash, côté ledger (ticket « CRÉDITS ATOMIQUES ») : une réservation laissée en
   // suspens par un process tué est restituée. Le balayage ci-dessus ne couvre que les jobs vidéo,
   // qui portent leur réservation ; celui-ci couvre TOUS les comptes, rendu et Photo Studio compris.

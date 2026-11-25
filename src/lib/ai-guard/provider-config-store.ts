@@ -360,7 +360,8 @@ export async function testProviderConnection(provider: string, apiKey: string, b
       });
       if (response.status === 401 || response.status === 403) return { ok: false, message: "Clé refusée par fal.ai." };
       // 422 = clé acceptée, corps incomplet : c'est exactement le résultat attendu ici.
-      return { ok: true, message: "Connexion réussie : clé fal.ai valide." };
+      if (response.status === 422) return { ok: true, message: "Connexion fal.ai acceptée. Aucune génération lancée ; l’accès au modèle vidéo et le solde restent à vérifier." };
+      return { ok: false, message: "La clé fal.ai n’a pas pu être vérifiée. Réessayez lorsque le service est disponible." };
     }
     return { ok: false, message: "Fournisseur inconnu." };
   } catch {

@@ -1,4 +1,7 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ASSET_CATEGORIES, filterAssets } from "@/lib/3d/asset-catalog";
 import type { AssetCategory, AssetDefinition } from "@/lib/3d/types";
@@ -29,6 +32,8 @@ export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = 
   /** Résultat du dernier ajout à la bibliothèque, réussi ou non — jamais tu. */
   libraryNotice?: string | null;
 }) {
+  const ui = useTranslations();
+
   // TROISIÈME SOURCE (ticket « IMPORT LOCAL », point 5E) : la bibliothèque personnelle et la
   // collection commune ne sont plus les seules entrées. Un GLB valide entre réellement dans la
   // scène ; une image seule ne le peut pas, et le panneau d'import le dit au lieu de fabriquer un
@@ -54,31 +59,32 @@ export function AddFurniturePanel({ mode, unit, onPick, onClose, initialQuery = 
   // placeholders, peu visibles dans le Studio malgré leur présence réelle.
   const results = useMemo(() => filterAssets(catalog, { category, query }).filter(asset => !requestedId || asset.id === requestedId).sort((a, b) => Number(Boolean(b.thumbnailRef)) - Number(Boolean(a.thumbnailRef))), [catalog, category, query, requestedId]);
 
-  return <aside className="entity-panel" aria-label="Catalogue mobilier">
+  return <aside className="entity-panel" aria-label={ui("Catalogue mobilier")}>
     <div className="entity-panel-head">
-      <p className="eyebrow">Ajouter un objet</p>
-      <button type="button" className="entity-panel-clear" onClick={onClose}>Fermer</button>
+      <p className="eyebrow">{ui("Ajouter un objet")}</p>
+      <button type="button" className="entity-panel-clear" onClick={onClose}>{ui("Fermer")}</button>
     </div>
+    <p className="edit-hint"><Link href="/bibliotheque/atelier" target="_blank" rel="noopener noreferrer">{ui("Créer un objet à mes mesures ↗")}</Link></p>
     {projectId && onImported && <div className="catalog-filters" data-section="asset-source">
-      <button type="button" data-source="catalog" className={`catalog-filter${source === "catalog" ? " is-active" : ""}`} aria-pressed={source === "catalog"} onClick={() => setSource("catalog")}>Mes bibliothèques</button>
-      <button type="button" data-source="device" className={`catalog-filter${source === "device" ? " is-active" : ""}`} aria-pressed={source === "device"} onClick={() => setSource("device")}>Importer depuis mon appareil</button>
+      <button type="button" data-source="catalog" className={`catalog-filter${source === "catalog" ? " is-active" : ""}`} aria-pressed={source === "catalog"} onClick={() => setSource("catalog")}>{ui("Mes bibliothèques")}</button>
+      <button type="button" data-source="device" className={`catalog-filter${source === "device" ? " is-active" : ""}`} aria-pressed={source === "device"} onClick={() => setSource("device")}>{ui("Importer depuis mon appareil")}</button>
     </div>}
     {source === "device" && projectId && onImported
       ? <><ImportFromDevice projectId={projectId} target="scene" onUse={onImported} onAddToLibrary={onImportedToLibrary} />
-      {libraryNotice && <p className="edit-hint" role="status" data-testid="library-notice">{libraryNotice}</p>}</>
+      {libraryNotice && <p className="edit-hint" role="status" data-testid="library-notice">{ui(libraryNotice)}</p>}</>
       : <>
     <div className="catalog-search">
-      <input type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet, une marque…" value={query} onChange={(event) => { setRequestedId(undefined); setQuery(event.target.value); }} />
+      <input type="search" aria-label={ui("Rechercher un objet")} placeholder={ui("Rechercher un objet, une marque…")} value={query} onChange={(event) => { setRequestedId(undefined); setQuery(event.target.value); }} />
     </div>
-    <div className="catalog-filters" role="group" aria-label="Filtrer par catégorie">
-      <button type="button" className={`catalog-filter${category === null ? " is-active" : ""}`} onClick={() => { setRequestedId(undefined); setCategory(null); }}>Toutes ({catalog.length})</button>
-      {ASSET_CATEGORIES.filter((item) => counts[item] > 0).map((item) => <button key={item} type="button" className={`catalog-filter${category === item ? " is-active" : ""}`} onClick={() => { setRequestedId(undefined); setCategory(item); }}>{item} ({counts[item]})</button>)}
+    <div className="catalog-filters" role="group" aria-label={ui("Filtrer par catégorie")}>
+      <button type="button" className={`catalog-filter${category === null ? " is-active" : ""}`} onClick={() => { setRequestedId(undefined); setCategory(null); }}>{ui("Toutes (")}{catalog.length})</button>
+      {ASSET_CATEGORIES.filter((item) => counts[item] > 0).map((item) => <button key={item} type="button" className={`catalog-filter${category === item ? " is-active" : ""}`} onClick={() => { setRequestedId(undefined); setCategory(item); }}>{ui(item)} ({counts[item]})</button>)}
     </div>
-    {results.length === 0 && <p className="entity-panel-empty">{query.trim() ? `Aucun résultat pour « ${query.trim()} ».` : "Aucun objet disponible dans cette catégorie pour le moment."}</p>}
+    {results.length === 0 && <p className="entity-panel-empty">{ui(query.trim() ? ui("Aucun résultat pour « {0} ».", query.trim()) : "Aucun objet disponible dans cette catégorie pour le moment.")}</p>}
     {results.length > 0 && <div className="panel-catalog-grid">
       {results.map((asset) => <AssetCard key={asset.id} asset={asset} mode={mode} unit={unit} draggable actionLabel="Ajouter" onPick={() => onPick(asset)} />)}
     </div>}
-    <p className="entity-panel-note">Glissez un objet dans la scène pour le déposer au sol à cet endroit précis, ou cliquez sur « Ajouter » pour le placer au centre de la vue, puis le déplacer.</p>
+    <p className="entity-panel-note">{ui("Glissez un objet dans la scène pour le déposer au sol à cet endroit précis, ou cliquez sur « Ajouter » pour le placer au centre de la vue, puis le déplacer.")}</p>
   </>}
   </aside>;
 }

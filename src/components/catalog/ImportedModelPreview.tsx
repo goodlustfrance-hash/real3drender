@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { Suspense, useCallback, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Bounds, Center, Html, OrbitControls } from "@react-three/drei";
@@ -32,16 +34,18 @@ function Measured({ url, onMeasured }: { url: string; onMeasured: (size: { width
 }
 
 export function ImportedModelPreview({ url, onMeasured, onError }: { url: string; onMeasured: (size: { width: number; depth: number; height: number }) => void; onError?: (error: Error) => void }) {
+  const ui = useTranslations();
+
   const [failed, setFailed] = useState(false);
   if (failed) {
-    return <p className="edit-rejected" role="status" data-testid="model-preview-error">Ce modèle n&apos;a pas pu être affiché. Le fichier est peut-être incomplet ou utilise une extension glTF non prise en charge.</p>;
+    return <p className="edit-rejected" role="status" data-testid="model-preview-error">{ui("Ce modèle n'a pas pu être affiché. Le fichier est peut-être incomplet ou utilise une extension glTF non prise en charge.")}</p>;
   }
   return <div className="imported-model-preview" data-testid="model-preview">
-    <ModelErrorBoundary fallback={<p className="edit-hint">Aperçu indisponible.</p>} onError={(error) => { setFailed(true); onError?.(error); }}>
+    <ModelErrorBoundary fallback={<p className="edit-hint">{ui("Aperçu indisponible.")}</p>} onError={(error) => { setFailed(true); onError?.(error); }}>
       <Canvas camera={{ position: [1.6, 1.2, 1.8], fov: 42 }} dpr={[1, 2]} style={{ width: "100%", height: "100%" }}>
         <ambientLight intensity={0.75} />
         <directionalLight position={[3, 5, 2]} intensity={1.1} />
-        <Suspense fallback={<Html center>Chargement du modèle…</Html>}>
+        <Suspense fallback={<Html center>{ui("Chargement du modèle…")}</Html>}>
           <Bounds fit clip observe margin={1.25}>
             <Center><Measured url={url} onMeasured={onMeasured} /></Center>
           </Bounds>

@@ -1,3 +1,4 @@
+import { getTranslations } from "@/lib/i18n/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
@@ -22,6 +23,8 @@ export const dynamic = "force-dynamic";
  *  arrivé sur cette URL. Un identifiant de session inventé ne produit donc rien, et une session
  *  appartenant à quelqu'un d'autre n'est même pas affichée. */
 export default async function CreditPurchaseSuccessPage({ searchParams }: { searchParams: Promise<{ session?: string }> }) {
+  const ui = await getTranslations();
+
   const user = await getSession();
   if (!user) redirect("/connexion?from=/parametres%3Ftab%3Dcredits");
   const sessionId = (await searchParams).session;
@@ -39,24 +42,24 @@ export default async function CreditPurchaseSuccessPage({ searchParams }: { sear
 
   return (
     <AppShell>
-      <BackLink href="/parametres?tab=credits" label="Retour à mes crédits" />
+      <BackLink href="/parametres?tab=credits" label={ui("Retour à mes crédits")} />
       <PageHeader
-        eyebrow="Paiement"
-        title={purchase?.status === "paid" ? "Merci — vos crédits sont ajoutés." : "Paiement reçu"}
-        description={purchase?.status === "paid"
+        eyebrow={ui("Paiement")}
+        title={ui(purchase?.status === "paid" ? "Merci — vos crédits sont ajoutés." : "Paiement reçu")}
+        description={ui(purchase?.status === "paid"
           ? "Le paiement a été confirmé par notre serveur et les crédits sont inscrits à votre solde."
-          : "Le paiement est en cours de confirmation. Vos crédits seront ajoutés dès que notre serveur aura reçu la confirmation — vous n'avez rien d'autre à faire."}
+          : "Le paiement est en cours de confirmation. Vos crédits seront ajoutés dès que notre serveur aura reçu la confirmation — vous n'avez rien d'autre à faire.")}
       />
       <div className="settings-list">
-        <Card className="setting-row"><div><h3>Solde actuel</h3><p>{balance.toLocaleString("fr-FR")} crédits</p></div></Card>
+        <Card className="setting-row"><div><h3>{ui("Solde actuel")}</h3><p>{ui(balance.toLocaleString(ui.formatLocale))} {ui(" crédits")}</p></div></Card>
         {purchase && <>
-          <Card className="setting-row"><div><h3>{purchase.packName}</h3><p>{purchase.credits.toLocaleString("fr-FR")} crédits · {formatPackPrice(purchase.amountCents, purchase.currency as CreditPack["currency"])}{purchase.mode === "test" ? " · mode test" : ""}</p></div>
-            <span className={`badge ${purchase.status === "paid" ? "badge-green" : "badge-warm"}`}>{purchase.status === "paid" ? "Crédité" : "En attente"}</span></Card>
-          <Card className="setting-row"><div><h3>Référence de paiement</h3><p>{purchase.paymentReference ?? purchase.id}</p></div></Card>
+          <Card className="setting-row"><div><h3>{ui(purchase.packName)}</h3><p>{ui(purchase.credits.toLocaleString(ui.formatLocale))} {ui(" crédits · ")}{ui(formatPackPrice(purchase.amountCents, purchase.currency as CreditPack["currency"]))}{ui(purchase.mode === "test" ? " · mode test" : "")}</p></div>
+            <span className={`badge ${purchase.status === "paid" ? "badge-green" : "badge-warm"}`}>{ui(purchase.status === "paid" ? "Crédité" : "En attente")}</span></Card>
+          <Card className="setting-row"><div><h3>{ui("Référence de paiement")}</h3><p>{purchase.paymentReference ?? purchase.id}</p></div></Card>
         </>}
-        {!purchase && <Card className="setting-row"><div><h3>Transaction introuvable</h3><p>Aucune transaction ne correspond à ce retour pour votre compte. Si vous avez été débité, contactez-nous avec la date et le montant.</p></div></Card>}
+        {!purchase && <Card className="setting-row"><div><h3>{ui("Transaction introuvable")}</h3><p>{ui("Aucune transaction ne correspond à ce retour pour votre compte. Si vous avez été débité, contactez-nous avec la date et le montant.")}</p></div></Card>}
       </div>
-      <p style={{ marginTop: 28 }}><Link href="/parametres?tab=credits" className="button button-secondary">Voir mes crédits</Link></p>
+      <p style={{ marginTop: 28 }}><Link href="/parametres?tab=credits" className="button button-secondary">{ui("Voir mes crédits")}</Link></p>
     </AppShell>
   );
 }

@@ -1,5 +1,5 @@
 import { validateGlbReference } from "../../../../../lib/photo-redesign/product-glb-reference.ts";
-import { prepareProductIntegration, integrateProductLayers } from "../../../../../lib/photo-redesign/product-glb-integration.ts";
+import { prepareProductIntegration, buildProductPlacementReference } from "../../../../../lib/photo-redesign/product-glb-integration.ts";
 import { isValidPhotoZone } from "../../../../../lib/photo-redesign/photo-zone.ts";
 import { requireVerifiedUser } from "../../../../../lib/auth/session.ts";
 import { projectStore } from "../../../../../lib/projects/project-store.ts";
@@ -31,7 +31,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       }
       if (body.zone && !isValidPhotoZone(body.zone)) return Response.json({ error: "Zone invalide." }, { status: 400 });
       const prepared = await prepareProductIntegration(body.photo, products, body.zone);
-      return Response.json({ preview: prepared ? await integrateProductLayers(prepared, body.photo) : null, productIntegration: prepared?.layers.map(l => l.proof) ?? [] });
+      return Response.json({ preview: prepared ? await buildProductPlacementReference(prepared) : null, productIntegration: prepared?.layers.map(l => l.proof) ?? [] });
     }
     return Response.json({ products });
   } catch (error) {

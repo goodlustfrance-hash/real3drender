@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -30,6 +32,8 @@ const FIELDS: Array<{ key: keyof CabinetIdentity; label: string; placeholder: st
 ];
 
 export function CabinetWorkspace({ initialIdentity, projects, initialVersions }: Props) {
+  const ui = useTranslations();
+
   const [identity, setIdentity] = useState(initialIdentity);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
@@ -106,8 +110,8 @@ export function CabinetWorkspace({ initialIdentity, projects, initialVersions }:
 
   return <>
     <Card className="setting-row" style={{ flexDirection: "column", alignItems: "stretch" }} data-section="cabinet-identity">
-      <h2 style={{ marginBottom: 6 }}>Identité du cabinet</h2>
-      <p className="page-description">Ces informations et ce logo sont repris automatiquement sur la couverture et dans le cartouche de chaque DAT que vous générez. Sans logo, le DAT porte discrètement l&apos;identité Real3DRender — aucun logo n&apos;est jamais inventé.</p>
+      <h2 style={{ marginBottom: 6 }}>{ui("Identité du cabinet")}</h2>
+      <p className="page-description">{ui("Ces informations et ce logo sont repris automatiquement sur la couverture et dans le cartouche de chaque DAT que vous générez. Sans logo, le DAT porte discrètement l'identité Real3DRender — aucun logo n'est jamais inventé.")}</p>
 
       <div className="cabinet-logo-row">
         <div className="cabinet-logo-preview" data-field="logo-preview">
@@ -117,76 +121,75 @@ export function CabinetWorkspace({ initialIdentity, projects, initialVersions }:
                n'obtiendrait qu'un 404. Une balise <img> est donc le bon outil ici, pas un
                contournement de règle. */
             /* eslint-disable-next-line @next/next/no-img-element */
-            ? <img src={`/api/account/cabinet/logo?v=${logoToken}`} alt={`Logo ${identity.name || "du cabinet"}`} />
-            : <span>Aucun logo</span>}
+            ? <img src={`/api/account/cabinet/logo?v=${logoToken}`} alt={ui("Logo {0}", identity.name || "du cabinet")} />
+            : <span>{ui("Aucun logo")}</span>}
         </div>
         <div className="cabinet-logo-actions">
           <label className="panel-action" data-action="upload-logo">
-            <Icon name="plan" size={15} /> {identity.logo ? "Remplacer le logo" : "Déposer un logo"}
+            <Icon name="plan" size={15} /> {ui(identity.logo ? "Remplacer le logo" : "Déposer un logo")}
             <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: "none" }} data-field="logo-input"
               onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadLogo(file); event.target.value = ""; }} />
           </label>
-          {identity.logo && <button type="button" className="text-link" data-action="delete-logo" onClick={() => void deleteLogo()}>Supprimer le logo</button>}
-          <small>PNG, JPG ou WEBP — 4 Mo maximum.</small>
+          {identity.logo && <button type="button" className="text-link" data-action="delete-logo" onClick={() => void deleteLogo()}>{ui("Supprimer le logo")}</button>}
+          <small>{ui("PNG, JPG ou WEBP — 4 Mo maximum.")}</small>
         </div>
       </div>
 
       <div className="cabinet-fields">
-        {FIELDS.map((field) => <label key={field.key} className="panel-field">{field.label}
+        {FIELDS.map((field) => <label key={field.key} className="panel-field">{ui(field.label)}
           {field.multiline
-            ? <textarea rows={3} maxLength={field.max} placeholder={field.placeholder} data-field={field.key} value={String(identity[field.key] ?? "")}
+            ? <textarea rows={3} maxLength={field.max} placeholder={ui(field.placeholder)} data-field={field.key} value={String(identity[field.key] ?? "")}
                 onChange={(event) => updateField(field.key, event.target.value)} />
-            : <input maxLength={field.max} placeholder={field.placeholder} data-field={field.key} value={String(identity[field.key] ?? "")}
+            : <input maxLength={field.max} placeholder={ui(field.placeholder)} data-field={field.key} value={String(identity[field.key] ?? "")}
                 onChange={(event) => updateField(field.key, event.target.value)} />}
         </label>)}
       </div>
-      {identityError && <p className="upload-error">{identityError}</p>}
+      {identityError && <p className="upload-error">{ui(identityError)}</p>}
       <div className="cabinet-actions">
-        <Button type="button" onClick={() => void saveIdentity()} disabled={saving} data-action="save-identity">{saving ? "Enregistrement…" : "Enregistrer l'identité"}</Button>
-        {savedAt && <small data-field="saved-at">Enregistré à {savedAt}</small>}
+        <Button type="button" onClick={() => void saveIdentity()} disabled={saving} data-action="save-identity">{ui(saving ? "Enregistrement…" : "Enregistrer l'identité")}</Button>
+        {savedAt && <small data-field="saved-at">{ui("Enregistré à ")}{ui(savedAt)}</small>}
       </div>
     </Card>
 
     <Card className="setting-row" style={{ flexDirection: "column", alignItems: "stretch" }} data-section="dat">
-      <h2 style={{ marginBottom: 6 }}>Document Architecture Technique — DAT</h2>
-      <p className="page-description">Un PDF multipage produit à partir du projet réel : plans par niveau, coupes et façades dérivées du modèle, tableau des surfaces, matériaux, rendus disponibles et notes techniques. Chaque génération crée une nouvelle version — aucune n&apos;est écrasée.</p>
+      <h2 style={{ marginBottom: 6 }}>{ui("Document Architecture Technique — DAT")}</h2>
+      <p className="page-description">{ui("Un PDF multipage produit à partir du projet réel : plans par niveau, coupes et façades dérivées du modèle, tableau des surfaces, matériaux, rendus disponibles et notes techniques. Chaque génération crée une nouvelle version — aucune n'est écrasée.")}</p>
 
-      <label className="panel-field">Projet
-        <select value={projectId} data-field="dat-project" onChange={(event) => setProjectId(event.target.value)}>
-          <option value="">Choisir un projet…</option>
-          {projects.map((project) => <option key={project.id} value={project.id} disabled={!project.hasPlan}>{project.name}{project.hasPlan ? "" : " — pas encore de plan analysé"}</option>)}
+      <label className="panel-field">{ui("Projet")}<select value={projectId} data-field="dat-project" onChange={(event) => setProjectId(event.target.value)}>
+          <option value="">{ui("Choisir un projet…")}</option>
+          {projects.map((project) => <option key={project.id} value={project.id} disabled={!project.hasPlan}>{project.name}{ui(project.hasPlan ? "" : " — pas encore de plan analysé")}</option>)}
         </select>
       </label>
 
       <div className="cabinet-fields">
-        <label className="panel-field">Maître d&apos;ouvrage<input value={meta.client} data-field="dat-client" placeholder="Non renseigné" onChange={(event) => updateMeta("client", event.target.value)} /></label>
-        <label className="panel-field">Adresse du projet<input value={meta.address} data-field="dat-address" placeholder="Non renseignée" onChange={(event) => updateMeta("address", event.target.value)} /></label>
-        <label className="panel-field">Destination<input value={meta.destination} data-field="dat-destination" placeholder="Maison individuelle, logement collectif…" onChange={(event) => updateMeta("destination", event.target.value)} /></label>
-        <label className="panel-field">Révision<input value={meta.revision} data-field="dat-revision" placeholder="A, B, C…" onChange={(event) => updateMeta("revision", event.target.value)} /></label>
-        <label className="panel-field" style={{ gridColumn: "1 / -1" }}>Description du projet<textarea rows={3} value={meta.description} data-field="dat-description" placeholder="Texte repris sur la couverture et la page de présentation." onChange={(event) => updateMeta("description", event.target.value)} /></label>
+        <label className="panel-field">{ui("Maître d'ouvrage")}<input value={meta.client} data-field="dat-client" placeholder={ui("Non renseigné")} onChange={(event) => updateMeta("client", event.target.value)} /></label>
+        <label className="panel-field">{ui("Adresse du projet")}<input value={meta.address} data-field="dat-address" placeholder={ui("Non renseignée")} onChange={(event) => updateMeta("address", event.target.value)} /></label>
+        <label className="panel-field">{ui("Destination")}<input value={meta.destination} data-field="dat-destination" placeholder={ui("Maison individuelle, logement collectif…")} onChange={(event) => updateMeta("destination", event.target.value)} /></label>
+        <label className="panel-field">{ui("Révision")}<input value={meta.revision} data-field="dat-revision" placeholder="A, B, C…" onChange={(event) => updateMeta("revision", event.target.value)} /></label>
+        <label className="panel-field" style={{ gridColumn: "1 / -1" }}>{ui("Description du projet")}<textarea rows={3} value={meta.description} data-field="dat-description" placeholder={ui("Texte repris sur la couverture et la page de présentation.")} onChange={(event) => updateMeta("description", event.target.value)} /></label>
       </div>
-      <p className="panel-hint">Les champs laissés vides sont simplement absents du document : rien n&apos;est complété à votre place. Le DAT ne porte ni signature, ni tampon, ni numéro officiel.</p>
-      {datError && <p className="upload-error" data-field="dat-error">{datError}</p>}
+      <p className="panel-hint">{ui("Les champs laissés vides sont simplement absents du document : rien n'est complété à votre place. Le DAT ne porte ni signature, ni tampon, ni numéro officiel.")}</p>
+      {datError && <p className="upload-error" data-field="dat-error">{ui(datError)}</p>}
       {/* Le DAT est composé et écrit en une seule requête : aucun avancement chiffré n'existe, on
          montre donc le temps écoulé et les étapes réelles (ticket « PROGRESSION RÉELLE »). */}
-      {generating && <OperationProgress label="Génération du document technique" steps={PIPELINE_STEPS.dat} note="Le PDF se télécharge automatiquement dès qu'il est prêt." compact />}
+      {generating && <OperationProgress label={ui("Génération du document technique")} steps={PIPELINE_STEPS.dat} note="Le PDF se télécharge automatiquement dès qu'il est prêt." compact />}
       <div className="cabinet-actions">
-        <Button type="button" onClick={() => void generateDat()} disabled={generating || !selected?.hasPlan} data-action="generate-dat">{generating ? "Génération du PDF…" : "Générer le DAT"}</Button>
-        {selected && !selected.hasPlan && <small>Ce projet n&apos;a pas encore de plan analysé.</small>}
+        <Button type="button" onClick={() => void generateDat()} disabled={generating || !selected?.hasPlan} data-action="generate-dat">{ui(generating ? "Génération du PDF…" : "Générer le DAT")}</Button>
+        {selected && !selected.hasPlan && <small>{ui("Ce projet n'a pas encore de plan analysé.")}</small>}
       </div>
     </Card>
 
     <Card className="setting-row" style={{ flexDirection: "column", alignItems: "stretch" }} data-section="dat-history">
-      <h2 style={{ marginBottom: 6 }}>Versions générées</h2>
+      <h2 style={{ marginBottom: 6 }}>{ui("Versions générées")}</h2>
       {projectVersions.length === 0
-        ? <p className="page-description">Aucun DAT généré pour l&apos;instant.</p>
+        ? <p className="page-description">{ui("Aucun DAT généré pour l'instant.")}</p>
         : <ul className="dat-versions">
           {projectVersions.map((version) => <li key={`${version.projectId}-${version.version}`} data-dat-version={version.version}>
             <div>
-              <strong>{version.projectName} — DAT v{version.version}</strong>
-              <small>{new Date(version.createdAt).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })} · {version.pages} pages · {version.author} · {version.reference}</small>
+              <strong>{version.projectName} {ui(" — DAT v")}{version.version}</strong>
+              <small>{ui(new Date(version.createdAt).toLocaleString(ui.formatLocale, { dateStyle: "medium", timeStyle: "short" }))} · {version.pages} {ui(" pages · ")}{ui(version.author)} · {ui(version.reference)}</small>
             </div>
-            <a className="text-link" href={`/api/projects/${version.projectId}/dat/${version.version}`} data-action="download-dat">Télécharger</a>
+            <a className="text-link" href={`/api/projects/${version.projectId}/dat/${version.version}`} data-action="download-dat">{ui("Télécharger")}</a>
           </li>)}
         </ul>}
     </Card>

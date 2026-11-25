@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import Image from "next/image";
 import { useCallback, useRef, useState } from "react";
 import { ImportedModelPreview } from "@/components/catalog/ImportedModelPreview";
@@ -54,6 +56,8 @@ export function ImportFromDevice({ projectId, target, onUse, onAddToLibrary, bus
   onAddToLibrary?: (asset: ImportedAsset, file: File) => void;
   busy?: boolean;
 }) {
+  const ui = useTranslations();
+
   const [status, setStatus] = useState<"idle" | "uploading" | "ready" | "failed">("idle");
   const [error, setError] = useState<string | null>(null);
   const [asset, setAsset] = useState<ImportedAsset | null>(null);
@@ -119,66 +123,63 @@ export function ImportFromDevice({ projectId, target, onUse, onAddToLibrary, bus
   return <div className="import-device" data-testid="import-device">
     <div className="import-device-actions">
       <button type="button" className="button button-secondary" data-testid="import-pick" disabled={status === "uploading" || busy} onClick={() => fileRef.current?.click()}>
-        {status === "uploading" ? "Envoi en cours…" : "Choisir un fichier"}
+        {ui(status === "uploading" ? "Envoi en cours…" : "Choisir un fichier")}
       </button>
       {/* « Prendre une photo » (point 5D) : `capture` demande l'appareil photo arrière quand
          l'appareil en a un. Sur un ordinateur, le navigateur l'ignore et ouvre le sélecteur —
          le bouton reste donc utile partout, et ne promet rien qu'il ne tienne. */}
       <button type="button" className="button button-secondary" data-testid="import-camera" disabled={status === "uploading" || busy} onClick={() => cameraRef.current?.click()}>
-        Prendre une photo
-      </button>
+        {ui("Prendre une photo")}</button>
       <input ref={fileRef} type="file" accept={accept} hidden onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ""; }} />
       <input ref={cameraRef} type="file" accept={ASSET_ACCEPT_IMAGES} capture="environment" hidden onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ""; }} />
     </div>
     <p className="edit-hint">
-      {target === "scene"
-        ? `Photo (JPG, PNG, WebP) ou modèle 3D (${ASSET_ACCEPT_MODELS.includes(".glb") ? "GLB, glTF autonome" : "GLB"}). Un glTF qui dépend de fichiers .bin ou de textures séparés est refusé : exportez-le en GLB avec les textures intégrées.`
-        : "Photo du produit : JPG, PNG ou WebP. Plusieurs vues (face, trois quarts, côté, dos) améliorent le résultat — importez-les l'une après l'autre."}
+      {ui(target === "scene"
+        ? ui("Photo (JPG, PNG, WebP) ou modèle 3D ({0}). Un glTF qui dépend de fichiers .bin ou de textures séparés est refusé : exportez-le en GLB avec les textures intégrées.", ASSET_ACCEPT_MODELS.includes(".glb") ? "GLB, glTF autonome" : "GLB")
+        : "Photo du produit : JPG, PNG ou WebP. Plusieurs vues (face, trois quarts, côté, dos) améliorent le résultat — importez-les l'une après l'autre.")}
     </p>
 
-    {status === "failed" && error && <p className="edit-rejected" role="status" data-testid="import-error">{error}</p>}
+    {status === "failed" && error && <p className="edit-rejected" role="status" data-testid="import-error">{ui(error)}</p>}
 
     {asset && <div className="import-device-result">
       <p className="photo-block-title">{asset.name}</p>
 
-      {asset.kind === "image" && <Image src={asset.url} alt={`Aperçu de ${asset.name}`} width={280} height={210} unoptimized className="import-device-thumb" />}
+      {asset.kind === "image" && <Image src={asset.url} alt={ui("Aperçu de {0}", asset.name)} width={280} height={210} unoptimized className="import-device-thumb" />}
 
       {asset.kind === "model" && <>
         <ImportedModelPreview url={asset.url} onMeasured={onMeasured} />
-        <p className="edit-hint">Tournez le modèle pour le vérifier avant de l&apos;utiliser.</p>
+        <p className="edit-hint">{ui("Tournez le modèle pour le vérifier avant de l'utiliser.")}</p>
       </>}
 
       {/* 5E : une photo n'est pas un volume. On le dit, et on ne propose pas de la poser en 3D. */}
       {imageInScene && <p className="edit-rejected" role="status" data-testid="image-not-3d">
-        Une photo peut être utilisée dans Photo Studio, mais un modèle GLB est nécessaire pour placer cet objet dans la scène 3D.
-      </p>}
+        {ui("Une photo peut être utilisée dans Photo Studio, mais un modèle GLB est nécessaire pour placer cet objet dans la scène 3D.")}</p>}
 
       {asset.kind === "model" && edited && <div className="import-device-dimensions">
-        <p className="photo-block-title">Encombrement (mètres)</p>
-        {measured && <p className="edit-hint" data-testid="measured-dimensions">Mesuré sur le fichier : {formatMetres(measured.width)} × {formatMetres(measured.depth)} × {formatMetres(measured.height)} m. Corrigez si l&apos;export n&apos;était pas à l&apos;échelle.</p>}
+        <p className="photo-block-title">{ui("Encombrement (mètres)")}</p>
+        {measured && <p className="edit-hint" data-testid="measured-dimensions">{ui("Mesuré sur le fichier : ")}{ui(formatMetres(measured.width))} × {ui(formatMetres(measured.depth))} × {ui(formatMetres(measured.height))} {ui(" m. Corrigez si l'export n'était pas à l'échelle.")}</p>}
         <div className="import-device-dimension-fields">
           {DIMENSION_FIELDS.map((field) => (
-            <label key={field.key}>{field.label}
+            <label key={field.key}>{ui(field.label)}
               <input type="text" inputMode="decimal" data-dimension={field.key} value={edited[field.key]} onChange={(event) => setEdited({ ...edited, [field.key]: event.target.value })} />
             </label>
           ))}
         </div>
-        {!dimensionsComplete && <p className="edit-hint" data-testid="dimensions-required">{measured && [measured.width, measured.depth, measured.height].some((side) => side < MIN_ASSET_DIMENSION_M)
-          ? `Ce modèle est plat sur au moins un axe : le fichier ne porte pas cette épaisseur. Indiquez-la, entre ${MIN_ASSET_DIMENSION_M} et ${MAX_ASSET_DIMENSION_M} m.`
-          : `Indiquez les trois dimensions, entre ${MIN_ASSET_DIMENSION_M} et ${MAX_ASSET_DIMENSION_M} m.`}</p>}
+        {!dimensionsComplete && <p className="edit-hint" data-testid="dimensions-required">{ui(measured && [measured.width, measured.depth, measured.height].some((side) => side < MIN_ASSET_DIMENSION_M)
+          ? ui("Ce modèle est plat sur au moins un axe : le fichier ne porte pas cette épaisseur. Indiquez-la, entre {0} et {1} m.", MIN_ASSET_DIMENSION_M, MAX_ASSET_DIMENSION_M)
+          : ui("Indiquez les trois dimensions, entre {0} et {1} m.", MIN_ASSET_DIMENSION_M, MAX_ASSET_DIMENSION_M))}</p>}
       </div>}
 
       {asset.kind === "image" && target === "photo" && <p className="edit-hint" data-testid="image-fidelity-notice">
-        Référence image uniquement : la fidélité géométrique exacte ne peut pas être garantie.
-      </p>}
+        {ui("Référence image uniquement : la fidélité géométrique exacte ne peut pas être garantie.")}</p>}
 
       <div className="import-device-choices">
         {/* Deux issues, et le ticket est explicite : « Utiliser une fois » ne doit obliger personne
            à créer une fiche permanente. */}
-        {!imageInScene && <button type="button" className="button button-primary" data-testid="import-use-once" disabled={blocked || busy} onClick={() => withDimensions && onUse(withDimensions)}>Utiliser une fois</button>}
-        {onAddToLibrary && !imageInScene && <button type="button" className="button button-secondary" data-testid="import-add-library" disabled={blocked || busy} onClick={() => { if (withDimensions && sourceFile) onAddToLibrary(withDimensions, sourceFile); }}>Ajouter à ma bibliothèque</button>}
+        {!imageInScene && <button type="button" className="button button-primary" data-testid="import-use-once" disabled={blocked || busy} onClick={() => withDimensions && onUse(withDimensions)}>{ui("Utiliser une fois")}</button>}
+        {onAddToLibrary && !imageInScene && <button type="button" className="button button-secondary" data-testid="import-add-library" disabled={blocked || busy} onClick={() => { if (withDimensions && sourceFile) onAddToLibrary(withDimensions, sourceFile); }}>{ui("Ajouter à ma bibliothèque")}</button>}
       </div>
-      {blocked && <p className="edit-hint">Renseignez l&apos;encombrement pour continuer : sans lui, l&apos;objet entrerait dans la scène à une échelle arbitraire.</p>}
+      {blocked && <p className="edit-hint">{ui("Renseignez l'encombrement pour continuer : sans lui, l'objet entrerait dans la scène à une échelle arbitraire.")}</p>}
     </div>}
   </div>;
 }

@@ -26,6 +26,7 @@ export const VERIFIED_PAGE_PREFIXES = [
   "/rendus",
   "/videos",
   "/cabinet",
+  "/livrables",
   "/decouvrir",
   "/outils",
   "/inspirations",
@@ -41,6 +42,7 @@ export const VERIFIED_API_PREFIXES = [
   "/api/plans",
   "/api/catalog/products",
   "/api/account/cabinet",
+  "/api/account/presentation",
   "/api/demo",
 ] as const;
 

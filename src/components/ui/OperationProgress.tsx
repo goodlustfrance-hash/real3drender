@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { useEffect, useState } from "react";
 import { displayablePercent, formatElapsed, stepStates, STEP_STATE_LABELS, KEEP_OPEN_NOTE } from "@/lib/ui/operation-progress";
 
@@ -43,6 +45,8 @@ function useElapsed(startedAt: number): number {
 }
 
 export function OperationProgress({ label, steps, activeStep = null, percent = null, startedAt = null, note = null, compact = false }: OperationProgressProps) {
+  const ui = useTranslations();
+
   // Le composant n'est rendu QUE pendant l'opération : son montage est donc le vrai départ, sauf
   // quand l'appelant fournit une date plus juste (job repris après un rechargement).
   const [mountedAt] = useState(() => Date.now());
@@ -52,23 +56,23 @@ export function OperationProgress({ label, steps, activeStep = null, percent = n
   return <div className={`op-progress${compact ? " is-compact" : ""}`} role="status" aria-live="polite" data-testid="operation-progress">
     <div className="op-progress-head">
       <span className="op-progress-spinner" aria-hidden="true" />
-      <strong>{label}</strong>
+      <strong>{ui(label)}</strong>
       {/* Le chronomètre remplace le pourcentage inventé : c'est une information vraie, et elle
           suffit à montrer que le traitement avance. */}
-      <span className="op-progress-timer" data-field="elapsed">{formatElapsed(elapsed)}</span>
+      <span className="op-progress-timer" data-field="elapsed">{ui(formatElapsed(elapsed))}</span>
       {value !== null && <span className="op-progress-percent" data-field="percent">{value}%</span>}
     </div>
-    <div className={`op-progress-bar${value === null ? " is-indeterminate" : ""}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} {...(value !== null ? { "aria-valuenow": value } : {})} aria-label={label}>
+    <div className={`op-progress-bar${value === null ? " is-indeterminate" : ""}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} {...(value !== null ? { "aria-valuenow": value } : {})} aria-label={ui(label)}>
       <span style={value !== null ? { width: `${value}%` } : undefined} />
     </div>
     {steps.length > 0 && <ol className="op-progress-steps" data-field="steps">
       {steps.map((step, index) => <li key={step} data-state={states[index]}>
         <span className="op-progress-step-mark" aria-hidden="true" />
-        <span className="op-progress-step-label">{step}</span>
-        {STEP_STATE_LABELS[states[index]] && <span className="op-progress-step-state">{STEP_STATE_LABELS[states[index]]}</span>}
+        <span className="op-progress-step-label">{ui(step)}</span>
+        {STEP_STATE_LABELS[states[index]] && <span className="op-progress-step-state">{ui(STEP_STATE_LABELS[states[index]])}</span>}
       </li>)}
     </ol>}
-    {note && <p className="op-progress-note">{note}</p>}
+    {note && <p className="op-progress-note">{ui(note)}</p>}
   </div>;
 }
 

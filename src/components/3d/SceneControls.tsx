@@ -8,7 +8,7 @@ import type { CameraPreset, SceneFraming, WorldCoordinate } from "@/lib/3d/types
 
 // Capture la position/cible/fov RÉELLES de la caméra à l'instant présent (utilisé par "Enregistrer
 // cette vue", voir Real3DScene.tsx) — de simples nombres, jamais l'objet Three.js lui-même.
-export interface SceneControlsHandle { captureView(): { position: WorldCoordinate; target: WorldCoordinate; fov: number } | null; }
+export interface SceneControlsHandle { zoomBy(factor: number): void; captureView(): { position: WorldCoordinate; target: WorldCoordinate; fov: number } | null; }
 
 const TRANSITION_MS = 480;
 // Ease-out cubique : rapide au départ, ralentit franchement en fin de transition — "courte et
@@ -25,9 +25,9 @@ interface CameraGoal { position: WorldCoordinate; target: WorldCoordinate; fov: 
  *  `recenterToken` (incrémenté par le bouton "Recentrer", voir ViewControls.tsx) force une animation
  *  vers le cadrage automatique MÊME si `activePreset` est déjà `null` et n'a donc pas changé de
  *  référence — un simple changement de dépendance ne suffirait pas à re-déclencher l'effet. */
-export const SceneControls = forwardRef<SceneControlsHandle, { framing: SceneFraming | null; activePreset?: CameraPreset | null; recenterToken?: number; interiorNavigation?: boolean }>(function SceneControls({ framing, activePreset, recenterToken, interiorNavigation = false }, ref) {
+export const SceneControls = forwardRef<SceneControlsHandle, { freeNavigation?: boolean; locked?: boolean; interactionLocked?: boolean; fitPresetToViewport?: boolean; framing: SceneFraming | null; activePreset?: CameraPreset | null; recenterToken?: number; interiorNavigation?: boolean }>(function SceneControls({ freeNavigation = false, locked = false, interactionLocked = false, fitPresetToViewport = false, framing, activePreset, recenterToken, interiorNavigation = false }, ref) {
   const controls = useRef<OrbitControlsImpl>(null);
-  const { size } = useThree();
+  const { size, invalidate } = useThree();
   const previousAspect = useRef(size.width / size.height);
   useEffect(() => {
     const aspect = size.width / size.height, before = previousAspect.current;
@@ -43,6 +43,13 @@ export const SceneControls = forwardRef<SceneControlsHandle, { framing: SceneFra
   const animation = useRef<{ from: CameraGoal; to: CameraGoal; startedAt: number } | null>(null);
 
   useImperativeHandle(ref, () => ({
+    zoomBy(factor) {
+      const instance = controls.current;
+      if (!instance || !Number.isFinite(factor) || factor <= 0) return;
+      animation.current = null;
+      instance.object.position.sub(instance.target).multiplyScalar(factor).add(instance.target);
+      instance.update(); invalidate();
+    },
     captureView() {
       const instance = controls.current;
       if (!instance) return null;
@@ -50,7 +57,7 @@ export const SceneControls = forwardRef<SceneControlsHandle, { framing: SceneFra
       const fov = "fov" in camera && typeof (camera as unknown as { fov: unknown }).fov === "number" ? (camera as unknown as { fov: number }).fov : 45;
       return { position: { x: camera.position.x, y: camera.position.y, z: camera.position.z }, target: { x: instance.target.x, y: instance.target.y, z: instance.target.z }, fov };
     },
-  }), []);
+  }), [invalidate]);
 
   const startTransition = useCallback((goal: CameraGoal | null) => {
     const instance = controls.current;
@@ -61,7 +68,9 @@ export const SceneControls = forwardRef<SceneControlsHandle, { framing: SceneFra
   }, []);
 
   // Vue explicitement choisie (built-in, enregistrée, ou preset "Dessus"/"Axonométrique").
-  useEffect(() => { if (activePreset) startTransition({ position: activePreset.position, target: activePreset.target, fov: activePreset.fov }); }, [activePreset, startTransition]);
+  // A drawing gesture uses a fixed top view. Keep its horizontal extent visible on a phone.
+  const gestureAspect = (interactionLocked || fitPresetToViewport) ? Math.min(1, size.width / Math.max(1, size.height)) : 1;
+  useEffect(() => { if (activePreset) startTransition({ position: activePreset.position, target: activePreset.target, fov: Math.min(110, 2 * Math.atan(Math.tan(activePreset.fov * Math.PI / 360) / gestureAspect) * 180 / Math.PI) }); }, [activePreset, startTransition, gestureAspect]);
 
   // "Recentrer" : revient au cadrage automatique du plan, que la vue active soit déjà `null` ou non
   // — dépend de `recenterToken` justement pour re-déclencher même quand `activePreset` ne change pas.
@@ -72,6 +81,7 @@ export const SceneControls = forwardRef<SceneControlsHandle, { framing: SceneFra
   }, [recenterToken]);
 
   useFrame(() => {
+    if (locked) { animation.current = null; return; }
     const active = animation.current;
     const instance = controls.current;
     if (!active || !instance) return;
@@ -95,6 +105,7 @@ export const SceneControls = forwardRef<SceneControlsHandle, { framing: SceneFra
   });
 
   const keepAboveGround = useCallback(() => {
+    if (freeNavigation) return;
     const instance = controls.current;
     if (!instance) return;
     const camera = instance.object;
@@ -102,7 +113,7 @@ export const SceneControls = forwardRef<SceneControlsHandle, { framing: SceneFra
     if (!clamped.adjusted) return;
     camera.position.y = clamped.camera.y;
     instance.target.y = clamped.target.y;
-  }, []);
+  }, [freeNavigation]);
   // Un déplacement manuel de l'utilisateur (drag/zoom) doit interrompre toute animation en cours,
   // sinon la transition reprendrait la main sur la caméra au frame suivant et annulerait son geste.
   const cancelAnimation = useCallback(() => { animation.current = null; }, []);
@@ -112,5 +123,5 @@ export const SceneControls = forwardRef<SceneControlsHandle, { framing: SceneFra
   // source de vérité pour le même état.
   // `regress` signale chaque mouvement de caméra à R3F : sans lui, AdaptiveDpr (Real3DScene) ne
   // sait jamais qu'un geste est en cours, et la définition ne baisse jamais.
-  return <OrbitControls ref={controls} makeDefault regress enableDamping dampingFactor={0.08} maxPolarAngle={interiorNavigation ? Math.PI * .95 : Math.PI / 2 - 0.02} minDistance={interiorNavigation ? .1 : limits?.minDistance} maxDistance={limits?.maxDistance} onStart={cancelAnimation} onChange={keepAboveGround} target={framing ? [framing.target.x, framing.target.y, framing.target.z] : undefined} />;
+  return <OrbitControls enabled={!locked} enableRotate={!interactionLocked} enablePan={!interactionLocked} ref={controls} makeDefault regress enableDamping dampingFactor={0.08} maxPolarAngle={freeNavigation ? Math.PI - .01 : interiorNavigation ? Math.PI * .95 : Math.PI / 2 - 0.02} minDistance={interiorNavigation || freeNavigation ? .1 : limits?.minDistance} maxDistance={limits?.maxDistance} onStart={cancelAnimation} onChange={keepAboveGround} target={framing ? [framing.target.x, framing.target.y, framing.target.z] : undefined} />;
 });

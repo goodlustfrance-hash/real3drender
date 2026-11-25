@@ -1,3 +1,5 @@
+import { findSeasonPreset } from "../3d/season-catalog.ts";
+import { findStagingPreset } from "./staging-catalog.ts";
 import sharp from "sharp";
 import { GUIDE_CLASSES, validGeometryGuides } from "./geometry-lock.ts";
 import type { ImageRenderInput } from "./types.ts";
@@ -40,6 +42,26 @@ export async function validateGeometrySource(input: ImageRenderInput): Promise<v
     const m = await sharp(imageBytes(image), { limitInputPixels: 3_000_000 }).metadata();
     if (m.width !== g.width || m.height !== g.height) throw new Error("RENDER_INVALID_INPUT");
   }
+}
+
+/** Admission check, not a promise of fidelity. At the contour comparison's 512 px scale,
+ * a building smaller than 128 px leaves too little detail for an architectural render.
+ * Object-only renders have no architectural labels and keep their existing workflow. */
+export async function inspectRenderFraming(input: ImageRenderInput): Promise<{ tooSmall: boolean; buildingPixels: number; minimumPixels: number }> {
+  const guides = input.geometryGuides!;
+  const scale = Math.min(1, 512 / Math.max(guides.width, guides.height));
+  const width = Math.round(guides.width * scale), height = Math.round(guides.height * scale);
+  const labels = await raster(guides.segmentation, width, height, true);
+  const building = [GUIDE_CLASSES.building, GUIDE_CLASSES.upper, GUIDE_CLASSES.opening, GUIDE_CLASSES.roof, GUIDE_CLASSES.stairs] as number[];
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (!building.includes(labels[(y * width + x) * 3])) continue;
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+  }
+  const buildingPixels = maxX < 0 ? 0 : Math.max(maxX - minX + 1, maxY - minY + 1);
+  const minimumPixels = Math.min(128, Math.max(width, height) / 4);
+  return { tooSmall: buildingPixels > 0 && buildingPixels < minimumPixels, buildingPixels, minimumPixels };
 }
 function gradients(rgb: Uint8Array, width: number, height: number): Float32Array {
   const out = new Float32Array(width * height);
@@ -109,9 +131,11 @@ export async function compareRenderGeometry(input: ImageRenderInput, generated: 
   const overlay = Buffer.alloc(width * height * 3);
   for (let i = 0; i < overlay.length; i++) overlay[i] = Math.round((source[i] + result[i]) / 2);
   const groups: GeometryComparison["groups"] = [];
+  const seasonalVegetation = !!(input.snapshot.season && findSeasonPreset(input.snapshot.season.id));
+  const changingVegetation = !!findStagingPreset(input.stagingId) || seasonalVegetation;
   const categories: Record<string, number[]> = {
     silhouette: [GUIDE_CLASSES.building, GUIDE_CLASSES.upper, GUIDE_CLASSES.opening, GUIDE_CLASSES.stairs, GUIDE_CLASSES.roof],
-    ...Object.fromEntries(Object.entries(GUIDE_CLASSES).filter(([name]) => !input.stagingId || name !== "vegetation").map(([name, id]) => [name, [id]])),
+    ...Object.fromEntries(Object.entries(GUIDE_CLASSES).filter(([name]) => !changingVegetation || name !== "vegetation").map(([name, id]) => [name, [id]])),
   };
   for (const [name, ids] of Object.entries(categories)) {
     let samples = 0, missing = 0, distanceSum = 0, unmeasurableSamples = 0;

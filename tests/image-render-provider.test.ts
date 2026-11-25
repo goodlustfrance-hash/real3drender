@@ -106,3 +106,8 @@ test("render() : un timeout réseau (AbortError) se propage tel quel, à charge 
     catch (error) { assert.equal((error as Error).name, "AbortError"); }
   },
 )));
+
+test('retouche ciblée : deux images séparées, aucun paramètre mask natif inventé',()=>withEnv({IMAGE_RENDER_PROVIDER:'openrouter',OPENROUTER_API_KEY:FAKE_API_KEY},()=>withMockedFetch(
+ async (_url,init)=>{const body=JSON.parse(String((init as RequestInit).body));const content=body.messages[1].content as Array<{type:string;image_url?:{url:string};text?:string}>;assert.equal(content.filter(c=>c.type==='image_url').length,2);assert.ok(content.some(c=>c.text?.includes('WHITE')));assert.equal(body.mask,undefined);assert.ok(content.filter(c=>c.type==='text').every(c=>!c.text?.includes('base64')));return jsonResponse(200,{choices:[{message:{images:[{image_url:{url:GENERATED_IMAGE}}]}}]});},
+ async()=>{const result=await new OpenRouterImageRenderProvider().render({...INPUT,selectionMask:{entityId:'sofa',width:1024,height:683,image:'data:image/png;base64,TEST'}});assert.deepEqual(result.guideUsage?.sentToProvider,['rgb','selection-mask']);assert.deepEqual(result.guideUsage?.nativeConditioning,[]);}
+)));

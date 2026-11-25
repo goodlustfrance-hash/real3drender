@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import Image from "next/image";
 import { useMemo, useState } from "react";
 import type { CommonAssetStatus, CommonCategory, ResolvedCommonAsset } from "@/lib/catalog/common-catalog-types";
@@ -48,6 +50,8 @@ function toDraft(asset: ResolvedCommonAsset): Draft {
  *  refuse (COMMON_ASSET_NOT_DELETABLE) et l'interface l'explique — archiver est la bonne action,
  *  elle retire l'asset de la bibliothèque sans casser les projets qui l'utilisent déjà. */
 export function AdminCommonCatalogManager({ initialAssets, initialCategories }: { initialAssets: AdminCommonAsset[]; initialCategories: CommonCategory[] }) {
+  const ui = useTranslations();
+
   const [assets, setAssets] = useState<AdminCommonAsset[]>(initialAssets);
   const [confirmDelete, setConfirmDelete] = useState<AdminCommonAsset | null>(null);
   const [creating, setCreating] = useState(false);
@@ -187,22 +191,22 @@ export function AdminCommonCatalogManager({ initialAssets, initialCategories }: 
 
   return <>
     <div className="card" style={{ marginBottom: 20, padding: 16 }}>
-      <p className="photo-block-title">Catégories du catalogue</p>
+      <p className="photo-block-title">{ui("Catégories du catalogue")}</p>
       <div className="catalog-filters" style={{ marginBottom: 10 }}>
-        {categories.map((category) => <span key={category.id} className="filter" style={{ cursor: "default" }}>{category.label}{category.builtin ? "" : " ·"}{category.builtin ? "" : " personnalisée"}</span>)}
+        {categories.map((category) => <span key={category.id} className="filter" style={{ cursor: "default" }}>{ui(category.label)}{ui(category.builtin ? "" : " ·")}{ui(category.builtin ? "" : " personnalisée")}</span>)}
       </div>
       <div style={{ display: "flex", gap: 8 }}>
-        <input className="picker-search" style={{ marginBottom: 0 }} aria-label="Nom de la nouvelle catégorie" placeholder="Nouvelle catégorie (ex. Salle de bain)" value={newCategory} onChange={(event) => setNewCategory(event.target.value)} />
-        <button type="button" className="button button-secondary" disabled={busy === "category" || newCategory.trim().length === 0} onClick={createCategory}>Créer</button>
+        <input className="picker-search" style={{ marginBottom: 0 }} aria-label={ui("Nom de la nouvelle catégorie")} placeholder={ui("Nouvelle catégorie (ex. Salle de bain)")} value={newCategory} onChange={(event) => setNewCategory(event.target.value)} />
+        <button type="button" className="button button-secondary" disabled={busy === "category" || newCategory.trim().length === 0} onClick={createCategory}>{ui("Créer")}</button>
       </div>
-      <p className="page-description" style={{ marginTop: 8, fontSize: 11 }}>Les catégories créées ici s&apos;ajoutent aux 13 catégories historiques, dont les identifiants restent stables. Un asset déplacé vers une catégorie personnalisée est reclassé partout où le catalogue est parcouru.</p>
+      <p className="page-description" style={{ marginTop: 8, fontSize: 11 }}>{ui("Les catégories créées ici s'ajoutent aux 13 catégories historiques, dont les identifiants restent stables. Un asset déplacé vers une catégorie personnalisée est reclassé partout où le catalogue est parcouru.")}</p>
     </div>
 
     {/* Ajouter un produit à la collection commune (point 12B). */}
     <div className="card" style={{ marginBottom: 20, padding: 16 }}>
       <div className="subhead" style={{ marginBottom: creating ? 14 : 0 }}>
-        <h2 style={{ fontSize: 17 }}>Ajouter un produit à la collection</h2>
-        <button type="button" className="button button-secondary" data-action="toggle-create" onClick={() => setCreating((open) => !open)}>{creating ? "Fermer" : "Nouveau produit commun ↗"}</button>
+        <h2 style={{ fontSize: 17 }}>{ui("Ajouter un produit à la collection")}</h2>
+        <button type="button" className="button button-secondary" data-action="toggle-create" onClick={() => setCreating((open) => !open)}>{ui(creating ? "Fermer" : "Nouveau produit commun ↗")}</button>
       </div>
       {creating && <AdminCommonProductForm
         categories={categories}
@@ -212,13 +216,13 @@ export function AdminCommonCatalogManager({ initialAssets, initialCategories }: 
     </div>
 
     <div className="catalog-filters" style={{ marginBottom: 10 }}>
-      <button type="button" className={`filter ${filter === "tous" ? "active" : ""}`} onClick={() => setFilter("tous")}>Tous ({assets.length})</button>
-      <button type="button" className={`filter ${filter === "published" ? "active" : ""}`} onClick={() => setFilter("published")}>Publiés ({counts.published})</button>
-      <button type="button" className={`filter ${filter === "hidden" ? "active" : ""}`} onClick={() => setFilter("hidden")}>Masqués ({counts.hidden})</button>
-      <button type="button" className={`filter ${filter === "archived" ? "active" : ""}`} onClick={() => setFilter("archived")}>Archivés ({counts.archived})</button>
+      <button type="button" className={`filter ${filter === "tous" ? "active" : ""}`} onClick={() => setFilter("tous")}>{ui("Tous (")}{assets.length})</button>
+      <button type="button" className={`filter ${filter === "published" ? "active" : ""}`} onClick={() => setFilter("published")}>{ui("Publiés (")}{counts.published})</button>
+      <button type="button" className={`filter ${filter === "hidden" ? "active" : ""}`} onClick={() => setFilter("hidden")}>{ui("Masqués (")}{counts.hidden})</button>
+      <button type="button" className={`filter ${filter === "archived" ? "active" : ""}`} onClick={() => setFilter("archived")}>{ui("Archivés (")}{counts.archived})</button>
     </div>
-    <input className="picker-search" aria-label="Rechercher un asset commun" placeholder="Rechercher par nom, catégorie ou identifiant…" value={query} onChange={(event) => setQuery(event.target.value)} />
-    {message && <p className="page-description" style={{ color: "var(--accent-bright)" }}>{message}</p>}
+    <input className="picker-search" aria-label={ui("Rechercher un asset commun")} placeholder={ui("Rechercher par nom, catégorie ou identifiant…")} value={query} onChange={(event) => setQuery(event.target.value)} />
+    {message && <p className="page-description" style={{ color: "var(--accent-bright)" }}>{ui(message)}</p>}
 
     <div className="settings-list admin-asset-list">
       {shown.map((asset) => (
@@ -228,32 +232,32 @@ export function AdminCommonCatalogManager({ initialAssets, initialCategories }: 
               {asset.thumbnailRef && <Image src={asset.thumbnailRef} alt="" fill sizes="72px" style={{ objectFit: "contain" }} unoptimized />}
             </span>
             <div>
-              <h3>{asset.name}{asset.premium && <span className="badge badge-warm" style={{ marginLeft: 8 }}>Premium</span>}</h3>
-              <p>{asset.categoryLabel} · {COMMON_ASSET_STATUS_LABELS[asset.status]} · {asset.origin === "admin" ? "ajouté depuis l'admin" : "livré avec l'application"} · <code style={{ fontSize: 10 }}>{asset.id}</code></p>
+              <h3>{asset.name}{asset.premium && <span className="badge badge-warm" style={{ marginLeft: 8 }}>{ui("Premium")}</span>}</h3>
+              <p>{ui(asset.categoryLabel)} · {ui(COMMON_ASSET_STATUS_LABELS[asset.status])} · {ui(asset.origin === "admin" ? "ajouté depuis l'admin" : "livré avec l'application")} · <code style={{ fontSize: 10 }}>{asset.id}</code></p>
               {editing === asset.id && draft && (
                 <div className="admin-asset-form">
-                  <label>Nom<input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
-                  <label>Catégorie<select value={draft.categoryId} onChange={(event) => setDraft({ ...draft, categoryId: event.target.value })}>{categories.map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}</select></label>
-                  <label>Style<input value={draft.style} onChange={(event) => setDraft({ ...draft, style: event.target.value })} placeholder="contemporain" /></label>
-                  <label>Ordre<input type="number" value={draft.order} onChange={(event) => setDraft({ ...draft, order: event.target.value })} /></label>
-                  <label style={{ gridColumn: "1 / -1" }}>Description<input value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
-                  <label style={{ gridColumn: "1 / -1" }}>Tags (séparés par des virgules)<input value={draft.tags} onChange={(event) => setDraft({ ...draft, tags: event.target.value })} /></label>
-                  <label>Largeur (m)<input type="number" step="0.01" value={draft.width} onChange={(event) => setDraft({ ...draft, width: event.target.value })} /></label>
-                  <label>Profondeur (m)<input type="number" step="0.01" value={draft.depth} onChange={(event) => setDraft({ ...draft, depth: event.target.value })} /></label>
-                  <label>Hauteur (m)<input type="number" step="0.01" value={draft.height} onChange={(event) => setDraft({ ...draft, height: event.target.value })} /></label>
-                  <label>Marque<input value={draft.brand} onChange={(event) => setDraft({ ...draft, brand: event.target.value })} placeholder="Ex. Atelier Nord" /></label>
-                  <label>Référence / SKU<input value={draft.sku} onChange={(event) => setDraft({ ...draft, sku: event.target.value })} /></label>
-                  <label>Prix (€)<input type="number" min="0" step="0.01" value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} /></label>
-                  <label>URL produit<input type="url" value={draft.productUrl} onChange={(event) => setDraft({ ...draft, productUrl: event.target.value })} placeholder="https://…" /></label>
-                  <label style={{ gridColumn: "1 / -1" }}>Matériaux<input value={draft.materials} onChange={(event) => setDraft({ ...draft, materials: event.target.value })} placeholder="Chêne massif, tissu bouclé" /></label>
+                  <label>{ui("Nom")}<input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
+                  <label>{ui("Catégorie")}<select value={draft.categoryId} onChange={(event) => setDraft({ ...draft, categoryId: event.target.value })}>{categories.map((category) => <option key={category.id} value={category.id}>{ui(category.label)}</option>)}</select></label>
+                  <label>{ui("Style")}<input value={draft.style} onChange={(event) => setDraft({ ...draft, style: event.target.value })} placeholder={ui("contemporain")} /></label>
+                  <label>{ui("Ordre")}<input type="number" value={draft.order} onChange={(event) => setDraft({ ...draft, order: event.target.value })} /></label>
+                  <label style={{ gridColumn: "1 / -1" }}>{ui("Description")}<input value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
+                  <label style={{ gridColumn: "1 / -1" }}>{ui("Tags (séparés par des virgules)")}<input value={draft.tags} onChange={(event) => setDraft({ ...draft, tags: event.target.value })} /></label>
+                  <label>{ui("Largeur (m)")}<input type="number" step="0.01" value={draft.width} onChange={(event) => setDraft({ ...draft, width: event.target.value })} /></label>
+                  <label>{ui("Profondeur (m)")}<input type="number" step="0.01" value={draft.depth} onChange={(event) => setDraft({ ...draft, depth: event.target.value })} /></label>
+                  <label>{ui("Hauteur (m)")}<input type="number" step="0.01" value={draft.height} onChange={(event) => setDraft({ ...draft, height: event.target.value })} /></label>
+                  <label>{ui("Marque")}<input value={draft.brand} onChange={(event) => setDraft({ ...draft, brand: event.target.value })} placeholder={ui("Ex. Atelier Nord")} /></label>
+                  <label>{ui("Référence / SKU")}<input value={draft.sku} onChange={(event) => setDraft({ ...draft, sku: event.target.value })} /></label>
+                  <label>{ui("Prix (€)")}<input type="number" min="0" step="0.01" value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} /></label>
+                  <label>{ui("URL produit")}<input type="url" value={draft.productUrl} onChange={(event) => setDraft({ ...draft, productUrl: event.target.value })} placeholder={ui("https://…")} /></label>
+                  <label style={{ gridColumn: "1 / -1" }}>{ui("Matériaux")}<input value={draft.materials} onChange={(event) => setDraft({ ...draft, materials: event.target.value })} placeholder={ui("Chêne massif, tissu bouclé")} /></label>
                   {/* Dimensions DÉTAILLÉES, dans l'unité commerciale : ce que lit un client sur la
                      fiche. Les trois champs en mètres ci-dessus, eux, dimensionnent le modèle dans
                      la scène — deux informations différentes, jamais confondues. */}
                   <div style={{ gridColumn: "1 / -1" }}>
-                    <p className="photo-block-title">Dimensions du produit ({MEASUREMENT_UNIT})</p>
+                    <p className="photo-block-title">{ui("Dimensions du produit (")}{ui(MEASUREMENT_UNIT)})</p>
                     <div className="admin-asset-form" style={{ padding: 0 }}>
                       {measurementFieldsFor(measurementFamilyFor(asset.categoryLabel)).slice(0, 6).map((field) => (
-                        <label key={field.id}>{field.label}
+                        <label key={field.id}>{ui(field.label)}
                           <input type="number" min="0" step="0.1" data-measurement={field.id} value={draft.measurements[field.id] ?? ""} onChange={(event) => setDraft({ ...draft, measurements: { ...draft.measurements, [field.id]: event.target.value } })} />
                         </label>
                       ))}
@@ -262,48 +266,48 @@ export function AdminCommonCatalogManager({ initialAssets, initialCategories }: 
                   {/* Vues du produit : ajouter une image, choisir la miniature principale, nommer
                      chaque vue. La miniature principale est toujours la première de la galerie. */}
                   <div style={{ gridColumn: "1 / -1" }}>
-                    <p className="photo-block-title">Vues du produit ({asset.gallery.length})</p>
+                    <p className="photo-block-title">{ui("Vues du produit (")}{asset.gallery.length})</p>
                     <div className="admin-asset-views">
                       {asset.gallery.map((view, index) => (
                         <div key={view.url} className={`admin-asset-view${index === 0 ? " is-main" : ""}`} data-view-index={index}>
                           <span className="admin-asset-view-visual"><Image src={view.url} alt="" fill sizes="96px" style={{ objectFit: "cover" }} unoptimized /></span>
                           <input
-                            list="admin-view-labels" placeholder={index === 0 ? "Vue principale" : `Vue ${index + 1}`} maxLength={40} defaultValue={view.label ?? ""}
+                            list="admin-view-labels" placeholder={ui(index === 0 ? "Vue principale" : ui("Vue {0}", index + 1))} maxLength={40} defaultValue={view.label ?? ""}
                             onBlur={(event) => { const value = event.target.value.trim(); if (value !== (view.label ?? "")) void patch(asset.id, { viewLabels: { ...Object.fromEntries(asset.gallery.map((item) => [fileNameOf(item.url), item.label ?? ""])), [fileNameOf(view.url)]: value } }); }}
                           />
-                          {index > 0 && <button type="button" className="button button-quiet" data-action="set-main" onClick={() => void patch(asset.id, { thumbnailFile: fileNameOf(view.url), galleryFiles: [fileNameOf(asset.gallery[0].url), ...asset.gallery.slice(1).filter((item) => item.url !== view.url).map((item) => fileNameOf(item.url))] })}>Miniature principale</button>}
-                          {index > 0 && <button type="button" className="button button-quiet" data-action="remove-view" onClick={() => void patch(asset.id, { galleryFiles: asset.gallery.slice(1).filter((item) => item.url !== view.url).map((item) => fileNameOf(item.url)) })}>Retirer</button>}
+                          {index > 0 && <button type="button" className="button button-quiet" data-action="set-main" onClick={() => void patch(asset.id, { thumbnailFile: fileNameOf(view.url), galleryFiles: [fileNameOf(asset.gallery[0].url), ...asset.gallery.slice(1).filter((item) => item.url !== view.url).map((item) => fileNameOf(item.url))] })}>{ui("Miniature principale")}</button>}
+                          {index > 0 && <button type="button" className="button button-quiet" data-action="remove-view" onClick={() => void patch(asset.id, { galleryFiles: asset.gallery.slice(1).filter((item) => item.url !== view.url).map((item) => fileNameOf(item.url)) })}>{ui("Retirer")}</button>}
                         </div>
                       ))}
                       <datalist id="admin-view-labels">{SUGGESTED_VIEW_LABELS.map((label) => <option key={label} value={label} />)}</datalist>
                     </div>
                   </div>
-                  <label className="admin-asset-check"><input type="checkbox" checked={draft.premium} onChange={(event) => setDraft({ ...draft, premium: event.target.checked })} /> Collection Premium</label>
+                  <label className="admin-asset-check"><input type="checkbox" checked={draft.premium} onChange={(event) => setDraft({ ...draft, premium: event.target.checked })} /> {ui(" Collection Premium")}</label>
                   <div style={{ gridColumn: "1 / -1", display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button type="button" className="button button-primary" disabled={busy === asset.id} onClick={() => save(asset.id)}>Enregistrer</button>
-                    <button type="button" className="button button-quiet" onClick={() => { setEditing(null); setDraft(null); }}>Annuler</button>
-                    <label className="button button-secondary" style={{ cursor: "pointer" }}>Remplacer la miniature<input type="file" accept=".png,.jpg,.jpeg,.webp" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(asset.id, "thumbnail", file); event.target.value = ""; }} /></label>
-                    <label className="button button-secondary" style={{ cursor: "pointer" }}>Ajouter une vue<input type="file" accept=".jpg,.jpeg,.png,.webp" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(asset.id, "gallery", file); event.target.value = ""; }} /></label>
-                    <label className="button button-secondary" style={{ cursor: "pointer" }}>Remplacer le modèle 3D<input type="file" accept=".glb,.gltf" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(asset.id, "model", file); event.target.value = ""; }} /></label>
+                    <button type="button" className="button button-primary" disabled={busy === asset.id} onClick={() => save(asset.id)}>{ui("Enregistrer")}</button>
+                    <button type="button" className="button button-quiet" onClick={() => { setEditing(null); setDraft(null); }}>{ui("Annuler")}</button>
+                    <label className="button button-secondary" style={{ cursor: "pointer" }}>{ui("Remplacer la miniature")}<input type="file" accept=".png,.jpg,.jpeg,.webp" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(asset.id, "thumbnail", file); event.target.value = ""; }} /></label>
+                    <label className="button button-secondary" style={{ cursor: "pointer" }}>{ui("Ajouter une vue")}<input type="file" accept=".jpg,.jpeg,.png,.webp" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(asset.id, "gallery", file); event.target.value = ""; }} /></label>
+                    <label className="button button-secondary" style={{ cursor: "pointer" }}>{ui("Remplacer le modèle 3D")}<input type="file" accept=".glb,.gltf" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(asset.id, "model", file); event.target.value = ""; }} /></label>
                   </div>
                 </div>
               )}
             </div>
           </div>
           <div className="admin-asset-actions">
-            <a className="button button-quiet" href={`/catalogue/${encodeURIComponent(asset.id)}`} target="_blank" rel="noreferrer noopener" data-action="open-sheet">Fiche produit ↗</a>
-            <button type="button" className="button button-quiet" onClick={() => { setEditing(editing === asset.id ? null : asset.id); setDraft(editing === asset.id ? null : toDraft(asset)); }}>{editing === asset.id ? "Fermer" : "Modifier"}</button>
-            {asset.status !== "published" && <button type="button" className="button button-secondary" data-action="publish" disabled={busy === asset.id} onClick={() => patch(asset.id, { status: "published" })}>Publier</button>}
-            {asset.status === "published" && <button type="button" className="button button-secondary" data-action="hide" disabled={busy === asset.id} onClick={() => patch(asset.id, { status: "hidden" })}>Masquer</button>}
-            {asset.status !== "archived" && <button type="button" className="button button-quiet" data-action="archive" style={{ color: "var(--warning)" }} disabled={busy === asset.id} onClick={() => patch(asset.id, { status: "archived" })}>Archiver</button>}
+            <a className="button button-quiet" href={`/catalogue/${encodeURIComponent(asset.id)}`} target="_blank" rel="noreferrer noopener" data-action="open-sheet">{ui("Fiche produit ↗")}</a>
+            <button type="button" className="button button-quiet" onClick={() => { setEditing(editing === asset.id ? null : asset.id); setDraft(editing === asset.id ? null : toDraft(asset)); }}>{ui(editing === asset.id ? "Fermer" : "Modifier")}</button>
+            {asset.status !== "published" && <button type="button" className="button button-secondary" data-action="publish" disabled={busy === asset.id} onClick={() => patch(asset.id, { status: "published" })}>{ui("Publier")}</button>}
+            {asset.status === "published" && <button type="button" className="button button-secondary" data-action="hide" disabled={busy === asset.id} onClick={() => patch(asset.id, { status: "hidden" })}>{ui("Masquer")}</button>}
+            {asset.status !== "archived" && <button type="button" className="button button-quiet" data-action="archive" style={{ color: "var(--warning)" }} disabled={busy === asset.id} onClick={() => patch(asset.id, { status: "archived" })}>{ui("Archiver")}</button>}
             {/* Toujours proposé (point 12B) : la boîte de confirmation explique ensuite si la
                suppression est possible et ce qu'elle effacerait — plutôt qu'un bouton absent que
                l'administrateur ne saurait pas interpréter. Jamais destructeur au premier clic. */}
-            <button type="button" className="button button-quiet admin-asset-delete" data-action="delete" disabled={busy === asset.id} onClick={() => setConfirmDelete(asset)}>Supprimer définitivement</button>
+            <button type="button" className="button button-quiet admin-asset-delete" data-action="delete" disabled={busy === asset.id} onClick={() => setConfirmDelete(asset)}>{ui("Supprimer définitivement")}</button>
           </div>
         </div>
       ))}
-      {shown.length === 0 && <div className="empty-state"><h3>Aucun asset</h3><p>Aucun asset commun ne correspond à ce filtre.</p></div>}
+      {shown.length === 0 && <div className="empty-state"><h3>{ui("Aucun asset")}</h3><p>{ui("Aucun asset commun ne correspond à ce filtre.")}</p></div>}
     </div>
 
     {/* Confirmation EXPLICITE : nom du produit, dépendances réelles, ce qui sera supprimé, et
@@ -311,11 +315,11 @@ export function AdminCommonCatalogManager({ initialAssets, initialCategories }: 
        n'est même pas proposée : l'archivage l'est, à sa place. */}
     {confirmDelete && <div className="admin-delete-backdrop" role="dialog" aria-modal="true" aria-labelledby="admin-delete-title">
       <div className="admin-delete-dialog card">
-        <h3 id="admin-delete-title">Supprimer « {confirmDelete.name} » ?</h3>
+        <h3 id="admin-delete-title">{ui("Supprimer « ")}{confirmDelete.name} » ?</h3>
         <dl className="admin-delete-facts">
-          <div><dt>Identifiant</dt><dd><code>{confirmDelete.id}</code></dd></div>
-          <div><dt>Origine</dt><dd>{confirmDelete.origin === "admin" ? "Ajouté depuis l'administration" : "Livré avec l'application"}</dd></div>
-          <div><dt>Dépendances</dt><dd>{(confirmDelete.usages ?? 0) === 0 ? "Aucun projet n'utilise ce produit." : `${confirmDelete.usages} projet${(confirmDelete.usages ?? 0) > 1 ? "s" : ""} utilise${(confirmDelete.usages ?? 0) > 1 ? "nt" : ""} ce produit.`}</dd></div>
+          <div><dt>{ui("Identifiant")}</dt><dd><code>{confirmDelete.id}</code></dd></div>
+          <div><dt>{ui("Origine")}</dt><dd>{ui(confirmDelete.origin === "admin" ? "Ajouté depuis l'administration" : "Livré avec l'application")}</dd></div>
+          <div><dt>{ui("Dépendances")}</dt><dd>{ui((confirmDelete.usages ?? 0) === 0 ? "Aucun projet n'utilise ce produit." : ui("{0} projet{1} utilise{2} ce produit.", confirmDelete.usages, (confirmDelete.usages ?? 0) > 1 ? "s" : "", (confirmDelete.usages ?? 0) > 1 ? "nt" : ""))}</dd></div>
         </dl>
 
         {confirmDelete.deletable && (confirmDelete.usages ?? 0) === 0
@@ -323,20 +327,20 @@ export function AdminCommonCatalogManager({ initialAssets, initialCategories }: 
               {/* Ce qui est réellement effacé dépend de l'origine — et c'est dit honnêtement
                  (point 11). Dans les deux cas le produit ne revient jamais. */}
               <p className="admin-delete-scope">{confirmDelete.filesOnDisk
-                ? <>Seront <strong>définitivement effacés</strong> : la fiche et ses métadonnées, sa miniature, son fichier GLB/GLTF et tous les fichiers associés sur le disque.</>
-                : <>Ce produit est livré avec l&apos;application : ses fichiers appartiennent au code et restent sur le serveur, mais il sera <strong>définitivement retiré</strong> de la bibliothèque, du catalogue public et de cette console. Il ne réapparaîtra ni après un redémarrage, ni après un déploiement.</>}</p>
-              <p className="admin-delete-warning">⚠ Cette action est irréversible. Aucune sauvegarde n&apos;est conservée.</p>
+                ? <>{ui("Seront ")}<strong>{ui("définitivement effacés")}</strong> {ui(" : la fiche et ses métadonnées, sa miniature, son fichier GLB/GLTF et tous les fichiers associés sur le disque.")}</>
+                : <>{ui("Ce produit est livré avec l'application : ses fichiers appartiennent au code et restent sur le serveur, mais il sera ")}<strong>{ui("définitivement retiré")}</strong> {ui(" de la bibliothèque, du catalogue public et de cette console. Il ne réapparaîtra ni après un redémarrage, ni après un déploiement.")}</>}</p>
+              <p className="admin-delete-warning">{ui("⚠ Cette action est irréversible. Aucune sauvegarde n'est conservée.")}</p>
               <div className="admin-delete-actions">
-                <button type="button" className="button button-quiet" onClick={() => setConfirmDelete(null)}>Annuler</button>
-                <button type="button" className="button button-danger" data-action="confirm-delete" disabled={busy === confirmDelete.id} onClick={() => destroy(confirmDelete)}>{busy === confirmDelete.id ? "Suppression…" : "Supprimer définitivement"}</button>
+                <button type="button" className="button button-quiet" onClick={() => setConfirmDelete(null)}>{ui("Annuler")}</button>
+                <button type="button" className="button button-danger" data-action="confirm-delete" disabled={busy === confirmDelete.id} onClick={() => destroy(confirmDelete)}>{ui(busy === confirmDelete.id ? "Suppression…" : "Supprimer définitivement")}</button>
               </div>
             </>
           : <>
-              <p className="admin-delete-scope">La suppression est bloquée : retirer ce produit casserait les projets qui l&apos;utilisent déjà.</p>
-              <p className="admin-delete-scope">L&apos;archivage le retire de la bibliothèque active et du catalogue public, tout en continuant de le résoudre pour les projets existants — qui restent ouvrables intacts.</p>
+              <p className="admin-delete-scope">{ui("La suppression est bloquée : retirer ce produit casserait les projets qui l'utilisent déjà.")}</p>
+              <p className="admin-delete-scope">{ui("L'archivage le retire de la bibliothèque active et du catalogue public, tout en continuant de le résoudre pour les projets existants — qui restent ouvrables intacts.")}</p>
               <div className="admin-delete-actions">
-                <button type="button" className="button button-quiet" onClick={() => setConfirmDelete(null)}>Annuler</button>
-                {confirmDelete.status !== "archived" && <button type="button" className="button button-primary" data-action="confirm-archive" disabled={busy === confirmDelete.id} onClick={() => archiveFromDialog(confirmDelete)}>Archiver à la place</button>}
+                <button type="button" className="button button-quiet" onClick={() => setConfirmDelete(null)}>{ui("Annuler")}</button>
+                {confirmDelete.status !== "archived" && <button type="button" className="button button-primary" data-action="confirm-archive" disabled={busy === confirmDelete.id} onClick={() => archiveFromDialog(confirmDelete)}>{ui("Archiver à la place")}</button>}
               </div>
             </>}
       </div>

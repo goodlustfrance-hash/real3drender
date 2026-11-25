@@ -429,13 +429,17 @@ export function undoLastAssistedDecision(plan: ProjectPlan): ProjectPlan {
   };
   const removed = new Set(undo.addedWallIds ?? []);
   const reopened = new Set(undo.suggestionIds ?? []);
+  // Changing an opening's type also moves it between collections. Remove the current
+  // representation from ALL three collections before restoring its original family.
+  // Otherwise an originally generic opening leaves a duplicate door/window after undo.
+  const openingIds = new Set([...(undo.doors ?? []), ...(undo.windows ?? []), ...(undo.openings ?? [])].map(item => item.id));
   return {
     ...plan,
     suggestionDecisions: suggestionDecisions(plan).filter((decision) => !reopened.has(decision.id)),
     walls: restore(plan.walls, undo.walls).filter((wall) => !removed.has(wall.id)),
-    doors: restore(plan.doors, undo.doors),
-    windows: restore(plan.windows, undo.windows),
-    openings: restore(plan.openings, undo.openings),
+    doors: restore(plan.doors.filter(item => !openingIds.has(item.id)), undo.doors),
+    windows: restore(plan.windows.filter(item => !openingIds.has(item.id)), undo.windows),
+    openings: restore(plan.openings.filter(item => !openingIds.has(item.id)), undo.openings),
     rooms: restore(plan.rooms, undo.rooms),
     assistedDecisions: rest,
   };

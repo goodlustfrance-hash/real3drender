@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { storyFrame, type StoryBeat } from "@/lib/marketing/home-journey";
@@ -15,6 +17,8 @@ import { storyFrame, type StoryBeat } from "@/lib/marketing/home-journey";
 // Téléphone, tablette étroite ou `prefers-reduced-motion` : aucun défilement capturé. Les mêmes
 // temps deviennent une rangée à glisser du doigt (scroll-snap natif, zéro JavaScript), ou une grille.
 export function TransformationStory({ beats }: { beats: StoryBeat[] }) {
+  const ui = useTranslations();
+
   const trackRef = useRef<HTMLDivElement>(null);
   const layerRefs = useRef<Array<HTMLDivElement | null>>([]);
   const fillRef = useRef<HTMLSpanElement>(null);
@@ -63,18 +67,18 @@ export function TransformationStory({ beats }: { beats: StoryBeat[] }) {
         <div className="ts-sticky">
           <div className="container ts-grid">
             <div className="ts-panel">
-              <p className="eyebrow">La transformation</p>
-              <h2 className="ts-heading">Un plan devient<br /><em>un lieu.</em></h2>
+              <p className="eyebrow">{ui("La transformation")}</p>
+              <h2 className="ts-heading">{ui("Un plan devient")}<br /><em>{ui("un lieu.")}</em></h2>
               <div className="ts-beats-wrap">
               <span className="ts-beats-rail" aria-hidden="true"><span ref={fillRef} className="ts-beats-fill" /></span>
               <ol className="ts-beats">
                 {beats.map((beat, index) => (
                   <li key={beat.id} className="ts-beat" data-state={index === active ? "active" : index < active ? "done" : "todo"}>
                     <button type="button" className="ts-beat-button" onClick={() => scrollToBeat(index)} aria-current={index === active ? "step" : undefined}>
-                      <span className="ts-beat-phase">{beat.phase}</span>
-                      <strong>{beat.title}</strong>
+                      <span className="ts-beat-phase">{ui(beat.phase)}</span>
+                      <strong>{ui(beat.title)}</strong>
                     </button>
-                    <p className="ts-beat-copy"><span>{beat.copy}</span></p>
+                    <p className="ts-beat-copy"><span>{ui(beat.copy)}</span></p>
                   </li>
                 ))}
               </ol>
@@ -84,15 +88,15 @@ export function TransformationStory({ beats }: { beats: StoryBeat[] }) {
               <div className="ts-stage-frame">
                 {beats.map((beat, index) => (
                   <div key={beat.id} ref={(node) => { layerRefs.current[index] = node; }} className={`ts-layer ts-layer-${beat.id}`}>
-                    <Image src={beat.image} alt={beat.alt} fill loading="lazy" sizes="(max-width: 1400px) 58vw, 860px" style={{ objectFit: "cover" }} />
+                    <Image src={beat.image} alt={ui(beat.alt)} fill loading="lazy" sizes="(max-width: 1400px) 58vw, 860px" style={{ objectFit: "cover" }} />
                   </div>
                 ))}
                 <span className="ts-stage-vignette" aria-hidden="true" />
               </div>
               <div className="ts-stage-meta">
-                <span className="ts-counter text-numeric"><strong>{String(active + 1).padStart(2, "0")}</strong> / {String(beats.length).padStart(2, "0")}</span>
-                <span className="ts-stage-label">{beats[active].phase} · {beats[active].title}</span>
-                <span className="ts-stage-note">Visuels d&apos;illustration</span>
+                <span className="ts-counter text-numeric"><strong>{ui(String(active + 1).padStart(2, "0"))}</strong> / {ui(String(beats.length).padStart(2, "0"))}</span>
+                <span className="ts-stage-label">{ui(beats[active].phase)} · {ui(beats[active].title)}</span>
+                <span className="ts-stage-note">{ui("Visuels d'illustration")}</span>
               </div>
             </div>
           </div>
@@ -101,24 +105,24 @@ export function TransformationStory({ beats }: { beats: StoryBeat[] }) {
 
       {/* TÉLÉPHONE / MOUVEMENT RÉDUIT — mêmes temps, à glisser du doigt. */}
       <div className="container ts-compact">
-        <p className="eyebrow">La transformation</p>
-        <h2 className="ts-heading">Un plan devient<br /><em>un lieu.</em></h2>
-        <ol className="ts-rail" aria-label="Du plan 2D au rendu photoréaliste">
+        <p className="eyebrow">{ui("La transformation")}</p>
+        <h2 className="ts-heading">{ui("Un plan devient")}<br /><em>{ui("un lieu.")}</em></h2>
+        <ol className="ts-rail" aria-label={ui("Du plan 2D au rendu photoréaliste")}>
           {beats.map((beat, index) => (
             <li key={beat.id} className="ts-card">
               <div className="ts-card-media">
-                <Image src={beat.image} alt={beat.alt} fill loading="lazy" sizes="(max-width: 960px) 84vw, 25vw" style={{ objectFit: "cover" }} />
-                <span className="ts-card-phase">{beat.phase}</span>
+                <Image src={beat.image} alt={ui(beat.alt)} fill loading="lazy" sizes="(max-width: 960px) 84vw, 25vw" style={{ objectFit: "cover" }} />
+                <span className="ts-card-phase">{ui(beat.phase)}</span>
               </div>
               <div className="ts-card-body">
-                <span className="text-numeric ts-card-num">{String(index + 1).padStart(2, "0")} / {String(beats.length).padStart(2, "0")}</span>
-                <strong>{beat.title}</strong>
-                <p>{beat.copy}</p>
+                <span className="text-numeric ts-card-num">{ui(String(index + 1).padStart(2, "0"))} / {ui(String(beats.length).padStart(2, "0"))}</span>
+                <strong>{ui(beat.title)}</strong>
+                <p>{ui(beat.copy)}</p>
               </div>
             </li>
           ))}
         </ol>
-        <p className="ts-compact-hint"><span className="ts-swipe-hint"><span aria-hidden="true">←</span>{" "}Faites glisser{" "}<span aria-hidden="true">→</span></span><span className="ts-stage-note">Visuels d&apos;illustration</span></p>
+        <p className="ts-compact-hint"><span className="ts-swipe-hint"><span aria-hidden="true">←</span>{ui(" ")}{ui("Faites glisser")}{ui(" ")}<span aria-hidden="true">→</span></span><span className="ts-stage-note">{ui("Visuels d'illustration")}</span></p>
       </div>
     </div>
   );

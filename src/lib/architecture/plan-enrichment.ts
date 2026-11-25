@@ -173,7 +173,7 @@ export function applyDocumentedBayGaps(input: {
  *     lecture verticale établie par les coupes. */
 /** LA HAUTEUR D'UNE BAIE EST UNE SOUSTRACTION, pas une convention. Un plan d'étage est une coupe
  *  horizontale : il donne la largeur d'une ouverture et, quand il les écrit, son ALLÈGE — la
- *  hauteur de son dessous. Il ne donne jamais son dessus. Les façades du même dossier, elles,
+ *  hauteur de son dessous. Il peut aussi imprimer une cote largeur × hauteur (lue en amont). Les façades, elles,
  *  cotent le LINTEAU en toutes lettres (« Linteau+2.15 »). Les deux ensemble donnent la hauteur
  *  sans qu'aucune valeur soit supposée : hauteur = linteau − allège.
  *

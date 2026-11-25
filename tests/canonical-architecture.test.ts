@@ -13,6 +13,8 @@ import { wallSegmentationKey } from "../src/lib/3d/geometry-cache.ts";
 import { resolveSelection } from "../src/lib/3d/selection.ts";
 import { createVoidEvidence } from "../src/lib/architecture/opening-void-evidence.ts";
 import { createFileProjectStore } from "../src/lib/projects/project-store.ts";
+import { reconnectWalls } from "../src/lib/building/wall-topology.ts";
+import { completeOpenings } from "../src/lib/building/opening-completion.ts";
 
 const template = JSON.parse(readFileSync(new URL("./fixtures/mimoun-niveaux.json", import.meta.url), "utf8")).rdc as ProjectPlan;
 const wall = (id: string, y: number, end = 4): Wall => ({ id, start: { x: 0, y }, end: { x: end, y }, thickness: 0.2, thicknessStatus: "known", height: 3, baseElevationZ: 0, levelId: "level-0", confidence: 1 });
@@ -60,6 +62,59 @@ test("real parallel walls, different openings and absent PDF evidence never merg
   const different = source([wall("a", 0), wall("b", 0.017)]);
   different.openings[1].position.x += 0.1;
   assert.equal(canonical(different).openings.length, 2);
+});
+
+test("canonical walls keep their measured extents and source coverage through building topology", async () => {
+  const p = source([wall("a", 0), wall("b", 0.017), {
+    ...wall("junction", 0), start: { x: 3.9, y: 0.1 }, end: { x: 3.9, y: 3 },
+  }], []);
+  p.pdfEvidence!.segments = [];
+  const c = canonical(p), before = structuredClone(c);
+  const result = reconnectWalls(c.walls, planOpenings(c), c.unit);
+  assert.deepEqual(result.walls, c.walls, "topology must not override the canonical evidence decision");
+  assert.deepEqual(result.openings, planOpenings(c));
+  assert.equal(result.report.snapped, 0);
+  assert.equal(result.report.duplicatesRemoved, 0);
+  assert.equal(result.report.shortRemoved, 0);
+  assert.deepEqual(result.walls.flatMap(w => w.canonical!.sourceWallIds).sort(), p.walls.map(w => w.id).sort());
+  assert.deepEqual(c, before);
+  const directory = mkdtempSync(join(tmpdir(), "r3d-canonical-save-"));
+  try {
+    const store = createFileProjectStore(directory);
+    const project = await store.create({ userId: "proof", name: "Measured walls", sourceType: "plan-analysis" });
+    await store.savePlanIfOwned(project.id, "proof", c);
+    const saved = (await store.getForUser(project.id, "proof"))!.plan!;
+    const measures = (p: ProjectPlan) => p.walls.map(w => ({ id: w.id, start: w.start, end: w.end, thickness: w.thickness, height: w.height, canonical: w.canonical }));
+    assert.deepEqual(measures(saved), measures(c));
+    assert.deepEqual(saved.architecturalSources, c.architecturalSources);
+    assert.equal(buildSceneModel(saved).flatMap(level => level.walls).length, c.walls.length);
+    const resaved = await store.savePlanIfOwned(project.id, "proof", saved);
+    assert.deepEqual(resaved.plan, saved);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("canonical opening dimensions stay measured, unknown or refused without inferred cuts", () => {
+  const host = wall("host", 0, 10);
+  const make = (id: string, x: number, height?: number): Opening => ({
+    ...opening(id, host), position: { x, y: 0 }, positionOnWall: x / 10, height,
+  });
+  const c = canonical(source([host], [make("known", 1, 2), make("unknown", 3), make("too-high", 5, 7), make("overlap", 1.01, 2), make("ambiguous", 7, 2)]));
+  c.openings.find(o => o.id === "ambiguous")!.canonical!.physicalStatus = "ambiguous";
+  const before = structuredClone(c), { plan, report } = completeOpenings(c, new Set([host.id]));
+  const dimensions = (p: ProjectPlan) => planOpenings(p).map(o => ({
+    id: o.id, type: o.type, width: o.width, height: o.height, elevationZ: o.elevationZ,
+    position: o.position, positionOnWall: o.positionOnWall, hostWallId: o.hostWallId,
+    hostBindings: o.hostBindings, canonical: o.canonical,
+  }));
+  assert.deepEqual(dimensions(plan), dimensions(c));
+  assert.equal(report.heightsInferred, 0);
+  assert.equal(report.typesInferred, 0);
+  assert.equal(report.duplicatesRemoved, 0);
+  assert.equal(report.cut, 1);
+  assert.equal(report.retained, 1);
+  assert.deepEqual(report.unresolved.map(o => o.id).sort(), ["ambiguous", "overlap", "too-high", "unknown"]);
+  assert.deepEqual(completeOpenings(plan, new Set([host.id])), { plan, report }, "saving a refusal must remain idempotent");
+  assert.deepEqual(c, before);
 });
 
 test("one physical opening cuts each retained host, renders one pane, and invalidates every host cache", () => {

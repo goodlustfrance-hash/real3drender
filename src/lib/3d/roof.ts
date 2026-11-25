@@ -198,20 +198,9 @@ export function roofMaterials(): MaterialDefinition[] {
   return ROOF_MATERIAL_IDS.map((id) => findMaterialDefinition(id)).filter((material): material is MaterialDefinition => material !== undefined);
 }
 
-/** LA TOITURE DU DOSSIER, EFFECTIVE PLUTÔT QU'OFFERTE (ticket « LIVRAISON PRODUIT », §9).
- *
- *  Le dossier Nighty Nine cote sa sablière (2,73 m) et son faîtage (4,37 m) sur les façades :
- *  `defaultRoofForLevel` sait déjà en tirer une toiture exacte, pente comprise. Elle n'était
- *  pourtant proposée que comme MODÈLE, dans le panneau Structure, à appliquer à la main — la vue 3D
- *  livrée restait « un labyrinthe de murs sans toit », alors que la couverture était documentée.
- *
- *  Une donnée lue sur la planche n'a pas à être demandée : elle s'affiche. Ce n'est pas un aperçu
- *  inventé — la fonction ne renvoie RIEN quand le dossier ne cote pas sa couverture, et la toiture
- *  d'aperçu (PREVIEW_RIDGE_HEIGHT_M) reste réservée au geste explicite de l'utilisateur.
- *
- *  Trois raisons de ne rien renvoyer, toutes vérifiées : pas de cotes au dossier ; une toiture déjà
- *  posée par l'utilisateur (la sienne prime) ; une toiture qu'il a RETIRÉE (roofDismissed), sans
- *  quoi elle reviendrait à chaque ouverture du projet. Fonction PURE. */
+/** Legacy preview from global eaves/ridge altitudes. Those two values do not establish the
+ * footprint, number of slopes or annex heights. A reconciled plan trace takes precedence;
+ * user-authored or dismissed roofs keep their existing priority. */
 export function documentedRoofFor(
   walls: Wall[],
   levelId: string,
@@ -220,6 +209,7 @@ export function documentedRoofFor(
   edits: { roof: RoofDefinition | null; roofDismissed?: boolean },
 ): RoofDefinition | null {
   if (edits.roof || edits.roofDismissed) return null;
+  if (documented?.traced) return null;
   if (!documented || !Number.isFinite(documented.eavesZ) || !Number.isFinite(documented.ridgeZ)) return null;
   if (documented.ridgeZ <= documented.eavesZ) return null;
   const roof = defaultRoofForLevel(walls, levelId, "gable", levelElevationZ, documented);

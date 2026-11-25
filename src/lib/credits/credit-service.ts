@@ -1,3 +1,4 @@
+import { resolveVideoCredentials } from "../video/video-credentials.ts";
 // Implémentation RÉELLE du portail de crédits + estimation affichée avant le clic (ticket
 // « CRÉDITS + ESTIMATION DU COÛT IA »).
 //
@@ -12,10 +13,10 @@ import { AccountLockTimeoutError, creditStore } from "./credit-store.ts";
 import type { CreditGate, CreditHold } from "./credit-gate.ts";
 import { committedCredits, estimateCredits, type CreditCapability, type CreditEstimate, type CreditPrices } from "./credit-pricing.ts";
 import { getPlatformSettings } from "../ai-guard/provider-config-store.ts";
-import { resolveCreditPrices, resolveQuotaLimit } from "../admin/platform-settings.ts";
+import { resolveCreditPrices } from "../admin/platform-settings.ts";
 import { resolvePersonalProviderKey, type ProviderCapability } from "../ai-guard/provider-config-store.ts";
-import { QUOTA_CAPABILITIES, QUOTA_CAPABILITY_LABELS, type QuotaCapability } from "../quota/quota-types.ts";
-import { quotaStore } from "../quota/quota-store.ts";
+import { QUOTA_CAPABILITIES, QUOTA_CAPABILITY_LABELS } from "../quota/quota-types.ts";
+import { quotaStore, currentQuotaLimits } from "../quota/quota-store.ts";
 import { describeConfiguredProvider } from "../plan-analysis-provider.ts";
 import { describeConfiguredImageRenderProvider } from "../render/image-render-provider.ts";
 import { describeConfiguredPhotoRedesignProvider } from "../photo-redesign/photo-redesign-provider.ts";
@@ -25,7 +26,7 @@ import { resolvePhotoRedesignCredentials } from "../photo-redesign/photo-redesig
 import { resolveImageRenderCredentials } from "../render/image-render-provider.ts";
 import type { RenderKeySelection } from "../render/render-key-selection.ts";
 
-export type CreditSelection = RenderKeySelection & { capability: "image-render" | "photo-redesign" };
+export type CreditSelection = RenderKeySelection & { capability: "image-render" | "photo-redesign" | "video" };
 
 /** La capacité « quota » et la capacité « fournisseur » ne portent pas le même nom depuis
  *  longtemps (imagine/design-suggestion, video/video-generation) : la correspondance est écrite ICI,
@@ -87,9 +88,9 @@ export interface CreditSnapshot {
 export async function creditSnapshot(userId: string, entryLimit = 50, selection?: CreditSelection): Promise<CreditSnapshot> {
   const settings = getPlatformSettings();
   const prices = resolveCreditPrices(settings);
-  const limits = Object.fromEntries(QUOTA_CAPABILITIES.map((capability) => [capability, resolveQuotaLimit(settings, capability)])) as Record<QuotaCapability, number>;
+  const limits = currentQuotaLimits(userId);
   const [account, usage] = await Promise.all([creditStore.get(userId), quotaStore.getUsage(userId, limits)]);
-  const selected = selection ? (selection.capability === "photo-redesign" ? resolvePhotoRedesignCredentials : resolveImageRenderCredentials)(selection, userId) : null;
+  const selected = selection ? (selection.capability === "video" ? resolveVideoCredentials : selection.capability === "photo-redesign" ? resolvePhotoRedesignCredentials : resolveImageRenderCredentials)(selection, userId) : null;
   return {
     balance: account.balance,
     held: account.held,

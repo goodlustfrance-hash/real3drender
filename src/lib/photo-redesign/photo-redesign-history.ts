@@ -5,6 +5,24 @@
 // uniquement).
 import type { PhotoRedesignProposal } from "../projects/project-types";
 
+/** A descendant of a reframed version still uses the wrong camera, even when its own
+ * generation preserved that already incorrect format. Keep history but require a sound base. */
+export function photoFramingIssue(proposals: PhotoRedesignProposal[], id: string | null): PhotoRedesignProposal["framingChanged"] {
+  const visited = new Set<string>();
+  while (id && !visited.has(id)) {
+    visited.add(id);
+    const proposal = proposals.find(item => item.id === id);
+    if (!proposal) break;
+    if (proposal.framingChanged) return proposal.framingChanged;
+    id = proposal.basedOn ?? null;
+  }
+  return undefined;
+}
+
+export function latestUsablePhotoVersion(proposals: PhotoRedesignProposal[]): string | null {
+  return [...proposals].reverse().find(proposal => !photoFramingIssue(proposals, proposal.id))?.id ?? null;
+}
+
 /** Image actuellement "active" : celle affichée dans le comparateur ET celle envoyée comme base de
  *  la PROCHAINE génération (voir usePhotoRedesign.generate) — soit une version déjà générée, soit
  *  la photo originale si aucune version n'est sélectionnée (`activeProposalId` `null`). Fonction

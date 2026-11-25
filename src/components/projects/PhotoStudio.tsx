@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import Link from "next/link";
 import { useState } from "react";
 import type { PhotoRedesignProposal } from "@/lib/projects/project-types";
@@ -18,6 +20,8 @@ import { VideoCreatePanel, type VideoSourceOption } from "@/components/video/Vid
  *  /projets/[id]/page.tsx), pour qu'un rechargement navigateur ne perde ni l'originale ni les
  *  propositions déjà générées. */
 export function PhotoStudio({ projectId, projectName, initialPhoto, initialProposals, navGroups }: { projectId: string; projectName: string; initialPhoto: string | null; initialProposals: PhotoRedesignProposal[]; navGroups: NavGroup[] }) {
+  const ui = useTranslations();
+
   const photoApi = usePhotoRedesign({ initialPhoto, initialProposals, onSavePhoto: photo => savePhotoSource(projectId, photo) });
   const [mode, setMode] = useStudioMode();
   const [videoPanelOpen, setVideoPanelOpen] = useState(false);
@@ -42,15 +46,16 @@ export function PhotoStudio({ projectId, projectName, initialPhoto, initialPropo
 
   return <AppShellClient navGroups={navGroups}>
     <header className="page-header">
-      <div><p className="eyebrow">Modifier ma photo</p><h1>{projectName}</h1><p className="page-description">Chargez une photo, sélectionnez une zone, choisissez l&apos;action — Changer, Ajouter, Supprimer, Modifier — puis générez. Vérifiez le résultat par comparaison avec la photo originale avant de le retenir.</p></div>
+      <div><p className="eyebrow">{ui("Modifier ma photo")}</p><h1>{projectName}</h1><p className="page-description">{ui("Partez d’une photo, choisissez votre objectif et comparez vos propositions.")}</p></div>
+      <Link className="button button-secondary" href={`/livrables?projet=${projectId}`}>{ui("Préparer ma présentation client")}</Link>
     </header>
     <div className="form-card card photo-studio-card">
-      <PhotoRedesignForm photo={photoApi.photo} proposals={photoApi.proposals} activeProposalId={photoApi.activeProposalId} status={photoApi.status} error={photoApi.error} prompt={photoApi.prompt} onPromptChange={photoApi.setPrompt} onSelectFile={photoApi.selectFile} onGenerate={() => photoApi.generate(projectId)} onSelectProposal={photoApi.selectProposal} onUndo={photoApi.undo} canUndo={photoApi.canUndo} zone={photoApi.zone} zoneAction={photoApi.zoneAction} onZoneChange={photoApi.setZone} onZoneActionChange={photoApi.setZoneAction} references={photoApi.references} onAddUploadReference={photoApi.addUploadReference} onRemoveReference={photoApi.removeReference} onSetReferenceZone={photoApi.setReferenceZone} actionIds={photoApi.actionIds} onToggleAction={photoApi.toggleAction} inspiration={photoApi.inspiration} onInspirationChange={photoApi.setInspiration} composedPrompt={photoApi.composedPrompt} selectedProducts={photoApi.selectedProducts} onToggleProduct={photoApi.toggleProduct} ai={photoApi.ai} onAiChange={photoApi.setAi} task={photoApi.task} resultSource={photoApi.resultSource} mode={mode} onModeChange={setMode} projectId={projectId} onImported={(asset) => void photoApi.addImportedReference(asset)} onCompare={(modelB) => void photoApi.generateComparison(projectId, modelB)} comparison={photoApi.comparison} onPreviewProducts={() => void photoApi.previewProducts(projectId)} onCancelGeneration={photoApi.cancelGeneration} savingPhoto={photoApi.savingPhoto} preparingProducts={photoApi.preparingProducts} glbReferences={photoApi.glbReferences} glbPlacementPreview={photoApi.glbPlacementPreview} glbCamera={photoApi.glbCamera} onGlbCameraChange={photoApi.setGlbCamera} />
+      <PhotoRedesignForm edits={photoApi.edits} onEditsChange={photoApi.setEdits} designBrief={photoApi.designBrief} onDesignBriefChange={photoApi.setDesignBrief} photo={photoApi.photo} proposals={photoApi.proposals} activeProposalId={photoApi.activeProposalId} status={photoApi.status} error={photoApi.error} prompt={photoApi.prompt} onPromptChange={photoApi.setPrompt} onSelectFile={photoApi.selectFile} onGenerate={() => photoApi.generate(projectId)} onSelectProposal={photoApi.selectProposal} onUndo={photoApi.undo} canUndo={photoApi.canUndo} zone={photoApi.zone} zoneAction={photoApi.zoneAction} onZoneChange={photoApi.setZone} onZoneActionChange={photoApi.setZoneAction} references={photoApi.references} onAddUploadReference={photoApi.addUploadReference} onRemoveReference={photoApi.removeReference} onSetReferenceZone={photoApi.setReferenceZone} actionIds={photoApi.actionIds} onToggleAction={photoApi.toggleAction} inspiration={photoApi.inspiration} onInspirationChange={photoApi.setInspiration} composedPrompt={photoApi.composedPrompt} selectedProducts={photoApi.selectedProducts} onToggleProduct={photoApi.toggleProduct} ai={photoApi.ai} onAiChange={photoApi.setAi} task={photoApi.task} resultSource={photoApi.resultSource} mode={mode} onModeChange={setMode} projectId={projectId} onImported={(asset) => void photoApi.addImportedReference(asset)} onCompare={(modelB) => void photoApi.generateComparison(projectId, modelB)} comparison={photoApi.comparison} onPreviewProducts={() => void photoApi.previewProducts(projectId)} onCancelGeneration={photoApi.cancelGeneration} savingPhoto={photoApi.savingPhoto} preparingProducts={photoApi.preparingProducts} glbReferences={photoApi.glbReferences} glbPlacementPreview={photoApi.glbPlacementPreview} glbCamera={photoApi.glbCamera} onGlbCameraChange={photoApi.setGlbCamera} />
     </div>
 
-    {!videoPanelOpen && photoApi.photo && <button type="button" className="button button-secondary" style={{ marginTop: 24 }} onClick={() => setVideoPanelOpen(true)}>🎬 Créer une vidéo</button>}
+    {!videoPanelOpen && photoApi.photo && <button type="button" className="button button-secondary" style={{ marginTop: 24 }} onClick={() => setVideoPanelOpen(true)}>{ui("🎬 Créer une vidéo")}</button>}
     {videoPanelOpen && <VideoCreatePanel projectId={projectId} sources={videoSources} onClose={() => setVideoPanelOpen(false)} />}
 
-    <Link href="/projets" className="text-link" style={{ display: "inline-block", marginTop: 30 }}>← Retour aux projets</Link>
+    <Link href="/projets" className="text-link" style={{ display: "inline-block", marginTop: 30 }}>{ui("← Retour aux projets")}</Link>
   </AppShellClient>;
 }

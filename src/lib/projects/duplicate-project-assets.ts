@@ -1,15 +1,17 @@
 import type { SavedProject } from "./project-store.ts";
 import type { MediaStorage } from "../media/media-storage.ts";
 import type { ProjectDocumentFileStore } from "./project-document-store.ts";
+import type { ProjectIdeaStore } from "./project-idea-store.ts";
 
 /** Copies only files referenced by the project, before publishing its JSON. Render history is
  * independent and is not duplicated. A missing source aborts rather than creating a broken copy. */
-export function createProjectAssetDuplicator(media: MediaStorage, documents: ProjectDocumentFileStore) {
+export function createProjectAssetDuplicator(media: MediaStorage, documents: ProjectDocumentFileStore, ideas?: Pick<ProjectIdeaStore, "copy" | "removeProject">) {
   return async (source: SavedProject, duplicate: SavedProject): Promise<() => Promise<void>> => {
     const keys: string[] = [];
     const cleanup = async () => {
       await Promise.allSettled(keys.map(key => media.delete(key)));
       await documents.removeProject({ userId: source.userId, projectId: duplicate.id });
+      await ideas?.removeProject({ userId: source.userId, projectId: duplicate.id });
     };
     try {
       const copied = new Map<string, string>();
@@ -35,6 +37,7 @@ export function createProjectAssetDuplicator(media: MediaStorage, documents: Pro
         await documents.put({ userId: source.userId, projectId: duplicate.id, documentId, bytes });
       }
       duplicate.documents = duplicate.documents.map(doc => ({ ...doc, projectId: duplicate.id }));
+      await ideas?.copy({ userId: source.userId, projectId: source.id }, duplicate.id);
       return cleanup;
     } catch (error) { await cleanup(); throw error; }
   };

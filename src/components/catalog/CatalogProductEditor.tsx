@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
 import Image from "next/image";
@@ -31,9 +33,11 @@ const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
  *  signalé au point 1. `onError` bascule ici sur un placeholder lisible : on ne montre jamais
  *  l'icône d'image brisée du navigateur. */
 function ThumbnailPreview({ src, alt }: { src: string; alt: string }) {
+  const ui = useTranslations();
+
   const [broken, setBroken] = useState(false);
-  if (broken) return <span className="product-thumb-fallback" role="img" aria-label="Miniature indisponible">▨</span>;
-  return <Image src={src} alt={alt} width={96} height={96} unoptimized className="product-thumb-preview" onError={() => setBroken(true)} />;
+  if (broken) return <span className="product-thumb-fallback" role="img" aria-label={ui("Miniature indisponible")}>▨</span>;
+  return <Image src={src} alt={ui(alt)} width={96} height={96} unoptimized className="product-thumb-preview" onError={() => setBroken(true)} />;
 }
 
 /** Formulaire réel de gestion produit : sert à la fois à la CRÉATION (product absent, POST) et à
@@ -47,6 +51,8 @@ function ThumbnailPreview({ src, alt }: { src: string; alt: string }) {
  *  état de chargement, bouton désactivé pendant l'envoi, erreurs inline, confirmation explicite, et
  *  suites d'action proposées après une création réussie. */
 export function CatalogProductEditor({ product }: { product?: PublicCatalogProduct }) {
+  const ui = useTranslations();
+
   const router = useRouter();
   const [name, setName] = useState(product?.name ?? "");
   const [category, setCategory] = useState<CatalogProductCategory | "">(product?.category ?? "");
@@ -103,7 +109,7 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
   // cours de saisie dès qu'une erreur apparaît ou disparaît.
   const fieldError = (field: CatalogProductField) => {
     const message = errorFor(field);
-    return message ? <p className="field-error" id={`cp-error-${field}`} role="alert">{message}</p> : null;
+    return message ? <p className="field-error" id={`cp-error-${field}`} role="alert">{ui(message)}</p> : null;
   };
 
   async function handleSubmit(event: React.FormEvent) {
@@ -253,20 +259,20 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
   }
 
   return <div className="product-editor">
-    {product && <div className="badge badge-neutral" style={{ width: "fit-content" }}>{STATUS_LABEL[product.status]}</div>}
+    {product && <div className="badge badge-neutral" style={{ width: "fit-content" }}>{ui(STATUS_LABEL[product.status])}</div>}
 
     {/* Confirmation EXPLICITE + suites d'action (point 1) : après une création réussie l'utilisateur
        ne reste jamais devant un formulaire identique en se demandant si quelque chose s'est passé. */}
     {saved && <div className="product-saved" role="status">
-      <div className="product-saved-head"><span aria-hidden="true">✓</span><strong>Produit enregistré</strong></div>
-      <p>{saved.created ? "Votre produit est créé et visible dans Mes produits." : "Vos modifications sont enregistrées."}</p>
+      <div className="product-saved-head"><span aria-hidden="true">✓</span><strong>{ui("Produit enregistré")}</strong></div>
+      <p>{ui(saved.created ? "Votre produit est créé et visible dans Mes produits." : "Vos modifications sont enregistrées.")}</p>
       <div className="product-saved-actions">
-        <Link className="button button-secondary" href="/bibliotheque">Voir dans Mes produits</Link>
+        <Link className="button button-secondary" href="/bibliotheque">{ui("Voir dans Mes produits")}</Link>
         {/* « Mettre en situation » emporte le produit qui vient d'être enregistré : le vendeur
             n'a pas à le retrouver dans le sélecteur (ticket « PARCOURS VENDEUR »). */}
-        <Link className="button button-secondary" href={saved.id ? `/projets/nouveau?type=photo&action=product&produits=${encodeURIComponent(saved.id)}` : "/projets/nouveau?type=photo&action=product"}>Mettre en situation</Link>
-        {saved.created && saved.id && <Link className="button button-secondary" href={`/bibliotheque/${saved.id}`}>Modifier</Link>}
-        {saved.created && <button type="button" className="button button-primary" onClick={() => window.location.assign(new URL("/bibliotheque/nouveau", window.location.href).href)}>Ajouter un autre produit ↗</button>}
+        <Link className="button button-secondary" href={saved.id ? `/projets/nouveau?type=photo&action=product&produits=${encodeURIComponent(saved.id)}` : "/projets/nouveau?type=photo&action=product"}>{ui("Mettre en situation")}</Link>
+        {saved.created && saved.id && <Link className="button button-secondary" href={`/bibliotheque/${saved.id}`}>{ui("Modifier")}</Link>}
+        {saved.created && <button type="button" className="button button-primary" onClick={() => window.location.assign(new URL("/bibliotheque/nouveau", window.location.href).href)}>{ui("Ajouter un autre produit ↗")}</button>}
       </div>
     </div>}
 
@@ -275,12 +281,12 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
        champs avant la moindre image ; ici on commence par ce qu'un vendeur a réellement sous la
        main — ses photos. Tout le reste est replié sous « Options avancées ». */}
     <form className="product-steps" onSubmit={handleSubmit} noValidate>
-      {formError && <p className="upload-error" role="alert">{formError}</p>}
-      {formError && createdId && <Link href={`/bibliotheque/${createdId}`}>Ouvrir la fiche déjà créée</Link>}
+      {formError && <p className="upload-error" role="alert">{ui(formError)}</p>}
+      {formError && createdId && <Link href={`/bibliotheque/${createdId}`}>{ui("Ouvrir la fiche déjà créée")}</Link>}
 
       {/* ÉTAPE 1 — VISUELS */}
       <section className="product-step card">
-        <header className="product-step-head"><span className="product-step-number">1</span><div><h3>Vos visuels</h3><p>Une photo suffit pour commencer. La première devient la miniature.</p></div></header>
+        <header className="product-step-head"><span className="product-step-number">1</span><div><h3>{ui("Vos visuels")}</h3><p>{ui("Une photo suffit pour commencer. La première devient la miniature.")}</p></div></header>
 
         {!product && <>
           <div
@@ -290,10 +296,9 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
             onDrop={(event) => { event.preventDefault(); setDragging(false); if (event.dataTransfer.files.length) acceptFiles(event.dataTransfer.files); }}
           >
             <Icon name="photo" size={30} />
-            <strong>Déposez vos photos</strong>
-            <small>PNG, JPEG ou WebP — jusqu&apos;à {MAX_PENDING_PHOTOS} images</small>
-            <label className="button button-secondary product-upload-label">Parcourir mes fichiers
-              <input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={(event) => { /* `FileList` est une collection VIVANTE : remettre `value` à "" la vide aussitôt. On copie donc les fichiers AVANT de réinitialiser l'input (sans quoi rien n'était ajouté et l'aperçu restait vide). */ const files = Array.from(event.target.files ?? []); event.target.value = ""; if (files.length > 0) acceptFiles(files); }} />
+            <strong>{ui("Déposez vos photos")}</strong>
+            <small>{ui("PNG, JPEG ou WebP — jusqu'à ")}{MAX_PENDING_PHOTOS} {ui(" images")}</small>
+            <label className="button button-secondary product-upload-label">{ui("Parcourir mes fichiers")}<input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={(event) => { /* `FileList` est une collection VIVANTE : remettre `value` à "" la vide aussitôt. On copie donc les fichiers AVANT de réinitialiser l'input (sans quoi rien n'était ajouté et l'aperçu restait vide). */ const files = Array.from(event.target.files ?? []); event.target.value = ""; if (files.length > 0) acceptFiles(files); }} />
             </label>
           </div>
 
@@ -301,12 +306,12 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
             {pending.map((item, index) => (
               <li key={item.id} className={index === 0 ? "is-cover" : undefined}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- aperçu local (objectURL) d'un fichier pas encore envoyé */}
-                <img src={item.url} alt={`Aperçu de ${item.file.name}`} />
-                {index === 0 && <span className="product-gallery-badge">Miniature</span>}
+                <img src={item.url} alt={ui("Aperçu de {0}", item.file.name)} />
+                {index === 0 && <span className="product-gallery-badge">{ui("Miniature")}</span>}
                 <div className="product-gallery-actions">
-                  <button type="button" aria-label="Reculer" disabled={saving || createdId !== null || index === 0} onClick={() => movePending(item.id, -1)}>←</button>
-                  <button type="button" aria-label="Avancer" disabled={saving || createdId !== null || index === pending.length - 1} onClick={() => movePending(item.id, 1)}>→</button>
-                  <button type="button" aria-label={`Retirer ${item.file.name}`} disabled={saving || uploaded.has(item.file)} title={uploaded.has(item.file) ? "Photo déjà enregistrée dans la fiche" : undefined} onClick={() => removePending(item.id)}>✕</button>
+                  <button type="button" aria-label={ui("Reculer")} disabled={saving || createdId !== null || index === 0} onClick={() => movePending(item.id, -1)}>←</button>
+                  <button type="button" aria-label={ui("Avancer")} disabled={saving || createdId !== null || index === pending.length - 1} onClick={() => movePending(item.id, 1)}>→</button>
+                  <button type="button" aria-label={ui("Retirer {0}", item.file.name)} disabled={saving || uploaded.has(item.file)} title={ui(uploaded.has(item.file) ? "Photo déjà enregistrée dans la fiche" : undefined)} onClick={() => removePending(item.id)}>✕</button>
                 </div>
               </li>
             ))}
@@ -315,103 +320,103 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
           {/* Le modèle 3D est SÉPARÉ et clairement facultatif : un produit photo-seul est
              immédiatement utilisable dans Photo Studio. */}
           <div className="product-model-slot">
-            <div><strong>Modèle 3D — facultatif</strong><small>{pendingModel ? pendingModel.file.name : "GLB ou glTF autonome, géométrie et textures intégrées."}</small></div>
-            <label className="button button-secondary product-upload-label">{pendingModel ? "Remplacer" : "Ajouter un modèle"}
+            <div><strong>{ui("Modèle 3D — facultatif")}</strong><small>{ui(pendingModel ? pendingModel.file.name : "GLB ou glTF autonome, géométrie et textures intégrées.")}</small></div>
+            <label className="button button-secondary product-upload-label">{ui(pendingModel ? "Remplacer" : "Ajouter un modèle")}
               <input type="file" accept=".glb,.gltf" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void chooseModel(file); }} />
             </label>
           </div>
-          {modelRefusal && <p className="upload-error" role="alert" data-field="model-refusal">{modelRefusal}</p>}
+          {modelRefusal && <p className="upload-error" role="alert" data-field="model-refusal">{ui(modelRefusal)}</p>}
         </>}
 
-        {product && <p className="edit-hint">Les photos et le modèle 3D de ce produit se gèrent dans le bloc « Photos et modèle 3D » ci-dessous.</p>}
+        {product && <p className="edit-hint">{ui("Les photos et le modèle 3D de ce produit se gèrent dans le bloc « Photos et modèle 3D » ci-dessous.")}</p>}
       </section>
 
       {/* ÉTAPE 2 — L'ESSENTIEL */}
       <section className="product-step card">
-        <header className="product-step-head"><span className="product-step-number">2</span><div><h3>L&apos;essentiel</h3><p>Deux champs obligatoires, pas un de plus.</p></div></header>
+        <header className="product-step-head"><span className="product-step-number">2</span><div><h3>{ui("L'essentiel")}</h3><p>{ui("Deux champs obligatoires, pas un de plus.")}</p></div></header>
 
         <div className="field">
-          <label htmlFor="cp-name">Nom du produit <span className="required-mark" aria-hidden="true">*</span></label>
-          <input id="cp-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex. Canapé Arc" {...invalid("name")} />
+          <label htmlFor="cp-name">{ui("Nom du produit ")}<span className="required-mark" aria-hidden="true">*</span></label>
+          <input id="cp-name" value={name} onChange={(event) => setName(event.target.value)} placeholder={ui("Ex. Canapé Arc")} {...invalid("name")} />
           {fieldError("name")}
         </div>
 
         <div className="field">
-          <label htmlFor="cp-category">Catégorie <span className="required-mark" aria-hidden="true">*</span></label>
+          <label htmlFor="cp-category">{ui("Catégorie ")}<span className="required-mark" aria-hidden="true">*</span></label>
           <select id="cp-category" value={category} onChange={(event) => setCategory(event.target.value as CatalogProductCategory | "")} {...invalid("category")}>
-            <option value="">— Choisissez une catégorie —</option>
-            {CATALOG_PRODUCT_CATEGORIES.map((item) => <option key={item} value={item}>{CATALOG_PRODUCT_CATEGORY_LABELS[item]}</option>)}
+            <option value="">{ui("— Choisissez une catégorie —")}</option>
+            {CATALOG_PRODUCT_CATEGORIES.map((item) => <option key={item} value={item}>{ui(CATALOG_PRODUCT_CATEGORY_LABELS[item])}</option>)}
           </select>
           {fieldError("category")}
         </div>
 
         <div className="field-row">
-          <div className="field"><label htmlFor="cp-manufacturer">Marque (facultatif)</label><input id="cp-manufacturer" value={manufacturer} onChange={(event) => setManufacturer(event.target.value)} {...invalid("manufacturer")} />{fieldError("manufacturer")}</div>
-          <div className="field"><label htmlFor="cp-sku">SKU (facultatif)</label><input id="cp-sku" value={sku} onChange={(event) => setSku(event.target.value)} {...invalid("sku")} />{fieldError("sku")}</div>
+          <div className="field"><label htmlFor="cp-manufacturer">{ui("Marque (facultatif)")}</label><input id="cp-manufacturer" value={manufacturer} onChange={(event) => setManufacturer(event.target.value)} {...invalid("manufacturer")} />{fieldError("manufacturer")}</div>
+          <div className="field"><label htmlFor="cp-sku">{ui("SKU (facultatif)")}</label><input id="cp-sku" value={sku} onChange={(event) => setSku(event.target.value)} {...invalid("sku")} />{fieldError("sku")}</div>
         </div>
 
         <details className="product-advanced">
-          <summary>Options avancées</summary>
+          <summary>{ui("Options avancées")}</summary>
           <div className="field">
-            <label htmlFor="cp-desc">Description</label>
-            <textarea id="cp-desc" rows={3} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Une description courte et honnête du produit" {...invalid("description")} />
+            <label htmlFor="cp-desc">{ui("Description")}</label>
+            <textarea id="cp-desc" rows={3} value={description} onChange={(event) => setDescription(event.target.value)} placeholder={ui("Une description courte et honnête du produit")} {...invalid("description")} />
             {fieldError("description")}
           </div>
           <div className="field-row">
-            <div className="field"><label htmlFor="cp-price">Prix (EUR)</label><input id="cp-price" type="number" min="0" step="0.01" value={price} onChange={(event) => setPrice(event.target.value)} {...invalid("price")} />{fieldError("price")}</div>
-            <div className="field"><label htmlFor="cp-url">URL produit</label><input id="cp-url" type="url" value={productUrl} onChange={(event) => setProductUrl(event.target.value)} placeholder="https://…" {...invalid("productUrl")} />{fieldError("productUrl")}</div>
+            <div className="field"><label htmlFor="cp-price">{ui("Prix (EUR)")}</label><input id="cp-price" type="number" min="0" step="0.01" value={price} onChange={(event) => setPrice(event.target.value)} {...invalid("price")} />{fieldError("price")}</div>
+            <div className="field"><label htmlFor="cp-url">{ui("URL produit")}</label><input id="cp-url" type="url" value={productUrl} onChange={(event) => setProductUrl(event.target.value)} placeholder={ui("https://…")} {...invalid("productUrl")} />{fieldError("productUrl")}</div>
           </div>
           <div className="field">
-            <label>Dimensions en cm</label>
+            <label>{ui("Dimensions en cm")}</label>
             <div className="field-dimensions">
-              <input aria-label="Largeur" type="number" min="0" placeholder="Largeur" value={width} onChange={(event) => setWidth(event.target.value)} />
-              <input aria-label="Profondeur" type="number" min="0" placeholder="Profondeur" value={depth} onChange={(event) => setDepth(event.target.value)} />
-              <input aria-label="Hauteur" type="number" min="0" placeholder="Hauteur" value={height} onChange={(event) => setHeight(event.target.value)} />
+              <input aria-label={ui("Largeur")} type="number" min="0" placeholder={ui("Largeur")} value={width} onChange={(event) => setWidth(event.target.value)} />
+              <input aria-label={ui("Profondeur")} type="number" min="0" placeholder={ui("Profondeur")} value={depth} onChange={(event) => setDepth(event.target.value)} />
+              <input aria-label={ui("Hauteur")} type="number" min="0" placeholder={ui("Hauteur")} value={height} onChange={(event) => setHeight(event.target.value)} />
             </div>
             {fieldError("dimensions")}
           </div>
-          {isMaterial && <div className="field"><label htmlFor="cp-color">Couleur de base (matériau)</label><input id="cp-color" type="color" value={baseColorHex} onChange={(event) => setBaseColorHex(event.target.value)} style={{ width: 60, height: 40, padding: 2 }} /></div>}
+          {isMaterial && <div className="field"><label htmlFor="cp-color">{ui("Couleur de base (matériau)")}</label><input id="cp-color" type="color" value={baseColorHex} onChange={(event) => setBaseColorHex(event.target.value)} style={{ width: 60, height: 40, padding: 2 }} /></div>}
         </details>
       </section>
 
       {/* ÉTAPE 3 — APERÇU + ACTION */}
       <section className="product-step card product-step-preview">
-        <header className="product-step-head"><span className="product-step-number">3</span><div><h3>Aperçu</h3><p>Voilà comment votre produit apparaîtra dans la bibliothèque.</p></div></header>
+        <header className="product-step-head"><span className="product-step-number">3</span><div><h3>{ui("Aperçu")}</h3><p>{ui("Voilà comment votre produit apparaîtra dans la bibliothèque.")}</p></div></header>
         <div className="product-preview-card">
           <div className="product-preview-media">
             {pending[0]
               // eslint-disable-next-line @next/next/no-img-element -- aperçu local d'un fichier pas encore envoyé
               ? <img src={pending[0].url} alt="" />
               : product?.files.thumbnail
-                ? <ThumbnailPreview src={`/api/catalog/products/${product.id}/files/${product.files.thumbnail}`} alt={`Miniature de ${product.name}`} />
-                : <span className="product-thumb-fallback" role="img" aria-label="Aucune photo"><Icon name="photo" size={26} /></span>}
+                ? <ThumbnailPreview src={`/api/catalog/products/${product.id}/files/${product.files.thumbnail}`} alt={ui("Miniature de {0}", product.name)} />
+                : <span className="product-thumb-fallback" role="img" aria-label={ui("Aucune photo")}><Icon name="photo" size={26} /></span>}
           </div>
           <div className="product-preview-body">
-            <strong>{name.trim() || "Nom du produit"}</strong>
-            <small>{category ? CATALOG_PRODUCT_CATEGORY_LABELS[category] : "Catégorie"}{manufacturer.trim() ? ` · ${manufacturer.trim()}` : ""}</small>
-            <span className="product-preview-tag">{!modelRefusal && (pendingModel || (product?.files.model && product.files.model.format !== "obj")) ? "Modèle 3D" : "Sans modèle 3D"}{pending.length > 0 || product?.files.thumbnail ? " · Photo disponible" : " · Ajoutez une photo pour Photo Studio"}</span>
+            <strong>{ui(name.trim() || "Nom du produit")}</strong>
+            <small>{ui(category ? CATALOG_PRODUCT_CATEGORY_LABELS[category] : "Catégorie")}{ui(manufacturer.trim() ? ` · ${manufacturer.trim()}` : "")}</small>
+            <span className="product-preview-tag">{ui(!modelRefusal && (pendingModel || (product?.files.model && product.files.model.format !== "obj")) ? "Modèle 3D" : "Sans modèle 3D")}{ui(pending.length > 0 || product?.files.thumbnail ? " · Photo disponible" : " · Ajoutez une photo pour Photo Studio")}</span>
           </div>
         </div>
-        <p className="form-required-note">Les champs marqués <span className="required-mark">*</span> sont obligatoires. Un modèle 3D n&apos;est <strong>pas</strong> requis : un produit avec une photo est déjà utilisable comme référence dans Photo Studio.</p>
-        <Button type="submit" disabled={saving || upload?.phase === "uploading"} className="product-submit">{saving ? "Enregistrement en cours…" : product || createdId ? "Enregistrer ↗" : "Ajouter à ma bibliothèque ↗"}</Button>
+        <p className="form-required-note">{ui("Les champs marqués ")}<span className="required-mark">*</span> {ui(" sont obligatoires. Un modèle 3D n'est ")}<strong>{ui("pas")}</strong> {ui(" requis : un produit avec une photo est déjà utilisable comme référence dans Photo Studio.")}</p>
+        <Button type="submit" disabled={saving || upload?.phase === "uploading"} className="product-submit">{ui(saving ? "Enregistrement en cours…" : product || createdId ? "Enregistrer ↗" : "Ajouter à ma bibliothèque ↗")}</Button>
       </section>
     </form>
 
     {product && <div className="card product-files-card">
-      <h3>Photos et modèle 3D</h3>
-      <p className="page-description">La miniature et les photos sont validées côté serveur (signature réelle du fichier). Un modèle 3D (.glb/.gltf) rend ce produit réellement plaçable dans Plan Studio — sans modèle valide, le produit reste utilisable comme référence photo (Photo Studio → Produit → Pièce).</p>
+      <h3>{ui("Photos et modèle 3D")}</h3>
+      <p className="page-description">{ui("La miniature et les photos sont validées côté serveur (signature réelle du fichier). Un modèle 3D (.glb/.gltf) rend ce produit réellement plaçable dans Plan Studio — sans modèle valide, le produit reste utilisable comme référence photo (Photo Studio → Produit → Pièce).")}</p>
 
       <div className="product-files-row">
         <div className="product-thumb-slot">
           {product.files.thumbnail
-            ? <ThumbnailPreview src={`/api/catalog/products/${product.id}/files/${product.files.thumbnail}`} alt={`Miniature de ${product.name}`} />
-            : <span className="product-thumb-fallback" role="img" aria-label="Aucune miniature">▨</span>}
-          <small>{product.files.thumbnail ? "Miniature enregistrée" : "Aucune miniature"}</small>
+            ? <ThumbnailPreview src={`/api/catalog/products/${product.id}/files/${product.files.thumbnail}`} alt={ui("Miniature de {0}", product.name)} />
+            : <span className="product-thumb-fallback" role="img" aria-label={ui("Aucune miniature")}>▨</span>}
+          <small>{ui(product.files.thumbnail ? "Miniature enregistrée" : "Aucune miniature")}</small>
         </div>
         <div className="product-files-actions">
-          <label className="button button-secondary product-upload-label">{product.files.thumbnail ? "Remplacer la miniature ↗" : "Ajouter une miniature ↗"}<input type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={upload?.phase === "uploading"} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) handleUpload("thumbnail", file); }} /></label>
-          <label className="button button-secondary product-upload-label">Photo galerie ({product.files.gallery.length}/8) ↗<input type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={upload?.phase === "uploading"} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) handleUpload("gallery", file); }} /></label>
-          {!isMaterial && <label className="button button-secondary product-upload-label">{product.files.model ? `Remplacer le modèle 3D (${product.files.model.format}) ↗` : "Modèle 3D .glb/.gltf (facultatif) ↗"}<input type="file" accept=".glb,.gltf" hidden disabled={upload?.phase === "uploading"} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) handleUpload("model", file); }} /></label>}
+          <label className="button button-secondary product-upload-label">{ui(product.files.thumbnail ? "Remplacer la miniature ↗" : "Ajouter une miniature ↗")}<input type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={upload?.phase === "uploading"} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) handleUpload("thumbnail", file); }} /></label>
+          <label className="button button-secondary product-upload-label">{ui("Photo galerie (")}{product.files.gallery.length}/8) ↗<input type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={upload?.phase === "uploading"} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) handleUpload("gallery", file); }} /></label>
+          {!isMaterial && <label className="button button-secondary product-upload-label">{ui(product.files.model ? ui("Remplacer le modèle 3D ({0}) ↗", product.files.model.format) : "Modèle 3D .glb/.gltf (facultatif) ↗")}<input type="file" accept=".glb,.gltf" hidden disabled={upload?.phase === "uploading"} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) handleUpload("model", file); }} /></label>}
         </div>
       </div>
 
@@ -420,8 +425,8 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
     </div>}
 
       {upload && <p className={`product-upload-state is-${upload.phase}`} role={upload.phase === "error" ? "alert" : "status"}>
-        <span aria-hidden="true">{upload.phase === "uploading" ? "◌" : upload.phase === "done" ? "✓" : "✕"}</span>
-        <span><strong>{UPLOAD_LABEL[upload.kind]}</strong> · {upload.file} — {upload.phase === "uploading" ? "envoi en cours…" : upload.phase === "done" ? "envoyé et enregistré." : upload.message}</span>
+        <span aria-hidden="true">{ui(upload.phase === "uploading" ? "◌" : upload.phase === "done" ? "✓" : "✕")}</span>
+        <span><strong>{ui(UPLOAD_LABEL[upload.kind])}</strong> · {ui(upload.file)} — {ui(upload.phase === "uploading" ? "envoi en cours…" : upload.phase === "done" ? "envoyé et enregistré." : upload.message)}</span>
       </p>}
 
     {product?.files.model && product.files.model.format !== "obj" && <ProductViewer key={product.files.model.file} sheet={{
@@ -434,11 +439,11 @@ export function CatalogProductEditor({ product }: { product?: PublicCatalogProdu
     {/* Actions destructives séparées visuellement (point 12). */}
     {product && <div className="danger-zone">
       <div>
-        <strong>Supprimer ce produit</strong>
-        <p>Le produit, ses photos et son modèle 3D sont définitivement effacés. Cette action est irréversible.</p>
-        {deleteError && <p role="alert">{deleteError}</p>}
+        <strong>{ui("Supprimer ce produit")}</strong>
+        <p>{ui("Le produit, ses photos et son modèle 3D sont définitivement effacés. Cette action est irréversible.")}</p>
+        {deleteError && <p role="alert">{ui(deleteError)}</p>}
       </div>
-      <button type="button" className="button button-danger" disabled={deleting || saving || upload?.phase === "uploading"} onClick={handleDelete}>{deleting ? "Suppression…" : "Supprimer définitivement"}</button>
+      <button type="button" className="button button-danger" disabled={deleting || saving || upload?.phase === "uploading"} onClick={handleDelete}>{ui(deleting ? "Suppression…" : "Supprimer définitivement")}</button>
     </div>}
   </div>;
 }

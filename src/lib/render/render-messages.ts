@@ -4,7 +4,9 @@
 // "OpenRouter", "502" ou un fragment de JSON.
 const GENERIC_RENDER_FAILURE_MESSAGE = "Nous n'avons pas réussi à créer ce rendu. Réessayez dans quelques instants.";
 
-export function messageForRenderResponse(status: number, code: string | undefined): string {
+export function messageForRenderResponse(status: number, code: string | undefined, billing?: { platformCredits?: string; source?: string }): string {
+  if (code === "RENDER_FRAMING_TOO_WIDE") return "Le bâtiment est trop petit dans la vue. Rapprochez-le, puis choisissez « Mon cadrage actuel ». Aucun appel IA lancé, aucun crédit consommé.";
+  if (billing?.platformCredits === "not-charged" && ["RENDER_GEOMETRY_REJECTED", "RENDER_GEOMETRY_UNVERIFIED"].includes(code ?? "")) return "Illustration créée : vous pouvez l’ouvrir et la télécharger. Le contrôle architectural signale une fidélité à vérifier. Aucun crédit Real3DRender débité ; la réservation éventuelle est libérée. L’appel au fournisseur peut toutefois être facturé sur la clé utilisée.";
   if (code === "RENDER_GEOMETRY_REJECTED") return "Architecture modifiée — résultat rejeté";
   if (code === "RENDER_GEOMETRY_UNVERIFIED") return "Rendu non validé — fidélité architecturale non démontrée";
   if (status === 401) return "Vous devez être connecté pour générer un rendu.";

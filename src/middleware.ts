@@ -74,11 +74,13 @@ export const config = {
     "/inspirations/:path*",
     "/decouvrir/:path*",
     "/cabinet/:path*",
+    "/livrables/:path*",
     "/verification-requise/:path*",
     "/api/projects/:path*",
     "/api/plans/:path*",
     "/api/catalog/products/:path*",
     "/api/account/cabinet/:path*",
+    "/api/account/presentation/:path*",
     "/api/demo/:path*",
   ],
 };

@@ -1,3 +1,4 @@
+import { decodeVideo, inspectVideo, type VideoTechnicalCheck } from "./video-validation.ts";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile, readFile, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -26,6 +27,7 @@ export interface VideoMetadata {
   format: VideoFormat;
   prompt: string;
   mimeType: string;
+  technicalCheck?: VideoTechnicalCheck;
   providerName?: string;
   model?: string;
   costUsd?: number;
@@ -61,18 +63,6 @@ export interface VideoDeleter { deleteForProject(params: { userId: string; proje
 export interface VideoFileReader { getFile(params: { userId: string; projectId: string; videoId: string }): Promise<{ metadata: VideoMetadata; bytes: Buffer } | null>; }
 export interface VideoStore extends VideoSaver, VideoReader, VideoDeleter, VideoFileReader {}
 
-// Seul format réellement produit/attendu ici (voir VideoGenerationResult.video, video/types.ts) :
-// un MP4 encodé en base64 — même principe que DATA_URL_PATTERN (render-store.ts), restreint à
-// image/png|jpeg là-bas, à video/mp4 ici (le seul conteneur que les providers vidéo audités
-// produisent en sortie, voir le rapport d'étape).
-const DATA_URL_PATTERN = /^data:(video\/mp4);base64,(.+)$/;
-
-function decodeDataUrl(dataUrl: string): { mimeType: string; bytes: Buffer } {
-  const match = DATA_URL_PATTERN.exec(dataUrl);
-  if (!match) throw new Error("VIDEO_INVALID_RESULT");
-  return { mimeType: match[1], bytes: Buffer.from(match[2], "base64") };
-}
-
 export function createFileVideoStore(dataDir: string): VideoStore {
   async function writeAtomic(path: string, data: Buffer | string): Promise<void> {
     const tmpPath = `${path}.${randomUUID()}.tmp`;
@@ -82,11 +72,13 @@ export function createFileVideoStore(dataDir: string): VideoStore {
 
   return {
     async save({ userId, projectId, video, source, mode, style, duration, format, prompt, providerName, model, costUsd, product }) {
-      const { mimeType, bytes } = decodeDataUrl(video);
+      const bytes = decodeVideo(video);
+      const technicalCheck = inspectVideo(bytes, { duration, format });
+      const mimeType = "video/mp4";
       const projectDir = join(dataDir, userId, projectId);
       await mkdir(projectDir, { recursive: true });
       const id = randomUUID();
-      const metadata: VideoMetadata = { id, projectId, userId, createdAt: new Date().toISOString(), source, mode, style, duration, format, prompt, mimeType, ...(providerName ? { providerName } : {}), ...(model ? { model } : {}), ...(costUsd !== undefined ? { costUsd } : {}), ...(product ? { product } : {}) };
+      const metadata: VideoMetadata = { id, projectId, userId, createdAt: new Date().toISOString(), source, mode, style, duration, format, prompt, mimeType, technicalCheck, ...(providerName ? { providerName } : {}), ...(model ? { model } : {}), ...(costUsd !== undefined ? { costUsd } : {}), ...(product ? { product } : {}) };
       await writeAtomic(join(projectDir, `${id}.mp4`), bytes);
       await writeAtomic(join(projectDir, `${id}.json`), JSON.stringify(metadata));
       return metadata;

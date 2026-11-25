@@ -1,3 +1,4 @@
+import { photoDesignInstruction, type PhotoDesignBrief } from "./photo-design-brief.ts";
 // Instruction système du redesign photo (étape "Photo → Imagine", puis "édition ciblée par
 // zone") — même principe que FIDELITY_PREAMBLE (render-instruction.ts) : demande EXPLICITEMENT de
 // préserver la structure réelle visible sur la photo, jamais de "réinventer" la pièce. Répétée en
@@ -79,7 +80,7 @@ function describeDimensions(product: PhotoProductReference): string {
  *  immédiatement l'image principale du produit (voir photoImageSlots) : la numérotation écrite ici
  *  et l'ordre des blocs image envoyés dérivent de la même liste. */
 function describeViews(product: PhotoProductReference, firstViewNumber: number): string {
-  if (product.glb) return ` La référence principale est le RGB du modèle 3D RÉEL, à ses dimensions catalogue. Image ${firstViewNumber} : sa silhouette blanche sur fond noir, et non un second produit. Verrouille la forme, le nombre de places, les accoudoirs, le dossier, les pieds, les proportions, le matériau principal et la couleur de référence. Ne redessine pas ce produit. Seuls lumière, ombres, contact au sol, colorimétrie d'intégration et occlusions par les objets existants sont autorisés. Conserve la caméra du rendu fourni.`;
+  if (product.glb) return ` La référence principale est le RGB du modèle 3D RÉEL, à ses dimensions catalogue. Image ${firstViewNumber} : sa silhouette blanche sur fond noir, et non un second produit. Verrouille la forme, le nombre de places, les accoudoirs, le dossier, les pieds, les proportions, le matériau principal et la couleur de référence. Ne redessine pas ce produit. Seuls lumière, ombres, contact au sol, colorimétrie d'intégration et occlusions par les objets existants sont autorisés. Adapte la vue du produit à la caméra de la pièce sans déformer ses proportions.`;
   const views = (product.views ?? []).slice(0, MAX_PRODUCT_VIEWS);
   if (views.length === 0) return "";
   const numbers = views.map((_, index) => `image ${firstViewNumber + index}`).join(", ");
@@ -134,7 +135,7 @@ N'en place qu'UN SEUL EXEMPLAIRE. Une zone large ne veut pas dire plusieurs obje
 
 ${placement}
 
-${product?.glb ? "Sur ce rendu GLB, conserve la perspective, les proportions, les matériaux et la couleur de référence. Adapte seulement ses ombres et la lumière reçue," : "Tu peux seulement adapter, sur ce produit : sa perspective, son échelle, son orientation, ses ombres et la lumière qu’il reçoit,"} afin de l'intégrer naturellement dans la pièce — il doit poser au sol de façon crédible, avec une ombre de contact cohérente avec la lumière de la photo. ${erase
+${product?.glb ? "Sur ce rendu GLB, conserve les proportions, les matériaux, les détails et la couleur de référence. Adapte sa perspective, son orientation, son échelle, ses ombres et la lumière reçue," : "Tu peux seulement adapter, sur ce produit : sa perspective, son échelle, son orientation, ses ombres et la lumière qu’il reçoit,"} afin de l'intégrer naturellement dans la pièce — il doit poser au sol de façon crédible, avec une ombre de contact cohérente avec la lumière de la photo. Pour un canapé, un fauteuil ou une armoire, place tous les pieds sur le même plan du sol : jamais sur une table ou sur un autre meuble. Respecte les objets au premier plan qui doivent masquer naturellement une partie du produit. Ne colle pas la vue de référence à plat dans la pièce. ${erase
     ? "En dehors de la zone traitée, ne modifie rien d'autre dans la pièce."
     : "En dehors de cette intégration, ne modifie rien d'autre dans la pièce."}`;
 }
@@ -167,7 +168,7 @@ Chacun de ces produits est une RÉFÉRENCE VISUELLE PRIORITAIRE : ne les redessi
 
 ${placementParagraph}
 
-Pour les références photographiques, adapte la perspective et l’échelle. Pour les rendus GLB, conserve strictement caméra, proportions, matériaux et couleur de référence ; adapte seulement les ombres, la lumière et les occlusions, afin de l'intégrer naturellement dans la pièce — chacun doit poser au sol de façon crédible. En dehors de cette intégration, ne modifie rien d'autre dans la pièce.`;
+Pour les références photographiques, adapte la perspective et l’échelle. Pour les rendus GLB, conserve strictement proportions, matériaux et couleur de référence ; adapte la perspective à la caméra de la pièce, les ombres, la lumière et les occlusions, afin de l'intégrer naturellement dans la pièce — chacun doit poser au sol de façon crédible. En dehors de cette intégration, ne modifie rien d'autre dans la pièce.`;
 }
 
 /** Construit l'instruction envoyée au fournisseur — fonction pure, aucun appel réseau.
@@ -179,7 +180,13 @@ Pour les références photographiques, adapte la perspective et l’échelle. Po
  *
  *  `zoneAction` est désormais transmis AUSSI sur le chemin produit : c'est ce qui distingue
  *  « ajoute ce canapé ici » de « remplace le canapé qui est ici ». */
-export function buildPhotoRedesignInstruction(prompt: string, zone?: PhotoZone, zoneAction?: PhotoZoneAction, products?: boolean | PhotoProductReference[], options?: { mask?: boolean; immutableProducts?: Array<{ product: PhotoProductReference; placement: { x: number; y: number; width: number; height: number } }>; sourceSize?: { width: number; height: number } }): string {
+export function buildPhotoRedesignInstruction(prompt: string, zone?: PhotoZone, zoneAction?: PhotoZoneAction, products?: boolean | PhotoProductReference[], options?: { designBrief?: PhotoDesignBrief; mask?: boolean }): string {
+  if (options?.designBrief) return [
+    "Tu reçois la photographie RÉELLE d'un espace intérieur ou extérieur. Conserve sa géométrie, sa perspective, son cadrage et toutes les ouvertures visibles.",
+    photoDesignInstruction(options.designBrief),
+    prompt.trim() ? `Précisions de l'utilisateur, dans les limites du brief : ${prompt.trim()}` : "",
+    "Rappel : respecte exclusivement les catégories et les limites du brief. Le résultat est une proposition visuelle à comparer à la photographie source."
+  ].filter(Boolean).join("\n\n");
   const list = Array.isArray(products) ? products : [];
   const hasProduct = products === true || list.length > 0;
   const multiple = list.length > 1;
@@ -191,15 +198,6 @@ export function buildPhotoRedesignInstruction(prompt: string, zone?: PhotoZone, 
   const erase = (Boolean(zone) || list.some(product => product.zone)) && PHOTO_ZONE_ERASING_ACTIONS.includes(zoneAction ?? "change");
   const numbering = imageNumbering(list, hasMask);
   const firstProductNumber = hasMask ? 3 : 2;
-  if (options?.immutableProducts?.length) {
-    const instructions = options.immutableProducts.map(({ product, placement }) => {
-      const number = numbering.get(product)!.main;
-      const target = product.zone ?? zone;
-      return `Image ${number} : RGB du modèle réel ${product.name ?? "produit"}.${describeDimensions(product)} Image ${number + 1} : sa silhouette, pas un second objet. Ce produit figure DÉJÀ dans l'image 1 à son emplacement définitif : origine (${Math.round(placement.x / (options.sourceSize?.width ?? 1) * 100)} %, ${Math.round(placement.y / (options.sourceSize?.height ?? 1) * 100)} %), taille ${Math.round(placement.width / (options.sourceSize?.width ?? 1) * 100)} % × ${Math.round(placement.height / (options.sourceSize?.height ?? 1) * 100)} % du cadre. Conserve exactement sa position, sa forme et ses couleurs. ${target && erase ? `Retire les restes de l'ancien objet et de son ombre autour du produit déjà placé dans ${describeZoneRect(target)}, puis reconstruis le fond.` : "Conserve les objets existants."} Adapte les ombres de contact et le fond autour de ce produit. NE DESSINE PAS un second exemplaire et ne déplace pas le produit : le logiciel conservera son rendu exact après ta réponse.`;
-    });
-    const photographic = list.filter(p => !p.glb).map(p => buildProductParagraph(p, zone, p.zone, erase, numbering.get(p)!.main));
-    return ["Finalise la photo de la pièce dans laquelle le logiciel a déjà placé les modèles 3D réels. L'image 1 montre leur position et leur perspective définitives : conserve exactement ces produits, le cadrage, les murs et les ouvertures. Ne produis ni collage, ni planche de références.", hasMask ? "L'image 2 marque en magenta les zones à reconstruire AUTOUR des produits ; les produits laissés visibles dans ce guide doivent rester intacts. Ne reproduis pas le magenta." : "", ...instructions, ...photographic, `Intention de l'utilisateur (les produits 3D sont déjà placés, ne les remplace pas) : ${trimmedPrompt}`, "Le résultat doit contenir uniquement les produits 3D déjà placés, avec le fond reconstitué et des ombres cohérentes. Aucun doublon, aucune trace des anciens objets remplacés. Ne change rien en dehors des zones indiquées."].filter(Boolean).join("\n\n");
-  }
 
   const scopeParagraph = multiple
     ? buildProductsParagraph(list, zone, erase, numbering)

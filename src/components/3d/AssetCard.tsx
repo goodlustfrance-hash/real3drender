@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import Image from "next/image";
 import type { AssetDefinition } from "@/lib/3d/types";
 import type { PlanUnit } from "@/types";
@@ -30,6 +32,8 @@ function formatDimensions(asset: AssetDefinition, unit: PlanUnit): string | null
  *  sans changement de structure : brandId/productId/manufacturer/sku existent déjà sur
  *  AssetDefinition (voir types.ts), simplement jamais renseignés aujourd'hui. */
 export function AssetCard({ asset, mode, unit, draggable = false, actionLabel, onPick }: { asset: AssetDefinition; mode: SceneEditMode; unit: PlanUnit; draggable?: boolean; actionLabel: string; onPick: () => void }) {
+  const ui = useTranslations();
+
   const dimensions = formatDimensions(asset, unit);
   return <div
     className="catalog-card"
@@ -39,15 +43,15 @@ export function AssetCard({ asset, mode, unit, draggable = false, actionLabel, o
     <AssetThumb asset={asset} />
     <div className="catalog-card-body">
       <span className="catalog-card-name">{asset.name}</span>
-      <span className="catalog-card-category">{asset.category}</span>
-      {dimensions && <span className="catalog-card-dims">{dimensions}</span>}
-      {!dimensions && <span className="catalog-card-dims catalog-card-dims-unknown">Dimensions non fournies</span>}
+      <span className="catalog-card-category">{ui(asset.category)}</span>
+      {dimensions && <span className="catalog-card-dims">{ui(dimensions)}</span>}
+      {!dimensions && <span className="catalog-card-dims catalog-card-dims-unknown">{ui("Dimensions non fournies")}</span>}
       {mode === "pro" && <dl className="catalog-card-pro">
-        {asset.manufacturer && <div><dt>Fabricant</dt><dd>{asset.manufacturer}</dd></div>}
-        {asset.sku && <div><dt>SKU</dt><dd>{asset.sku}</dd></div>}
-        <div><dt>assetId</dt><dd>{asset.id}</dd></div>
+        {asset.manufacturer && <div><dt>{ui("Fabricant")}</dt><dd>{ui(asset.manufacturer)}</dd></div>}
+        {asset.sku && <div><dt>{ui("SKU")}</dt><dd>{ui(asset.sku)}</dd></div>}
+        <div><dt>{ui("assetId")}</dt><dd>{asset.id}</dd></div>
       </dl>}
     </div>
-    <button type="button" className="catalog-card-action" onClick={onPick}>{actionLabel}</button>
+    <button type="button" className="catalog-card-action" onClick={onPick}>{ui(actionLabel)}</button>
   </div>;
 }

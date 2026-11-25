@@ -1,3 +1,5 @@
+import { clientAiAccessResponse } from './ai-guard/client-ai-policy.ts';
+import { describePlanAnalysisKeySource } from './plan-analysis-provider.ts';
 // Logique de la route POST /api/plans/analyze, extraite de src/app/api/plans/analyze/route.ts
 // pour rester testable en Node nu : route.ts importe next/headers (via auth/session.ts) de
 // façon incontournable pour la vraie session, et next/headers n'est résolvable que par le
@@ -80,7 +82,9 @@ export function createAnalyzeHandler(deps: AnalyzeRouteDependencies): (request: 
         // l'authentification ou le rate-limit ci-dessus n'a jamais consommé de quota). Un fichier
         // de forme invalide découvert par PlanAnalysisService ci-dessous consomme tout de même 1
         // unité : l'opération a RÉELLEMENT été déclenchée, même si son résultat échoue ensuite.
-        const quotaDecision = await deps.consumeQuota({ userId: user.userId, capability: "plan-analysis", limit: quotaLimit("plan-analysis") });
+        const accessDenied = clientAiAccessResponse(user.userId, describePlanAnalysisKeySource(user.userId).keySource === 'personal' ? 'personal' : 'platform');
+        if (accessDenied) return accessDenied;
+        const quotaDecision = await deps.consumeQuota({ userId: user.userId, capability: "plan-analysis", limit: quotaLimit("plan-analysis", user.userId) });
         if (!quotaDecision.allowed) return quotaExceededResponse(quotaDecision);
         // Un seul appel à providerFactory() : l'instance sert à la fois à l'analyse et à
         // l'identité (providerName/model) journalisée ci-dessous, pour qu'elles ne puissent

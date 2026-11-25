@@ -26,7 +26,7 @@ function handlerFor(evidence:RenderEvidenceStore|undefined, renders:ReturnType<t
 const request=(input:ImageRenderInput,id:string)=>new Request("http://local/render",{method:"POST",body:JSON.stringify({...input,source:"credits",provider:"openrouter",requestId:id})});
 const context={params:Promise.resolve({id:"p"})};
 
-test("faithful rendering without staging rejects altered architecture and preserves the immutable pair and real charge",async()=>{
+test("faithful rendering without staging rejects altered architecture and preserves the immutable pair and releases the platform credits on rejection",async()=>{
  const dir=await mkdtemp(join(tmpdir(),"r3d-shadow-"));
  try{
   const evidence=createRenderEvidenceStore(dir),renders=createFileRenderStore(dir),source=await fixture();
@@ -38,7 +38,7 @@ test("faithful rendering without staging rejects altered architecture and preser
    if(shift){assert.equal(body.code,"RENDER_GEOMETRY_REJECTED");assert.equal(body.render,undefined);body.render=body;}
    else {assert.equal(body.render.image,output.referenceImage);assert.equal(body.render.saved,true);}
    assert.equal(body.render.architectureValidation.mode,"enforced");assert.equal(body.render.architectureValidation.potentialVerdict,shift?"REJECTED":null);assert.equal(body.render.architectureValidation.calibrated,false);
-   assert.deepEqual(counters,{calls:1,commits:1,releases:0});
+   assert.deepEqual(counters,{calls:1,commits:shift?0:1,releases:shift?1:0});
    const stored=await evidence.read({userId:"u",projectId:"p",jobId:body.render.renderJobId});
    assert.deepEqual(inputFromEvidence(stored),source);assert.equal(stored.sourceHash,body.render.sourceHash);assert.equal(stored.output!.image,output.referenceImage);assert.equal(stored.comparison!.mode,"enforced");assert.equal(stored.comparison!.potentialVerdict,body.render.architectureValidation.potentialVerdict);
    for(const name of ["silhouette","building","upper","opening","pool","terrace","fence"])assert.ok(stored.comparison!.comparison!.groups.some(g=>g.name===name));
@@ -114,7 +114,7 @@ test("staging checks visible architecture individually, permits vegetation chang
   assert.ok(invisible.groups.every(g => g.samples === 0 && g.unmeasurableSamples! > 0));
 });
 
-test("staging rejection archives the real pair, logs cost once, stays in rejected review history, and cannot retry silently", async () => {
+test("staging rejection archives the real pair, logs provider cost but releases platform credits, and cannot retry silently", async () => {
   const dir = await mkdtemp(join(tmpdir(), "r3d-enforced-"));
   try {
     const evidence = createRenderEvidenceStore(dir), renders = createFileRenderStore(dir);
@@ -147,7 +147,8 @@ test("staging rejection archives the real pair, logs cost once, stays in rejecte
     assert.equal(logs[0].model, "chosen-model"); assert.equal(logs[0].timings!.provider, 12);
     assert.equal(logs[0].errorCode, "RENDER_GEOMETRY_REJECTED");
     assert.equal((await handler(request(source, "staging-click"), context)).status, 409);
-    assert.deepEqual({ calls, commits, releases }, { calls: 1, commits: 1, releases: 0 });
+    assert.deepEqual({ calls, commits, releases }, { calls: 1, commits: 0, releases: 1 });
+    assert.deepEqual(body.billing, { platformCredits: "not-charged", source: "platform", providerMayCharge: true });
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -173,9 +174,11 @@ test("an unreadable staging output cannot bypass validation or enter usable hist
     const source = { ...await fixture(), stagingId: "garden-mediterranean" };
     const response = await handler(request(source, "corrupt-output"), context);
     assert.equal(response.status, 422);
-    assert.equal((await response.json()).code, "RENDER_GEOMETRY_UNVERIFIED");
+    const body = await response.json();
+    assert.equal(body.code, "RENDER_GEOMETRY_UNVERIFIED");
     assert.equal((await renders.list({ userId: "u", projectId: "p" })).filter(usableFaithfulRender).length, 0);
-    assert.deepEqual(counters, { calls: 1, commits: 1, releases: 0 });
+    assert.deepEqual(counters, { calls: 1, commits: 0, releases: 1 });
+    assert.equal(body.billing.platformCredits, "not-charged");
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 

@@ -1,4 +1,6 @@
 "use client";
+import { visibleCoverPolygons } from "@/lib/3d/cover-visibility";
+import type { DocumentedSurface } from "@/lib/3d/documented-surfaces";
 import type { SceneSelection, SurfaceMaterialOverride } from "@/lib/3d/types";
 import type { SurfaceKind } from "@/lib/3d/scene-surfaces";
 import type { ThreeEvent } from "@react-three/fiber";
@@ -21,12 +23,13 @@ import type { Coordinate, PlanUnit, ProjectPlan } from "@/types";
 const SLAB = new THREE.MeshStandardMaterial({ color: "#b7b2a8", roughness: 0.92 });
 const SLAB_UNCONFIRMED = new THREE.MeshStandardMaterial({ color: "#cbbd9c", roughness: 0.92 });
 // Neutral presentation finish; geometry/status and unconfirmed junctions remain unchanged.
-const COVER = new THREE.MeshStandardMaterial({ color: "#e6e1d8", roughness: 0.85 });
+const COVER = sceneMaterial("roof");
 
 /** Extrusion vers le BAS d'un contour de plan, dessus à y = 0 dans le repère du mesh. */
-function surfaceGeometry(surface: BuildingSurface, unit: PlanUnit, depth: number, voids: readonly Coordinate[][] = []): THREE.ExtrudeGeometry | null {
+function surfaceGeometry(surface: BuildingSurface, unit: PlanUnit, depth: number, voids: readonly Coordinate[][] = [], coverPolygons?: Coordinate[][] | null): THREE.ExtrudeGeometry | null {
   if (surface.outer.length < 3) return null;
   const point = (p: { x: number; y: number }) => new THREE.Vector2(toMeters(p.x, unit), toMeters(p.y, unit));
+  if (coverPolygons) return coverPolygons.length ? new THREE.ExtrudeGeometry(coverPolygons.map(polygon => new THREE.Shape(polygon.map(point))), { depth, bevelEnabled: false }) : null;
   const shape = new THREE.Shape(surface.outer.map(point));
   // UN VIDE PERCE LA DALLE : « Vide sur RDC » n'a pas de plancher. Seuls les vides entièrement dans le
   // contour de la dalle deviennent des trémies — un contour qui déborderait la casserait.
@@ -41,8 +44,8 @@ function pointInside(point: Coordinate, polygon: readonly Coordinate[]): boolean
   return inside;
 }
 
-function SurfaceMesh({ surface, unit, depth, top, material, kind, ceiling = false, voids, handlers }: { surface: BuildingSurface; unit: PlanUnit; depth: number; top: number; material: THREE.Material; kind: "slab" | "cover"; ceiling?: boolean; voids?: readonly Coordinate[][]; handlers?: SurfaceHandlers }) {
-  const geometry = useMemo(() => surfaceGeometry(surface, unit, depth, voids), [surface, unit, depth, voids]);
+function SurfaceMesh({ surface, unit, depth, top, material, kind, ceiling = false, voids, handlers, documented }: { surface: BuildingSurface; unit: PlanUnit; depth: number; top: number; material: THREE.Material; kind: "slab" | "cover"; ceiling?: boolean; voids?: readonly Coordinate[][]; handlers?: SurfaceHandlers; documented?: DocumentedSurface[] }) {
+  const geometry = useMemo(() => surfaceGeometry(surface, unit, depth, voids, kind === "cover" && documented ? visibleCoverPolygons(surface, top, documented) : null), [surface, unit, depth, voids, kind, top, documented]);
   useEffect(() => () => geometry?.dispose(), [geometry]);
   if (!geometry) return null;
   // UNE SURFACE SÉLECTIONNABLE (ticket « MATÉRIAUX ») : dalle, plafond (la dalle vue de dessous) ou
@@ -51,7 +54,7 @@ function SurfaceMesh({ surface, unit, depth, top, material, kind, ceiling = fals
   const selected = handlers?.selection?.entityType === "surface" && handlers.selection.entityId === surface.id;
   const chosen = handlers?.surfaceMaterials?.[surface.id];
   const definition = chosen ? findMaterialDefinition(chosen) : undefined;
-  const shown = selected ? sceneMaterial("room-selected") : definition ? surfaceMaterial(definition, handlers?.materialOverrides?.[surface.id]) : material;
+  const shown = definition ? surfaceMaterial(definition, handlers?.materialOverrides?.[surface.id]) : selected ? sceneMaterial("room-selected") : material;
   const pick = handlers?.onSelect ? (event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); handlers.onSelect!({ entityId: surface.id, entityType: "surface", levelId: surface.levelId, surfaceKind }); } : undefined;
   // Rotation +90° autour de X : (x, y) du plan → (x, z) monde, extrusion +Z → vers le bas.
   return <mesh name={surface.id} geometry={geometry} material={shown} rotation={[Math.PI / 2, 0, 0]} position={[0, top, 0]} receiveShadow castShadow={kind === "cover" || ceiling} onClick={pick}
@@ -78,7 +81,7 @@ function BuildingSurfacesComponent({ plan, visibleLevelIds, showCovers, showUppe
       <SurfaceMesh key={slab.id} kind="slab" ceiling={!visibleLevelIds.has(slab.levelId)} surface={slab} unit={plan.unit} depth={slab.thickness} top={levelTop.get(slab.levelId) ?? 0} material={slab.status === "needs_confirmation" ? SLAB_UNCONFIRMED : SLAB} voids={voids.get(slab.levelId) ?? NO_VOIDS} handlers={handlers} />
     ))}
     {showCovers && building.covers.filter((cover) => visibleLevelIds.has(cover.levelId) || !!coverLevelIds?.has(cover.levelId)).map((cover) => (
-      <SurfaceMesh key={cover.id} kind="cover" surface={cover} unit={plan.unit} depth={cover.thickness} top={cover.baseElevationZ + cover.thickness} material={COVER} handlers={handlers} />
+      <SurfaceMesh key={cover.id} kind="cover" surface={cover} unit={plan.unit} depth={cover.thickness} top={cover.baseElevationZ + cover.thickness} material={COVER} handlers={handlers} documented={plan.documentedSurfaces} />
     ))}
   </group>;
 }

@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import Link from "next/link";
 import Image from "next/image";
 import { Icon } from "@/components/ui/Icon";
@@ -60,11 +62,13 @@ function ToolVideoPreview({ src, poster }: { src: string; poster: string }) {
 }
 
 export function ToolBrowser({ compact = false, initialFamily = null }: { compact?: boolean; initialFamily?: ToolFamily | null }) {
+  const ui = useTranslations();
+
   const [family, setFamily] = useState<ToolFamily | null>(initialFamily);
   const [query, setQuery] = useState("");
   const [recent, setRecent] = useState<string[]>(() => (typeof window === "undefined" ? [] : readRecent()));
 
-  const shown = useMemo(() => filterTools(TOOL_CATALOG, { family, query }), [family, query]);
+  const shown = useMemo(() => filterTools(TOOL_CATALOG, { family, query, translate: ui }), [family, query, ui]);
   const recentTools = useMemo(() => recent.map((id) => TOOL_CATALOG.find((tool) => tool.id === id)).filter((tool): tool is (typeof TOOL_CATALOG)[number] => tool !== undefined).slice(0, 6), [recent]);
 
   function remember(id: string) {
@@ -75,24 +79,24 @@ export function ToolBrowser({ compact = false, initialFamily = null }: { compact
 
   return <div className="tool-browser">
     <div className="tool-search-row">
-      <input className="tool-search" aria-label="Rechercher un outil" placeholder="Rechercher un outil, un projet, un objet…" value={query} onChange={(event) => setQuery(event.target.value)} />
+      <input className="tool-search" aria-label={ui("Rechercher un outil")} placeholder={ui("Rechercher un outil, un projet, un objet…")} value={query} onChange={(event) => setQuery(event.target.value)} />
     </div>
     <div className="catalog-filters">
-      <button type="button" className={`filter ${family === null ? "active" : ""}`} onClick={() => setFamily(null)}>Tout ({TOOL_CATALOG.length})</button>
-      {TOOL_FAMILIES.map((item) => <button key={item} type="button" className={`filter ${family === item ? "active" : ""}`} onClick={() => setFamily(family === item ? null : item)}>{item}</button>)}
+      <button type="button" className={`filter ${family === null ? "active" : ""}`} onClick={() => setFamily(null)}>{ui("Tout (")}{TOOL_CATALOG.length})</button>
+      {TOOL_FAMILIES.map((item) => <button key={item} type="button" className={`filter ${family === item ? "active" : ""}`} onClick={() => setFamily(family === item ? null : item)}>{ui(item)}</button>)}
     </div>
 
     {!compact && recentTools.length > 0 && query.length === 0 && family === null && (
       <div className="tool-recent">
-        <p className="photo-block-title">Récemment utilisés</p>
+        <p className="photo-block-title">{ui("Récemment utilisés")}</p>
         <div className="catalog-filters">
-          {recentTools.map((tool) => <Link key={tool.id} href={`/outils/${tool.id}`} className="filter" onClick={() => remember(tool.id)}><Icon name={tool.icon} size={14} /> {tool.label}</Link>)}
+          {recentTools.map((tool) => <Link key={tool.id} href={`/outils/${tool.id}`} className="filter" onClick={() => remember(tool.id)}><Icon name={tool.icon} size={14} /> {ui(tool.label)}</Link>)}
         </div>
       </div>
     )}
 
     {shown.length === 0
-      ? <div className="empty-state"><h3>Aucun outil ne correspond</h3><p>Essayez un autre mot, ou choisissez une autre famille.</p></div>
+      ? <div className="empty-state"><h3>{ui("Aucun outil ne correspond")}</h3><p>{ui("Essayez un autre mot, ou choisissez une autre famille.")}</p></div>
       : <div className="tool-grid">
         {shown.map((tool) => (
           <Link key={tool.id} href={`/outils/${tool.id}`} className={`tool-card${tool.preview || tool.videoPreview ? " has-preview" : ""}`} onClick={() => remember(tool.id)}>
@@ -104,9 +108,9 @@ export function ToolBrowser({ compact = false, initialFamily = null }: { compact
               : tool.preview
                 ? <span className="tool-card-media"><Image src={tool.preview} alt="" width={480} height={300} sizes="(max-width: 700px) 45vw, 300px" loading="lazy" /></span>
                 : <span className="tool-card-icon" aria-hidden="true"><Icon name={tool.icon} size={22} /></span>}
-            <strong>{tool.label}</strong>
-            <small>{tool.description}</small>
-            <span className="tool-card-family">{tool.family}</span>
+            <strong>{ui(tool.label)}</strong>
+            <small>{ui(tool.description)}</small>
+            <span className="tool-card-family">{ui(tool.family)}{tool.guide && <> · {ui(tool.guide.cost)}</>}</span>
           </Link>
         ))}
       </div>}

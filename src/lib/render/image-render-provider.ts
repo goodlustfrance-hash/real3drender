@@ -1,3 +1,4 @@
+import { selectionImageMessages } from "./selection-inpainting.ts";
 import { lockSystemFor } from "./geometry-lock.ts";
 import type { ImageRenderInput, ImageRenderProvider, ImageRenderResult } from "./types";
 import { buildRenderInstruction } from "./render-instruction.ts";
@@ -5,6 +6,9 @@ import { platformCapabilityOverride, resolveConfiguredApiKey, resolvePersonalPro
 import type { RenderKeySelection } from "./render-key-selection.ts";
 import { currentUserId } from "../auth/request-context.ts";
 import { createRenderAdapter, DEFAULT_MODEL_BY_PROVIDER } from "./image-render-adapters.ts";
+import { NATIVE_PHOTO_MODELS, PHOTOGRAPHIC_BRIEF, preparePhotoReference, finishPhotoOutput } from "./photographic-output.ts";
+import { openRouterImageModels } from '../ai-guard/openrouter-image-catalog.ts';
+import { generateOpenRouterImage } from './openrouter-image-api.ts';
 
 // --- Sélection du provider -----------------------------------------------------------------
 //
@@ -78,6 +82,30 @@ export class OpenRouterImageRenderProvider implements ImageRenderProvider {
     const promptAt = Date.now();
     const prompt = buildRenderInstruction(input.snapshot, input.instruction, input.stagingId, input.finalPrompt);
     const providerAt = Date.now();
+    if (!input.selectionMask && input.quality === "high" && NATIVE_PHOTO_MODELS.has(configured.model)) {
+      const reference = await preparePhotoReference(input.referenceImage);
+      const response = await fetch("https://openrouter.ai/api/v1/images", {
+        method:"POST", headers:{Authorization:`Bearer ${apiKey}`,"Content-Type":"application/json"},
+        signal:AbortSignal.timeout(Math.max(1,Math.min(timeout,input.timeoutMs??110_000))),
+        body:JSON.stringify({model:configured.model,provider:{allow_fallbacks:false},n:1,resolution:"2K",aspect_ratio:reference.aspect,output_format:"png",
+          prompt:lockSystemFor(input.stagingId)+"\n"+prompt+"\n"+PHOTOGRAPHIC_BRIEF+"\nIf the reference has plain padding, preserve its boundaries; it will be removed after generation.",
+          input_references:[{type:"image_url",image_url:{url:reference.image}}]}),
+      });
+      if (!response.ok) throw new Error(`RENDER_PROVIDER_FAILED_${response.status}`);
+      const result=await response.json() as {data?:Array<{b64_json?:string;media_type?:string}>;usage?:{cost?:number}};
+      const output=result.data?.[0];
+      if (!output?.b64_json || (output.media_type && !["image/png","image/jpeg","image/webp"].includes(output.media_type))) throw new Error("RENDER_INVALID_RESULT");
+      const image=await finishPhotoOutput(output.b64_json,reference);
+      return {image,providerName:this.providerName,model:configured.model,timings:{prompt:providerAt-promptAt,provider:Date.now()-providerAt},guideUsage:{sentToProvider:["rgb"],nativeConditioning:[],validationOnly:["depth","normals","segmentation"]},...(typeof result.usage?.cost==="number"?{costUsd:result.usage.cost}:{})};
+    }
+    const native = (await openRouterImageModels()).find(model => model.id === configured.model);
+    if (native) {
+      const reference = await preparePhotoReference(input.referenceImage, native.aspects);
+      const images = input.selectionMask ? selectionImageMessages(input, prompt).filter(entry => entry.type === 'image_url').map(entry => (entry as { image_url: { url: string } }).image_url.url) : [reference.image];
+      const result = await generateOpenRouterImage({ model: native, apiKey, prompt: `${lockSystemFor(input.stagingId)}\n${prompt}\n${PHOTOGRAPHIC_BRIEF}\nPreserve plain reference padding exactly; it is removed after generation.`, images, aspect: input.selectionMask ? undefined : reference.aspect, highQuality: input.quality === 'high', timeoutMs: Math.max(1, Math.min(timeout, input.timeoutMs ?? 110_000)), errorPrefix: 'RENDER' });
+      const image = input.selectionMask ? `data:${result.mimeType};base64,${result.base64}` : await finishPhotoOutput(result.base64, reference, 512);
+      return { image, providerName: this.providerName, model: configured.model, timings: { prompt: providerAt - promptAt, provider: Date.now() - providerAt }, guideUsage: { sentToProvider: input.selectionMask ? ['rgb','selection-mask'] : ['rgb'], nativeConditioning: [], validationOnly: ['depth','normals','segmentation'] }, ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) };
+    }
     const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
@@ -86,10 +114,7 @@ export class OpenRouterImageRenderProvider implements ImageRenderProvider {
         model: configured.model,
         provider: { allow_fallbacks: false },
         modalities: ["image", "text"],
-        messages: [{ role: "system", content: lockSystemFor(input.stagingId) }, { role: "user", content: [
-          { type: "text", text: prompt + `\nThe reference is the actual Studio RGB frame. Requested output ${input.width} x ${input.height}; preserve the exact source aspect ratio.` },
-          { type: "image_url", image_url: { url: input.referenceImage } },
-        ] }],
+        messages: [{ role: "system", content: lockSystemFor(input.stagingId) }, { role: "user", content: selectionImageMessages(input, prompt) }]
       }),
     });
     if (!response.ok) throw new Error(`RENDER_PROVIDER_FAILED_${response.status}`);
@@ -98,7 +123,7 @@ export class OpenRouterImageRenderProvider implements ImageRenderProvider {
     const image = result.choices?.[0]?.message?.images?.[0]?.image_url?.url;
     if (typeof image !== "string" || !image.startsWith("data:image/")) throw new Error("RENDER_INVALID_RESULT");
     const costUsd = typeof result.usage?.cost === "number" ? result.usage.cost : undefined;
-    return { timings: { prompt: providerAt - promptAt, provider: Date.now() - providerAt }, image, providerName: this.providerName, model: configured.model, guideUsage: { sentToProvider: ["rgb"], nativeConditioning: [], validationOnly: ["depth", "normals", "segmentation"] }, ...(costUsd !== undefined ? { costUsd } : {}) };
+    return { timings: { prompt: providerAt - promptAt, provider: Date.now() - providerAt }, image, providerName: this.providerName, model: configured.model, guideUsage: { sentToProvider: input.selectionMask ? ["rgb", "selection-mask"] : ["rgb"], nativeConditioning: [], validationOnly: ["depth", "normals", "segmentation"] }, ...(costUsd !== undefined ? { costUsd } : {}) };
   }
 }
 

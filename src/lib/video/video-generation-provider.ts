@@ -2,6 +2,7 @@ import type { VideoGenerationProvider, VideoGenerationRequest, VideoGenerationRe
 import { buildVideoInstruction } from "./video-instruction.ts";
 import { platformCapabilityOverride, resolveConfiguredApiKey } from "../ai-guard/provider-config-store.ts";
 import { FalVideoGenerationProvider } from "./fal-video-adapter.ts";
+import { downloadOpenRouterVideo } from "./openrouter-video-download.ts";
 
 // Résolution du fournisseur vidéo (étape "VIDEO STUDIO V1") — même principe d'activation EXPLICITE
 // que describeConfiguredPhotoRedesignProvider/describeConfiguredImageRenderProvider : réutiliser une
@@ -93,10 +94,12 @@ const DEFAULT_POLL_INTERVAL_MS = 5_000;
 // VIDEO_GENERATION_PROVIDER reste absent du .env réel.
 export class OpenRouterVideoGenerationProvider implements VideoGenerationProvider {
   readonly providerName = "openrouter";
-  readonly model = describeConfiguredVideoGenerationProvider()?.model;
+  readonly model: string | undefined;
+  private readonly credentials?: {apiKey: string; model: string};
+  constructor(credentials?: {apiKey: string; model: string}) { this.credentials=credentials; this.model = credentials?.model ?? describeConfiguredVideoGenerationProvider()?.model; }
 
   async generate(input: VideoGenerationRequest): Promise<VideoGenerationResult> {
-    const configured = describeConfiguredVideoGenerationProvider();
+    const configured = this.credentials ?? describeConfiguredVideoGenerationProvider();
     if (!configured) throw new Error("VIDEO_PROVIDER_NOT_CONFIGURED");
     // Le provider a besoin d'une image RÉSOLUE (voir video-handler.ts, resolveVideoSource) : il ne
     // sait rien interpréter d'un VideoSource brut (identifiants seuls, jamais une image, voir
@@ -104,7 +107,7 @@ export class OpenRouterVideoGenerationProvider implements VideoGenerationProvide
     // handler, jamais une entrée utilisateur normale.
     if (!input.referenceImage) throw new Error("VIDEO_INVALID_INPUT");
 
-    const apiKey = resolveOpenRouterApiKey();
+    const apiKey = this.credentials?.apiKey ?? resolveOpenRouterApiKey();
     const timeout = resolvePositiveInt(process.env.VIDEO_GENERATION_TIMEOUT_MS, DEFAULT_TIMEOUT_MS);
     const pollInterval = resolvePositiveInt(process.env.VIDEO_GENERATION_POLL_INTERVAL_MS, DEFAULT_POLL_INTERVAL_MS);
     const deadline = Date.now() + timeout;
@@ -116,7 +119,7 @@ export class OpenRouterVideoGenerationProvider implements VideoGenerationProvide
       signal: AbortSignal.timeout(timeout),
       body: JSON.stringify({
         model: configured.model,
-        prompt: buildVideoInstruction(input.mode, input.style, input.prompt, { motionId: input.motionId, viewName: input.viewName }),
+        prompt: buildVideoInstruction(input.mode, input.style, input.prompt, { motionId: input.motionId, viewName: input.viewName, hasEndImage: !!input.endImage }),
         duration: input.duration,
         aspect_ratio: input.format,
         // Forme corrigée après audit du 2026-08-29 (GET /api/v1/videos/models + doc officielle) :
@@ -124,20 +127,23 @@ export class OpenRouterVideoGenerationProvider implements VideoGenerationProvide
         // "last_frame" } — le champ discriminant est `frame_type`, jamais `role` (l'implémentation
         // précédente utilisait `role`, absent de l'API réelle ; la génération image-to-video aurait
         // donc probablement été ignorée ou rejetée par le fournisseur).
-        frame_images: [{ type: "image_url", image_url: { url: input.referenceImage }, frame_type: "first_frame" }],
+        frame_images: [{ type: "image_url", image_url: { url: input.referenceImage }, frame_type: "first_frame" }, ...(input.endImage ? [{ type: "image_url", image_url: { url: input.endImage }, frame_type: "last_frame" }] : [])],
         ...(input.generateAudio !== undefined ? { generate_audio: input.generateAudio } : {}),
       }),
     });
     if (!submitResponse.ok) throw new Error(`VIDEO_PROVIDER_FAILED_${submitResponse.status}`);
     const submitted = await submitResponse.json() as VideoSubmitResponse;
-    const pollingUrl = submitted.polling_url ?? `https://openrouter.ai/api/v1/videos/${submitted.id}`;
+    if (typeof submitted.id !== "string" || !submitted.id) throw new Error("VIDEO_INVALID_RESULT");
+    const pollingUrl = submitted.polling_url ?? `https://openrouter.ai/api/v1/videos/${encodeURIComponent(submitted.id)}`;
+    const pollingAddress = new URL(pollingUrl);
+    if (pollingAddress.origin !== "https://openrouter.ai" || !pollingAddress.pathname.startsWith("/api/v1/videos/")) throw new Error("VIDEO_INVALID_RESULT");
 
     let completed: VideoPollResponse | null = null;
     while (Date.now() < deadline) {
       await sleep(pollInterval);
       const remaining = deadline - Date.now();
       if (remaining <= 0) break;
-      const pollResponse = await fetch(pollingUrl, { headers, signal: AbortSignal.timeout(Math.max(1000, remaining)) });
+      const pollResponse = await fetch(pollingUrl, { headers, redirect: "error", signal: AbortSignal.timeout(Math.max(1000, remaining)) });
       if (!pollResponse.ok) throw new Error(`VIDEO_PROVIDER_FAILED_${pollResponse.status}`);
       const status = await pollResponse.json() as VideoPollResponse;
       if (status.status === "completed") { completed = status; break; }
@@ -145,17 +151,12 @@ export class OpenRouterVideoGenerationProvider implements VideoGenerationProvide
     }
     if (!completed) throw new Error("VIDEO_PROVIDER_TIMEOUT");
 
-    const videoUrl = completed.unsigned_urls?.[0];
-    if (typeof videoUrl !== "string" || videoUrl.length === 0) throw new Error("VIDEO_INVALID_RESULT");
-    const videoResponse = await fetch(videoUrl, { headers: { Authorization: `Bearer ${apiKey}` } });
-    if (!videoResponse.ok) throw new Error("VIDEO_INVALID_RESULT");
-    const bytes = Buffer.from(await videoResponse.arrayBuffer());
-    if (bytes.length === 0) throw new Error("VIDEO_INVALID_RESULT");
+    const bytes = await downloadOpenRouterVideo(submitted.id, completed.unsigned_urls?.[0], apiKey, deadline);
     // Round-trip base64 volontaire (voir video/types.ts, VideoGenerationResult.video) : garde le
     // contrat existant `video: string` inchangé plutôt que de le remanier pour ce provider
     // particulier — video-store.ts décode ensuite exactement comme un data URI classique.
     const costUsd = typeof completed.usage?.cost === "number" ? completed.usage.cost : undefined;
-    return { video: `data:video/mp4;base64,${bytes.toString("base64")}`, providerName: this.providerName, model: configured.model, ...(costUsd !== undefined ? { costUsd } : {}) };
+    return { video: `data:video/mp4;base64,${bytes.toString("base64")}`, providerName: this.providerName, model: configured.model, providerJobId: submitted.id, ...(costUsd !== undefined ? { costUsd } : {}) };
   }
 }
 

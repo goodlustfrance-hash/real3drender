@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { StarRating } from "@/components/ui/StarRating";
@@ -45,6 +47,8 @@ function usePrefersReducedMotion(): boolean {
 }
 
 export function TestimonialsCarousel({ slides, isDemo }: { slides: CarouselSlide[]; isDemo: boolean }) {
+  const ui = useTranslations();
+
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [paused, setPaused] = useState(false);
   const reduced = usePrefersReducedMotion();
@@ -106,15 +110,16 @@ export function TestimonialsCarousel({ slides, isDemo }: { slides: CarouselSlide
           return (
             <article className="testimonial-card" key={`${slide.id}-${index}`} aria-hidden={duplicate || undefined} {...(duplicate ? { inert: true } : {})}>
               <StarRating rating={slide.rating} className="testimonial-card-stars" />
-              <blockquote className="testimonial-card-quote">&laquo;&nbsp;{slide.quote}&nbsp;&raquo;</blockquote>
+              {isDemo
+                ? <p className="testimonial-card-quote">{ui(slide.quote)}</p>
+                : <blockquote className="testimonial-card-quote">{ui("« ")}{slide.quote}{ui(" »")}</blockquote>}
               <footer className="testimonial-card-author">
                 {slide.imageUrl && <span className="testimonial-card-portrait"><Image src={slide.imageUrl} alt="" fill sizes="52px" /></span>}
                 <span>
-                  <strong>{slide.authorName}</strong>
-                  {(slide.role || slide.company) && <span className="testimonial-card-role">{[slide.role, slide.company].filter(Boolean).join(" · ")}</span>}
+                  <strong>{isDemo ? ui(slide.authorName) : slide.authorName}</strong>
+                  {(slide.role || slide.company) && <span className="testimonial-card-role">{[isDemo ? ui(slide.role) : slide.role, isDemo ? ui(slide.company) : slide.company].filter(Boolean).join(" · ")}</span>}
                 </span>
               </footer>
-              {isDemo && <span className="testimonial-card-demo">Démonstration</span>}
             </article>
           );
         })}

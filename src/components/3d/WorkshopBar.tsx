@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import type { Level, Room } from "@/types";
 
 // BANDEAU DE L'ATELIER — « projet / niveau / pièce », toujours visible pendant qu'on aménage.
@@ -16,17 +18,19 @@ export function WorkshopBar({ projectName, level, room, saveLabel, onChangeRoom,
   onChangeRoom: () => void;
   onWhole: () => void;
 }) {
-  return <div className="workshop-bar" aria-label="Pièce en cours d'aménagement">
+  const ui = useTranslations();
+
+  return <div className="workshop-bar" aria-label={ui("Pièce en cours d'aménagement")}>
     <p className="workshop-bar-path">
       {projectName && <><span className="workshop-bar-project">{projectName}</span><span aria-hidden="true"> · </span></>}
-      <span className="workshop-bar-level">{level?.name ?? "Niveau non renseigné"}</span>
+      <span className="workshop-bar-level">{ui(level?.name ?? "Niveau non renseigné")}</span>
       <span aria-hidden="true"> · </span>
       <strong className="workshop-bar-room">{room.name}</strong>
-      {saveLabel && <span className="workshop-bar-save">{saveLabel}</span>}
+      {saveLabel && <span className="workshop-bar-save">{ui(saveLabel)}</span>}
     </p>
     <div className="workshop-bar-actions">
-      <button type="button" aria-label="Changer de pièce" onClick={onChangeRoom}><span className="label-long">Changer de pièce</span><span className="label-short" aria-hidden="true">Pièces</span></button>
-      <button type="button" aria-label="Toute la maison" onClick={onWhole}><span className="label-long">Toute la maison</span><span className="label-short" aria-hidden="true">Maison</span></button>
+      <button type="button" aria-label={ui("Changer de pièce")} onClick={onChangeRoom}><span className="label-long">{ui("Changer de pièce")}</span><span className="label-short" aria-hidden="true">{ui("Pièces")}</span></button>
+      <button type="button" aria-label={ui("Toute la maison")} onClick={onWhole}><span className="label-long">{ui("Toute la maison")}</span><span className="label-short" aria-hidden="true">{ui("Maison")}</span></button>
     </div>
   </div>;
 }

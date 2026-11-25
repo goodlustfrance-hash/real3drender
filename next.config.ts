@@ -20,7 +20,8 @@ const nextConfig: NextConfig = {
   // désormais de l'AVIF aux navigateurs qui l'annoncent, et retombe sur WebP sinon. Un seul réglage
   // couvre TOUTES les images passant par next/image — préférable à des fichiers .avif encodés à la
   // main, qu'il faudrait maintenir en double à chaque remplacement de visuel.
-  images: { formats: ["image/avif", "image/webp"] },
+  // Only portfolio media slots accept a version query, so replacement uploads invalidate image caches.
+  images: { localPatterns: [{ pathname: "/**", search: "" }, { pathname: "/api/portfolio/*/media" }, { pathname: "/api/portfolio/*/poster" }, { pathname: "/api/portfolio/*/g*" }], qualities: [75, 92], formats: ["image/avif", "image/webp"], remotePatterns: [{ protocol: "https", hostname: "images.unsplash.com", pathname: "/photo-*" }] },
   // Build ISOLÉ (règle de déploiement : "build isolé ; bascule atomique") : `NEXT_DIST_DIR`
   // permet de compiler ailleurs que dans `.next` pour vérifier une version au navigateur pendant
   // que PM2 continue de servir la précédente. Sans cette variable, rien ne change — la production

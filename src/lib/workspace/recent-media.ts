@@ -4,11 +4,13 @@
 // Ne fait que LIRE ce que renderStore/videoStore ont déjà écrit — aucune logique d'écriture n'est
 // dupliquée ici, même principe qu'account-usage.ts.
 import { renderStore } from "../render/render-store.ts";
+import { renderDownloadUrl, renderImageUrl, usableFaithfulRender } from "../render/render-review.ts";
 import { videoStore } from "../video/video-store.ts";
+import type { VideoTechnicalCheck } from "../video/video-validation";
 import type { ProjectSummary } from "../projects/project-types.ts";
 
-export interface WorkspaceRender { id: string; projectId: string; projectName: string; createdAt: string; quality: string; url: string }
-export interface WorkspaceVideo { id: string; projectId: string; projectName: string; createdAt: string; mode: string; url: string }
+export interface WorkspaceRender { id: string; projectId: string; projectName: string; createdAt: string; quality: string; url: string; downloadUrl: string; unverified: boolean }
+export interface WorkspaceVideo { id: string; projectId: string; projectName: string; createdAt: string; mode: string; url: string; duration?: number; format?: string; technicalCheck?: VideoTechnicalCheck }
 
 /** Tous les rendus de l'utilisateur, les plus récents d'abord. Un projet dont la lecture échoue est
  *  ignoré : une galerie ne doit jamais devenir inaccessible parce qu'un seul dossier est illisible. */
@@ -19,7 +21,9 @@ export async function listUserRenders(userId: string, projects: ProjectSummary[]
     return items.map((render) => ({
       id: render.id, projectId: project.id, projectName: nameById.get(project.id) ?? "Projet",
       createdAt: render.createdAt, quality: render.quality,
-      url: `/api/projects/${project.id}/renders/${render.id}`,
+      url: renderImageUrl(project.id, render.id, !usableFaithfulRender(render)),
+      downloadUrl: renderDownloadUrl(project.id, render.id, !usableFaithfulRender(render)),
+      unverified: !usableFaithfulRender(render),
     }));
   }));
   return perProject.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -31,7 +35,7 @@ export async function listUserVideos(userId: string, projects: ProjectSummary[])
     const items = await videoStore.list({ userId, projectId: project.id }).catch(() => []);
     return items.map((video) => ({
       id: video.id, projectId: project.id, projectName: nameById.get(project.id) ?? "Projet",
-      createdAt: video.createdAt, mode: video.mode,
+      createdAt: video.createdAt, mode: video.mode, duration: video.duration, format: video.format, technicalCheck: video.technicalCheck,
       url: `/api/projects/${project.id}/videos/${video.id}`,
     }));
   }));

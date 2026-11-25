@@ -1,3 +1,4 @@
+import { getTranslations } from "@/lib/i18n/server";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { getSession } from "@/lib/auth/session";
@@ -14,7 +15,7 @@ import { TourViewer } from "@/components/tour/TourViewer";
 // ni paramètre d'URL qui contournerait la session. La donnée est néanmoins prête pour un partage
 // ultérieur (les points de visite vivent dans SceneEdits, sérialisables et déjà versionnés) : il
 // suffira d'ajouter une route publique lisant un jeton, sans toucher au lecteur lui-même.
-export const metadata: Metadata = { title: "Visite virtuelle 360°", robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> { const ui = await getTranslations(); return { title: ui("Visite virtuelle 360°"), robots: { index: false, follow: false } }; }
 
 export default async function ProjectTourPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

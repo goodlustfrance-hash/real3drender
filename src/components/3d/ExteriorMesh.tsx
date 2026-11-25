@@ -1,5 +1,7 @@
 "use client";
 import * as THREE from "three";
+import { seasonalGrassMaterial } from "@/lib/3d/season-material";
+import { palmGeometry } from "./PalmGrove";
 import { Suspense, memo, useMemo } from "react";
 import type { ThreeEvent } from "@react-three/fiber";
 import { toMeters } from "@/lib/3d/coordinates";
@@ -27,32 +29,6 @@ function solidMaterial(color: string, roughness = 0.85): THREE.Material {
   return created;
 }
 
-// Un gazon TEINTÉ par la saison ne peut pas réutiliser le matériau partagé du catalogue
-// (customMaterial est mémoïsé par materialId, une teinte saisonnière y contaminerait toutes les
-// scènes ouvertes) : on clone le matériau une seule fois par couple materialId+teinte.
-const tintedCache = new Map<string, THREE.Material>();
-function tintedMaterial(base: THREE.Material, materialId: string, tint: string): THREE.Material {
-  const key = `${materialId}:${tint}`;
-  const existing = tintedCache.get(key);
-  if (existing) return existing;
-  const clone = (base as THREE.MeshStandardMaterial).clone();
-  // La teinte de saison est un MULTIPLICATEUR appliqué à la texture de gazon, pas un aplat de
-  // remplacement. Correction (étape "FINAL PRODUCT PASS") : appliquée brute, une teinte d'été
-  // saturée (#6f9550) multipliait une texture d'herbe déjà verte et sombre — le gazon virait au
-  // noir. On garde donc la TEINTE de la saison (sa nuance, ce qui distingue un printemps tendre d'un
-  // automne cuivré) mais on remonte sa luminosité pour qu'elle module la texture au lieu de
-  // l'éteindre. La saison reste parfaitement lisible, la texture reste visible.
-  // Mélange vers le blanc plutôt qu'un réglage HSL : `getHSL`/`setHSL` travaillent dans l'espace
-  // colorimétrique de travail (linéaire), une « luminosité 0,82 » n'y correspond donc pas du tout à
-  // une teinte claire — la teinte restait sombre et éteignait la texture. Un mélange vers le blanc
-  // est sans ambiguïté quel que soit l'espace : la saison ne fait plus que MODULER la texture.
-  const seasonal = new THREE.Color(tint).lerp(new THREE.Color("#ffffff"), 0.62);
-  clone.color = seasonal;
-  clone.name = `exterior-tinted:${key}`;
-  tintedCache.set(key, clone);
-  return clone;
-}
-
 const waterMaterialCache = new Map<string, THREE.Material>();
 function waterMaterial(): THREE.Material {
   const existing = waterMaterialCache.get("water");
@@ -66,48 +42,27 @@ function waterMaterial(): THREE.Material {
 type Size = { width: number; depth: number; height: number };
 type Palette = ReturnType<typeof vegetationPalette>;
 
-/** Palmier (étape "FINAL PRODUCT PASS", point 15) : un stipe fin légèrement conique surmonté d'une
- *  couronne de palmes rayonnantes et retombantes. Dessiné procéduralement comme le reste de la
- *  végétation — c'est une SILHOUETTE crédible, jamais un modèle photoréaliste feuille par feuille,
- *  et c'est justement la silhouette qui fait lire « méditerranéen » ou « tropical » dans un cadrage.
- *  Le nombre de palmes suit la taille de l'objet plutôt qu'une constante : un petit palmier avec
- *  douze palmes ferait une boule. */
+/** Detailed shared foliage, scaled to the explicit user dimensions; source site palms are untouched. */
 function Palm({ size, palette }: { size: Size; palette: Palette }) {
-  const spread = Math.max(size.width, size.depth) / 2;
-  const trunkHeight = size.height * 0.72;
-  const trunkRadius = Math.max(0.06, spread * 0.07);
-  const frondCount = Math.max(6, Math.min(11, Math.round(spread * 2.4)));
-  const frondLength = Math.max(spread, 0.35);
-  const fronds = Array.from({ length: frondCount }, (_, index) => {
-    const angle = (index / frondCount) * Math.PI * 2;
-    // Les palmes alternent entre deux inclinaisons : une couronne parfaitement régulière ferait
-    // mécanique, cette variation suffit à donner une silhouette vivante.
-    const tilt = index % 2 === 0 ? 0.42 : 0.66;
-    return { angle, tilt, length: frondLength * (index % 3 === 0 ? 0.86 : 1) };
-  });
-  return <>
-    <mesh position={[0, trunkHeight / 2, 0]} material={solidMaterial(palette.trunk, 0.95)}>
-      <cylinderGeometry args={[trunkRadius * 0.78, trunkRadius * 1.25, trunkHeight, 9]} />
-    </mesh>
-    <mesh position={[0, trunkHeight + 0.04, 0]} material={solidMaterial(palette.foliage, 0.9)}>
-      <sphereGeometry args={[trunkRadius * 1.7, 8, 6]} />
-    </mesh>
-    {fronds.map((frond, index) => (
-      <mesh
-        key={index}
-        position={[Math.cos(frond.angle) * frond.length * 0.42, trunkHeight + (size.height - trunkHeight) * 0.42 - frond.tilt * 0.25, Math.sin(frond.angle) * frond.length * 0.42]}
-        rotation={[0, -frond.angle, frond.tilt]}
-        scale={[frond.length, Math.max(0.05, frond.length * 0.09), Math.max(0.09, frond.length * 0.24)]}
-        material={solidMaterial(palette.foliage, 0.88)}
-      >
-        <sphereGeometry args={[0.5, 7, 5]} />
-      </mesh>
-    ))}
-  </>;
+  const geometry = palmGeometry(0, "near");
+  const transform = useMemo(() => {
+    geometry.computeBoundingBox();
+    const bounds = geometry.boundingBox!;
+    const extent = bounds.getSize(new THREE.Vector3());
+    const scale: [number, number, number] = [size.width / extent.x, size.height / extent.y, size.depth / extent.z];
+    const center = bounds.getCenter(new THREE.Vector3());
+    const position: [number, number, number] = [-center.x * scale[0], -bounds.min.y * scale[1], -center.z * scale[2]];
+    return { scale, position };
+  }, [geometry, size.width, size.depth, size.height]);
+  const key = `detailed-palm:${palette.foliage}`;
+  let material = materialCache.get(key);
+  if (!material) {
+    material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: .86, color: new THREE.Color(palette.foliage).lerp(new THREE.Color("white"), .9) });
+    materialCache.set(key, material);
+  }
+  return <mesh geometry={geometry} material={material} scale={transform.scale} position={transform.position} castShadow receiveShadow dispose={null} />;
 }
 
-/** Graminée : quelques lames verticales légèrement inclinées et tournées, plutôt qu'une sphère —
- *  c'est la verticalité qui rend une graminée reconnaissable. */
 function GrassTuft({ size, palette }: { size: Size; palette: Palette }) {
   const spread = Math.max(size.width, size.depth) / 2;
   const blades = Array.from({ length: 7 }, (_, index) => ({
@@ -227,12 +182,12 @@ function Pergola({ size, material }: { size: Size; material: THREE.Material }) {
 function ExteriorMeshComponent({ object, unit, isSelected, season, onSelect, materialOverride, catalog }: { object: ExteriorObject; unit: PlanUnit; isSelected: boolean; season: SeasonPreset | null; onSelect: (selection: SceneSelection) => void; materialOverride?: SurfaceMaterialOverride; catalog?: FurnitureAssetRef[] }) {
   const { kind, dimensions } = object;
   const size = useMemo(() => ({ width: dimensions.width, depth: dimensions.depth, height: dimensions.height }), [dimensions.width, dimensions.depth, dimensions.height]);
-  const palette = vegetationPalette(season);
+  const palette = vegetationPalette(object.kind === "palm" ? null : season);
   const definition = object.materialId ? findMaterialDefinition(object.materialId) : undefined;
   const catalogMaterial = definition ? catalogSurfaceMaterial(definition, materialOverride) : solidMaterial("#b7b2a8");
   // Seuls les GAZONS suivent la saison (voir isGrassMaterial) : un dallage ou un gravier ne change
   // pas de couleur entre l'été et l'hiver, le teinter serait une invention visuelle.
-  const seasoned = season?.groundTint && definition && isGrassMaterial(object.materialId) ? tintedMaterial(catalogMaterial, definition.id, season.groundTint) : catalogMaterial;
+  const seasoned = season?.groundTint && definition && isGrassMaterial(object.materialId) ? seasonalGrassMaterial(catalogMaterial, definition.baseColor, season.groundTint) : catalogMaterial;
   const surfaceMaterial = isSelected ? sceneMaterial("furniture-selected") : seasoned;
 
   // Asset RÉEL (ticket « ASSETS IMPORTÉS → STUDIO ») : quand l'objet référence un modèle du

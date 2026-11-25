@@ -6,10 +6,8 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 // immédiatement, sans jamais observer le défilement.
 export function Reveal({ children, className = "", delay = 0, style }: { children: ReactNode; className?: string; delay?: number; style?: CSSProperties }) {
   const ref = useRef<HTMLDivElement>(null);
-  // Calculé à l'état initial (pas dans un effet) : prefers-reduced-motion ne change jamais en
-  // cours de session, ce n'est pas un système externe à "observer" — seulement une valeur à lire
-  // une fois. `typeof window` protège le rendu serveur (Next.js), où matchMedia n'existe pas.
-  const [visible, setVisible] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  // Same initial markup on server and client. CSS exposes content immediately when motion is reduced.
+  const [visible, setVisible] = useState(false);
 
   useEffect(() => {
     const node = ref.current;

@@ -1,28 +1,10 @@
-// MASQUE PIXEL RÉEL DU PHOTO STUDIO (parcours « remplacer un meuble »).
-//
-// Jusqu'ici la zone tracée par l'utilisateur n'était qu'une PHRASE : « le rectangle de (20 %, 40 %)
-// à (60 %, 75 %) ». Un modèle d'édition d'image la situe approximativement, et surtout rien ne lui
-// disait que ce qui s'y trouve devait DISPARAÎTRE — il ajoutait donc le nouveau canapé à côté de
-// l'ancien. C'est le défaut mesuré du parcours prioritaire.
-//
-// Ce module produit une VRAIE image de masque : la photo de la pièce, recouverte d'un aplat
-// magenta opaque exactement sur la zone. Elle est envoyée au fournisseur en DEUXIÈME image, à côté
-// de la photo intacte. Le modèle voit alors, au pixel près, la région à vider — et il voit dans la
-// première image ce qu'il y a autour pour la reconstruire.
-//
-// Pourquoi pas un paramètre `mask` de l'API ? Parce qu'aucun des quatre clients d'édition d'image
-// réellement branchés (OpenRouter, Google, Replicate, fal.ai — voir image-edit-core.ts) n'expose de
-// champ de masque pour les modèles d'édition conversationnelle utilisés ici. Une image de masque
-// explicite est la forme de masque que TOUS acceptent, sans supposer de capacité qu'aucun ne
-// déclare. Le jour où un modèle d'inpainting à masque natif est configuré, `zoneMaskRect` fournit
-// déjà le rectangle en pixels qu'il attend.
-//
-// Magenta pur : aucune photographie d'intérieur ne contient cette teinte par accident, elle ne peut
-// donc pas être confondue avec un objet réel de la pièce.
+// Image guide for conversational image editors: the source photo with magenta target regions.
+// This is not a provider-native inpainting mask. protected-photo-zone.ts enforces the
+// unchanged pixels outside those same regions after the provider returns.
 import type { PhotoZone, PhotoZoneAction } from "./photo-zone.ts";
 import { PHOTO_ZONE_ERASING_ACTIONS } from "./photo-zone.ts";
 
-/** Couleur d'aplat du masque. Pure, saturée, absente de tout intérieur photographié. */
+/** Colour reserved for the placement guide, never part of the requested result. */
 export const MASK_COLOUR = "#FF00FF";
 
 /** Rectangle du masque en PIXELS de l'image source, borné au cadre. Fonction pure — c'est aussi ce
@@ -46,10 +28,8 @@ export function maskAppliesTo(zoneAction: string | undefined): boolean {
   return PHOTO_ZONE_ERASING_ACTIONS.includes(zoneAction as PhotoZoneAction);
 }
 
-/** Construit l'image de masque. Renvoie `null` — jamais une exception — si l'image ne peut pas être
- *  décodée ou si le moteur de rendu n'est pas disponible : une génération ne doit pas échouer parce
- *  qu'un masque n'a pas pu être dessiné, elle repart alors sur la seule description textuelle. */
-export async function buildZoneMask(photo: string, zone: PhotoZone): Promise<string | null> {
+/** Returns null on decode failure; the provider rejects the request before a paid call. */
+export async function buildZoneMask(photo: string, zone: PhotoZone | PhotoZone[]): Promise<string | null> {
   const match = /^data:(image\/[a-z+]+);base64,([\s\S]+)$/.exec(photo);
   if (!match) return null;
   try {
@@ -59,7 +39,8 @@ export async function buildZoneMask(photo: string, zone: PhotoZone): Promise<str
     const canvas = createCanvas(image.width, image.height);
     const context = canvas.getContext("2d");
     context.drawImage(image, 0, 0);
-    const rect = zoneMaskRect(zone, image.width, image.height);
+    for (const target of Array.isArray(zone) ? zone : [zone]) {
+    const rect = zoneMaskRect(target, image.width, image.height);
     context.fillStyle = MASK_COLOUR;
     context.fillRect(rect.x, rect.y, rect.width, rect.height);
     // Liseré noir : sur un aplat clair, le bord exact du masque reste lisible même après la
@@ -67,6 +48,7 @@ export async function buildZoneMask(photo: string, zone: PhotoZone): Promise<str
     context.strokeStyle = "#000000";
     context.lineWidth = Math.max(2, Math.round(Math.min(image.width, image.height) / 300));
     context.strokeRect(rect.x, rect.y, rect.width, rect.height);
+    }
     return `data:image/png;base64,${canvas.toBuffer("image/png").toString("base64")}`;
   } catch {
     return null;

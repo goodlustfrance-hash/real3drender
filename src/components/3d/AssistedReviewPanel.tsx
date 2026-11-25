@@ -1,290 +1,154 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+import { Icon, type IconName } from "@/components/ui/Icon";
 import type { Coordinate, ProjectPlan } from "@/types";
 import {
-  assistedQuestions, pendingSuggestions, remainingQuestions, storedDecisions, MIN_ADDED_WALL_LENGTH_M,
-  ASSISTED_ANSWERS, ASSISTED_ANSWER_LABELS,
-  type AssistedAnswer, type AssistedQuestion,
+  assistedQuestions, remainingQuestions, storedDecisions, MIN_ADDED_WALL_LENGTH_M,
+  ASSISTED_ANSWERS, ASSISTED_ANSWER_LABELS, type AssistedAnswer,
 } from "@/lib/architecture/assisted-review";
+import { AssistedReviewPlan, reviewLevel } from "./AssistedReviewPlan";
+import { OriginalDocument } from "./PartitionPlanView";
 
-// « NOUS AVONS DÉTECTÉ CERTAINES ZONES INCERTAINES. » — ET ON MONTRE LESQUELLES.
-//
-// Le panneau de résolution architecturale voisin demande une SURFACE PORTEUSE et une ALTITUDE : une
-// vraie question, mais d'architecte. Celui-ci pose l'autre, la simple, sur le DESSIN lui-même :
-// est-ce un mur, est-ce une porte, est-ce une pièce.
-//
-// POURQUOI UN PLAN EN SVG PLUTÔT QU'UN SURLIGNAGE DANS LA 3D
-//
-//   Ce qu'on demande de trancher n'existe pas encore en 3D — c'est justement la question. Un trait
-//   dont on ignore s'il est un mur n'a ni hauteur ni épaisseur sûres ; l'afficher extrudé, ce serait
-//   déjà répondre. Le plan 2D montre le trait tel qu'il est DESSINÉ, avec ce qui l'entoure, et se
-//   cadre automatiquement dessus — « zoomer dessus, montrer le contexte autour » (§3).
-//
-//   Aucune bibliothèque n'est ajoutée : c'est du SVG, dans les coordonnées du plan.
+const ANSWER_HELP: Record<AssistedAnswer, string> = {
+  wall: "Conserver ce trait comme un mur confirmé par vous.",
+  "not-wall": "Retirer ce trait des murs reconstruits.",
+  door: "Identifier cette ouverture comme une porte.",
+  window: "Identifier cette ouverture comme une fenêtre.",
+  "not-opening": "Retirer cette ouverture de la maquette.",
+  room: "Conserver cet espace comme une pièce confirmée par vous.",
+  "not-room": "Retirer cette pièce de la liste des espaces.",
+  unknown: "Garder la maquette telle quelle et enregistrer ce point comme incertain.",
+};
+const ANSWER_ICON: Record<AssistedAnswer, IconName> = {
+  wall: "structure", "not-wall": "trash", door: "structure", window: "material", "not-opening": "trash", room: "plan", "not-room": "trash", unknown: "help",
+};
 
-/** Marge de contexte autour de l'élément questionné, en proportion de sa propre taille. Trop serré,
- *  on ne reconnaît pas où l'on est ; trop large, on ne voit plus ce qui est demandé. */
-const CONTEXT_MARGIN = 1.6;
-const MIN_EXTENT = 2; // mètres : un point (une ouverture) doit quand même montrer son voisinage
-
-function boundsOf(points: Coordinate[]): { minX: number; minY: number; maxX: number; maxY: number } {
-  const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
-  return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+function SpaceNotes({ plan }: { plan: ProjectPlan }) {
+  const ui = useTranslations();
+  const notes = new Map<string, { labels: string[]; reason: string }>();
+  for (const space of (plan.documentedSpaces ?? []).filter(space => !space.represented)) {
+    const labels = [...new Set([space.label, ...space.sharedWith])].sort();
+    const reason = space.reason === "ambiguous_partition" ? "Une séparation a été repérée, mais elle ne ferme pas encore la pièce."
+      : space.reason === "boundary_not_found" ? "La lecture n’a pas trouvé de séparation entre ces espaces."
+      : space.reason === "exterior_space" ? "Ce nom est situé hors de la zone reconstruite."
+      : "Le contour reste ouvert. Cela peut être normal pour un porche ou une terrasse.";
+    notes.set(labels.join("\u0000"), { labels, reason });
+  }
+  for (const pair of plan.documentedSpaceGaps ?? []) {
+    const labels = [...pair].sort();
+    if (!notes.has(labels.join("\u0000"))) notes.set(labels.join("\u0000"), { labels, reason: "La lecture n’a pas trouvé de séparation entre ces espaces." });
+  }
+  if (!notes.size) return null;
+  return <details className="guided-notes" data-field="documented-spaces">
+    <summary><Icon name="layers" size={17} />{ui("Comprendre les espaces à vérifier ({0})", notes.size)}</summary>
+    <p>{ui("Ces observations concernent la lecture du plan. Elles ne prouvent pas qu’un mur manque : comparez avec le document avant de modifier la maquette.")}</p>
+    <ul>{[...notes.entries()].map(([key, note]) => <li key={key}><strong>{note.labels.join(" · ")}</strong><span>{ui(note.reason)}</span></li>)}</ul>
+  </details>;
 }
 
-/** Cadrage : centré sur l'élément questionné, élargi pour qu'on voie autour. Jamais sur tout le
- *  plan — un trait de 3 m perdu dans une villa de 40 m serait invisible. */
-function viewBoxFor(question: AssistedQuestion): string {
-  const b = boundsOf(question.outline);
-  const width = Math.max(b.maxX - b.minX, MIN_EXTENT);
-  const height = Math.max(b.maxY - b.minY, MIN_EXTENT);
-  const size = Math.max(width, height) * CONTEXT_MARGIN;
-  const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
-  return `${cx - size / 2} ${cy - size / 2} ${size} ${size}`;
-}
-
-export function AssistedReviewPanel({ plan, projectId, onResolved }: {
-  plan: ProjectPlan;
-  projectId: string;
-  onResolved: (plan: ProjectPlan) => void;
+function ReviewWorkshop({ plan, projectId, onResolved, onClose, onOpenStructure }: {
+  plan: ProjectPlan; projectId: string; onResolved: (plan: ProjectPlan) => void; onClose: () => void; onOpenStructure?: () => void;
 }) {
+  const ui = useTranslations();
+  const titleId = useId(), dialog = useRef<HTMLDialogElement>(null), busy = useRef(false);
   const decisions = useMemo(() => storedDecisions(plan), [plan]);
   const questions = useMemo(() => assistedQuestions(plan, decisions), [plan, decisions]);
-  const total = useMemo(() => remainingQuestions(plan, decisions).length, [plan, decisions]);
-  const [selected, setSelected] = useState(0);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  // TRACÉ D'UN MUR ABSENT (§6). `drawing` arme le mode, `from` retient le premier clic, `hover`
-  // donne l'aperçu avant le second. Trois états, aucune bibliothèque de dessin.
-  const [drawing, setDrawing] = useState(false);
-  const [from, setFrom] = useState<Coordinate | null>(null);
-  const [hover, setHover] = useState<Coordinate | null>(null);
-  const [expanded, setExpanded] = useState(false);
-
+  const total = remainingQuestions(plan, decisions).length;
+  const [selected, setSelected] = useState(0), [answer, setAnswer] = useState<AssistedAnswer | null>(null);
+  const [saving, setSaving] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const [drawing, setDrawing] = useState(false), [from, setFrom] = useState<Coordinate | null>(null), [to, setTo] = useState<Coordinate | null>(null), [hover, setHover] = useState<Coordinate | null>(null);
+  const [tab, setTab] = useState<"plan" | "original">("plan"), [whole, setWhole] = useState(false), [zoom, setZoom] = useState(1);
   const current = questions[Math.min(selected, questions.length - 1)];
-  // EN MODE TRACÉ, ON VOIT TOUT LE PLAN. Cadrer sur une question n'aurait pas de sens : le mur
-  // manquant est ailleurs, par définition.
-  const wholePlan = (() => {
-    const points = plan.walls.flatMap((wall) => [wall.start, wall.end]);
-    if (points.length === 0) return "0 0 10 10";
-    const b = boundsOf(points);
-    const size = Math.max(b.maxX - b.minX, b.maxY - b.minY) * 1.08 || 10;
-    const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
-    return `${cx - size / 2} ${cy - size / 2} ${size} ${size}`;
-  })();
-  /** Convertit un clic en coordonnées du PLAN : le SVG travaille déjà dans ces unités, il suffit de
-   *  passer par sa matrice — aucune conversion de pixels écrite à la main, donc rien à recalculer
-   *  quand le panneau change de taille. */
-  const planPointOf = (event: { currentTarget: SVGSVGElement; clientX: number; clientY: number }): Coordinate | null => {
-    const svg = event.currentTarget;
-    const matrix = svg.getScreenCTM();
-    if (!matrix) return null;
-    const point = svg.createSVGPoint();
-    point.x = event.clientX; point.y = event.clientY;
-    const local = point.matrixTransform(matrix.inverse());
-    return { x: local.x, y: local.y };
-  };
-  const gaps = plan.documentedSpaceGaps ?? [];
-  // CE QUE LE DOSSIER NOMME ET QUI N'EST PAS ENCORE UNE PIÈCE, avec la raison — en clair, sans
-  // vocabulaire d'architecte ni de moteur (§9). « Non détecté » n'est pas une raison : on dit ce
-  // qu'on sait, ou on dit qu'on ne sait pas trancher.
-  const missing = (plan.documentedSpaces ?? []).filter((space) => !space.represented);
-  const spaceReason = (reason: string | null, sharedWith: string[]): string => {
-    if (reason === "ambiguous_partition") return `partage encore son espace avec ${sharedWith.map((name) => `« ${name} »`).join(", ")} : le plan y montre un trait, mais il ne referme pas la pièce`;
-    if (reason === "boundary_not_found") return `partage encore son espace avec ${sharedWith.map((name) => `« ${name} »`).join(", ")} : le plan ne dessine aucune limite entre les deux`;
-    if (reason === "exterior_space") return "est écrit en dehors du plan : ce n'est pas un espace de cette planche";
-    return "n'est refermé par aucune limite : soit l'espace est ouvert (terrasse, porche), soit une cloison manque";
-  };
-
-  // §6 — QUAND LE DOCUMENT NE TRANCHE PAS, LE DIRE, PUIS DONNER LE GESTE.
-  //
-  // Les séparations que le dossier permet de proposer sont posées par le panneau voisin
-  // (PartitionSuggestionPanel). Ce qui arrive ici est le reste : des espaces nommés pour lesquels
-  // AUCUN trait assez fiable n'existe. On ne les laisse pas en « couverture partielle » sans issue —
-  // on nomme le manque, et « Ajouter un mur » est juste en dessous.
-  const stillOpen = pendingSuggestions(plan).length;
-  const documentedBlock = missing.length > 0
-    ? <div data-field="documented-spaces">
-        <p className="edit-hint">
-          {stillOpen > 0
-            ? "Espaces nommés par le dossier et pas encore représentés :"
-            : "Aucune limite suffisamment fiable n'a été trouvée pour ces espaces :"}
-        </p>
-        <ul>{missing.slice(0, 8).map((space, index) => <li key={`${space.label}-${index}`}>« {space.label} » {spaceReason(space.reason, space.sharedWith)}.</li>)}</ul>
-      </div>
-    : null;
-
-  async function send(body: Record<string, unknown>) {
-    setSaving(true);
-    setError("");
+  const levelId = drawing ? plan.walls[0]?.levelId ?? plan.levels[0]?.id : reviewLevel(plan, current);
+  const level = plan.levels.find(item => item.id === levelId);
+  const unresolved = decisions.filter(item => item.answer === "unknown").length;
+  const targetOpening = current?.kind === "opening" ? [...plan.openings, ...plan.doors, ...plan.windows].find(item => current.targetIds.includes(item.id)) : undefined;
+  useEffect(() => {
+    const node = dialog.current, previous = document.activeElement as HTMLElement | null;
+    node?.showModal();
+    return () => { node?.close(); if (previous?.isConnected) previous.focus(); };
+  }, []);
+  function resetDraft() { setFrom(null); setTo(null); setHover(null); setError(""); }
+  function beginDrawing() { resetDraft(); setDrawing(true); setAnswer(null); setTab("plan"); setWhole(true); setZoom(1); setNotice(""); dialog.current?.scrollTo({ top: 0 }); }
+  function changeQuestion(index: number) { setSelected(index); setAnswer(null); setError(""); setNotice(""); setWhole(false); setZoom(1); setTab("plan"); }
+  async function send(body: Record<string, unknown>, success: string): Promise<boolean> {
+    if (busy.current) return false;
+    busy.current = true; setSaving(true); setError(""); setNotice("");
     try {
-      const response = await fetch(`/api/projects/${projectId}/assisted-review`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-      });
+      const response = await fetch(`/api/projects/${projectId}/assisted-review`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error === "QUESTION_UNKNOWN" ? "Ce point vient de changer. Rechargez la page." : "La correction n'a pas été enregistrée.");
-      // La 3D se remet à jour parce que le PLAN remonte : aucun réimport, aucun rechargement (§3).
-      onResolved(data.plan);
-      setSelected(0);
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "La correction n'a pas été enregistrée.");
-    } finally {
-      setSaving(false);
-    }
+      if (!response.ok || !data.plan) throw new Error(data.error === "QUESTION_UNKNOWN" ? "Ce point vient de changer. Rechargez la page." : "La correction n'a pas été enregistrée.");
+      onResolved(data.plan); setSelected(0); setAnswer(null); setNotice(success); setWhole(false); setZoom(1);
+      return true;
+    } catch (problem) { setError(problem instanceof Error ? problem.message : "La correction n'a pas été enregistrée."); return false; }
+    finally { busy.current = false; setSaving(false); }
   }
-
-  // Rien à demander : le panneau disparaît plutôt que d'afficher « 0 question ». Mais si des
-  // corrections ont été faites, on laisse de quoi revenir en arrière — une erreur ne doit pas
-  // obliger à recommencer le projet (§5).
-  if (questions.length === 0) {
-    // PLUS DE QUESTION N'EST PAS PLUS RIEN À FAIRE (§6). Tant qu'un espace que le dossier NOMME
-    // n'est pas représenté, ce panneau reste — c'est là que vit « Ajouter un mur », le filet de
-    // sécurité quand le document ne porte aucune limite assez fiable.
-    if (decisions.length === 0 && missing.length === 0 && gaps.length === 0) return null;
-    return <section aria-label="Corrections du plan" className="source-issue assisted-review" data-field="assisted-done">
-      <strong>Plus rien à confirmer sur ce plan.</strong>
-      <p>{decisions.length} correction{decisions.length > 1 ? "s" : ""} enregistrée{decisions.length > 1 ? "s" : ""}. Elles sont conservées avec le projet et réappliquées si le plan est reconstruit.</p>
-      {/* PLUS DE QUESTION NE VEUT PAS DIRE PLUS RIEN À FAIRE. Une cloison jamais extraite n'a jamais
-          été une question : c'est exactement l'état où l'on finit sur une planche dont une partie de
-          la distribution est tracée dans une encre que le moteur n'examine pas. Le tracé doit donc
-          rester offert ici, pas seulement tant qu'il reste des points à confirmer. */}
-      {gaps.length > 0 && <div data-field="documented-gaps">
-        <p className="edit-hint">Le dossier nomme pourtant des espaces que la reconstruction laisse ensemble :</p>
-        <ul>{gaps.slice(0, 6).map(([a, b]) => <li key={`${a}-${b}`}>« {a} » et « {b} » ne sont pas séparés.</li>)}</ul>
-      </div>}
-      {documentedBlock}
-    {!drawing && <button type="button" data-action="add-wall" disabled={saving} onClick={() => { setDrawing(true); setFrom(null); setHover(null); }}>✚ Ajouter un mur</button>}
-      {drawing && <>
-        <svg className="assisted-plan is-drawing" viewBox={wholePlan} role="img" data-field="assisted-plan"
-             preserveAspectRatio="xMidYMid meet" aria-label="Plan complet : cliquez le départ puis l'arrivée du mur"
-             onClick={(event) => {
-               const point = planPointOf(event);
-               if (!point) return;
-               if (!from) { setFrom(point); setHover(point); return; }
-               if (Math.hypot(point.x - from.x, point.y - from.y) < MIN_ADDED_WALL_LENGTH_M) {
-                 setError("Ce mur est trop court. Cliquez les deux extrémités du mur à ajouter.");
-                 return;
-               }
-               void send({ action: "add-wall", start: from, end: point });
-               setFrom(null); setHover(null); setDrawing(false);
-             }}
-             onMouseMove={(event) => { if (from) setHover(planPointOf(event)); }}>
-          {plan.walls.map((wall) => (
-            <line key={wall.id} x1={wall.start.x} y1={wall.start.y} x2={wall.end.x} y2={wall.end.y}
-                  className="assisted-plan-wall" strokeWidth={Math.max(wall.thickness ?? 0.15, 0.08)} />
-          ))}
-          {from && hover && <line x1={from.x} y1={from.y} x2={hover.x} y2={hover.y} className="assisted-plan-target is-current" strokeWidth={0.3} data-field="wall-preview" />}
-          {from && <circle cx={from.x} cy={from.y} r={0.18} className="assisted-plan-target is-current" />}
-        </svg>
-        <p className="edit-hint" role="status" data-field="draw-hint">
-          {from ? "Cliquez l'autre extrémité du mur." : "Cliquez le point de départ du mur sur le plan."}
-          {" "}<button type="button" data-action="cancel-wall" onClick={() => { setDrawing(false); setFrom(null); setHover(null); }}>Annuler</button>
-        </p>
-      </>}
-      <button type="button" data-action="undo" disabled={saving} onClick={() => void send({ action: "undo" })}>↩ Annuler ma dernière correction</button>
-      {error && <p role="alert">{error}</p>}
-    </section>;
+  function choosePoint(point: Coordinate) {
+    if (saving || to) return;
+    if (!from) { setFrom(point); setHover(point); return; }
+    if (Math.hypot(point.x - from.x, point.y - from.y) < MIN_ADDED_WALL_LENGTH_M) { setError("Ce mur est trop court. Cliquez les deux extrémités du mur à ajouter."); return; }
+    setTo(point); setError("");
   }
-
-  const walls = plan.walls;
-
-  // UN AVERTISSEMENT, PAS UN BARRAGE. « 31 points doivent être confirmés » en tête de panneau disait
-  // au client que son plan était en panne, alors que tout s'aménage déjà. Le constat tient en une
-  // phrase ; le détail — plan, questions, tracé — se déplie à la demande.
-  return <section aria-label="Corrections du plan" className="source-issue assisted-review" data-field="assisted-review">
-    <strong>Certaines limites du plan sont à vérifier.</strong>
-    <p className="edit-hint" data-field="assisted-count">Vous pouvez aménager dès maintenant ; ces vérifications affinent le plan.</p>
-    <details className="assisted-review-details" open={expanded || drawing} onToggle={(event) => setExpanded((event.currentTarget as HTMLDetailsElement).open)}>
-    <summary data-field="assisted-open">{total > questions.length ? `Voir les ${questions.length} principales` : total > 1 ? `Voir les ${total} vérifications` : "Voir la vérification"}</summary>
-
-    {/* LE PLAN, CADRÉ SUR CE QU'ON DEMANDE. Les murs déjà sûrs donnent le contexte ; l'élément
-        questionné est le seul en évidence. On peut cliquer un autre point sur le dessin pour y
-        passer directement (§3). */}
-    <svg className={`assisted-plan${drawing ? " is-drawing" : ""}`} viewBox={drawing ? wholePlan : viewBoxFor(current)}
-         role="img" data-field="assisted-plan" preserveAspectRatio="xMidYMid meet"
-         aria-label={drawing ? "Plan complet : cliquez le départ puis l'arrivée du mur" : "Extrait du plan autour du point à confirmer"}
-         onClick={(event) => {
-           if (!drawing) return;
-           const point = planPointOf(event);
-           if (!point) return;
-           if (!from) { setFrom(point); setHover(point); return; }
-           // Un second clic quasiment au même endroit est un clic qui a glissé : on le dit sur-le-champ
-           // plutôt que d'aller chercher le refus au serveur.
-           if (Math.hypot(point.x - from.x, point.y - from.y) < MIN_ADDED_WALL_LENGTH_M) {
-             setError("Ce mur est trop court. Cliquez les deux extrémités du mur à ajouter.");
-             return;
-           }
-           void send({ action: "add-wall", start: from, end: point });
-           setFrom(null); setHover(null); setDrawing(false);
-         }}
-         onMouseMove={(event) => { if (drawing && from) setHover(planPointOf(event)); }}>
-      {walls.map((wall) => (
-        <line key={wall.id} x1={wall.start.x} y1={wall.start.y} x2={wall.end.x} y2={wall.end.y}
-              className="assisted-plan-wall" strokeWidth={Math.max(wall.thickness ?? 0.15, 0.08)} />
-      ))}
-      {questions.map((question, index) => {
-        const isCurrent = question.id === current.id;
-        const className = `assisted-plan-target${isCurrent ? " is-current" : ""}`;
-        if (question.outline.length === 1) {
-          const [p] = question.outline;
-          return <circle key={question.id} cx={p.x} cy={p.y} r={isCurrent ? 0.45 : 0.3} className={className}
-                         onClick={() => setSelected(index)} />;
-        }
-        if (question.kind === "zone" && question.outline.length >= 3) {
-          return <polygon key={question.id} points={question.outline.map((p) => `${p.x},${p.y}`).join(" ")}
-                          className={className} onClick={() => setSelected(index)} />;
-        }
-        const [a, b] = [question.outline[0], question.outline[question.outline.length - 1]];
-        return <line key={question.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={className}
-                     strokeWidth={isCurrent ? 0.4 : 0.25} onClick={() => setSelected(index)} />;
-      })}
-      {/* APERÇU : le trait suit le pointeur entre le premier clic et le second. C'est lui qui rend
-          le geste lisible — sans aperçu, on clique deux fois à l'aveugle. */}
-      {drawing && from && hover && <line x1={from.x} y1={from.y} x2={hover.x} y2={hover.y}
-        className="assisted-plan-target is-current" strokeWidth={0.3} data-field="wall-preview" />}
-      {drawing && from && <circle cx={from.x} cy={from.y} r={0.18} className="assisted-plan-target is-current" />}
-    </svg>
-
-    {/* CE QUE LE DOSSIER NOMME ET QUE LA 3D NE SÉPARE PAS (§3). Ce n'est pas un doute : la planche
-        écrit deux pièces là où la reconstruction n'en montre qu'une. On le dit, et on donne le geste
-        qui le corrige. */}
-    {gaps.length > 0 && <div data-field="documented-gaps">
-      <p className="edit-hint">Le dossier nomme des espaces que la reconstruction laisse ensemble :</p>
-      <ul>{gaps.slice(0, 6).map(([a, b]) => <li key={`${a}-${b}`}>« {a} » et « {b} » ne sont pas séparés.</li>)}</ul>
-    </div>}
-
-    {documentedBlock}
-
-    {!drawing && <button type="button" data-action="add-wall" disabled={saving} onClick={() => { setDrawing(true); setFrom(null); setHover(null); }}>✚ Ajouter un mur</button>}
-    {drawing && <p className="edit-hint" role="status" data-field="draw-hint">
-      {from ? "Cliquez l'autre extrémité du mur." : "Cliquez le point de départ du mur sur le plan."}
-      {" "}<button type="button" data-action="cancel-wall" onClick={() => { setDrawing(false); setFrom(null); setHover(null); }}>Annuler</button>
-    </p>}
-
-    <p className="photo-block-title" data-field="assisted-question">{current.label}</p>
-    {current.covers > 1 && <p className="edit-hint">Ce trait est dessiné en {current.covers} morceaux : votre réponse vaut pour l&apos;ensemble.</p>}
-    {/* §8 — EXISTENCE ≠ COTE COMPLÈTE. Cette ouverture est bien sur le plan : sa position, son mur et
-        sa largeur y sont. Sa hauteur, non — et sans hauteur, rien ne peut la dessiner. Elle
-        disparaissait donc sans un mot. On le dit, et la réponse la fait exister avec une hauteur
-        d'usage, signalée comme telle et jamais présentée comme relevée sur le plan. */}
-    {current.heightUndocumented && <p className="edit-hint" data-field="assisted-height-undocumented">
-      Cette ouverture est sur le plan, mais sa hauteur n&apos;y est pas indiquée : elle n&apos;apparaît donc pas encore en 3D.
-      Votre réponse lui donnera une hauteur d&apos;usage, signalée comme non relevée sur le plan.
-    </p>}
-
-    <div className="catalog-filters" data-field="assisted-answers">
-      {ASSISTED_ANSWERS[current.kind].map((answer: AssistedAnswer) => (
-        <button key={answer} type="button" data-answer={answer} className="catalog-filter" disabled={saving}
-                onClick={() => void send({ questionId: current.id, answer })}>
-          {ASSISTED_ANSWER_LABELS[answer]}
-        </button>
-      ))}
+  const length = from && to ? Math.hypot(to.x - from.x, to.y - from.y) : null;
+  const number = (value: number) => value.toLocaleString(ui.formatLocale, { maximumFractionDigits: 2 });
+  return createPortal(<dialog ref={dialog} className="guided-dialog" aria-labelledby={titleId} onCancel={event => { event.preventDefault(); if (!busy.current) onClose(); }}>
+    <header className="guided-header"><div><span className="guided-eyebrow">{ui("ATELIER DU PLAN")}</span><h2 id={titleId}>{ui("Votre plan, plus clair.")}</h2><p>{ui("Repérez un élément, choisissez ce qu’il représente, puis confirmez.")}</p></div><button type="button" className="gr-button gr-quiet" disabled={saving} onClick={onClose}><Icon name="arrow-left" size={17} />{ui("Retour à la 3D")}</button></header>
+    <div className="guided-progress" aria-label={ui("Étapes de la vérification")}><span><b>1</b>{ui("Repérer")}</span><span className={!answer && !to ? "is-active" : ""}><b>2</b>{ui(drawing ? "Tracer" : "Choisir")}</span><span className={answer || to ? "is-active" : ""}><b>3</b>{ui("Confirmer")}</span><small>{ui("{0} points à examiner", total)}</small></div>
+    <div className="guided-body">
+      <div className="guided-visual">
+        <div className="guided-tabs" aria-label={ui("Support de vérification")}><button type="button" aria-pressed={tab === "plan"} onClick={() => setTab("plan")}><Icon name="plan" size={17} />{ui("Plan repéré")}</button><button type="button" aria-pressed={tab === "original"} onClick={() => setTab("original")}><Icon name="photo" size={17} />{ui("Document original")}</button></div>
+        {tab === "original" ? <OriginalDocument projectId={projectId} /> : <>
+          <div className="guided-view-tools"><span>{level?.name ?? ui("Vue du plan")}</span><button type="button" className="gr-button gr-quiet" disabled={drawing || !current} onClick={() => { setWhole(value => !value); setZoom(1); }}>{ui(whole ? "Revenir au point" : "Voir l’ensemble")}</button><div><button type="button" className="gr-square" aria-label={ui("Dézoomer le plan")} disabled={zoom <= 1} onClick={() => setZoom(value => Math.max(1, value - .5))}>−</button><output aria-live="polite">{zoom * 100} %</output><button type="button" className="gr-square" aria-label={ui("Zoomer le plan")} disabled={zoom >= 4} onClick={() => setZoom(value => Math.min(4, value + .5))}>+</button></div></div>
+          <div className="guided-plan-scroll" tabIndex={0} aria-label={ui("Plan repéré : zone de défilement")}><div style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}><AssistedReviewPlan plan={plan} question={current} whole={whole || !current} drawing={drawing} start={from} end={to ?? hover} onPoint={choosePoint} onHover={point => { if (from && !to && !saving) setHover(point); }} /></div></div>
+          <div className="guided-legend"><span><i />{ui("Murs reconstruits")}</span><span><i className="is-target" />{ui(drawing ? "Votre tracé provisoire" : "Élément à vérifier")}</span></div>
+          <p className="guided-caption">{ui(drawing ? "Placez deux points sur le plan. Rien n’est ajouté avant votre confirmation." : "L’orange vous montre où regarder. Consultez le document original pour identifier cet élément.")}</p>
+        </>}
+      </div>
+      <section className="guided-decision" aria-label={ui(drawing ? "Tracer un mur" : "Choisir une réponse")} aria-busy={saving}>
+        {drawing ? <>
+          <span className="guided-kicker"><Icon name="plus" size={16} />{ui("AJOUT MANUEL")}</span><h3>{ui("Dessinez le mur manquant.")}</h3>
+          <ol className="guided-draw-steps"><li className={from ? "is-done" : "is-active"}>{ui("Cliquez le départ du mur.")}</li><li className={to ? "is-done" : from ? "is-active" : ""}>{ui("Cliquez son arrivée.")}</li><li className={to ? "is-active" : ""}>{ui("Vérifiez le tracé orange et confirmez.")}</li></ol>
+          {level && <p>{ui("Le mur sera ajouté au niveau {0}.", level.name)}</p>}
+          {length !== null && <div className="guided-length"><span>{ui("Longueur du tracé")}</span><strong>{number(length)} {plan.unit}</strong></div>}
+          <p className="guided-caption">{ui("Le tracé reprend l’épaisseur et la hauteur du plan existant. Vous pourrez annuler l’ajout.")}</p>
+          <button type="button" className="gr-button gr-primary" data-action="confirm-wall" disabled={!from || !to || saving} onClick={async () => { if (await send({ action: "add-wall", start: from, end: to }, "Mur ajouté. La maquette a été mise à jour.")) { resetDraft(); setDrawing(false); } }}><Icon name="check" size={18} />{ui(saving ? "Enregistrement…" : "Ajouter ce mur")}</button>
+          <div className="guided-draft-actions"><button type="button" className="gr-button gr-quiet" disabled={!from || saving} onClick={resetDraft}>{ui("Recommencer le tracé")}</button><button type="button" className="gr-button gr-quiet" data-action="cancel-wall" disabled={saving} onClick={() => { resetDraft(); setDrawing(false); setWhole(false); }}>{ui("Annuler le tracé")}</button></div>
+        </> : current ? <>
+          <div className="guided-question-nav"><span className="guided-kicker">{ui("POINT {0} / {1}", Math.min(selected, questions.length - 1) + 1, questions.length)}</span><div><button type="button" className="gr-square" aria-label={ui("Point précédent")} disabled={selected === 0 || saving} onClick={() => changeQuestion(selected - 1)}><Icon name="arrow-left" size={16} /></button><button type="button" className="gr-square" aria-label={ui("Point suivant")} disabled={selected >= questions.length - 1 || saving} onClick={() => changeQuestion(selected + 1)}><Icon name="arrow-right" size={16} /></button></div></div>
+          <h3 data-field="assisted-question">{ui(current.label)}</h3><p>{ui("Choisissez ce que vous voyez au même endroit sur le document.")}</p>
+          <div className="guided-choices" data-field="assisted-answers">{ASSISTED_ANSWERS[current.kind].map(value => <button type="button" key={value} className="guided-choice" data-answer={value} aria-pressed={answer === value} disabled={saving} onClick={() => { setAnswer(value); setError(""); setNotice(""); }}><span className="guided-choice-icon"><Icon name={ANSWER_ICON[value]} size={22} /></span><span><strong>{ui(ASSISTED_ANSWER_LABELS[value])}</strong><small>{ui(ANSWER_HELP[value])}</small></span><span className="guided-choice-check">{answer === value && <Icon name="check" size={15} />}</span></button>)}</div>
+          {current.heightUndocumented && <div className="guided-dimension-note" data-field="assisted-height-undocumented"><Icon name="help" size={17} /><p>{ui("La hauteur manque dans la lecture du plan.")}{answer === "door" ? <> {ui("En confirmant, vous autorisez une hauteur d’aperçu de 2,04 m. Cette valeur n’est pas une cote du document.")}</> : answer === "window" ? <> {ui("En confirmant, vous autorisez une hauteur d’aperçu de 1,20 m et une allège de {0} m. Les valeurs d’aperçu restent à vérifier.", number(targetOpening?.elevationZ ?? .9))}</> : <> {ui("Le choix Porte ou Fenêtre vous indiquera les dimensions d’aperçu avant confirmation.")}</>}</p></div>}
+          <button type="button" className="gr-button gr-primary" data-action="confirm-answer" disabled={!answer || saving} onClick={() => { if (answer) void send({ questionId: current.id, answer }, answer === "unknown" ? "Incertitude enregistrée. La géométrie reste inchangée." : "Réponse enregistrée. La maquette a été mise à jour."); }}><Icon name="check" size={18} />{ui(saving ? "Enregistrement…" : "Confirmer et continuer")}</button>
+          <p className="guided-caption">{ui("Votre réponse est enregistrée dans le projet. Une erreur ? Annulez la dernière correction.")}</p>
+          {total > questions.length && <p className="guided-caption">{ui("Les {0} points prioritaires sont affichés. Les suivants apparaîtront au fil des réponses.", questions.length)}</p>}
+        </> : <div className="guided-complete"><Icon name="check" size={32} /><h3>{ui("Vous avez parcouru les points proposés.")}</h3><p>{ui("Les réponses sont enregistrées. Cela ne valide pas à lui seul l’ensemble du projet.")}</p>{unresolved > 0 && <p>{ui("{0} réponses restent incertaines.", unresolved)}</p>}<button type="button" className="gr-button gr-primary" onClick={onClose}>{ui("Retrouver ma 3D")}</button></div>}
+        <div aria-live="polite" role="status" className="guided-feedback">{notice && <><Icon name="check" size={17} />{ui(notice)}</>}</div>
+        {error && <p className="guided-error" role="alert">{ui(error)} {ui("Votre sélection est conservée. Réessayez.")}</p>}
+      </section>
     </div>
+    <div className="guided-secondary">
+      <details className="guided-notes"><summary><Icon name="tools" size={17} />{ui("Un mur, une porte ou une fenêtre manque ?")}</summary><p>{ui("Pour un mur absent, tracez ses deux extrémités sur le plan. Pour ajouter une porte ou une fenêtre, ouvrez Structure, sélectionnez son mur dans la 3D, puis choisissez l’ouverture.")}</p><div className="guided-extra-actions"><button type="button" className="gr-button gr-secondary" data-action="add-wall" disabled={saving || drawing} onClick={beginDrawing}><Icon name="plus" size={17} />{ui("Tracer un mur")}</button>{onOpenStructure && <button type="button" className="gr-button gr-secondary" disabled={saving} onClick={() => { onClose(); onOpenStructure(); }}><Icon name="structure" size={17} />{ui("Ajouter une porte ou une fenêtre")}</button>}</div></details>
+      <SpaceNotes plan={plan} />
+    </div>
+    <footer className="guided-footer"><span>{ui("{0} réponses enregistrées", decisions.length)}{unresolved > 0 && <> · {ui("{0} incertaines", unresolved)}</>}</span><button type="button" className="gr-button gr-quiet" data-action="undo" disabled={!decisions.length || saving || drawing} onClick={() => void send({ action: "undo" }, "Dernière correction annulée.")}><Icon name="undo" size={17} />{ui("Annuler la dernière correction")}</button></footer>
+  </dialog>, document.body);
+}
 
-    {questions.length > 1 && <p className="edit-hint" data-field="assisted-position">Point {Math.min(selected, questions.length - 1) + 1} sur {questions.length} proposé{questions.length > 1 ? "s" : ""}.</p>}
-    {decisions.length > 0 && <button type="button" data-action="undo" disabled={saving} onClick={() => void send({ action: "undo" })}>↩ Annuler ma dernière correction</button>}
-    {saving && <p role="status">Enregistrement et recalcul…</p>}
-    </details>
-    {error && <p role="alert">{error}</p>}
+export function AssistedReviewPanel({ plan, projectId, onResolved, onOpenStructure }: {
+  plan: ProjectPlan; projectId: string; onResolved: (plan: ProjectPlan) => void; onOpenStructure?: () => void;
+}) {
+  const ui = useTranslations(), [open, setOpen] = useState(false);
+  const decisions = useMemo(() => storedDecisions(plan), [plan]);
+  const questions = useMemo(() => remainingQuestions(plan, decisions), [plan, decisions]);
+  if (!open && !questions.length && !decisions.length && !plan.documentedSpaceGaps?.length && !plan.documentedSpaces?.some(space => !space.represented)) return null;
+  return <section className="guided-launcher" aria-label={ui("Corrections du plan")} data-field="assisted-review">
+    <div className="guided-launcher-heading"><span><Icon name="plan" size={22} /></span><div><small>{ui("VOTRE PLAN, PAS À PAS")}</small><h3>{ui("On vérifie ensemble ?")}</h3></div></div>
+    <p>{ui("Un grand plan, un point à la fois. Identifiez les murs, portes et fenêtres en quelques gestes.")}</p>
+    <div className="guided-launcher-stats"><span><b>{questions.length}</b>{ui("à examiner")}</span><span><b>{decisions.length}</b>{ui("réponses enregistrées")}</span></div>
+    <button type="button" className="gr-button gr-primary" data-field="assisted-open" onClick={() => setOpen(true)}>{ui("Ouvrir l’atelier du plan")}<Icon name="arrow-right" size={18} /></button>
+    <small className="guided-launcher-footnote">{ui("Vous gardez la main. Chaque correction peut être annulée.")}</small>
+    {open && <ReviewWorkshop plan={plan} projectId={projectId} onResolved={onResolved} onClose={() => setOpen(false)} onOpenStructure={onOpenStructure} />}
   </section>;
 }

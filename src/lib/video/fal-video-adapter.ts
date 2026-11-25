@@ -1,3 +1,5 @@
+import { falVideoContract } from "./video-model-catalog.ts";
+import { declaredVideoSeconds } from "./video-models.ts";
 // Génération vidéo chez fal.ai (ticket « MULTI-PROVIDER PHOTO / IMAGINE / VIDÉO »).
 //
 // Pourquoi fal.ai, et pas « tous les fournisseurs qui ont des modèles vidéo » : le ticket exige de
@@ -26,6 +28,11 @@ function resolvePositiveInt(raw: string | undefined, fallback: number): number {
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
+function queueAddress(value:string):string {
+  const address=new URL(value);
+  if(address.origin!=="https://queue.fal.run"||address.username||address.password)throw Error("VIDEO_INVALID_RESULT");
+  return address.href;
+}
 function sleep(ms: number): Promise<void> { return new Promise((resolve) => setTimeout(resolve, ms)); }
 
 /** Traduit une valeur demandée par l'utilisateur (durée, format) en la valeur que CE modèle déclare
@@ -36,7 +43,7 @@ export function matchDeclaredValue(field: { type?: string; enum?: string[] } | u
   if (!field) return undefined;
   const asNumber = Number(requested);
   if (field.enum && field.enum.length > 0) {
-    const found = field.enum.find((value) => String(value) === requested);
+    const found = field.enum.find((value) => String(value) === requested || (/^\d+$/.test(requested) && declaredVideoSeconds(value) === asNumber));
     if (found === undefined) return undefined;
     return field.type === "integer" || field.type === "number" ? Number(found) : found;
   }
@@ -46,18 +53,21 @@ export function matchDeclaredValue(field: { type?: string; enum?: string[] } | u
 
 /** Corps de requête RÉELLEMENT accepté par ce modèle, ou une erreur nommée. Fonction pure : c'est
  *  elle qui porte la règle « aucun faux support » et elle se teste sans réseau. */
-export function buildFalVideoBody(fields: FalInputFields | null, params: { prompt: string; image: string; duration: number; format: string }): Record<string, unknown> {
+export function buildFalVideoBody(fields: FalInputFields | null, params: { prompt: string; image: string; endImage?: string; duration: number; format: string }): Record<string, unknown> {
   // Schéma indisponible : on ne devine pas le contrat d'un modèle vidéo (les noms de champs varient
   // réellement d'un modèle à l'autre) — mieux vaut échouer en le disant.
   if (!fields) throw new Error("VIDEO_MODEL_UNVERIFIED");
-  if (!fields.properties.image_url) throw new Error("VIDEO_MODEL_NOT_IMAGE_TO_VIDEO");
-  const body: Record<string, unknown> = { prompt: params.prompt, image_url: params.image };
+  const contract = falVideoContract(fields);
+  if (!contract) throw new Error("VIDEO_MODEL_NOT_IMAGE_TO_VIDEO");
+  if (params.endImage && !contract.last) throw new Error("VIDEO_MODEL_END_FRAME_UNSUPPORTED");
+  if (!params.endImage && contract.last && fields.required.includes(contract.last)) throw new Error("VIDEO_MODEL_END_FRAME_REQUIRED");
+  const body: Record<string, unknown> = { prompt: params.prompt, [contract.first]: params.image, ...(params.endImage && contract.last ? {[contract.last]: params.endImage} : {}) };
   const duration = matchDeclaredValue(fields.properties.duration, String(params.duration));
   if (duration === undefined) throw new Error("VIDEO_MODEL_DURATION_UNSUPPORTED");
   body.duration = duration;
   const format = matchDeclaredValue(fields.properties.aspect_ratio, params.format);
-  if (format === undefined) throw new Error("VIDEO_MODEL_FORMAT_UNSUPPORTED");
-  body.aspect_ratio = format;
+  if (fields.properties.aspect_ratio && format === undefined) throw new Error("VIDEO_MODEL_FORMAT_UNSUPPORTED");
+  if (format !== undefined) body.aspect_ratio = format;
   return body;
 }
 
@@ -85,8 +95,8 @@ export class FalVideoGenerationProvider implements VideoGenerationProvider {
     const headers = { Authorization: `Key ${this.apiKey}`, "Content-Type": "application/json" };
 
     const body = buildFalVideoBody(await falInputFields(this.model, this.fetchImpl), {
-      prompt: buildVideoInstruction(input.mode, input.style, input.prompt, { motionId: input.motionId, viewName: input.viewName }),
-      image: input.referenceImage,
+      prompt: buildVideoInstruction(input.mode, input.style, input.prompt, { motionId: input.motionId, viewName: input.viewName, hasEndImage: !!input.endImage }),
+      image: input.referenceImage, endImage: input.endImage,
       duration: input.duration,
       format: input.format,
     });
@@ -104,7 +114,7 @@ export class FalVideoGenerationProvider implements VideoGenerationProvider {
       await sleep(pollInterval);
       const remaining = deadline - Date.now();
       if (remaining <= 0) break;
-      const pollResponse = await this.fetchImpl(statusUrl, { headers, signal: AbortSignal.timeout(Math.max(1000, Math.min(remaining, 30_000))) });
+      const pollResponse = await this.fetchImpl(queueAddress(statusUrl), { headers, redirect: "error", signal: AbortSignal.timeout(Math.max(1000, Math.min(remaining, 30_000))) });
       if (!pollResponse.ok) throw new Error(`VIDEO_PROVIDER_FAILED_${pollResponse.status}`);
       const status = await pollResponse.json() as FalQueueStatus;
       if (status.status === "COMPLETED") {
@@ -118,7 +128,7 @@ export class FalVideoGenerationProvider implements VideoGenerationProvider {
     }
     if (!completed) throw new Error("VIDEO_PROVIDER_TIMEOUT");
 
-    const resultResponse = await this.fetchImpl(responseUrl, { headers, signal: AbortSignal.timeout(60_000) });
+    const resultResponse = await this.fetchImpl(queueAddress(responseUrl), { headers, redirect: "error", signal: AbortSignal.timeout(60_000) });
     if (!resultResponse.ok) throw new Error(`VIDEO_PROVIDER_FAILED_${resultResponse.status}`);
     const output = await resultResponse.json() as FalVideoOutput;
     const url = output.video?.url;

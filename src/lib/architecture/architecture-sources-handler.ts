@@ -11,7 +11,7 @@ import type { ArchitectureAnalysis, DocumentContribution } from "./architecture-
 import type { ArchitectureInconsistency } from "./vertical-constraints.ts";
 
 export interface ArchitectureSourcesResponse {
-  documents: Array<{ id: string; filename: string; type: ProjectDocument["type"]; typeLabel: string; level: ProjectDocument["level"]; analysisStatus: ProjectDocument["analysisStatus"] }>;
+  documents: Array<{ id: string; filename: string; mimeType?: string; viewId?: string; type: ProjectDocument["type"]; typeLabel: string; level: ProjectDocument["level"]; analysisStatus: ProjectDocument["analysisStatus"] }>;
   contributions: DocumentContribution[];
   inconsistencies: ArchitectureInconsistency[];
   generatedAt: string | null;
@@ -77,7 +77,7 @@ export function buildArchitectureSourcesResponse(documents: ProjectDocument[], a
   if (constraints?.totalHeight) roof.push({ label: "Hauteur totale", value: `${constraints.totalHeight.value.toFixed(2)} m`, documentName: constraints.totalHeight.documentName ?? null });
 
   return {
-    documents: documents.map((document) => ({ id: document.id, filename: document.filename, type: document.type, typeLabel: DOCUMENT_TYPE_LABELS[document.type], level: document.level, analysisStatus: document.analysisStatus })),
+    documents: documents.map((document) => ({ id: document.id, filename: document.filename, mimeType: document.mimeType, viewId: document.viewId, type: document.type, typeLabel: DOCUMENT_TYPE_LABELS[document.type], level: document.level, analysisStatus: document.analysisStatus })),
     contributions: architecture?.contributions ?? [],
     site: site
       ? {

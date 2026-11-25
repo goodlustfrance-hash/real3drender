@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { Html } from "@react-three/drei";
 import { planToWorldCoordinate, toMeters } from "@/lib/3d/coordinates";
 import { segmentMidpoint, wallExtrusionDimensions } from "@/lib/3d/geometry";
@@ -8,10 +10,10 @@ import type { LevelVisibility, SceneSelection } from "@/lib/3d/types";
 import type { SceneEditMode } from "@/lib/3d/entity-panel-view";
 import type { Opening, PlanUnit, ProjectPlan, Room, Wall } from "@/types";
 
-const LENGTH_FORMATTER = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const AREA_FORMATTER = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const LENGTH_FORMATTERS = { fr: new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }), en: new Intl.NumberFormat("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) };
+const AREA_FORMATTERS = { fr: new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }), en: new Intl.NumberFormat("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) };
 
-function formatMeters(value: number): string { return `${LENGTH_FORMATTER.format(value)} m`; }
+function formatMeters(value: number, locale: "fr" | "en"): string { return `${LENGTH_FORMATTERS[locale].format(value)} m`; }
 
 /** Étiquette de longueur d'un mur, à son milieu, légèrement au-dessus de sa tête (étape "FINITION
  *  DU WORKFLOW CORE", point 4) — jamais superposée à la géométrie du mur elle-même. Un "≈" indique
@@ -19,19 +21,23 @@ function formatMeters(value: number): string { return `${LENGTH_FORMATTER.format
  *  qui affiche déjà "(estimée)" dans ce cas) : la LONGUEUR reste toujours une valeur mesurée, seule
  *  l'épaisseur peut être une preview — jamais présentée comme confirmée. */
 function WallLabel({ wall, unit }: { wall: Wall; unit: PlanUnit }) {
+  const ui = useTranslations();
+
   const dimensions = wallExtrusionDimensions(wall, unit);
   const midpoint = segmentMidpoint(wall.start, wall.end);
   const position = planToWorldCoordinate(midpoint, unit, toMeters(wall.baseElevationZ, unit) + dimensions.height + 0.12);
   const estimated = wall.thicknessStatus === "unknown";
-  return <group position={[position.x, position.y, position.z]}><Html center zIndexRange={[10, 0]}><span className={`dimension-label${estimated ? " is-estimated" : ""}`}>{formatMeters(dimensions.length)}{estimated && <span className="dimension-badge" title="Épaisseur du mur estimée, à confirmer">≈</span>}</span></Html></group>;
+  return <group position={[position.x, position.y, position.z]}><Html center zIndexRange={[10, 0]}><span className={`dimension-label${estimated ? " is-estimated" : ""}`}>{ui(formatMeters(dimensions.length, ui.locale))}{estimated && <span className="dimension-badge" title={ui("Épaisseur du mur estimée, à confirmer")}>≈</span>}</span></Html></group>;
 }
 
 function OpeningLabel({ opening, unit }: { opening: Opening; unit: PlanUnit }) {
+  const ui = useTranslations();
+
   const width = opening.width ?? opening.estimatedWidth;
   if (width === undefined) return null;
   const estimated = opening.width === undefined;
   const position = planToWorldCoordinate(opening.position, unit, toMeters(opening.elevationZ ?? 0, unit) + toMeters(opening.height ?? 0, unit) + 0.18);
-  return <group position={[position.x, position.y, position.z]}><Html center zIndexRange={[10, 0]}><span className={`dimension-label dimension-label-opening${estimated ? " is-estimated" : ""}`}>{formatMeters(toMeters(width, unit))}{estimated && <span className="dimension-badge" title="Largeur estimée, à confirmer">≈</span>}</span></Html></group>;
+  return <group position={[position.x, position.y, position.z]}><Html center zIndexRange={[10, 0]}><span className={`dimension-label dimension-label-opening${estimated ? " is-estimated" : ""}`}>{ui(formatMeters(toMeters(width, unit), ui.locale))}{estimated && <span className="dimension-badge" title={ui("Largeur estimée, à confirmer")}>≈</span>}</span></Html></group>;
 }
 
 /** Dimensions principales d'une pièce (Mode Simple ET Pro, voir le rapport d'étape) : largeur ×
@@ -39,10 +45,12 @@ function OpeningLabel({ opening, unit }: { opening: Opening; unit: PlanUnit }) {
  *  (PlanAnalysisResult/planSummary) — jamais une valeur inventée quand aucune des deux n'est
  *  disponible. */
 function RoomLabel({ room, unit }: { room: Room; unit: PlanUnit }) {
+  const ui = useTranslations();
+
   const position = planToWorldCoordinate(room.position, unit, 0.08);
-  const label = room.dimensions ? `${formatMeters(toMeters(room.dimensions.width, unit))} × ${formatMeters(toMeters(room.dimensions.height, unit))}` : room.estimatedArea !== undefined ? `≈ ${AREA_FORMATTER.format(room.estimatedArea)} m²` : null;
+  const label = room.dimensions ? `${formatMeters(toMeters(room.dimensions.width, unit), ui.locale)} × ${formatMeters(toMeters(room.dimensions.height, unit), ui.locale)}` : room.estimatedArea !== undefined ? `≈ ${AREA_FORMATTERS[ui.locale].format(room.estimatedArea)} m²` : null;
   if (!label) return null;
-  return <group position={[position.x, position.y, position.z]}><Html center zIndexRange={[10, 0]}><span className="dimension-label dimension-label-room">{room.name} · {label}</span></Html></group>;
+  return <group position={[position.x, position.y, position.z]}><Html center zIndexRange={[10, 0]}><span className="dimension-label dimension-label-room">{room.name} · {ui(label)}</span></Html></group>;
 }
 
 /** "Afficher les cotes" (étape "FINITION DU WORKFLOW CORE", point 4) : Mode Simple = uniquement les

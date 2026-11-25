@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 
 // Bandeau de workflow (étape "AUTHORING 3D + BIBLIOTHÈQUE PRO", point 7). Explicitement PAS un
 // assistant pas-à-pas : aucune étape n'est bloquée, aucune n'a besoin d'être « terminée », et
@@ -21,7 +23,9 @@ const STEPS: Array<{ id: WorkflowStepId; label: string }> = [
 // au premier regard. Elle s'affiche maintenant sous le bandeau, en clair, et reste dans le `title`
 // pour les lecteurs d'écran qui la lisent là.
 export function WorkflowBar({ activeId, onSelect, videoDisabledReason }: { activeId: WorkflowStepId | null; onSelect: (step: WorkflowStepId) => void; videoDisabledReason?: string }) {
-  return <nav className="workflow-bar" aria-label="Étapes du projet">
+  const ui = useTranslations();
+
+  return <nav className="workflow-bar" aria-label={ui("Étapes du projet")}>
     {STEPS.map((step, index) => {
       const disabledReason = step.id === "video" ? videoDisabledReason : undefined;
       return <button
@@ -32,14 +36,14 @@ export function WorkflowBar({ activeId, onSelect, videoDisabledReason }: { activ
         disabled={Boolean(disabledReason)}
         // Sous 560 px, .workflow-step-label est masqué : il ne reste que le numéro. Sans nom
         // accessible, l'étape devenait « bouton 3 » — pour un lecteur d'écran comme pour un test.
-        aria-label={step.label}
-        title={disabledReason ?? step.label}
+        aria-label={ui(step.label)}
+        title={ui(disabledReason ?? step.label)}
         onClick={() => onSelect(step.id)}
       >
         <span className="workflow-step-index text-numeric">{index + 1}</span>
-        <span className="workflow-step-label">{step.label}</span>
+        <span className="workflow-step-label">{ui(step.label)}</span>
       </button>;
     })}
-    {false && videoDisabledReason && <span className="workflow-step-reason" data-field="video-disabled-reason">Vidéo : {videoDisabledReason}</span>}
+    {false && videoDisabledReason && <span className="workflow-step-reason" data-field="video-disabled-reason">{ui("Vidéo : ")}{ui(videoDisabledReason)}</span>}
   </nav>;
 }

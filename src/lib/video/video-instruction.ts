@@ -31,7 +31,7 @@ const STYLE_GUIDANCE: Record<VideoStyle, string> = {
  *  fonction pure, aucun appel réseau. `prompt` (l'instruction complémentaire facultative de
  *  l'utilisateur) est ajoutée si non vide, jamais obligatoire (contrairement au redesign photo) :
  *  mode + style suffisent déjà à orienter la génération. */
-export function buildVideoInstruction(mode: VideoMode, style: VideoStyle, prompt: string, options: { motionId?: string; viewName?: string } = {}): string {
+export function buildVideoInstruction(mode: VideoMode, style: VideoStyle, prompt: string, options: { motionId?: string; viewName?: string; hasEndImage?: boolean } = {}): string {
   const trimmedPrompt = prompt.trim();
   // Le mouvement (étape "PASSE CIBLÉE STUDIO 3D", point 5) est placé APRÈS le style et AVANT
   // l'instruction libre : il précise le style plutôt que de le remplacer, et l'utilisateur garde le
@@ -39,10 +39,11 @@ export function buildVideoInstruction(mode: VideoMode, style: VideoStyle, prompt
   const motion = options.motionId ? findVideoMotionPreset(options.motionId) : undefined;
   return [
     FIDELITY_PREAMBLE,
+    options.hasEndImage ? "Deux images sont fournies : commence exactement par la première et termine sur la dernière. Relie ces deux cadrages par un mouvement continu plausible, sans téléportation, sans traverser les murs, en conservant les formes et les matières. Les zones non visibles ne sont pas connues : privilégie une transition courte et cohérente." : "",
     MODE_GUIDANCE[mode],
     STYLE_GUIDANCE[style],
     motion ? motion.instruction : "",
-    options.viewName ? `L'image de référence a été cadrée depuis un point de vue explicitement choisi par l'utilisateur : « ${options.viewName} ». Reste sur ce point de vue, ne bascule jamais vers un autre angle du bâtiment.` : "",
+    !options.hasEndImage && options.viewName ? `L'image de référence a été cadrée depuis un point de vue explicitement choisi par l'utilisateur : « ${options.viewName} ». Reste sur ce point de vue, ne bascule jamais vers un autre angle du bâtiment.` : "",
     trimmedPrompt.length > 0 ? `Instruction complémentaire de l'utilisateur : ${trimmedPrompt}` : "",
     "Rappel final : reste fidèle à l'image de référence fournie — n'invente pas un autre espace, un autre produit ou une autre pièce.",
   ].filter((part) => part.length > 0).join("\n\n");

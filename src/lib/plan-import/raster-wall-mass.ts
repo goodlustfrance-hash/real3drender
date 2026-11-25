@@ -525,12 +525,12 @@ function swingReader(symbols: Uint8Array, mass: Uint16Array, width: number, heig
 }
 
 /** Des lignes continues tendues à travers le vide, dans l'épaisseur du mur : un vitrage. */
-function glazingEvidence(ink: Uint8Array, width: number, height: number, from: Coordinate, to: Coordinate, thickness: number): boolean {
+function glazingEvidence(ink: Uint8Array, width: number, height: number, from: Coordinate, to: Coordinate, thickness: number, penMargin = 1): boolean {
   const span = Math.hypot(to.x - from.x, to.y - from.y);
   if (span < 6) return false;
   const u = { x: (to.x - from.x) / span, y: (to.y - from.y) / span }, n = { x: -u.y, y: u.x };
   const rows: number[] = [];
-  for (let offset = -thickness / 2 - 1; offset <= thickness / 2 + 1; offset += 1) {
+  for (let offset = -thickness / 2 - penMargin; offset <= thickness / 2 + penMargin; offset += 1) {
     let hits = 0, total = 0;
     for (let s = 3; s <= span - 3; s += 2) {
       total += 1;
@@ -570,11 +570,11 @@ function pointToBand(point: Coordinate, band: Band): { distance: number; along: 
 interface PendingOpening { host: Band; centre: Coordinate; width: number; evidence: OpeningEvidenceKind }
 
 /** Recoud les tronçons colinéaires, et lit une ouverture dans chaque vide que le dessin prouve. */
-function stitch(bands: Band[], ink: Uint8Array, swing: SwingReader, width: number, height: number, metresPerPixel: number): { bands: Band[]; openings: PendingOpening[]; joinery: number } {
+function stitch(bands: Band[], ink: Uint8Array, swing: SwingReader, width: number, height: number, metresPerPixel: number, maxGlazedOpening = MAX_OPENING_WIDTH_M, penMargin = 1): { bands: Band[]; openings: PendingOpening[]; joinery: number } {
   let current = bands.slice();
   const openings: PendingOpening[] = [];
   let joinery = 0;
-  const minOpening = MIN_OPENING_WIDTH_M / metresPerPixel, maxOpening = MAX_OPENING_WIDTH_M / metresPerPixel;
+  const minOpening = MIN_OPENING_WIDTH_M / metresPerPixel, maxOpening = maxGlazedOpening / metresPerPixel;
   const bare = MAX_BARE_PASSAGE_M / metresPerPixel, swingWidth = MAX_SWING_WIDTH_M / metresPerPixel;
   for (let changed = true; changed;) {
     changed = false;
@@ -645,7 +645,7 @@ function stitch(bands: Band[], ink: Uint8Array, swing: SwingReader, width: numbe
         const pair = leaves[0] && leaves[1] ? [leaves[0], leaves[1]] as const : null;
         const leaf = !pair && best.gap <= swingWidth ? swing(from, to, thickness) : null;
         const evidence: OpeningEvidenceKind | null = pair ? "double-swing" : leaf ? "swing"
-          : inner.length > 0 || glazingEvidence(ink, width, height, from, to, thickness) ? "glazing"
+          : inner.length > 0 || glazingEvidence(ink, width, height, from, to, thickness, penMargin) ? "glazing"
             : best.gap <= bare ? "gap" : null;
         if (!evidence) continue;
         const merged = fuse(host, other);
@@ -1169,6 +1169,8 @@ function glazedSpans(band: Band, filled: Uint8Array, ink: Uint8Array, width: num
 /** Lecture complète d'un plan image dont l'échelle est connue (mètres par pixel). */
 export interface WallMassOptions {
   channels?: number;
+  /** Independently proven masonry fill. Keep the original pixels for swing/glazing symbols. */
+  masonryPixels?: Uint8ClampedArray;
   /** Boîtes des textes lus (en pixels). Un repère « 83x204 » écrit dans le secteur d'une porte
    *  n'est pas un trait du dessin : il est ignoré par la lecture des symboles, jamais par les murs. */
   textBoxes?: Array<{ x0: number; y0: number; x1: number; y1: number }>;
@@ -1176,7 +1178,16 @@ export interface WallMassOptions {
 }
 
 export function readWallMass(pixels: ArrayLike<number>, width: number, height: number, metresPerPixel: number, options: WallMassOptions = {}): WallMassReading {
-  const { raw, filled, ink: drawn, bestAlong } = massOf(pixels, width, height, metresPerPixel, options.channels ?? 4, options.textBoxes ?? []);
+  const separateMasonry = options.masonryPixels?.length === width * height * 4;
+  const { raw, filled, ink: masonryInk, bestAlong } = massOf(separateMasonry ? options.masonryPixels! : pixels, width, height, metresPerPixel, options.channels ?? 4, options.textBoxes ?? []);
+  const drawn = separateMasonry ? inkMask(pixels, width, height, options.channels ?? 4) : masonryInk;
+  if (separateMasonry) {
+    // Pale orange door swings belong to the symbol layer, never to the grey masonry fill.
+    for (let i = 0; i < drawn.length; i++) {
+      const k = i * (options.channels ?? 4);
+      if (pixels[k] - pixels[k + 2] > 18 && pixels[k] - pixels[k + 1] > 7) drawn[i] = 1;
+    }
+  }
   // LES « MOTS » QUI CHEVAUCHENT UN VIDE DE PORTE ne sont pas effacés : l'OCR lit souvent le
   // battant et son arc pour des chiffres (mesuré : l'arc d'une porte de WC lu « 1507 », boîte de
   // 60 × 32 cm posée sur la baie). Effacer l'encre y détruisait le symbole, et la porte disparaissait
@@ -1219,7 +1230,7 @@ export function readWallMass(pixels: ArrayLike<number>, width: number, height: n
   }
   const onStage = options.onStage;
   const swing = swingReader(symbolInk(ink, bestAlong, width, height, metresPerPixel), bestAlong, width, height, metresPerPixel);
-  const stitched = stitch(raw, ink, swing, width, height, metresPerPixel);
+  const stitched = stitch(raw, ink, swing, width, height, metresPerPixel, separateMasonry ? 10 : MAX_OPENING_WIDTH_M, separateMasonry ? 4 : 1);
   const report = (stage: "stitched" | "connected" | "doorways", bands: Band[]) => onStage?.(stage, bands.map((band) => ({ start: { x: band.a.x * metresPerPixel, y: band.a.y * metresPerPixel }, end: { x: band.b.x * metresPerPixel, y: band.b.y * metresPerPixel }, thickness: band.t * metresPerPixel })));
   report("stitched", stitched.bands);
   // Les raccords AVANT le tri du bâtiment : une bande de masse s'arrête au nu du mur qu'elle
@@ -1236,7 +1247,7 @@ export function readWallMass(pixels: ArrayLike<number>, width: number, height: n
   // battant ambigu, sauvait son propre fragment — et l'emprise du bâtiment courait jusqu'au
   // cartouche (mesuré : « Echelle 1/100 » devenu quatre murs, échelle refusée).
   const hosts = new Set(allOpenings.filter((opening) => opening.evidence !== "swing-ambiguous").map((opening) => opening.host));
-  const kept = mainBuilding(supported, metresPerPixel).filter((band) => hosts.has(band) || !isStub(band, metresPerPixel));
+  const kept = (separateMasonry ? supported : mainBuilding(supported, metresPerPixel)).filter((band) => hosts.has(band) || !isStub(band, metresPerPixel));
   const keptSet = new Set(kept);
   const openings = allOpenings.filter((opening) => keptSet.has(opening.host));
   // Les baies vitrées que la masse continue avait avalées, sur les murs retenus, sans doublon.

@@ -33,7 +33,7 @@ const MAX_MODEL_LENGTH = 120;
 // D'où : de un à trois segments. Ce contrôle ne remplace pas la vérification catalogue, il
 // l'précède — la liste réelle du fournisseur reste l'autorité (voir render-handler.ts).
 const MODEL_SEGMENT = "[a-z0-9][a-z0-9._-]*";
-const MODEL_ID_PATTERN = new RegExp(`^${MODEL_SEGMENT}(?:/${MODEL_SEGMENT}){0,2}$`, "i");
+const MODEL_ID_PATTERN = new RegExp(`^${MODEL_SEGMENT}(?:/${MODEL_SEGMENT}){0,6}$`, "i");
 
 export function isValidModelId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= MAX_MODEL_LENGTH && MODEL_ID_PATTERN.test(value);

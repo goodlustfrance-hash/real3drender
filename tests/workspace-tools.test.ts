@@ -113,7 +113,8 @@ test("chaque outil a une fiche : explication courte, action nommée, et jamais u
   for (const tool of TOOL_CATALOG) {
     assert.ok(tool.detail.trim().length > 60, `${tool.id} : explication trop courte`);
     assert.ok(tool.cta.trim().length > 3, `${tool.id} : bouton sans libellé`);
-    assert.ok(!tool.href.startsWith("/outils"), `${tool.id} reboucle vers /outils`);
+    // A standalone tool can live under /outils/<id>; only the catalogue itself is a loop.
+    assert.notEqual(tool.href.split("?")[0], "/outils", `${tool.id} reboucle vers /outils`);
   }
 });
 

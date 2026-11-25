@@ -30,7 +30,7 @@ function samplePreset(id = "camera-view-1"): CameraPreset {
 // --- Catalogues ---
 
 test("le catalogue d'environnements couvre les ambiances intérieures ET extérieures, sans HDRI (couleur unie)", () => {
-  assert.deepEqual(environmentCatalog.map((preset) => preset.id).sort(), ["env-clear-day", "env-day-natural", "env-evening-interior", "env-golden-hour", "env-night-soft", "env-studio-neutral", "env-sunset"]);
+  assert.deepEqual(environmentCatalog.map((preset) => preset.id).sort(), ["env-clear-day", "env-day-natural", "env-evening-interior", "env-golden-hour", "env-night-soft", "env-overcast", "env-studio-neutral", "env-sunset"]);
   assert.ok(environmentCatalog.every((preset) => typeof preset.background === "string" && preset.background.startsWith("#")));
 });
 
@@ -39,7 +39,7 @@ test("findEnvironmentPreset renvoie undefined pour un identifiant inconnu, jamai
 });
 
 test("le catalogue de lumières couvre les ambiances intérieures et extérieures ; « Jour » reproduit exactement les intensités par défaut d'avant cette étape", () => {
-  assert.deepEqual(lightingCatalog.map((preset) => preset.id).sort(), ["light-clear-day", "light-day", "light-evening", "light-golden-hour", "light-night-soft", "light-studio", "light-warm-sunset"]);
+  assert.deepEqual(lightingCatalog.map((preset) => preset.id).sort(), ["light-clear-day", "light-day", "light-evening", "light-golden-hour", "light-night-soft", "light-overcast", "light-studio", "light-summer", "light-warm-sunset"]);
   const day = findLightingPreset("light-day");
   assert.equal(day?.ambientIntensity, 1.1);
   assert.equal(day?.sunIntensity, 1.5);

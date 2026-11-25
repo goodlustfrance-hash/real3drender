@@ -98,7 +98,7 @@ export const MEDIA_REGISTRY: RegistryMedia[] = [
     "kind": "video",
     "usages": [
       "Homepage",
-      "Projets de démonstration"
+      "Exemples de projets"
     ],
     "provenance": {
       "note": "Modern Kitchen Interior Design (https://www.pexels.com/video/modern-kitchen-interior-design-15887128/) · Curtis Adams (@curtis-adams-1694007 (https://www.pexels.com/@curtis-adams-1694007/)) · Licence Pexels",
@@ -139,7 +139,7 @@ export const MEDIA_REGISTRY: RegistryMedia[] = [
       "Homepage",
       "Parcours Designer",
       "Parcours Vendeur",
-      "Projets de démonstration"
+      "Exemples de projets"
     ],
     "provenance": {
       "note": "Image générée par Photo Studio · Photo de pièce (showcase-living.webp, déjà licenciée ci-dessus) + deux produits du catalogue commun (asset-sofa-leather-02, asset-modern-coffee-table-02, modèles CC0 Poly Haven) + une zone de destination — un appel réel au fournisseur configuré.",
@@ -171,7 +171,7 @@ export const MEDIA_REGISTRY: RegistryMedia[] = [
     "usages": [
       "Homepage",
       "Parcours Vendeur",
-      "Projets de démonstration"
+      "Exemples de projets"
     ],
     "provenance": {
       "note": "Stylish Interior Design of Modern Living Room in Furniture Showroom (https://www.pexels.com/photo/stylish-interior-design-of-modern-living-room-in-furniture-showroom-6969830/) · Max Vakhtbovych (@artbovich (https://www.pexels.com/@artbovich/)) · Licence Pexels",
@@ -189,7 +189,7 @@ export const MEDIA_REGISTRY: RegistryMedia[] = [
     "usages": [
       "Cartes de démarrage",
       "Homepage",
-      "Projets de démonstration",
+      "Exemples de projets",
       "Tableau de bord"
     ],
     "provenance": {
@@ -577,7 +577,7 @@ export const MEDIA_REGISTRY: RegistryMedia[] = [
     "kind": "image",
     "usages": [
       "Catalogue des outils",
-      "Projets de démonstration"
+      "Exemples de projets"
     ]
   },
   {
@@ -588,7 +588,7 @@ export const MEDIA_REGISTRY: RegistryMedia[] = [
     "kind": "image",
     "usages": [
       "Homepage",
-      "Projets de démonstration"
+      "Exemples de projets"
     ]
   },
   {
@@ -638,7 +638,7 @@ export const MEDIA_REGISTRY: RegistryMedia[] = [
     "usages": [
       "Cartes de démarrage",
       "Parcours Promoteur",
-      "Projets de démonstration"
+      "Exemples de projets"
     ],
     "provenance": {
       "note": "Rendu intérieur · pexels.com/photo/38874193",
@@ -733,7 +733,7 @@ export const MEDIA_REGISTRY: RegistryMedia[] = [
     "groupLabel": "Outils",
     "kind": "image",
     "usages": [
-      "Projets de démonstration"
+      "Exemples de projets"
     ]
   },
   {
@@ -746,7 +746,7 @@ export const MEDIA_REGISTRY: RegistryMedia[] = [
       "Cartes de démarrage",
       "Catalogue des outils",
       "Parcours Vendeur",
-      "Projets de démonstration"
+      "Exemples de projets"
     ]
   },
   {
@@ -774,8 +774,8 @@ export const MEDIA_REGISTRY: RegistryMedia[] = [
     "groupLabel": "Outils",
     "kind": "image",
     "usages": [
-      "Homepage — démonstration Plan → Rendu",
-      "Projets de démonstration"
+      "Accueil — parcours Plan → Rendu",
+      "Exemples de projets"
     ]
   },
   {
@@ -877,12 +877,12 @@ export const MEDIA_REGISTRY: RegistryMedia[] = [
     "usages": [
       "Cartes de démarrage",
       "Catalogue des outils",
-      "Homepage — démonstration Plan → Rendu",
+      "Accueil — parcours Plan → Rendu",
       "Nouveau projet",
       "Parcours Architecte",
       "Parcours Particulier",
       "Parcours Promoteur",
-      "Projets de démonstration",
+      "Exemples de projets",
       "Projets exemple",
       "Tableau de bord"
     ],
@@ -900,9 +900,9 @@ export const MEDIA_REGISTRY: RegistryMedia[] = [
     "groupLabel": "Outils",
     "kind": "image",
     "usages": [
-      "Homepage — démonstration Plan → Rendu",
+      "Accueil — parcours Plan → Rendu",
       "Parcours Promoteur",
-      "Projets de démonstration"
+      "Exemples de projets"
     ]
   },
   {
@@ -950,10 +950,10 @@ export const MEDIA_REGISTRY: RegistryMedia[] = [
       "Cartes de démarrage",
       "Catalogue des outils",
       "Feuille de style",
-      "Homepage — démonstration Plan → Rendu",
+      "Accueil — parcours Plan → Rendu",
       "Parcours Architecte",
       "Parcours Designer",
-      "Projets de démonstration",
+      "Exemples de projets",
       "Tableau de bord"
     ],
     "provenance": {
@@ -1098,7 +1098,7 @@ export const MEDIA_REGISTRY: RegistryMedia[] = [
     "usages": [
       "Catalogue des outils",
       "Homepage",
-      "Projets de démonstration"
+      "Exemples de projets"
     ]
   },
   {

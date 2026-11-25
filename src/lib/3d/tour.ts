@@ -47,6 +47,16 @@ export const TOUR_LIMITS = {
 
 export const DEFAULT_EYE_HEIGHT_M = 1.6;
 
+export const TOUR_FOV = { min: 35, max: 100, default: 72 } as const;
+export function clampTourFov(value: number): number {
+  return Number.isFinite(value) ? Math.min(TOUR_FOV.max, Math.max(TOUR_FOV.min, value)) : TOUR_FOV.default;
+}
+/** Trackpads report pixels; older mice report lines. Preserve gesture magnitude. */
+export function tourWheelDelta(delta: number, mode: number, viewportHeight: number): number {
+  const pixels = delta * (mode === 1 ? 16 : mode === 2 ? viewportHeight : 1);
+  return Math.max(-24, Math.min(24, pixels * .06));
+}
+
 /** Ramène un angle en degrés dans [0, 360). */
 export function normalizeYaw(degrees: number): number {
   if (!Number.isFinite(degrees)) return 0;

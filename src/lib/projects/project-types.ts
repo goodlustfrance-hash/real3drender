@@ -55,6 +55,8 @@ import type { PhotoZone, PhotoZoneAction } from "../photo-redesign/photo-zone.ts
  *  produit peut peser plusieurs mégaoctets, et le catalogue reste sa seule source de vérité).
  *  `product` (singulier) reste le badge historique du parcours "Produit → Pièce" à image importée. */
 export interface PhotoRedesignProposal {
+  edits?: import("../photo-redesign/photo-edits.ts").PhotoEdit[];
+  designBrief?: import("../photo-redesign/photo-design-brief.ts").PhotoDesignBrief;
   resolution?: string; referenceImageCount?: number;
   /** Le fournisseur a rendu un cadrage autre que celui de la photo : ce qui en a été coupé n'y est
    *  plus (voir PhotoFramingChange). Présent uniquement dans ce cas. */

@@ -1,5 +1,8 @@
+import { clientAiAccessResponse } from '../ai-guard/client-ai-policy.ts';
+import { validateSelectionMask } from "./selection-inpainting.ts";
+import { capabilitiesFor } from "../ai-guard/model-capabilities.ts";
 import { usableFaithfulRender } from "./render-review.ts";
-import { validateGeometrySource } from "./geometry-validation.ts";
+import { inspectRenderFraming, validateGeometrySource } from "./geometry-validation.ts";
 import { inputFromEvidence, type RenderEvidenceStore, type RenderJobScope } from "./render-evidence-store.ts";
 // Logique de la route POST /api/projects/[id]/renders, même principe que
 // plan-analyze-handler.ts/save-edits-handler.ts : aucune dépendance à next/headers, testable en
@@ -79,7 +82,7 @@ export interface RenderRouteDependencies {
 
 export type RenderProviderResolution = { provider: ImageRenderProvider; source: "personal" | "platform" } | { error: "PERSONAL_KEY_MISSING" | "NOT_CONFIGURED" };
 
-interface RenderRequestBody { timeoutMs?: unknown; geometryGuides?: unknown; referenceImage?: unknown; snapshot?: unknown; quality?: unknown; width?: unknown; height?: unknown; finalPrompt?: unknown; instruction?: unknown; stagingId?: unknown; source?: unknown; provider?: unknown; model?: unknown; baseRenderId?: unknown; requestId?: unknown; }
+interface RenderRequestBody { selectionMask?: unknown; timeoutMs?: unknown; geometryGuides?: unknown; referenceImage?: unknown; snapshot?: unknown; quality?: unknown; width?: unknown; height?: unknown; finalPrompt?: unknown; instruction?: unknown; stagingId?: unknown; source?: unknown; provider?: unknown; model?: unknown; baseRenderId?: unknown; requestId?: unknown; }
 
 /** Clé d'IDEMPOTENCE du clic (ticket « CRÉDITS ») : stable si la requête est rejouée, ce qui rend
  *  un retry technique incapable de débiter deux fois. Absente (client antérieur, appel direct) :
@@ -150,13 +153,21 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
           // A previous generated image must never replace the current Studio geometry source.
           basedOn = body.baseRenderId;
         }
-        let input = { ...(typeof body.timeoutMs === "number" && Number.isFinite(body.timeoutMs) && body.timeoutMs > 0 ? { timeoutMs: Math.min(body.timeoutMs, 110_000) } : {}), ...(typeof body.finalPrompt === "string" ? {finalPrompt:body.finalPrompt} : {}), geometryGuides: body.geometryGuides as import("./geometry-lock.ts").GeometryGuides, referenceImage, snapshot: body.snapshot as RenderSnapshot, quality, width: body.width as number, height: body.height as number, ...(instruction ? { instruction } : {}), ...(staging ? { stagingId: staging.id } : {}) };
+        let input = { ...(body.selectionMask !== undefined ? {selectionMask: body.selectionMask as import("./selection-mask-types.ts").SelectionMask} : {}), ...(typeof body.timeoutMs === "number" && Number.isFinite(body.timeoutMs) && body.timeoutMs > 0 ? { timeoutMs: Math.min(body.timeoutMs, 110_000) } : {}), ...(typeof body.finalPrompt === "string" ? {finalPrompt:body.finalPrompt} : {}), geometryGuides: body.geometryGuides as import("./geometry-lock.ts").GeometryGuides, referenceImage, snapshot: body.snapshot as RenderSnapshot, quality, width: body.width as number, height: body.height as number, ...(instruction ? { instruction } : {}), ...(staging ? { stagingId: staging.id } : {}) };
 
         {
           try { await validateGeometrySource(input); }
           catch { throw new RenderError("RENDER_GEOMETRY_UNVERIFIED", "Guides Studio absents ou invalides — génération annulée avant appel IA."); }
         }
 
+        const framing = await inspectRenderFraming(input);
+        if (framing.tooSmall) return Response.json({ code: "RENDER_FRAMING_TOO_WIDE", error: "Le bâtiment est trop petit dans la vue. Rapprochez-le, puis choisissez « Mon cadrage actuel ». Aucun appel IA lancé, aucun crédit consommé.", framing }, { status: 422 });
+
+        if (input.selectionMask) {
+          if (selection.provider !== "openrouter") return Response.json({ error: "La retouche de sélection nécessite OpenRouter.", code: "RENDER_INVALID_INPUT" }, { status: 400 });
+          try { await validateSelectionMask(input); }
+          catch { return Response.json({ error: "Le masque de sélection est invalide ou ne correspond pas à la capture.", code: "RENDER_INVALID_INPUT" }, { status: 400 }); }
+        }
         if (input.snapshot?.projectId !== id) return Response.json({ error: "Projet de capture invalide.", code: "RENDER_INVALID_INPUT" }, { status: 400 });
 
         // Quota de STOCKAGE vérifié avant le quota d'appel (moins coûteux à vérifier, et un
@@ -175,6 +186,10 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
           return Response.json({ error: "Le rendu photoréaliste n'est pas encore configuré.", code: "RENDER_PROVIDER_NOT_CONFIGURED" }, { status: 503 });
         }
         const provider = resolution.provider;
+        if (input.selectionMask) {
+          const profile = capabilitiesFor("openrouter", selection.model ?? provider.model ?? "");
+          if (profile.maxReferenceImages < 2 || !profile.capabilities.includes("image_edit") || !profile.capabilities.includes("inpainting")) return Response.json({ error: "Choisissez un modèle compatible avec la retouche et deux images de référence.", code: "RENDER_MODEL_NOT_COMPATIBLE" }, { status: 400 });
+        }
 
         let jobScope: RenderJobScope | undefined;
         let sourceArchiveFailed = false;
@@ -200,8 +215,10 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
         // plateforme lui ferait payer deux fois. Le limiteur anti-abus (rateLimit, plus haut) et le
         // quota de STOCKAGE restent appliqués dans les deux modes : ils protègent le serveur, pas
         // la facture de la plateforme.
-        if (resolution.source === "platform") {
-          const quotaDecision = await deps.consumeQuota({ userId: user.userId, capability: "image-render", limit: quotaLimit("image-render") });
+        const accessDenied = clientAiAccessResponse(user.userId, resolution.source);
+        if (accessDenied) return accessDenied;
+        {
+          const quotaDecision = await deps.consumeQuota({ userId: user.userId, capability: "image-render", limit: quotaLimit("image-render", user.userId) });
           if (!quotaDecision.allowed) return quotaExceededResponse(quotaDecision);
         }
         // CRÉDITS : estimate → reserve → generate → commit (release en cas d'échec). La clé
@@ -213,6 +230,7 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
           : null;
         if (hold?.status === "insufficient") return insufficientCreditsResponse(hold.required, hold.balance);
         if (hold?.status === "busy") return creditsBusyResponse();
+        if (hold?.status === "skipped" && hold.reason === "already-paid") return Response.json({ code: "RENDER_JOB_EXISTS", error: "Cette génération a déjà été traitée. Consultez vos rendus." }, { status: 409 });
 
         if (input.timeoutMs !== undefined) input.timeoutMs = Math.max(1, input.timeoutMs - (Date.now() - requestAt));
         const startedAt = Date.now();
@@ -222,20 +240,23 @@ export function createRenderHandler(deps: RenderRouteDependencies): (request: Re
             comparison: result => deps.evidence!.comparison(jobScope!, result),
           } : undefined);
           if (sourceArchiveFailed) result.architectureValidation?.archiveErrors.push("source");
-          if (hold?.status === "reserved" && deps.credits) {
-            await deps.credits.commit({ userId: user.userId, reservationId: hold.reservationId, capability: "image-render", provider: result.providerName, ...(result.model ? { model: result.model } : {}) });
-          }
           // Provider completed exactly once. Archive rejected proposals as evidence only,
           // never as usable renders (history, edits or video). Record the paid call's real cost.
           if (result.architectureValidation &&
               (result.architectureValidation.potentialVerdict === "REJECTED" || result.architectureValidation.status === "unavailable")) {
+            // The provider expense remains real, but an automatically rejected result is
+            // not a billable Real3DRender delivery. Release BEFORE saving its review record.
+            if (hold?.status === "reserved" && deps.credits) await deps.credits.release({ userId: user.userId, reservationId: hold.reservationId, note: "Rendu rejeté automatiquement — crédits Real3DRender restitués" });
             // Keep the rejected proposal in the separate review history; normal use remains forbidden.
             const rejectedMetadata = await deps.renders.save({userId:user.userId,projectId:id,image:result.image,quality,providerName:result.providerName,model:result.model,...evidenceIdentity,architectureValidation:{mode:result.architectureValidation.mode,potentialVerdict:result.architectureValidation.potentialVerdict,calibrated:result.architectureValidation.calibrated,status:result.architectureValidation.status,archiveErrors:result.architectureValidation.archiveErrors}}).catch(()=>null);
             const code = result.architectureValidation.potentialVerdict === "REJECTED" ? "RENDER_GEOMETRY_REJECTED" : "RENDER_GEOMETRY_UNVERIFIED";
             const timings = { ...result.timings, preparation: startedAt - requestAt, total: Date.now() - requestAt };
             const { comparison, ...validationSummary } = result.architectureValidation;
             deps.log({ requestId: renderReference, ...(evidenceIdentity ? { renderJobId: evidenceIdentity.renderJobId } : {}), capability: AI_CAPABILITY, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: false, errorCode: code, costUsd: result.costUsd, timings, keySource: resolution.source, taskType: selection.taskType, architectureValidation: validationSummary });
-            return Response.json({ rejectedRenderId:rejectedMetadata?.id??null, code, error: code === "RENDER_GEOMETRY_REJECTED" ? "Architecture modifiée — résultat rejeté" : "Rendu non validé — fidélité architecturale non démontrée", ...evidenceIdentity, comparison, architectureValidation: result.architectureValidation, timings, costUsd: result.costUsd }, { status: 422, headers: rateLimitHeaders(decision) });
+            return Response.json({ billing: { platformCredits: "not-charged", source: resolution.source, providerMayCharge: true }, rejectedRenderId:rejectedMetadata?.id??null, code, error: code === "RENDER_GEOMETRY_REJECTED" ? "Architecture modifiée — résultat rejeté" : "Rendu non validé — fidélité architecturale non démontrée", ...evidenceIdentity, comparison, architectureValidation: result.architectureValidation, timings, costUsd: result.costUsd }, { status: 422, headers: rateLimitHeaders(decision) });
+          }
+          if (hold?.status === "reserved" && deps.credits) {
+            await deps.credits.commit({ userId: user.userId, reservationId: hold.reservationId, capability: "image-render", provider: result.providerName, ...(result.model ? { model: result.model } : {}) });
           }
           // Journalisation serveur uniquement : provider/modèle/durée/résolution/succès, et le
           // coût EXACT si le fournisseur le renvoie (voir image-render-provider.ts,
@@ -284,7 +305,10 @@ export function createRenderListHandler(deps: { requireUser: () => Promise<Authe
       const user = await deps.requireUser();
       const { id } = await context.params;
       const renders = await deps.renders.list({ userId: user.userId, projectId: id });
-      return Response.json({ renders: renders.filter(render => render.architectureValidation?.potentialVerdict !== "REJECTED" && render.architectureValidation?.status !== "unavailable") });
+      // The owner's review gallery must include paid proposals even when geometry differs.
+      // Default consumers (notably video pickers) retain the existing exclusion.
+      const review = new URL(_request.url).searchParams.get("review") === "1";
+      return Response.json({ renders: review ? renders : renders.filter(render => render.architectureValidation?.potentialVerdict !== "REJECTED" && render.architectureValidation?.status !== "unavailable") });
     } catch (error) {
       if (error instanceof AuthError) return Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 });
       return Response.json({ error: "Impossible de lister les rendus.", code: "RENDER_LIST_FAILED" }, { status: 500 });
@@ -304,9 +328,11 @@ export function createRenderFileHandler(deps: { requireUser: () => Promise<Authe
       const { id, renderId } = await context.params;
       const found = await deps.renders.getFile({ userId: user.userId, projectId: id, renderId });
       if (!found) return Response.json({ error: "Rendu introuvable.", code: "RENDER_NOT_FOUND" }, { status: 404 });
-      if(!usableFaithfulRender(found.metadata)&&new URL(_request.url).searchParams.get("review")!=="1") return Response.json({error:"Cette image est réservée à la comparaison : validation en attente ou rejetée.",code:"RENDER_NOT_APPROVED"},{status:409});
+      const query = new URL(_request.url).searchParams;
+      if(!usableFaithfulRender(found.metadata)&&query.get("review")!=="1") return Response.json({error:"Cette image est réservée à la comparaison : validation en attente ou rejetée.",code:"RENDER_NOT_APPROVED"},{status:409});
       const extension = EXTENSION_BY_MIME[found.metadata.mimeType] ?? "png";
-      return new Response(new Uint8Array(found.bytes), { headers: { "Content-Type": found.metadata.mimeType, "Content-Disposition": `inline; filename="rendu-${renderId}.${extension}"`, "Cache-Control": "private, no-store" } });
+      const illustration = query.get("review") === "1" && query.get("download") === "illustration";
+      return new Response(new Uint8Array(found.bytes), { headers: { "Content-Type": found.metadata.mimeType, "Content-Disposition": illustration ? `attachment; filename="illustration-non-validee-real3drender-${renderId}.${extension}"` : `inline; filename="rendu-real3drender-${renderId}.${extension}"`, "Cache-Control": "private, no-store", "X-Render-Validation": usableFaithfulRender(found.metadata) ? "user-reviewed" : "unverified" } });
     } catch (error) {
       if (error instanceof AuthError) return Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 });
       return Response.json({ error: "Impossible de lire ce rendu.", code: "RENDER_READ_FAILED" }, { status: 500 });

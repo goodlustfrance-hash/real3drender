@@ -1,6 +1,9 @@
+import { withCatalogMembership } from "@/lib/catalog/catalog-membership";
+import { requireUser } from "@/lib/auth/session";
 import { commonCatalogStore } from "@/lib/catalog/common-catalog-store";
 import { createPublicCommonCatalogHandler } from "@/lib/catalog/common-catalog-handler";
 
-// Publique (aucune auth) : seuls les assets `published` de la collection commune — exactement le
-// même principe que /api/catalog/furniture-assets, dont c'est la vue éditoriale.
-export const GET = createPublicCommonCatalogHandler({ store: commonCatalogStore });
+const readCatalog = createPublicCommonCatalogHandler({ store: commonCatalogStore });
+
+// Catalogue metadata and uploaded files are available only to signed-in members.
+export const GET = withCatalogMembership(requireUser, readCatalog);

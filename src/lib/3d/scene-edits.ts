@@ -1,3 +1,8 @@
+import { canResizeRoof, validRoofDimensions } from "./roof-dimensions.ts";
+import { isFurnitureFinish, isFurnitureFinishMap } from "./furniture-finish.ts";
+import { applyFinishPalette } from "./finish-palettes.ts";
+import { definitionRoom, isRoomDefinition, isRoomFunction } from "./room-definitions.ts";
+import { workshopRefFor } from "./workshop-room.ts";
 import { validFurnitureGroup, fixedSizeProblem } from "./kitchen-composition.ts";
 import { validFurnishingZone } from "./furnishing-zones.ts";
 import { resolveLevels } from "./levels.ts";
@@ -39,10 +44,10 @@ export function hasWallEdits(edits: SceneEdits): boolean { return Object.keys(ed
 // wallMaterials/roomMaterials sont volontairement à part de hasWallEdits : ils ne passent jamais par
 // applyWallEdits/mergeWallTransform (ni Wall ni Room n'ont de champ matériau) et ne doivent donc pas
 // faire perdre la stabilité de référence qu'applyWallEdits garantit pour les murs non touchés.
-export function hasSceneEdits(edits: SceneEdits): boolean { return !!edits.workshop || !!edits.furnitureGroups?.length || !!edits.furnishingZones?.length || !!edits.drawingCalibration || Object.keys(edits.buildingReview ?? {}).length > 0 || Object.keys(edits.furniture).length > 0 || hasOpeningEdits(edits) || hasWallEdits(edits) || edits.addedFurniture.length > 0 || edits.deletedFurniture.length > 0 || edits.addedWalls.length > 0 || edits.deletedWalls.length > 0 || edits.addedOpenings.length > 0 || edits.deletedOpenings.length > 0 || edits.roof !== null || edits.exterior.length > 0 || Object.keys(edits.wallMaterials).length > 0 || Object.keys(edits.roomMaterials).length > 0 || Object.keys(edits.surfaceMaterials ?? {}).length > 0 || Object.keys(edits.furnitureVariants).length > 0 || Object.keys(edits.furnitureAssets).length > 0 || edits.environmentId !== null || edits.lightingId !== null || edits.cameraViews.length > 0 || edits.activeCameraViewId !== null || Object.keys(edits.levels).length > 0 || edits.addedLevels.length > 0 || edits.deletedLevels.length > 0; }
+export function hasSceneEdits(edits: SceneEdits): boolean { return Object.keys(edits.cadRoofDimensions ?? {}).length > 0 || Object.keys(edits.furnitureFinishes ?? {}).length > 0 || Object.keys(edits.roomDefinitions ?? {}).length > 0 || !!edits.workshop || !!edits.furnitureGroups?.length || !!edits.furnishingZones?.length || !!edits.drawingCalibration || Object.keys(edits.buildingReview ?? {}).length > 0 || Object.keys(edits.furniture).length > 0 || hasOpeningEdits(edits) || hasWallEdits(edits) || edits.addedFurniture.length > 0 || edits.deletedFurniture.length > 0 || edits.addedWalls.length > 0 || edits.deletedWalls.length > 0 || edits.addedOpenings.length > 0 || edits.deletedOpenings.length > 0 || edits.roof !== null || edits.exterior.length > 0 || Object.keys(edits.wallMaterials).length > 0 || Object.keys(edits.roomMaterials).length > 0 || Object.keys(edits.surfaceMaterials ?? {}).length > 0 || Object.keys(edits.furnitureVariants).length > 0 || Object.keys(edits.furnitureAssets).length > 0 || edits.environmentId !== null || edits.lightingId !== null || edits.cameraViews.length > 0 || edits.activeCameraViewId !== null || Object.keys(edits.levels).length > 0 || edits.addedLevels.length > 0 || edits.deletedLevels.length > 0; }
 
 export function editedEntityIds(edits: SceneEdits): string[] {
-  const ids = new Set<string>([...Object.keys(edits.furniture), ...Object.keys(edits.openings), ...Object.keys(edits.walls), ...edits.addedFurniture.map((item) => item.entityId), ...edits.deletedFurniture, ...edits.addedWalls.map((wall) => wall.id), ...edits.deletedWalls, ...edits.addedOpenings.map((opening) => opening.id), ...edits.deletedOpenings, ...edits.exterior.map((object) => object.entityId), ...Object.keys(edits.wallMaterials), ...Object.keys(edits.roomMaterials), ...Object.keys(edits.surfaceMaterials ?? {}), ...Object.keys(edits.furnitureVariants), ...Object.keys(edits.furnitureAssets), ...edits.cameraViews.map((view) => view.id), ...Object.keys(edits.levels), ...edits.addedLevels.map((level) => level.id), ...edits.deletedLevels]);
+  const ids = new Set<string>([...Object.keys(edits.cadRoofDimensions ?? {}), ...Object.keys(edits.furnitureFinishes ?? {}), ...Object.keys(edits.roomDefinitions ?? {}), ...Object.keys(edits.furniture), ...Object.keys(edits.openings), ...Object.keys(edits.walls), ...edits.addedFurniture.map((item) => item.entityId), ...edits.deletedFurniture, ...edits.addedWalls.map((wall) => wall.id), ...edits.deletedWalls, ...edits.addedOpenings.map((opening) => opening.id), ...edits.deletedOpenings, ...edits.exterior.map((object) => object.entityId), ...Object.keys(edits.wallMaterials), ...Object.keys(edits.roomMaterials), ...Object.keys(edits.surfaceMaterials ?? {}), ...Object.keys(edits.furnitureVariants), ...Object.keys(edits.furnitureAssets), ...edits.cameraViews.map((view) => view.id), ...Object.keys(edits.levels), ...edits.addedLevels.map((level) => level.id), ...edits.deletedLevels]);
   if (edits.environmentId !== null) ids.add("environment");
   if (edits.lightingId !== null) ids.add("lighting");
   if (edits.activeCameraViewId !== null) ids.add(edits.activeCameraViewId);
@@ -327,6 +332,36 @@ function suggestedFurniturePlacements(variant: DesignVariant, context: SceneEdit
 }
 
 export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditOperation, context: SceneEditContext): SceneEditResult {
+  if (operation.kind === "cad-roof-dimensions") {
+    const roof = context.editableRoofs?.find(r => r.id === operation.entityId);
+    if (!roof || !canResizeRoof(roof)) return { ok: false, reason: "Sélectionnez un toit plat ou une terrasse." };
+    if (operation.dimensions !== null && !validRoofDimensions(operation.dimensions)) return { ok: false, reason: "Dimensions du toit invalides." };
+    const dimensions = { ...edits.cadRoofDimensions };
+    if (operation.dimensions === null) delete dimensions[operation.entityId];
+    else dimensions[operation.entityId] = { ...operation.dimensions };
+    return { ok: true, edits: { ...edits, cadRoofDimensions: dimensions } };
+  }
+
+  if (operation.kind === "room-define" || operation.kind === "room-delete" || operation.kind === "room-restore") {
+    if (operation.kind === "room-restore") {
+      const definition = edits.roomDefinitions?.[operation.entityId];
+      if (!definition) return { ok: false, reason: "pièce inconnue" };
+      return { ok: true, edits: { ...edits, roomDefinitions: { ...edits.roomDefinitions, [operation.entityId]: { ...definition, deleted: false } } } };
+    }
+    const room = context.rooms.find(r => r.id === operation.entityId);
+    if (!room) return { ok: false, reason: "pièce inconnue" };
+    if (operation.kind === "room-define" && (typeof operation.name !== 'string' || !operation.name.trim() || operation.name.length > 100 || !isRoomFunction(operation.roomType)))
+      return { ok: false, reason: "Nom ou fonction de pièce invalide" };
+    const definitions = { ...edits.roomDefinitions };
+    let previous: import('./room-definitions').RoomDefinition | undefined;
+    for (const [id, definition] of Object.entries(definitions)) if (definitionRoom(context.rooms, definition.reference)?.id === room.id) {
+      previous = definition; delete definitions[id];
+    }
+    definitions[room.id] = { ...previous, reference: workshopRefFor(room), ...(operation.kind === 'room-delete'
+      ? { deleted: true } : { name: operation.name.trim(), type: operation.roomType, deleted: false }) };
+    return { ok: true, edits: { ...edits, roomDefinitions: definitions } };
+  }
+
   if (operation.kind === "furniture-group-set") {
     if(operation.group && (!validFurnitureGroup(operation.group) || operation.entityId!==operation.group.id || operation.group.entityIds.some(id=>!context.placements.some(p=>p.entityId===id)||edits.deletedFurniture.includes(id)))) return {ok:false,reason:"Groupe invalide : sélectionnez des objets existants"};
     return {ok:true,edits:{...edits,furnitureGroups:[...(edits.furnitureGroups??[]).filter(g=>g.id!==operation.entityId),...(operation.group?[operation.group]:[])]}};
@@ -334,6 +369,11 @@ export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditO
   if (operation.kind === "zone-set") {
     if (operation.zone && (!validFurnishingZone(operation.zone) || operation.zone.id !== operation.entityId || !context.levelIds.includes(operation.zone.levelId))) return {ok:false,reason:"Zone invalide : choisissez un niveau et un contour fermé sans croisement"};
     return {ok:true,edits:{...edits,furnishingZones:[...(edits.furnishingZones ?? []).filter(z=>z.id!==operation.entityId),...(operation.zone?[operation.zone]:[])]}};
+  }
+  if (operation.kind === "finish-palette") {
+    if (typeof operation.replace !== "boolean") return { ok: false, reason: "Choix de finitions invalide" };
+    const next = applyFinishPalette(edits, context, operation.paletteId, operation.levelId, operation.replace);
+    return next ? { ok: true, edits: next } : { ok: false, reason: "Palette ou niveau inconnu" };
   }
   if (operation.kind === "review-batch") {
     if (!operation.operations.length || operation.operations.length > 100 || operation.operations.some(op => op.kind === "review-batch")) return {ok:false,reason:"Groupe de corrections invalide"};
@@ -681,6 +721,18 @@ export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditO
   // wall-material/room-material : un override qui viserait une surface disparue ne casse rien, il
   // n'est simplement jamais lu. Les valeurs, elles, sont bornées — une échelle nulle ou négative
   // ferait disparaître la texture, une rugosité hors [0,1] n'a pas de sens physique.
+  if (operation.kind === "furniture-finish") {
+    if (!context.placements.some(p=>p.entityId===operation.entityId)||edits.deletedFurniture.includes(operation.entityId)) return {ok:false,reason:"meuble inconnu"};
+    if(operation.patch!==null&&!isFurnitureFinish(operation.patch))return {ok:false,reason:"finition de meuble invalide"};
+    const furnitureFinishes={...edits.furnitureFinishes};
+    if(operation.patch===null)delete furnitureFinishes[operation.entityId];
+    else {
+      const next=Object.fromEntries(Object.entries({...furnitureFinishes[operation.entityId],...operation.patch}).filter(([,v])=>v!==undefined));
+      if(Object.keys(next).length)furnitureFinishes[operation.entityId]=next;
+      else delete furnitureFinishes[operation.entityId];
+    }
+    return {ok:true,edits:{...edits,furnitureFinishes}};
+  }
   if (operation.kind === "material-override") {
     const current = edits.materialOverrides ?? {};
     if (operation.patch === null) {
@@ -766,7 +818,7 @@ export function applySceneEditOperation(edits: SceneEdits, operation: SceneEditO
     const scaleCompatible = currentAsset !== null && currentAsset.kind === nextAsset.kind && currentAsset.nominalDimensions !== undefined && nextAsset.nominalDimensions !== undefined;
     const furnitureVariants = operation.entityId in edits.furnitureVariants ? Object.fromEntries(Object.entries(edits.furnitureVariants).filter(([id]) => id !== operation.entityId)) : edits.furnitureVariants;
     const furniture = scaleCompatible ? edits.furniture : { ...edits.furniture, [operation.entityId]: { ...edits.furniture[operation.entityId], scale: { x: 1, y: 1, z: 1 } } };
-    return { ok: true, edits: { ...edits, furnitureAssets: { ...edits.furnitureAssets, [operation.entityId]: operation.assetId }, furnitureVariants, furniture } };
+    return { ok: true, edits: { ...edits, furnitureAssets: { ...edits.furnitureAssets, [operation.entityId]: operation.assetId }, furnitureVariants, furniture, ...(edits.furnitureFinishes ? {furnitureFinishes:Object.fromEntries(Object.entries(edits.furnitureFinishes).filter(([id])=>id!==operation.entityId))}: {}) } };
   }
   // design-variant-apply (Imagine V1) : applique ATOMIQUEMENT une DesignVariant déjà générée —
   // matériaux murs/sol, mobilier suggéré, variantes de mobilier existant, lumière/environnement —
@@ -841,6 +893,8 @@ export function isCameraPreset(value: unknown): value is CameraPreset {
 export function isSceneEdits(value: unknown): value is SceneEdits {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
+  if (candidate.cadRoofDimensions !== undefined && (!candidate.cadRoofDimensions || typeof candidate.cadRoofDimensions !== "object" || Array.isArray(candidate.cadRoofDimensions) || !Object.values(candidate.cadRoofDimensions).every(validRoofDimensions))) return false;
+  if (candidate.roomDefinitions !== undefined && (!candidate.roomDefinitions || typeof candidate.roomDefinitions !== "object" || Array.isArray(candidate.roomDefinitions) || !Object.values(candidate.roomDefinitions).every(isRoomDefinition))) return false;
   if(candidate.furnitureGroups!==undefined&&(!Array.isArray(candidate.furnitureGroups)||!candidate.furnitureGroups.every(validFurnitureGroup)||new Set(candidate.furnitureGroups.map(g=>g.id)).size!==candidate.furnitureGroups.length)) return false;
   if (candidate.furnishingZones !== undefined && (!Array.isArray(candidate.furnishingZones) || !candidate.furnishingZones.every(validFurnishingZone) || new Set(candidate.furnishingZones.map(z=>z.id)).size !== candidate.furnishingZones.length)) return false;
   if (candidate.drawingCalibration!==undefined&&!validDrawingCalibration(candidate.drawingCalibration))return false;
@@ -958,6 +1012,7 @@ export function isSceneEdits(value: unknown): value is SceneEdits {
   if (!Object.values(candidate.wallMaterials as Record<string, unknown>).every((materialId) => typeof materialId === "string" && materialId.length > 0)) return false;
   if (!candidate.roomMaterials || typeof candidate.roomMaterials !== "object" || Array.isArray(candidate.roomMaterials)) return false;
   if (!Object.values(candidate.roomMaterials as Record<string, unknown>).every((materialId) => typeof materialId === "string" && materialId.length > 0)) return false;
+  if (candidate.furnitureFinishes !== undefined && !isFurnitureFinishMap(candidate.furnitureFinishes)) return false;
   if (!candidate.furnitureVariants || typeof candidate.furnitureVariants !== "object" || Array.isArray(candidate.furnitureVariants)) return false;
   if (!Object.values(candidate.furnitureVariants as Record<string, unknown>).every((variantId) => typeof variantId === "string" && variantId.length > 0)) return false;
   if (!candidate.furnitureAssets || typeof candidate.furnitureAssets !== "object" || Array.isArray(candidate.furnitureAssets)) return false;

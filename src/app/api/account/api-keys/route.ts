@@ -4,6 +4,7 @@ import { resolvePhotoRedesignCredentials } from "../../../../lib/photo-redesign/
 import { describeConfiguredImageRenderProvider, resolveImageRenderCredentials } from "../../../../lib/render/image-render-provider.ts";
 import { listModelsForProviderServer } from "../../../../lib/ai-guard/provider-models-server.ts";
 import { createUserApiKeyListHandler, USER_CONFIGURABLE_CAPABILITIES } from "../../../../lib/account/user-api-key-handler.ts";
+import { resolveVideoCredentials } from "../../../../lib/video/video-credentials.ts";
 
 // Clés API personnelles, ouvertes à TOUT compte authentifié (étape "FINITION RENDU + CLÉS API
 // UTILISATEURS", point 1) : la logique vit dans user-api-key-handler.ts, ce fichier n'assemble que
@@ -16,6 +17,10 @@ export const GET = createUserApiKeyListHandler({
   requireUser,
   getPersonalStatuses: getPersonalProviderStatuses,
   providerAvailability: (capability, provider, userId) => {
+    if (capability === "video-generation") return {
+      credits: !("error" in resolveVideoCredentials({provider, source:"credits"}, userId)),
+      personal: !("error" in resolveVideoCredentials({provider, source:"personal"}, userId)),
+    };
     if (capability !== "image-render" && capability !== "photo-redesign") return undefined;
     if (!platformCapabilityOverride(capability).enabled) return { credits: false, personal: false };
     const resolve = capability === "photo-redesign" ? resolvePhotoRedesignCredentials : resolveImageRenderCredentials;

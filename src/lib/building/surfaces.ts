@@ -98,6 +98,13 @@ export function levelFootprints(plan: ProjectPlan): Footprints | null {
     maxX: Math.max(...points.map((point) => point.x)) * metre, maxY: Math.max(...points.map((point) => point.y)) * metre,
   };
   const grid = createGrid(bounds, CELL_M, CLOSE_M * 4 + 1);
+  // Une zone d'eau déjà lue dans le dossier ne peut pas devenir une terrasse par
+  // le seul test « entourée sur trois côtés ». Les pièces réellement fermées
+  // restent prioritaires ; ce masque contraint seulement les emprises proposées.
+  const water = new Uint8Array(grid.cols * grid.rows);
+  for (const pool of plan.site?.pools ?? []) {
+    if (pool.polygon.length >= 3) stampPolygon(grid, water, [pool.polygon.map(point => ({ x: point.x * metre, y: point.y * metre }))]);
+  }
   const byLevel = new Map<string, LevelFootprint>();
   for (const level of plan.levels) {
     const walls = wallsOfLevel(plan, level);
@@ -127,7 +134,7 @@ export function levelFootprints(plan: ProjectPlan): Footprints | null {
     let bordered: Uint8Array = new Uint8Array(ink.length);
     for (let index = 0; index < ink.length; index += 1) bordered[index] = borderedRaw[index] && hullMask[index] && outside[index] ? 1 : 0;
     bordered = dilate(grid, erode(grid, bordered, CLOSE_M), CLOSE_M + CLOSE_M);
-    for (let index = 0; index < ink.length; index += 1) if (core[index] || !hullMask[index]) bordered[index] = 0;
+    for (let index = 0; index < ink.length; index += 1) if (core[index] || !hullMask[index] || water[index]) bordered[index] = 0;
     bordered = dropSmall(grid, bordered);
 
     let mask: Uint8Array = new Uint8Array(ink.length);
@@ -135,7 +142,7 @@ export function levelFootprints(plan: ProjectPlan): Footprints | null {
     let area = maskArea(grid, mask);
     let closed = maskArea(grid, core) >= MIN_FOOTPRINT_M2;
     if (hullArea > MIN_FOOTPRINT_M2 && area < hullArea * MIN_CLOSED_RATIO) {
-      mask = hullMask;
+      mask = hullMask.map((cell, index) => water[index] ? 0 : cell);
       area = maskArea(grid, mask);
       closed = false;
     }

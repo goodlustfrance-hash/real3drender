@@ -18,12 +18,12 @@ export type RenderQuality = "preview" | "high";
 // `stagingId` (facultatif) : identifiant d'une mise en situation du catalogue (voir
 // staging-catalog.ts, étape "FINITION RENDU + CLÉS API UTILISATEURS", point 4). Il décrit le
 // CONTEXTE — environnement, végétation, ciel, lumière, ambiance — jamais le bâtiment lui-même.
-export interface ImageRenderInput { timeoutMs?: number; geometryGuides?: GeometryGuides; referenceImage: string; snapshot: RenderSnapshot; quality: RenderQuality; width: number; height: number; finalPrompt?: string; instruction?: string; stagingId?: string; }
+export interface ImageRenderInput { selectionMask?: import("./selection-mask-types.ts").SelectionMask; timeoutMs?: number; geometryGuides?: GeometryGuides; referenceImage: string; snapshot: RenderSnapshot; quality: RenderQuality; width: number; height: number; finalPrompt?: string; instruction?: string; stagingId?: string; }
 
 // costUsd (facultatif) : coût réel en dollars renvoyé par le fournisseur pour CET appel précis
 // (voir OpenRouterImageRenderProvider, response.usage.cost) — jamais un tarif catalogue estimé.
 // Absent si le fournisseur ne le communique pas ; jamais inventé.
-export interface RenderGuideUsage { sentToProvider: Array<"rgb" | "depth">; nativeConditioning: Array<"depth">; validationOnly: Array<"depth" | "normals" | "segmentation">; }
+export interface RenderGuideUsage { sentToProvider: Array<"rgb" | "depth" | "selection-mask">; nativeConditioning: Array<"depth">; validationOnly: Array<"depth" | "normals" | "segmentation">; }
 export interface ImageRenderResult { timings?: Record<string, number>; guideUsage?: RenderGuideUsage; architectureValidation?: ArchitectureValidation; image: string; providerName?: string; model?: string; costUsd?: number; }
 
 export interface ImageRenderProvider { render(input: ImageRenderInput): Promise<ImageRenderResult>; readonly providerName?: string; readonly model?: string; }

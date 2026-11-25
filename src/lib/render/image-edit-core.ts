@@ -68,6 +68,13 @@ class OpenRouterImageEditClient implements ImageEditClient {
   private readonly fetchImpl: typeof fetch;
   constructor(errorPrefix: string, fetchImpl: typeof fetch) { this.errorPrefix = errorPrefix; this.fetchImpl = fetchImpl; }
   async edit(request: ImageEditRequest): Promise<ImageEditOutcome> {
+    const { openRouterImageModels } = await import('../ai-guard/openrouter-image-catalog.ts');
+    const native = (await openRouterImageModels(this.fetchImpl)).find(model => model.id === request.model);
+    if (native) {
+      const { generateOpenRouterImage } = await import('./openrouter-image-api.ts');
+      const result = await generateOpenRouterImage({ model: native, apiKey: request.apiKey, prompt: [request.systemPrompt, request.prompt].filter(Boolean).join('\n'), images: request.images, highQuality: true, timeoutMs: request.timeoutMs, errorPrefix: this.errorPrefix, fetchImpl: this.fetchImpl });
+      return { image: `data:${result.mimeType};base64,${result.base64}`, ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) };
+    }
     const response = await this.fetchImpl("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${request.apiKey}`, "Content-Type": "application/json" },
@@ -186,7 +193,7 @@ const FAL_SCHEMA_URL = "https://fal.ai/api/openapi/queue/openapi.json?endpoint_i
 const FAL_SCHEMA_TTL_MS = 60 * 60 * 1000;
 const falSchemaCache = new Map<string, { at: number; fields: FalInputFields | null }>();
 
-export interface FalInputFields { properties: Record<string, { type?: string; enum?: string[] }>; required: string[] }
+export interface FalInputFields { properties: Record<string, { type?: string; enum?: string[]; minimum?: number; maximum?: number; default?: unknown }>; required: string[] }
 
 /** Champs d'entrée RÉELS d'un endpoint fal.ai, lus sur son schéma OpenAPI public. `null` = schéma
  *  indisponible (réseau, modèle inconnu) : l'appelant décide alors s'il peut continuer. */
@@ -209,13 +216,13 @@ export function selectFalInputFields(payload: unknown): FalInputFields | null {
   if (!schemas) return null;
   for (const [name, schema] of Object.entries(schemas)) {
     if (!name.endsWith("Input")) continue;
-    const typed = schema as { properties?: Record<string, { type?: string; enum?: string[]; anyOf?: Array<{ type?: string; enum?: string[] }> }>; required?: unknown };
-    const properties: Record<string, { type?: string; enum?: string[] }> = {};
+    const typed = schema as { properties?: Record<string, { type?: string; enum?: string[]; minimum?: number; maximum?: number; default?: unknown; anyOf?: Array<{ type?: string; enum?: string[]; minimum?: number; maximum?: number; default?: unknown }> }>; required?: unknown };
+    const properties: Record<string, { type?: string; enum?: string[]; minimum?: number; maximum?: number; default?: unknown }> = {};
     for (const [field, definition] of Object.entries(typed.properties ?? {})) {
       // `anyOf: [{...}, {type:"null"}]` est la forme habituelle d'un champ facultatif : le type
       // utile est la première branche non nulle.
       const branch = definition.anyOf?.find((entry) => entry.type !== "null");
-      properties[field] = { ...(definition.type ?? branch?.type ? { type: definition.type ?? branch?.type } : {}), ...(definition.enum ?? branch?.enum ? { enum: definition.enum ?? branch?.enum } : {}) };
+      properties[field] = { ...((definition.minimum ?? branch?.minimum) !== undefined ? {minimum: definition.minimum ?? branch?.minimum} : {}), ...((definition.maximum ?? branch?.maximum) !== undefined ? {maximum: definition.maximum ?? branch?.maximum} : {}), ...((definition.default ?? branch?.default) !== undefined ? {default: definition.default ?? branch?.default} : {}), ...(definition.type ?? branch?.type ? { type: definition.type ?? branch?.type } : {}), ...(definition.enum ?? branch?.enum ? { enum: definition.enum ?? branch?.enum } : {}) };
     }
     return { properties, required: Array.isArray(typed.required) ? typed.required.filter((entry): entry is string => typeof entry === "string") : [] };
   }

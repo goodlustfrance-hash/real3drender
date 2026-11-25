@@ -1,6 +1,6 @@
 import { getSession } from "@/lib/auth/session";
 import { isAdminUser } from "@/lib/auth/users";
-import { HeaderClient } from "@/components/layout/HeaderClient";
+import { Navbar } from "@/components/layout/Navbar";
 
 // Server Component : seul endroit qui lit la session (getSession(), cookies()) pour le header
 // public — HeaderClient ne reçoit qu'un booléen déjà résolu, jamais next/headers côté client.
@@ -10,5 +10,5 @@ import { HeaderClient } from "@/components/layout/HeaderClient";
 export async function Header() {
   const user = await getSession();
   const isAdmin = user ? await isAdminUser(user.userId) : false;
-  return <HeaderClient isAuthenticated={Boolean(user)} isAdmin={isAdmin} />;
+  return <Navbar isAuthenticated={Boolean(user)} isAdmin={isAdmin} />;
 }

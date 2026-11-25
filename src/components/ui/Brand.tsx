@@ -1,3 +1,5 @@
+"use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
 import Image from "next/image";
 
 // Marque Real3DRender — logo v3 (tickets « REMPLACER LE LOGO PARTOUT » et « LOGO PREMIUM »).
@@ -29,10 +31,12 @@ const RATIO = BRAND_LOGO_WIDTH / BRAND_LOGO_HEIGHT;
 /** Emblème complet. `width` est la largeur RÉELLE affichée en pixels ; la hauteur en découle.
  *  `quality` élevée par défaut : le logo est le seul visuel où une compression se verrait. */
 export function BrandLockup({ width = 160, className, priority }: { width?: number; className?: string; priority?: boolean }) {
+  const ui = useTranslations();
+
   return (
     <Image
       src={BRAND_LOGO_SRC}
-      alt="Real3DRender — plateforme pour architecte et designer"
+      alt={ui("Real3DRender — plateforme pour architecte et designer")}
       width={width}
       height={Math.round(width / RATIO)}
       priority={priority}

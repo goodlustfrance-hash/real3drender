@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { useEffect, useMemo, useState } from "react";
 import type { ProjectDocument } from "@/lib/projects/project-document";
 import type { ExtractedOpening, ExtractedWall } from "@/lib/plan-import/pdf-vector-walls";
@@ -34,6 +36,8 @@ const MODES: Array<{ value: Mode; label: string }> = [
 ];
 
 export function PlanGeometryViewer({ projectId, documents }: { projectId: string; documents: ProjectDocument[] }) {
+  const ui = useTranslations();
+
   // Seules les pages de plan d'un PDF ont une géométrie à lire : une façade ou un repérage
   // menuiserie n'est pas un plan de murs.
   const pages = useMemo(
@@ -77,12 +81,12 @@ export function PlanGeometryViewer({ projectId, documents }: { projectId: string
   return (
     <section className="geometry-viewer" data-testid="geometry-viewer">
       <div className="subhead">
-        <h2>Contrôle de la géométrie lue</h2>
-        <p>Les murs sont MESURÉS sur les traits du PDF, pas devinés. Vérifiez qu&apos;ils tombent sur le dessin avant de construire le bâtiment.</p>
+        <h2>{ui("Contrôle de la géométrie lue")}</h2>
+        <p>{ui("Les murs sont MESURÉS sur les traits du PDF, pas devinés. Vérifiez qu'ils tombent sur le dessin avant de construire le bâtiment.")}</p>
       </div>
 
       <div className="geometry-toolbar">
-        <div className="geometry-pages" role="tablist" aria-label="Pages de plan">
+        <div className="geometry-pages" role="tablist" aria-label={ui("Pages de plan")}>
           {pages.map((page) => (
             <button key={page.id} type="button" role="tab" aria-selected={active?.id === page.id}
               className={`filter ${active?.id === page.id ? "active" : ""}`}
@@ -91,33 +95,32 @@ export function PlanGeometryViewer({ projectId, documents }: { projectId: string
             </button>
           ))}
         </div>
-        <div className="geometry-modes" role="group" aria-label="Affichage">
+        <div className="geometry-modes" role="group" aria-label={ui("Affichage")}>
           {MODES.map((entry) => (
             <button key={entry.value} type="button" className={`filter ${mode === entry.value ? "active" : ""}`}
               aria-pressed={mode === entry.value} data-mode={entry.value} onClick={() => setMode(entry.value)}>
-              {entry.label}
+              {ui(entry.label)}
             </button>
           ))}
         </div>
       </div>
 
-      {busy && <p className="page-description">Lecture des traits du PDF…</p>}
+      {busy && <p className="page-description">{ui("Lecture des traits du PDF…")}</p>}
       {/* ÉCHELLE NON CONFIRMÉE : un AVERTISSEMENT, pas un blocage caché (ticket « CRÉER MON BÂTIMENT
           3D NE FAIT RIEN », point 3, décision B). Sur le dossier réel, seule la page de terrasse de
           toiture est concernée — le RDC et l'étage sont vérifiés au 1/100. La construction reste donc
           possible, et le bouton reste actif : ce qui manquait, c'était de DIRE ce qu'il advient de
           cette page-là plutôt que de laisser un « 1 plan illisible » en fin de course. */}
       {error && <p className="upload-error" role="alert" data-testid="geometry-error">
-        {error}
-        {" "}Cette page ne sera pas mesurée sur ses traits : la construction du bâtiment reste possible avec les autres, et ce qui n&apos;a pas pu être lu sera nommé à l&apos;arrivée.
-      </p>}
+        {ui(error)}
+        {ui(" ")}{ui("Cette page ne sera pas mesurée sur ses traits : la construction du bâtiment reste possible avec les autres, et ce qui n'a pas pu être lu sera nommé à l'arrivée.")}</p>}
 
       {geometry && active && (
         <>
           <div className="geometry-stage" data-mode={mode}>
             {mode !== "extraction" && (
               /* eslint-disable-next-line @next/next/no-img-element -- page privée rendue par une route authentifiée, jamais optimisable par next/image */
-              <img className="geometry-page" alt={`Page ${geometry.page.number} du plan`} src={`/api/projects/${projectId}/documents/${active.id}?page=${geometry.page.number}`} />
+              <img className="geometry-page" alt={ui("Page {0} du plan", geometry.page.number)} src={`/api/projects/${projectId}/documents/${active.id}?page=${geometry.page.number}`} />
             )}
             <svg className="geometry-layer" viewBox={`0 0 ${geometry.page.width} ${geometry.page.height}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true"
               style={{ opacity: mode === "original" ? 0 : 1 }}>
@@ -139,27 +142,25 @@ export function PlanGeometryViewer({ projectId, documents }: { projectId: string
           </div>
 
           <dl className="geometry-facts">
-            <div><dt>Source</dt><dd data-field="source">{geometry.sourceKind === "pdf_vector" ? "PDF vectoriel" : geometry.sourceKind === "hybrid" ? "PDF mixte" : "Raster"}</dd></div>
-            <div><dt>Échelle</dt><dd data-field="scale">{geometry.scale.label} {geometry.scale.verified ? "— vérifiée" : "— non vérifiée, mesures indicatives"}</dd></div>
-            <div><dt>Emprise</dt><dd data-field="extent">{geometry.extent.width.toFixed(2)} × {geometry.extent.height.toFixed(2)} m</dd></div>
-            <div><dt>Murs</dt><dd data-field="walls">{geometry.walls.length}</dd></div>
-            <div><dt>Ouvertures</dt><dd data-field="openings">{geometry.openings.length}</dd></div>
-            <div><dt>Linéaire</dt><dd data-field="linear">{geometry.totalWallLength.toFixed(0)} m</dd></div>
+            <div><dt>{ui("Source")}</dt><dd data-field="source">{ui(geometry.sourceKind === "pdf_vector" ? "PDF vectoriel" : geometry.sourceKind === "hybrid" ? "PDF mixte" : "Raster")}</dd></div>
+            <div><dt>{ui("Échelle")}</dt><dd data-field="scale">{ui(geometry.scale.label)} {ui(geometry.scale.verified ? "— vérifiée" : "— non vérifiée, mesures indicatives")}</dd></div>
+            <div><dt>{ui("Emprise")}</dt><dd data-field="extent">{ui(geometry.extent.width.toFixed(2))} × {ui(geometry.extent.height.toFixed(2))} m</dd></div>
+            <div><dt>{ui("Murs")}</dt><dd data-field="walls">{geometry.walls.length}</dd></div>
+            <div><dt>{ui("Ouvertures")}</dt><dd data-field="openings">{geometry.openings.length}</dd></div>
+            <div><dt>{ui("Linéaire")}</dt><dd data-field="linear">{ui(geometry.totalWallLength.toFixed(0))} m</dd></div>
           </dl>
 
           <ul className="geometry-checks">
             {geometry.scale.checks.map((check) => (
               <li key={check.label} data-ok={check.ok}>
-                {check.ok ? "✓" : "✗"} {check.label} — attendu {check.expected} m, mesuré {check.measured} m
-                {check.deltaPercent > 0 ? ` (écart ${check.deltaPercent} %)` : ""}
+                {ui(check.ok ? "✓" : "✗")} {ui(check.label)} {ui(" — attendu ")}{check.expected} {ui(" m, mesuré ")}{check.measured} m
+                {ui(check.deltaPercent > 0 ? ui(" (écart {0} %)", check.deltaPercent) : "")}
               </li>
             ))}
             {/* Ce qui a été ÉCARTÉ : sans cela, on ne saurait pas si le silence vient d'un dessin
                 propre ou d'un filtre trop large. */}
             <li data-ok="true">
-              ✓ {geometry.dropped.thinStrokes.toLocaleString("fr-FR")} traits fins écartés (cotes, axes, mobilier, végétation),
-              {" "}{geometry.dropped.nonOrthogonal} non orthogonaux, {geometry.dropped.unpaired} bords sans vis-à-vis
-            </li>
+              ✓ {ui(geometry.dropped.thinStrokes.toLocaleString(ui.formatLocale))} {ui(" traits fins écartés (cotes, axes, mobilier, végétation),")}{ui(" ")}{geometry.dropped.nonOrthogonal} {ui(" non orthogonaux, ")}{geometry.dropped.unpaired} {ui(" bords sans vis-à-vis")}</li>
           </ul>
         </>
       )}

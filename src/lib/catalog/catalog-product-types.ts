@@ -14,7 +14,7 @@ export const CATALOG_PRODUCT_CATEGORIES: CatalogProductCategory[] = ["canape", "
 export const CATALOG_PRODUCT_CATEGORY_LABELS: Record<CatalogProductCategory, string> = {
   canape: "Canapé", fauteuil: "Fauteuil", table: "Table", chaise: "Chaise", luminaire: "Luminaire",
   rangement: "Rangement", decoration: "Décoration", plante: "Plante", tapis: "Tapis", sol: "Sol",
-  peinture: "Peinture", pierre: "Pierre", carrelage: "Carrelage", autre: "Autre matériau",
+  peinture: "Peinture", pierre: "Pierre", carrelage: "Carrelage", autre: "Autre objet / matière",
 };
 
 // Catégories qui représentent un MATÉRIAU (surface) plutôt qu'un objet posé dans la pièce — décide

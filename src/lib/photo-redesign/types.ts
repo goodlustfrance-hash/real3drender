@@ -48,6 +48,8 @@ export const MAX_PRODUCT_VIEWS = 1;
  *  chat completions utilisée ici accepte plusieurs blocs image_url dans un même message — voir
  *  photo-redesign-provider.ts). */
 export interface PhotoRedesignInput {
+  edits?: import("./photo-edits.ts").PhotoEdit[];
+  designBrief?: import("./photo-design-brief.ts").PhotoDesignBrief;
   signal?: AbortSignal; timeoutMs?: number; photo: string; prompt: string; zone?: PhotoZone; zoneAction?: PhotoZoneAction; product?: PhotoProductReference; products?: PhotoProductReference[]; }
 
 /** Liste EFFECTIVE des produits d'une génération (étape "CONSOLIDATION PRODUIT", point 11 :
@@ -73,10 +75,10 @@ export interface PhotoImageSlot { image: string; role: "room" | "mask" | "produc
  * placé dans sa propre zone utilise aussi le guide, même sans zone globale. */
 export function photoReferenceImageCount(input: {
   zone: boolean; zoneAction: PhotoZoneAction;
-  references: Array<{ origin: string; hasModel?: boolean; referenceImages?: number }>;
+  references: Array<{ origin: string; hasModel?: boolean; referenceImages?: number; zone?: PhotoZone | null }>;
 }): number {
   const erasing = input.zoneAction === "change" || input.zoneAction === "remove";
-  const guide = input.zone ? erasing : input.references.some(reference => reference.hasModel);
+  const guide = (input.zone || input.references.some(reference => reference.zone)) ? erasing : input.references.some(reference => reference.hasModel);
   return 1 + Number(guide) + input.references.reduce((sum, reference) => sum + (reference.hasModel ? 2 : reference.origin === "upload" ? 1 : reference.referenceImages ?? 2), 0);
 }
 

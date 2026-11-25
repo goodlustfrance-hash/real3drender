@@ -53,6 +53,80 @@ const DOSSIER: ProjectDocument[] = [
 
 const NO_SCALE = "Échelle non confirmée : les murs mesurés ne retombent sur aucune cote de la page.";
 
+test('un site omis est conservé ; un repère inconnu refuse la sauvegarde avec un message explicite', async () => {
+  let previous: ProjectPlan | undefined = undefined;
+  let saved: ProjectPlan | undefined, writes = 0, moved = false;
+  const handler = createRebuildProjectHandler({
+    requireUser: async () => ({ userId: 'u1', email: 'local@example.invalid' }),
+    getProject: async () => ({ id: 'p1', documents: [DOSSIER[0]], plan: previous }),
+    getFile: async () => Buffer.from([1]), analyze: async () => { throw new Error('Appel payant interdit'); },
+    readPdfVector: async () => planWith(moved ? SQUARE.map(([x1, y1, x2, y2]) => [x1 + 1, y1, x2 + 1, y2]) : SQUARE),
+    saveDocuments: async () => {}, savePlan: async (_id, _user, result) => { saved = result; writes++; },
+  });
+  const run = () => handler(new Request('http://local', { method: 'POST' }), { params: Promise.resolve({ id: 'p1' }) }, { allowAi: false });
+  assert.equal((await run()).status, 201);
+  previous = { ...saved!, site: {
+    documentId: 'd-rdc', documentName: 'Ground', page: 2, metresPerPoint: .02, scaleMatches: 0, nominalMetresPerPoint: null, nominalDeviation: null,
+    registration: { offset: { x: 0, y: 0 }, matchRatio: 0, margin: 0, drawn: { width: 10, height: 8 }, built: { width: 8, height: 6 } }, datumOffset: 0,
+    pools: [{ id: 'pool', polygon: [{ x: 1, y: -5 }, { x: 4, y: -5 }, { x: 4, y: -2 }, { x: 1, y: -2 }], length: 3, width: 3, depth: null, depthStatus: 'undocumented', depthMarks: [], waterElevationZ: 0, label: null, confidence: .8 }], surfaces: [], landscape: [], pergolas: [], refused: [],
+  } };
+  const response = await run();
+  assert.equal(response.status, 201); assert.deepEqual(saved!.site, previous.site);
+  assert.equal((await response.json()).site.pools, 1, 'response reports the site actually saved');
+  moved = true;
+  const refused = await run();
+  assert.equal(refused.status, 409); assert.equal((await refused.json()).code, 'SITE_FRAME_CHANGED_RECONCILIATION_REQUIRED');
+  assert.equal(writes, 2, 'the failed rebuild never saves its shifted model');
+  assert.deepEqual(saved!.site, previous.site);
+});
+
+for (const evidence of ['scale-conflict', 'companion-masonry'] as const) test(`${evidence} : une égalité de largeur ne suffit pas à rattacher une fiche`, async () => {
+  const plan = planWith(SQUARE);
+  plan.provenance = { source: 'imported', provider: 'pdf-raster' };
+  plan.openings = [{ id: 'measured-gap', type: 'opening', position: { x: 3, y: 0 }, width: 2, hostWallId: 'wall-0', levelId: 'level-0', confidence: .8 }];
+  if (evidence === 'scale-conflict') plan.detectedElements.push({ id: 'scale', type: 'other', name: 'Échelle à résoudre', position: { x: 0, y: 0 }, confidence: 1, metadata: { kind: 'page-scale', status: 'requires_user_resolution' } });
+  else plan.pdfEvidence = { page: 2, metresPerPoint: .04, segments: [], geometry: { walls: [], facadeSpans: [], openings: [], refusedOpenings: [], extent: { width: 8, height: 6 }, totalWallLength: 28, strokeWidth: null, layerLabel: 'companion', dropped: { nonOrthogonal: 0, unpaired: 0, thinStrokes: 0 } }, filledMasonry: { page: 19, faceSupport: .95, registration: { scale: 1, offset: { x: -11, y: -25 }, matches: 6, rms: .2 } } };
+  let saved: ProjectPlan | undefined;
+  const response = await createRebuildProjectHandler({
+    requireUser: async () => ({ userId: 'u1', email: 'local@example.invalid' }),
+    getProject: async () => ({ id: 'p1', documents: [DOSSIER[0], doc('schedule', 'Menuiseries.pdf', { pageType: 'menuiserie_schedule', viewId: 'p20', type: 'other', level: null })] }),
+    getFile: async () => Buffer.from([1]),
+    analyze: async () => { throw new Error('Appel payant interdit'); },
+    readPdfVector: async () => plan,
+    readPageMarks: async ({ documentId }) => ({ altitudes: [], ceilings: [], planMarks: [], voids: [], metresPerPoint: .02, wallBounds: null,
+      schedule: documentId === 'schedule' ? { documentId, documentName: 'Menuiseries', page: 20, unreadable: [], items: [{ reference: 'A-9', kind: 'baie', width: 2, height: 3, sill: null, lintel: null, material: 'aluminium', operation: null, leaves: null, composed: false, stacked: false, parts: [], page: 20, confidence: .9, issues: [], level: null, structure: null }] } : null,
+    }),
+    saveDocuments: async () => {},
+    savePlan: async (_id, _user, result) => { saved = result; },
+  })(new Request('http://local', { method: 'POST' }), { params: Promise.resolve({ id: 'p1' }) }, { allowAi: false });
+  assert.equal(response.status, 201);
+  assert.ok(saved);
+  assert.equal(saved.windows.length, 0);
+  assert.equal(saved.openings[0].joinery, undefined);
+  assert.equal(saved.openings[0].height, undefined, 'les 3 m de la fiche ne prouvent pas la hauteur de ce vide');
+});
+
+test('les plans compagnons proviennent du même PDF et du même niveau, sans déclencher le candidat local', async () => {
+  const origin = doc('pdf', 'Dossier.pdf', { type: 'other', level: null });
+  const floor = doc('rdc', 'Dossier — RDC', { sourceDocumentId: 'pdf', viewId: 'p2', type: 'floor_plan', level: 0 });
+  const page = (id: string, source: string, number: number, level: ProjectDocument['level']) => doc(id, id, { type: 'other', pageType: 'menuiserie_aluminium', sourceDocumentId: source, viewId: `p${number}`, level });
+  let calls = 0;
+  const response = await createRebuildProjectHandler({
+    requireUser: async () => ({ userId: 'u1', email: 'local@example.invalid' }),
+    getProject: async () => ({ id: 'p1', documents: [origin, floor, page('placement', 'pdf', 19, 0), page('schedule', 'pdf', 20, null), page('other-level', 'pdf', 22, 1), page('other-file', 'another-pdf', 19, 0)] }),
+    getFile: async () => Buffer.from([1]), analyze: async () => { throw new Error('Appel payant interdit'); },
+    readPdfVector: async input => {
+      calls++;
+      assert.deepEqual(input.masonryPageNumbers, [19, 20]);
+      assert.equal('recoverFilledMasonry' in input, false);
+      return planWith(SQUARE);
+    },
+    saveDocuments: async () => {}, savePlan: async () => {},
+  })(new Request('http://local', { method: 'POST' }), { params: Promise.resolve({ id: 'p1' }) }, { allowAi: false });
+  assert.equal(response.status, 201);
+  assert.equal(calls, 1);
+});
+
 /** La lecture vectorielle, telle qu'elle se comporte sur ce dossier : elle LÈVE sur la terrasse,
  *  exactement comme VectorPlanError — le CODE dans `message`, la phrase lisible dans `detail`. */
 const readPdfVector = async (input: { pageNumber: number }) => {

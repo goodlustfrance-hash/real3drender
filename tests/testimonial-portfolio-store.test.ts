@@ -72,6 +72,20 @@ test("Portfolio : toPublicPortfolioItem() ne renvoie jamais le champ `published`
   assert.equal(view.published, undefined);
 });
 
+test("Portfolio : les anciens libellés sont actualisés sans modifier les données ni les projets clients", async () => {
+  const store = await freshPortfolio();
+  const item = await store.create({ title: "Villa & architecture — Démo", description: "La villa de démonstration.", category: "architecture", isDemo: true });
+  const view = toPublicPortfolioItem(item);
+  assert.equal(view.title, "Villa & architecture");
+  assert.equal(view.description, "La villa d'exemple.");
+  assert.equal(view.isDemo, true);
+  assert.equal(item.title, "Villa & architecture — Démo");
+  assert.equal(item.description, "La villa de démonstration.");
+  const clientView = toPublicPortfolioItem({ ...item, isDemo: false });
+  assert.equal(clientView.title, item.title);
+  assert.equal(clientView.description, item.description);
+});
+
 test("Portfolio : vidéo dont la signature ne correspond pas au type déclaré -> refusée (jamais accepté sur la seule extension)", async () => {
   const store = await freshPortfolio();
   const item = await store.create({ title: "Vidéo", category: "video", isDemo: true });

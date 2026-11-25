@@ -1,5 +1,7 @@
+import { buildPhotoEditsInstruction, erasesPhotoEdit, parsePhotoEdits } from "./photo-edits.ts";
+import { effectivePhotoZones, prepareProtectedPhoto, compositeProtectedPhoto } from "./protected-photo-zone.ts";
 import sharp from "sharp";
-import { prepareProductIntegration, integrateProductLayers, buildProductPlacementReference } from "./product-glb-integration.ts";
+import { prepareProductIntegration, integrateProductLayers } from "./product-glb-integration.ts";
 import { capabilitiesFor } from "../ai-guard/model-capabilities.ts";
 import type { PhotoFramingChange, PhotoRedesignInput, PhotoRedesignProvider, PhotoRedesignResult } from "./types";
 import { PhotoRedesignError, photoImageSlots, photoProductList } from "./types.ts";
@@ -97,28 +99,37 @@ export class OpenRouterPhotoRedesignProvider implements PhotoRedesignProvider {
     const startedAt = Date.now();
     input.signal?.throwIfAborted();
     const products = photoProductList(input);
+    const edits = input.edits ? parsePhotoEdits(input.edits, products.length) : undefined;
+    if (edits) for (const edit of edits) if (edit.referenceIndex !== undefined) products[edit.referenceIndex] = { ...products[edit.referenceIndex], zone: edit.zone };
+    let targets: ReturnType<typeof effectivePhotoZones>;
+    let protectedPhoto: Awaited<ReturnType<typeof prepareProtectedPhoto>> | null = null;
+    try {
+      targets = edits ? edits.map(e => e.zone) : effectivePhotoZones(input.zone, products);
+      if (targets.length) protectedPhoto = await prepareProtectedPhoto(input.photo, targets);
+    } catch (error) { throw new PhotoRedesignError("PHOTO_REDESIGN_INVALID_INPUT", error instanceof Error ? error.message : "Zone illisible."); }
+    const instructionZone = targets.length === 1 ? targets[0] : input.zone;
     let integration: Awaited<ReturnType<typeof prepareProductIntegration>>;
-    try { integration = await prepareProductIntegration(input.photo, products, input.zone); }
+    try { integration = await prepareProductIntegration(input.photo, products, input.zone, !!edits); }
     catch (error) { throw new PhotoRedesignError("PHOTO_REDESIGN_INVALID_INPUT", error instanceof Error ? error.message : "La référence 3D ne peut pas être préparée."); }
     // LE MASQUE PIXEL : dessiné ici, sur la photo réellement envoyée, quand l'utilisateur a tracé
     // une zone ET demandé d'y changer ou d'y supprimer quelque chose (voir photo-mask.ts). Un
     // fournisseur qui n'accepte qu'une seule image ne peut pas le recevoir — la zone reste alors
     // décrite en texte, comme avant, plutôt que de faire échouer la génération.
-    const placedPhoto = integration ? await buildProductPlacementReference(integration) : input.photo;
-    const mask = integration && maskAppliesTo(input.zoneAction ?? "change") ? await buildProductPlacementReference(integration, true) : input.zone && maskAppliesTo(input.zoneAction) && client.supportsMultipleReferences
-      ? await buildZoneMask(input.photo, input.zone)
+    const eraseTargets = edits ? edits.filter(erasesPhotoEdit).map(e => e.zone) : maskAppliesTo(input.zoneAction ?? "change") ? targets : [];
+    const mask = eraseTargets.length && client.supportsMultipleReferences
+      ? await buildZoneMask(input.photo, eraseTargets)
       : null;
     // Plusieurs références = plusieurs images RÉELLEMENT envoyées : un fournisseur qui n'en accepte
     // qu'une échoue en le disant (voir image-edit-core.ts), jamais un produit silencieusement ignoré.
     // L'ORDRE des images et leur NUMÉROTATION dans l'instruction viennent de la même liste
     // (photoImageSlots) : ils ne peuvent pas diverger.
-    if (input.zone && maskAppliesTo(input.zoneAction) && client.supportsMultipleReferences && !mask) throw new PhotoRedesignError("PHOTO_REDESIGN_INVALID_INPUT", "Impossible de préparer la zone sélectionnée. Réimportez une photo lisible ; aucun appel IA n’a été lancé.");
-    const slots = photoImageSlots({ photo: placedPhoto, mask, products });
+    if (eraseTargets.length && client.supportsMultipleReferences && !mask) throw new PhotoRedesignError("PHOTO_REDESIGN_INVALID_INPUT", "Impossible de préparer la zone sélectionnée. Réimportez une photo lisible ; aucun appel IA n’a été lancé.");
+    const slots = photoImageSlots({ photo: input.photo, mask, products });
     if (slots.length > capabilitiesFor(configured.provider, configured.model).maxReferenceImages) throw new PhotoRedesignError("PHOTO_REDESIGN_INVALID_INPUT", "Ce modèle ne peut pas recevoir toutes les références. Retirez une référence ou choisissez un modèle compatible.");
     const configuredTimeout = Number(process.env.PHOTO_REDESIGN_TIMEOUT_MS || 90_000);
     const timeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? Math.min(configuredTimeout, 110_000) : 90_000;
     const promptAt = Date.now();
-    const prompt = buildPhotoRedesignInstruction(input.prompt, input.zone, input.zoneAction, products, { mask: mask !== null, ...(integration ? { sourceSize: integration, immutableProducts: products.filter(p => p.glb).map((product, index) => ({ product, placement: integration.layers[index].rect })) } : {}) });
+    const prompt = (protectedPhoto ? `FORMAT IMPÉRATIF : renvoie la photo entière au ratio ${protectedPhoto.width}:${protectedPhoto.height}, même caméra que l’image 1. Les images produit ne donnent PAS le cadrage. Place le produit entièrement dans sa zone : tout pixel extérieur sera supprimé. Ne zoome pas sur le produit.\n` : "") + (edits ? buildPhotoEditsInstruction(edits, products, input.prompt, mask !== null) : buildPhotoRedesignInstruction(input.prompt, instructionZone, input.zoneAction, products, { designBrief: input.designBrief, mask: mask !== null }));
     const requestedOutputTokens = Number(process.env.PHOTO_REDESIGN_MAX_OUTPUT_TOKENS ?? 2048);
     const maxOutputTokens = Number.isInteger(requestedOutputTokens) && requestedOutputTokens >= 1280 && requestedOutputTokens <= 8192 ? requestedOutputTokens : 2048;
     const providerAt = Date.now();
@@ -136,10 +147,14 @@ export class OpenRouterPhotoRedesignProvider implements PhotoRedesignProvider {
     let framingChanged: PhotoFramingChange | undefined;
     let resultValidationMs = 0;
     if (integration) {
-      try { finalImage = await integrateProductLayers(integration, outcome.image); resolution = `${integration.width}x${integration.height}`; }
+      try { finalImage = await integrateProductLayers(integration, outcome.image, protectedPhoto ?? undefined); resolution = `${integration.width}x${integration.height}`; }
       catch (error) { validationFailure = error instanceof Error ? error.message : "Intégration du produit 3D impossible."; }
     }
-    if (!integration) {
+    if (protectedPhoto && !integration) {
+      try { finalImage = await compositeProtectedPhoto(protectedPhoto, outcome.image); resolution = `${protectedPhoto.width}x${protectedPhoto.height}`; }
+      catch (error) { validationFailure = error instanceof Error ? error.message : "Résultat incompatible avec la sélection."; }
+    }
+    if (!integration && !protectedPhoto) {
       const checkAt = Date.now();
       try {
         const match = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+=*)$/.exec(outcome.image);
@@ -161,6 +176,7 @@ export class OpenRouterPhotoRedesignProvider implements PhotoRedesignProvider {
           const source = await sharp(Buffer.from(input.photo.slice(input.photo.indexOf(",") + 1), "base64"), { limitInputPixels: 16_777_216 }).metadata();
           if (source.width && source.height && Math.abs(meta.width / meta.height - source.width / source.height) / (source.width / source.height) > MAX_FRAMING_DRIFT) {
             framingChanged = { source: `${source.width}x${source.height}`, result: `${meta.width}x${meta.height}` };
+            validationFailure = "L’IA a modifié le cadrage de la photo. Résultat rejeté ; aucun crédit Real3DRender débité.";
           }
         } catch { /* photo source non mesurable : aucune affirmation sur le cadrage */ }
       } catch { validationFailure = "Cette IA a renvoyé une image illisible ou incomplète. Résultat rejeté."; }

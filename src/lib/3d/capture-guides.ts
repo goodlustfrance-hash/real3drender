@@ -18,8 +18,9 @@ export function guideClass(object: Object3D, named: Record<string, GuideClass>):
 }
 
 /** Temporary material passes only; transforms, geometry and camera are never edited. */
-export function captureGeometryGuides(gl: WebGLRenderer, scene: Scene, camera: Camera, named: Record<string, GuideClass> = {}): GeometryGuides {
+export function captureGeometryGuides(gl: WebGLRenderer, scene: Scene, camera: Camera, named: Record<string, GuideClass> = {}, aspect?: number): GeometryGuides {
   const size = gl.getDrawingBufferSize(new Vector2());
+  if (aspect) size.y = size.x / aspect;
   const scale = Math.min(1, 1024 / Math.max(size.x, size.y));
   const width = Math.max(1, Math.round(size.x * scale)), height = Math.max(1, Math.round(size.y * scale));
   const target = new WebGLRenderTarget(width, height, { format: RGBAFormat, type: UnsignedByteType });
@@ -48,6 +49,7 @@ export function captureGeometryGuides(gl: WebGLRenderer, scene: Scene, camera: C
   try {
     gl.xr.enabled = false; gl.toneMapping = NoToneMapping; gl.autoClear = true; gl.setClearColor(0, 1); scene.background = null;
     scene.traverse(object => {
+      if (object.userData.renderHelper && object.visible) { hidden.push(object); object.visible = false; return; }
       if ((object as Mesh).isMesh) meshes.push({ mesh: object as Mesh, material: (object as Mesh).material });
       else if ((object.type.includes("Line") || object.type === "Sprite" || object.type === "Points") && object.visible) { hidden.push(object); object.visible = false; }
     });

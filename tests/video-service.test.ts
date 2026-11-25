@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+const VALID_MP4 = "data:video/mp4;base64," + readFileSync(new URL("./fixtures/video/moving-panel-720p.mp4", import.meta.url)).toString("base64");
 import assert from "node:assert/strict";
 import test from "node:test";
 import { VideoGenerationError, VideoGenerationService, isValidVideoGenerationRequest } from "../src/lib/video/video-service.ts";
@@ -5,7 +7,7 @@ import { getVideoGenerationProvider } from "../src/lib/video/video-generation-pr
 import { withEnv } from "./helpers/fetch-mock.ts";
 import type { VideoGenerationProvider } from "../src/lib/video/types.ts";
 
-const REFERENCE_IMAGE = "data:image/jpeg;base64,/9j/aaaa";
+const REFERENCE_IMAGE = "data:image/png;base64," + readFileSync(new URL("./fixtures/video/reference.png", import.meta.url)).toString("base64");
 const VALID_INPUT = { source: { kind: "photo", projectId: "project-1", versionId: null }, referenceImage: REFERENCE_IMAGE, mode: "produit", style: "cinematique", duration: 5, format: "16:9", prompt: "" } as const;
 
 function providerReturning(result: { video: string }): () => VideoGenerationProvider { return () => ({ async generate() { return result; } }); }
@@ -31,7 +33,7 @@ test("isValidVideoGenerationRequest rejette une source absente ou de type inconn
 test("isValidVideoGenerationRequest rejette un mode/style/durée/format inconnu", () => {
   assert.equal(isValidVideoGenerationRequest({ ...VALID_INPUT, mode: "mode-invente" }), false);
   assert.equal(isValidVideoGenerationRequest({ ...VALID_INPUT, style: "style-invente" }), false);
-  assert.equal(isValidVideoGenerationRequest({ ...VALID_INPUT, duration: 7 }), false);
+  assert.equal(isValidVideoGenerationRequest({ ...VALID_INPUT, duration: 31 }), false);
   assert.equal(isValidVideoGenerationRequest({ ...VALID_INPUT, format: "4:3" }), false);
 });
 
@@ -73,9 +75,9 @@ test("entrée invalide : VIDEO_INVALID_INPUT, aucun appel au fournisseur", async
 });
 
 test("génération réussie : renvoie exactement le résultat du fournisseur", async () => {
-  const service = new VideoGenerationService(providerReturning({ video: "data:video/mp4;base64,generated" }));
+  const service = new VideoGenerationService(providerReturning({ video: VALID_MP4 }));
   const result = await service.generate(VALID_INPUT);
-  assert.equal(result.video, "data:video/mp4;base64,generated");
+  assert.equal(result.video, VALID_MP4);
 });
 
 test("le fournisseur échoue (erreur réseau) : VIDEO_PROVIDER_FAILED, jamais de détail interne exposé", async () => {

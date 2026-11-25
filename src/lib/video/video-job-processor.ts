@@ -14,6 +14,7 @@ export interface VideoJobProcessDeps {
   videos: VideoSaver;
   providerFactory: () => VideoGenerationProvider | null;
   log: AiCallSink;
+  keySource?: "personal" | "platform";
   /** Jeton de concurrence (voir rate-limiter.ts, RateLimitDecision.release) : relâché UNIQUEMENT ici,
    *  à la toute fin du traitement réel — jamais juste après la réponse HTTP 202 (voir
    *  video-handler.ts), sinon une seconde génération pourrait démarrer alors que la première tourne
@@ -38,12 +39,13 @@ export type VideoJobInput = VideoGenerationRequest & { referenceImage: string; p
 export function processVideoJob(job: { id: string; userId: string; projectId: string }, input: VideoJobInput, deps: VideoJobProcessDeps): Promise<void> {
   const key = { userId: job.userId, projectId: job.projectId, jobId: job.id };
   return (async () => {
-    await deps.jobs.update(key, { status: "processing" });
-    const provider = deps.providerFactory();
+    let provider: VideoGenerationProvider | null = null;
     const startedAt = Date.now();
     try {
+      await deps.jobs.update(key, { status: "processing" });
+      provider = deps.providerFactory();
       const result = await new VideoGenerationService(() => provider).generate(input);
-      deps.log({ capability: AI_CAPABILITY, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: true, ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) });
+      deps.log({ capability: AI_CAPABILITY, keySource:deps.keySource, provider: result.providerName, model: result.model, durationMs: Date.now() - startedAt, success: true, ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) });
       const metadata = await deps.videos.save({ userId: job.userId, projectId: job.projectId, video: result.video, source: input.source, mode: input.mode, style: input.style, duration: input.duration, format: input.format, prompt: input.prompt, ...(result.providerName ? { providerName: result.providerName } : {}), ...(result.model ? { model: result.model } : {}), ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}), ...(input.product ? { product: input.product } : {}) }).catch(() => null);
       // Une génération réussie mais dont la PERSISTANCE échoue (disque indisponible) reste marquée
       // en échec ici plutôt que "completed" sans videoId : le client n'a aucun moyen de lire une
@@ -54,14 +56,20 @@ export function processVideoJob(job: { id: string; userId: string; projectId: st
         if (deps.credits) await deps.credits.gate.release({ userId: deps.credits.userId, reservationId: deps.credits.reservationId, note: "Vidéo non enregistrée — crédits restitués" });
         await deps.jobs.update(key, { status: "failed", error: "La vidéo a été générée mais n'a pas pu être enregistrée. Réessayez.", errorCode: "VIDEO_SAVE_FAILED" }); return;
       }
-      if (deps.credits) await deps.credits.gate.commit({ userId: deps.credits.userId, reservationId: deps.credits.reservationId, capability: "video", provider: result.providerName, ...(result.model ? { model: result.model } : {}) });
-      await deps.jobs.update(key, { status: "completed", videoId: metadata.id });
+      // Preserve an intact provider delivery even when it differs from the order.
+      // These nonconforming deliveries do not consume Real3DRender credits.
+      if (deps.credits) {
+        if (result.technicalCheck?.warnings?.length) await deps.credits.gate.release({ userId: deps.credits.userId, reservationId: deps.credits.reservationId, note: "Durée ou format différents — vidéo conservée, crédits restitués" });
+        else await deps.credits.gate.commit({ userId: deps.credits.userId, reservationId: deps.credits.reservationId, capability: "video", provider: result.providerName, ...(result.model ? { model: result.model } : {}) });
+      }
+      await deps.jobs.update(key, { status: "completed", videoId: metadata.id, ...(result.providerJobId ? { providerJobId: result.providerJobId } : {}), ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}) });
     } catch (error) {
       const errorCode = error instanceof VideoGenerationError ? error.code : "UNKNOWN_ERROR";
       const message = error instanceof VideoGenerationError ? error.message : "La génération vidéo a échoué.";
-      deps.log({ capability: AI_CAPABILITY, provider: provider?.providerName, model: provider?.model, durationMs: Date.now() - startedAt, success: false, errorCode });
+      const delivery = error instanceof VideoGenerationError ? error.delivery : undefined;
+      deps.log({ capability: AI_CAPABILITY, keySource:deps.keySource, provider: provider?.providerName, model: provider?.model, durationMs: Date.now() - startedAt, success: false, errorCode, ...(delivery?.costUsd !== undefined ? { costUsd: delivery.costUsd } : {}) });
       if (deps.credits) await deps.credits.gate.release({ userId: deps.credits.userId, reservationId: deps.credits.reservationId, note: "Génération vidéo échouée — crédits restitués" });
-      await deps.jobs.update(key, { status: "failed", error: message, errorCode });
+      await deps.jobs.update(key, { status: "failed", error: message, errorCode, ...delivery });
     } finally {
       deps.release();
     }

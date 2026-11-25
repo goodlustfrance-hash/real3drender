@@ -59,16 +59,23 @@ export function preparePresentation(gl: WebGLRenderer, scene: Scene, camera: Cam
    const material=new MeshPhysicalMaterial({color:source.color,roughness:source.roughness,transmission:.92,thickness:.008,ior:1.5,metalness:0,envMapIntensity:.65});
    node.material=material;undo.push(()=>{node.material=original;material.dispose();});
   }
-  // Tighten only shadow projection, around the visible interior rather than an 80 m square.
+  // Fit shadow texels to the building, not an arbitrary 80 m square or a backdrop.
   const focus=new Box3();
-  scene.traverseVisible(node=>{if(node instanceof Mesh && node.getWorldPosition(new Vector3()).distanceTo(camera.position)<12)focus.expandByObject(node);});
-  focus.intersect(new Box3(camera.position.clone().addScalar(-10),camera.position.clone().addScalar(10)));
+  scene.updateMatrixWorld(true);
+  scene.traverseVisible(node=>{
+   if (!(node instanceof Mesh) || node.userData.renderHelper) return;
+   let architectural=false;
+   for (let parent: typeof node.parent = node; parent; parent=parent.parent) {
+    if (/wall|room|roof|door|window|stair/.test(String(parent.userData.entityType ?? '')) || parent.name==='cad-roofs') {architectural=true;break;}
+   }
+   if(architectural)focus.expandByObject(node);
+  });
   scene.traverseVisible(node=>{
    if(!(node instanceof DirectionalLight) || !node.castShadow || focus.isEmpty())return;
    const shadow=node.shadow, cam=shadow.camera;
    const old={left:cam.left,right:cam.right,top:cam.top,bottom:cam.bottom,normalBias:shadow.normalBias,radius:shadow.radius};
-   cam.updateMatrixWorld();const local=focus.clone().applyMatrix4(cam.matrixWorldInverse);
-   cam.left=local.min.x-.5;cam.right=local.max.x+.5;cam.bottom=local.min.y-.5;cam.top=local.max.y+.5;cam.updateProjectionMatrix();shadow.normalBias=.006;shadow.radius=3;shadow.needsUpdate=true;
+   shadow.updateMatrices(node);const local=focus.clone().applyMatrix4(cam.matrixWorldInverse);
+   cam.left=local.min.x-.5;cam.right=local.max.x+.5;cam.bottom=local.min.y-.5;cam.top=local.max.y+.5;cam.updateProjectionMatrix();shadow.normalBias=.015;shadow.radius=3;shadow.needsUpdate=true;
    undo.push(()=>{Object.assign(cam,{left:old.left,right:old.right,top:old.top,bottom:old.bottom});shadow.normalBias=old.normalBias;shadow.radius=old.radius;cam.updateProjectionMatrix();shadow.needsUpdate=true;});
   });
   return {glass,diagnostics:{lights,materials:materials.size,textured:[...materials].filter(m=>m.map).length,normalMapped:[...materials].filter(m=>m.normalMap).length,glass:glass.length,environmentBefore:!!previousEnvironment,reflectionProbeSize:previousEnvironment?0:128,windowSamples},restore:()=>{for(const f of undo.reverse())f();}};

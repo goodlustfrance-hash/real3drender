@@ -1,15 +1,17 @@
+import { DESIGN_WORKFLOWS, newPhotoDesignBrief, isPhotoDesignBrief, type PhotoDesignBrief } from "@/lib/photo-redesign/photo-design-brief";
 import type { PhotoProductReference, PhotoGlbReference } from "@/lib/photo-redesign/types";
 import { renderProductGlb } from "@/lib/photo-redesign/render-product-glb";
 import { newRequestId } from "@/lib/credits/request-id";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { PhotoRedesignProposal } from "@/lib/projects/project-types";
 import { messageForPhotoRedesignResponse } from "@/lib/photo-redesign/photo-redesign-messages";
-import { activeImageFor, previousVersionId } from "@/lib/photo-redesign/photo-redesign-history";
+import { latestUsablePhotoVersion, photoFramingIssue, activeImageFor, previousVersionId } from "@/lib/photo-redesign/photo-redesign-history";
 import { composePhotoPrompt, photoTaskFor, type PhotoEntryPoint } from "@/lib/photo-redesign/photo-redesign-actions";
 import type { AiChoiceValue } from "@/components/ai/AiChoice";
 import type { AiTaskType } from "@/lib/ai-guard/model-capabilities";
 import { DEFAULT_RENDER_PROVIDER } from "@/lib/render/render-key-selection";
 import { type PhotoProductSource } from "@/lib/photo-redesign/photo-product-selection";
+import { effectiveDraftEdits, serializePhotoEdits, photoEditsTask, type PhotoEditDraft, type PhotoEdit } from "@/lib/photo-redesign/photo-edits";
 import { MAX_PHOTO_REFERENCES, type PhotoReferenceOrigin } from "@/lib/photo-redesign/photo-references";
 import type { PhotoZone, PhotoZoneAction } from "@/lib/photo-redesign/photo-zone";
 import { createInFlightGuard, type InFlightGuard } from "@/components/projects/use-plan-analysis";
@@ -58,6 +60,10 @@ export interface UsePhotoRedesignOptions {
 }
 
 export interface PhotoRedesignApi {
+  designBrief: PhotoDesignBrief | null;
+  setDesignBrief: (value: PhotoDesignBrief | null) => void;
+  edits: PhotoEditDraft[];
+  setEdits: (value: PhotoEditDraft[]) => void;
   photo: string | null;
   savingPhoto: boolean;
   proposals: PhotoRedesignProposal[];
@@ -172,11 +178,13 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
   const importingPhoto = useRef(false);
   const [photo, setPhoto] = useState<string | null>(options.initialPhoto ?? null);
   const [proposals, setProposals] = useState<PhotoRedesignProposal[]>(options.initialProposals ?? []);
-  const [activeProposalId, setActiveProposalId] = useState<string | null>(options.initialProposals && options.initialProposals.length > 0 ? options.initialProposals[options.initialProposals.length - 1].id : null);
+  const [activeProposalId, setActiveProposalId] = useState<string | null>(() => latestUsablePhotoVersion(options.initialProposals ?? []));
   const [lastSaveSucceeded, setLastSaveSucceeded] = useState<boolean | null>(null);
   const [status, setStatus] = useState<PhotoRedesignStatus>("idle");
   const [error, setError] = useState("");
   const [prompt, setPrompt] = useState("");
+  const [designBrief, updateDesignBrief] = useState<PhotoDesignBrief | null>(() => options.initialEntryPoint?.designWorkflow
+    ? newPhotoDesignBrief(options.initialEntryPoint.designWorkflow) : options.initialProposals?.at(-1)?.designBrief ?? null);
   // Le raccourci d'entrée coche l'action rapide correspondante (point 5) : « Remplacer un meuble »
   // depuis le catalogue arrive avec la case déjà cochée, pas sur un écran vierge.
   const [actionIds, setActionIds] = useState<string[]>(options.initialEntryPoint?.actionId ? [options.initialEntryPoint.actionId] : []);
@@ -200,11 +208,20 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
   const [comparison, setComparison] = useState<PhotoComparison | null>(null);
   const [references, setReferences] = useState<PhotoReferenceItem[]>(() =>
     (options.initialProducts ?? []).slice(0, MAX_PHOTO_REFERENCES).map((choice) => ({ key: `${choice.source}:${choice.id}`, origin: choice.source, id: choice.id, name: choice.name, category: choice.category, thumbnail: choice.thumbnail, referenceImages: choice.referenceImages, hasModel: choice.hasModel, zone: null })));
+  const [draftEdits, setDraftEdits] = useState<PhotoEditDraft[]>([]);
+  const edits = useMemo(() => designBrief ? [] : effectiveDraftEdits(draftEdits, references), [draftEdits, references, designBrief]);
+  const setEdits = useCallback((value: PhotoEditDraft[]) => { setDraftEdits(value); setZone(null); setPlacementPreview(null); setReferences(current => current.map(r => ({ ...r, zone: value.find(e => e.referenceKey === r.key)?.zone ?? null }))); }, []);
   const generationController = useRef<AbortController | null>(null);
   const cancelGeneration = useCallback(() => generationController.current?.abort(new DOMException("Génération annulée à votre demande.", "AbortError")), []);
   const guard = useRef<InFlightGuard>(createInFlightGuard());
 
-  const composedPrompt = useMemo(() => composePhotoPrompt(actionIds, inspiration, prompt), [actionIds, inspiration, prompt]);
+  const setDesignBrief = useCallback((value: PhotoDesignBrief | null) => {
+    updateDesignBrief(value);
+    if (value) { setDraftEdits([]); setActionIds([]); setInspiration(null); setZone(null); setReferences([]); setGlbReferences({}); setPlacementPreview(null); }
+  }, []);
+  const composedPrompt = useMemo(() => designBrief
+    ? [DESIGN_WORKFLOWS.find(item => item.id === designBrief.workflow)?.fr, prompt.trim()].filter(Boolean).join(". ")
+    : composePhotoPrompt(edits.length ? [] : actionIds, inspiration, prompt), [designBrief, actionIds, inspiration, prompt, edits.length]);
 
   const toggleAction = useCallback((id: string) => {
     setActionIds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
@@ -319,7 +336,7 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
 
   // La TÂCHE réelle, déduite de ce que l'utilisateur a demandé. Elle filtre les modèles proposés et
   // part au serveur, qui refuse un modèle incapable plutôt que d'en substituer un autre.
-  const task: AiTaskType = photoTaskFor({ zone: zone !== null, zoneAction, hasProduct: references.length > 0 });
+  const task: AiTaskType = edits.length ? photoEditsTask(edits, references.length) : photoTaskFor({ zone: zone !== null || references.some(item => item.zone), zoneAction, hasProduct: references.length > 0 });
 
   const prepareGlbReferences = useCallback(async (projectId: string, signal: AbortSignal) => {
     const artifacts: Record<string, PhotoGlbReference> = {};
@@ -359,6 +376,10 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
    *  EXACTEMENT la même source avec deux modèles différents — sinon la seconde partirait du résultat
    *  de la première, et la comparaison ne comparerait rien. */
   const runGeneration = useCallback(async (projectId: string, overrides?: { model?: string; baseImage?: string }) => {
+    if (photoFramingIssue(proposals, activeProposalId)) { setError("Cette version a été recadrée par l’IA. Sélectionnez Original pour reprendre une retouche précise."); return; }
+    if (designBrief && !isPhotoDesignBrief(designBrief)) { setError("Choisissez au moins un élément à transformer."); return; }
+    let preparedEdits: PhotoEdit[] | undefined;
+    if (edits.length) { try { preparedEdits = serializePhotoEdits(edits, references); } catch (error) { setError(error instanceof Error ? error.message : 'Vérifiez les retouches.'); return; } }
     const trimmedPrompt = composedPrompt.trim();
     // La base envoyée pour CETTE génération est l'image ACTIVE (une version déjà générée si
     // l'utilisateur en a sélectionné une, sinon l'originale) : c'est ce qui rend l'édition
@@ -370,7 +391,7 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
     // "consigne facultative", le produit + la zone éventuelle suffisent à exprimer l'intention) —
     // même règle que le service côté serveur (voir isValidPhotoRedesignInput).
     const hasProduct = references.length > 0;
-    if (!baseImage || (trimmedPrompt.length === 0 && !hasProduct) || trimmedPrompt.length > MAX_PROMPT_LENGTH || !guard.current.tryEnter()) return null;
+    if (!baseImage || (trimmedPrompt.length === 0 && !hasProduct && !preparedEdits) || trimmedPrompt.length > MAX_PROMPT_LENGTH || !guard.current.tryEnter()) return null;
     setStatus("generating");
     setError("");
     const startedAt = Date.now();
@@ -385,11 +406,12 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
           // Clé du clic (ticket « CRÉDITS ») : un rejeu technique ne peut pas débiter deux fois.
           requestId: newRequestId(), glbReferences: artifacts, timeoutMs: Math.max(1, 110_000 - (Date.now() - startedAt)),
           photo: baseImage, prompt: trimmedPrompt, basedOnVersionId: activeProposalId,
-          ...(zone ? { zone, zoneAction } : {}),
+          ...(designBrief ? { designBrief } : {}),
+          ...(preparedEdits ? { edits: preparedEdits } : { ...(zone ? { zone } : {}), ...((zone || references.some(item => item.zone)) ? { zoneAction } : {}) }),
           // CHOIX DE L'IA (points 7 et 11) : ce que l'utilisateur a choisi part tel quel. Le serveur
           // appelle ce fournisseur et ce modèle, ou échoue en le disant — jamais un autre.
           source: ai.source, provider: ai.provider, ...((overrides?.model ?? ai.model) ? { model: overrides?.model ?? ai.model } : {}),
-          taskType: photoTaskFor({ zone: zone !== null, zoneAction, hasProduct: references.length > 0 }),
+          taskType: preparedEdits ? photoEditsTask(preparedEdits, references.length) : photoTaskFor({ zone: zone !== null || references.some(item => item.zone), zoneAction, hasProduct: references.length > 0 }),
           // UNE liste, dans l'ordre affiché : imports et produits catalogue mêlés, chacun avec sa
           // zone propre s'il en a une. Un import transporte son image ; un produit catalogue n'a
           // qu'un identifiant, son image réelle étant relue côté serveur.
@@ -415,6 +437,7 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
       if (payload.photo) setPhoto(payload.photo);
       setResultSource(payload.resultSource ?? null);
       setZone(null);
+      if (preparedEdits) { setDraftEdits([]); setReferences([]); setGlbReferences({}); setPlacementPreview(null); }
       setLastSaveSucceeded(payload.saved === true);
       if (payload.saved === false) setError("La génération a réussi, mais sa sauvegarde a échoué. Téléchargez cette image avant de quitter la page ; ne relancez pas une génération pour tenter de l’enregistrer.");
       setStatus("done");
@@ -427,7 +450,7 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
       generationController.current = null;
       guard.current.exit();
     }
-  }, [photo, proposals, activeProposalId, composedPrompt, zone, zoneAction, references, ai, prepareGlbReferences]);
+  }, [photo, proposals, activeProposalId, composedPrompt, designBrief, zone, zoneAction, references, edits, ai, prepareGlbReferences]);
 
   const generate = useCallback(async (projectId: string) => { setComparison(null); await runGeneration(projectId); }, [runGeneration]);
 
@@ -452,19 +475,20 @@ export function usePhotoRedesign(options: UsePhotoRedesignOptions = {}): PhotoRe
     });
   }, [runGeneration, photo, proposals, activeProposalId, ai.model]);
 
-  const selectProposal = useCallback((id: string | null) => setActiveProposalId(id), []);
+  const selectProposal = useCallback((id: string | null) => { setActiveProposalId(id); setDraftEdits(current => current.map(e => ({ ...e, zone: null }))); setZone(null); setReferences(current => current.map(reference => ({ ...reference, zone: null }))); setPlacementPreview(null); }, []);
 
   const undo = useCallback(() => {
     const target = previousVersionId(proposals, activeProposalId);
     if (target === undefined) return;
-    setActiveProposalId(target);
-  }, [proposals, activeProposalId]);
+    selectProposal(target);
+  }, [proposals, activeProposalId, selectProposal]);
 
   return {
+    designBrief, setDesignBrief, edits, setEdits,
     photo, savingPhoto, proposals, activeProposalId, activeImage, status, lastSaveSucceeded, error, prompt, setPrompt,
     actionIds, toggleAction, inspiration, setInspiration, composedPrompt,
     selectFile, generate, cancelGeneration, selectProposal, undo, canUndo: activeProposalId !== null,
-    zone, zoneAction, setZone, setZoneAction,
+    zone, zoneAction, setZone: (next) => { setZone(next); setReferences(current => current.length === 1 ? current.map(reference => ({ ...reference, zone: null })) : current); }, setZoneAction,
     ai, setAi, task, resultSource, generateComparison, comparison, glbReferences, glbPlacementPreview, glbCamera, setGlbCamera, previewProducts, preparingProducts,
     references, addUploadReference, addImportedReference, removeReference, setReferenceZone, clearReferences,
     selectedProducts, toggleProduct, removeProduct,

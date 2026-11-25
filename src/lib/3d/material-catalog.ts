@@ -35,6 +35,7 @@ const t = (slug: string, repeat: { x: number; y: number }, extra: { ao?: boolean
 });
 
 export const materialCatalog: MaterialDefinition[] = [
+  { id: "roof-slate-003", name: "Ardoise de toiture", category: "Pierre", baseColor: "#41454b", roughness: 0.8, normalStrength: .6, textures: t("roof-slate-003", { x: .5, y: .5 }) },
   // --- Peinture : aucune texture, la couleur EST le matériau. Toutes librement recolorables. ----
   { id: "paint-warm-white", name: "Blanc chaud", category: "Peinture", baseColor: "#f3ede2", roughness: 0.9, tintable: true },
   { id: "paint-pure-white", name: "Blanc pur", category: "Peinture", baseColor: "#fbfbf9", roughness: 0.92, tintable: true },
@@ -45,7 +46,7 @@ export const materialCatalog: MaterialDefinition[] = [
   { id: "paint-sand", name: "Sable", category: "Peinture", baseColor: "#d8c9a8", roughness: 0.88, tintable: true },
   { id: "paint-clay-pink", name: "Rose argile", category: "Peinture", baseColor: "#d3a898", roughness: 0.87, tintable: true },
   { id: "paint-deep-green", name: "Vert profond", category: "Peinture", baseColor: "#3f5a4a", roughness: 0.82, tintable: true },
-  { id: "plaster-lime", name: "Enduit à la chaux", category: "Peinture", baseColor: "#e6e2dd", roughness: 0.95, tintable: true, textures: t("enduit-001", { x: 3, y: 3 }) },
+  { id: "plaster-lime", name: "Enduit à la chaux", category: "Peinture", baseColor: "#e6e2dd", roughness: 0.95, normalStrength: .2, tintable: true, textures: t("enduit-001", { x: 3, y: 3 }) },
 
   // --- Bois : essences et parquets réels --------------------------------------------------------
   { id: "wood-oak-natural", name: "Chêne naturel", category: "Bois", baseColor: "#b3874f", roughness: 0.6, textures: t("wood-095", { x: 2, y: 2 }) },

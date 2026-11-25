@@ -23,8 +23,8 @@ export function createAccountCreditsHandler(deps: AccountCreditsDependencies) {
       let selection: CreditSelection | undefined;
       if (params?.has("capability")) {
         const capability = params.get("capability");
-        if (capability !== "image-render" && capability !== "photo-redesign") return Response.json({ error: "Cette estimation ne prend pas en charge ce choix IA.", code: "CREDIT_SELECTION_INVALID" }, { status: 400 });
-        const parsed = parseAiKeySelection({ provider: params.get("provider"), model: params.get("model"), source: params.get("source") }, capability, "CREDIT_SELECTION");
+        if (capability !== "image-render" && capability !== "photo-redesign" && capability !== "video") return Response.json({ error: "Cette estimation ne prend pas en charge ce choix IA.", code: "CREDIT_SELECTION_INVALID" }, { status: 400 });
+        const parsed = parseAiKeySelection({ provider: params.get("provider"), model: params.get("model"), source: params.get("source") }, capability === "video" ? "video-generation" : capability, "CREDIT_SELECTION");
         if (isRenderSelectionError(parsed)) return Response.json({ error: parsed.message, code: parsed.code }, { status: 400 });
         selection = { ...parsed, capability };
       }

@@ -1,16 +1,29 @@
 import type { Metadata, Viewport } from "next";
-import { DM_Sans, IBM_Plex_Mono, Manrope } from "next/font/google";
+import { Cormorant_Garamond, IBM_Plex_Mono, Inter } from "next/font/google";
 import "./globals.css";
 import "./plan-analysis.css";
+import "./studio-premium.css";
+import { LanguageProvider } from "@/components/i18n/LanguageProvider";
+import { getLocale } from "@/lib/i18n/server";
+import { AuthLanguage } from "@/components/i18n/AuthLanguage";
+import { CookieConsentProvider } from "@/components/privacy/CookieConsent";
+import { ConsentTracking } from "@/components/privacy/ConsentTracking";
+import "./site-premium.css";
+import "./render-comparison.css";
+import "./tour-review.css";
+import "./guided-review.css";
+import "./onyx.css";
 
-const manrope = Manrope({
-  variable: "--font-manrope",
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
+  display: "swap",
 });
 
-const dmSans = DM_Sans({
-  variable: "--font-dm-sans",
+const editorial = Cormorant_Garamond({
+  variable: "--font-editorial",
   subsets: ["latin"],
+  display: "swap",
 });
 
 // Rôle "Numeric" du système typographique (Phase 1 — Design System) : chiffres/mesures/prix,
@@ -25,15 +38,31 @@ const plexMono = IBM_Plex_Mono({
  *  que si la page les couvre. Le Studio s'en sert pour garder ses commandes hors de ces zones. */
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", interactiveWidget: "resizes-content" };
 
-export const metadata: Metadata = {
-  title: "Real3DRender — Visualisation architecturale nouvelle génération",
-  description: "Transformez vos plans et espaces en expériences visuelles réalistes pour l'immobilier, le mobilier et l'architecture intérieure.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const locale = await getLocale();
+  return locale === "en" ? {
+    title: "Real3DRender — Architectural visualisation, reimagined",
+    description: "Turn your plans and spaces into realistic visual experiences for property, furniture and interior architecture.",
+  } : {
+    title: "Real3DRender — Visualisation architecturale nouvelle génération",
+    description: "Transformez vos plans et espaces en expériences visuelles réalistes pour l'immobilier, le mobilier et l'architecture intérieure.",
+  };
+}
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const locale = await getLocale();
   return (
-    <html lang="fr" className={`${manrope.variable} ${dmSans.variable} ${plexMono.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col">{children}</body>
+    // BrandIntro sets data-intro before hydration to avoid replaying the intro on return visits.
+    <html lang={locale} suppressHydrationWarning className={`${inter.variable} ${editorial.variable} ${plexMono.variable} h-full antialiased`}>
+      <body className="min-h-full flex flex-col premium-site onyx-edition">
+        <LanguageProvider locale={locale}>
+          <CookieConsentProvider>
+            {children}
+            <AuthLanguage />
+            <ConsentTracking />
+          </CookieConsentProvider>
+        </LanguageProvider>
+      </body>
     </html>
   );
 }

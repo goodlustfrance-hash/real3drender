@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { AiChoice, type AiChoiceValue } from "@/components/ai/AiChoice";
@@ -45,13 +47,15 @@ export function DecorPanel({ onCancel, section, onSectionChange, mode, onClose, 
   onStagingChange: (stagingId: string | null) => void;
   ai: AiChoiceValue;
   onAiChange: (value: AiChoiceValue) => void;
-  status: "idle" | "loading" | "done" | "failed";
+  status: "idle" | "loading" | "done" | "review" | "failed";
   error: string | null;
   image: string | null;
   disabledReason: string | null;
   resultSource: "personal" | "platform" | null;
   sections: DecorPanelSections;
 }) {
+  const ui = useTranslations();
+
   // L'intention est relue à CHAQUE frappe : l'utilisateur voit le système comprendre pendant qu'il
   // écrit, plutôt que de découvrir l'aiguillage après avoir payé une génération.
   const [aiUnavailable, setAiUnavailable] = useState<string | null>("Vérification des IA disponibles…");
@@ -67,51 +71,55 @@ export function DecorPanel({ onCancel, section, onSectionChange, mode, onClose, 
   const task = stagingId || intent.kind === "staging" ? "render-staging" : "render-architecture";
 
   return <div className="decor-stack">
-    <nav className="decor-tabs" aria-label="Sections de Décorer">
+    <nav className="decor-tabs" aria-label={ui("Sections de Décorer")}>
       {SECTIONS.map((entry) => (
-        <button key={entry} type="button" data-decor-section={entry} className={`decor-tab${section === entry ? " is-active" : ""}`} aria-pressed={section === entry} onClick={() => onSectionChange(entry)}>{DECOR_SECTION_LABELS[entry]}</button>
+        <button key={entry} type="button" data-decor-section={entry} className={`decor-tab${section === entry ? " is-active" : ""}`} aria-pressed={section === entry} onClick={() => onSectionChange(entry)}>{ui(DECOR_SECTION_LABELS[entry])}</button>
       ))}
     </nav>
 
-    {section === "all" && <aside className="entity-panel" aria-label="Décorer">
+    {section === "all" && <aside className="entity-panel" aria-label={ui("Décorer")}>
       <div className="entity-panel-head">
-        <p className="eyebrow">Décorer</p>
-        <button type="button" className="entity-panel-clear" onClick={onClose}>Fermer</button>
+        <p className="eyebrow">{ui("Décorer")}</p>
+        <button type="button" className="entity-panel-clear" onClick={onClose}>{ui("Fermer")}</button>
       </div>
 
+      <div className="structure-group" data-section="surface-colors">
+        <button type="button" className="button button-secondary" onClick={() => onSectionChange("materials")}>{ui("Changer les couleurs & matières →")}</button>
+        <p className="edit-hint">{ui("Cliquez sur le mur, le toit ou le meuble à personnaliser. Vos choix s’affichent directement dans la 3D, sans génération.")}</p>
+      </div>
       <div className="structure-group" data-section="request">
-        <p className="structure-group-title">Demande</p>
+        <p className="structure-group-title">{ui("Demande")}</p>
         <textarea
           className="decor-request"
           rows={2}
-          aria-label="Décrivez ce que vous voulez faire"
-          placeholder="ex. Crée un jardin méditerranéen · Change le sol en parquet clair · Ajoute une table basse"
+          aria-label={ui("Décrivez ce que vous voulez faire")}
+          placeholder={ui("ex. Crée un jardin méditerranéen · Change le sol en parquet clair · Ajoute une table basse")}
           value={request}
           onChange={(event) => onRequestChange(event.target.value)}
         />
         {/* Ce que le système a compris, AVANT d'agir. `matched` montre les mots réellement reconnus :
            une phrase mal lue se corrige d'un mot, elle ne coûte pas une génération. */}
         {request.trim().length > 0 && <p className="decor-intent" data-testid="decor-intent" data-intent={intent.kind}>
-          <strong>Compris :</strong> {intent.explanation}
-          {intent.matched.length > 0 && <span className="decor-intent-words"> (reconnu : {intent.matched.join(", ")})</span>}
+          <strong>{ui("Compris :")}</strong> {ui(intent.explanation)}
+          {intent.matched.length > 0 && <span className="decor-intent-words"> {ui(" (reconnu : ")}{ui(intent.matched.join(", "))})</span>}
         </p>}
-        <button type="button" className="button button-secondary" data-testid="decor-run" title={runBlockedReason ?? undefined} disabled={request.trim().length === 0 || status === "loading" || ((intent.kind === "render" || intent.kind === "staging") && Boolean(disabledReason || aiUnavailable))} onClick={() => onRun(intent)}>
-          {intent.kind === "staging" || intent.kind === "render" ? "Appliquer et générer" : intent.ambianceId ? "Appliquer cette ambiance" : `Ouvrir ${DECOR_SECTION_LABELS[intent.section]}`}
+        <button type="button" className="button button-secondary" data-testid="decor-run" title={ui(runBlockedReason ?? undefined)} disabled={request.trim().length === 0 || status === "loading" || ((intent.kind === "render" || intent.kind === "staging") && Boolean(disabledReason || aiUnavailable))} onClick={() => onRun(intent)}>
+          {ui(intent.kind === "staging" || intent.kind === "render" ? "Appliquer et générer" : intent.ambianceId ? "Appliquer cette ambiance" : ui("Ouvrir {0}", DECOR_SECTION_LABELS[intent.section]))}
         </button>
         {/* Le bouton reste gris tant que rien n'est demandé : c'est juste, mais un champ vide à côté
             d'un bouton gris ne dit pas lequel des deux attend l'autre. On le dit. */}
-        {runBlockedReason && <p className="edit-hint" data-field="decor-run-reason">{runBlockedReason}</p>}
+        {runBlockedReason && <p className="edit-hint" data-field="decor-run-reason">{ui(runBlockedReason)}</p>}
       </div>
 
       {/* Produit (point 3). Dans le Studio 3D, un produit se pose depuis l'onglet Mobilier : les deux
          bibliothèques y sont déjà réunies (useDynamicFurnitureCatalog fusionne la collection commune
          et vos produits publiés). Un second sélecteur ici serait le doublon que le point 4 interdit. */}
       <div className="structure-group" data-section="product">
-        <p className="structure-group-title">Produit</p>
+        <p className="structure-group-title">{ui("Produit")}</p>
         <div className="catalog-filters">
-          <button type="button" className="catalog-filter" onClick={() => onSectionChange("furniture")}>Choisir dans mes bibliothèques →</button>
+          <button type="button" className="catalog-filter" onClick={() => onSectionChange("furniture")}>{ui("Choisir dans mes bibliothèques →")}</button>
         </div>
-        <p className="edit-hint">Bibliothèque personnelle et collection commune sont réunies dans l&apos;onglet Mobilier. Un produit sans modèle 3D (GLB) n&apos;est pas plaçable dans la scène : il est signalé comme tel, et reste utilisable dans « Modifier ma photo ».</p>
+        <p className="edit-hint">{ui("Bibliothèque personnelle et collection commune sont réunies dans l'onglet Mobilier. Un produit sans modèle 3D (GLB) n'est pas plaçable dans la scène : il est signalé comme tel, et reste utilisable dans « Modifier ma photo ».")}</p>
       </div>
 
       <StagingPicker stagingId={stagingId} onStagingChange={onStagingChange} />
@@ -119,17 +127,18 @@ export function DecorPanel({ onCancel, section, onSectionChange, mode, onClose, 
       <AiChoice capability="image-render" task={task} mode={mode} value={ai} onChange={onAiChange} resultSource={resultSource} onAvailabilityChange={setAiUnavailable} />
 
       {disabledReason
-        ? <p className="entity-panel-empty">{disabledReason}</p>
-        : <button type="button" className="button button-primary render-generate" data-testid="decor-generate" title={status === "loading" ? "Génération en cours." : aiUnavailable ?? "Lancer la génération"} disabled={status === "loading" || !!aiUnavailable} onClick={() => onRun({ ...intent, kind: "render", section: "all", ...(stagingId ? { stagingId } : {}) })}>
-          {status === "loading" ? "Génération en cours…" : status === "failed" ? "Réessayer" : "Générer"}
+        ? <p className="entity-panel-empty">{ui(disabledReason)}</p>
+        : <button type="button" className="button button-primary render-generate" data-testid="decor-generate" title={ui(status === "loading" ? "Génération en cours." : aiUnavailable ?? "Lancer la génération")} disabled={status === "loading" || !!aiUnavailable} onClick={() => onRun({ ...intent, kind: "render", section: "all", ...(stagingId ? { stagingId } : {}) })}>
+          {ui(status === "loading" ? "Génération en cours…" : status === "failed" ? "Réessayer" : "Générer")}
         </button>}
-      {aiUnavailable && status !== "loading" && <p className="edit-hint" role="status" data-testid="decor-blocked">{aiUnavailable}</p>}
-      {status === "loading" && onCancel && <button type="button" className="button button-secondary" data-testid="decor-cancel" onClick={onCancel}>Annuler la génération</button>}
-      {status === "loading" && <OperationProgress label="Création de votre visuel" steps={PIPELINE_STEPS.imageRender} note="Laissez cette page ouverte : le résultat s'affiche ici dès qu'il est prêt. Délai maximum : 120 secondes." compact />}
-      {status === "failed" && error && <p className="edit-rejected" role="status">{error}</p>}
-      {status === "done" && image && <div className="render-result">
+      {aiUnavailable && status !== "loading" && <p className="edit-hint" role="status" data-testid="decor-blocked">{ui(aiUnavailable)}</p>}
+      {status === "loading" && onCancel && <button type="button" className="button button-secondary" data-testid="decor-cancel" onClick={onCancel}>{ui("Annuler la génération")}</button>}
+      {status === "loading" && <OperationProgress label={ui("Création de votre visuel")} steps={PIPELINE_STEPS.imageRender} note="Laissez cette page ouverte : le résultat s'affiche ici dès qu'il est prêt. Délai maximum : 120 secondes." compact />}
+      {(status === "failed" || status === "review") && error && <p className={status === "review" ? "edit-hint" : "edit-rejected"} role="status">{ui(error)}</p>}
+      {(status === "done" || status === "review") && image && <div className="render-result">
+        {status === "review" && <p>{ui("Illustration IA non validée. Ouvrez Rendu → Mes rendus pour la consulter en grand ou la télécharger sans relancer l’IA.")}</p>}
         {/* eslint-disable-next-line @next/next/no-img-element -- data URL générée côté client, jamais une ressource statique du site */}
-        <img src={image} alt="Visuel généré depuis Décorer" className="render-result-image" />
+        <img src={image} alt={ui("Visuel généré depuis Décorer")} className="render-result-image" />
       </div>}
     </aside>}
 

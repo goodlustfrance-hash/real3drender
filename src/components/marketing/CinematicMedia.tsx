@@ -9,7 +9,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
  *  compatible avec `fill`. */
 export function CinematicMedia({ children, className = "" }: { children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  // Reduced motion is handled by CSS; hydration must start with the server's class names.
+  const [visible, setVisible] = useState(false);
 
   useEffect(() => {
     const node = ref.current;

@@ -56,6 +56,7 @@ export type AiTaskType =
   | "photo-material"
   | "render-architecture"
   | "render-staging"
+  | "render-product"
   | "tour-panorama";
 
 export interface TaskProfile {
@@ -70,6 +71,11 @@ export interface TaskProfile {
 }
 
 export const TASK_PROFILES: Record<AiTaskType, TaskProfile> = {
+  "render-product": {
+    id: "render-product", label: "Photographier un objet 3D",
+    required: ["image_edit"], preferred: ["product_identity"],
+    priority: "Conservation du meuble, de ses matières et de son logo",
+  },
   // Retouche générique : toute l'image, ou une zone « Changer » sans produit joint. Rien de plus
   // qu'une édition d'image n'est exigé — exiger davantage écarterait des modèles parfaitement
   // capables, ce qui serait un faux filtre.
@@ -107,14 +113,14 @@ export const TASK_PROFILES: Record<AiTaskType, TaskProfile> = {
   },
   "render-architecture": {
     id: "render-architecture", label: "Rendu photoréaliste du projet",
-    required: ["image_edit", "architecture_preservation"],
-    preferred: ["structure_conditioning"],
+    required: ["image_edit"],
+    preferred: ["structure_conditioning", "architecture_preservation"],
     priority: "Conservation de la géométrie",
   },
   "render-staging": {
     id: "render-staging", label: "Rendu avec mise en situation",
-    required: ["image_edit", "architecture_preservation", "environment_generation"],
-    preferred: ["structure_conditioning"],
+    required: ["image_edit"],
+    preferred: ["structure_conditioning", "architecture_preservation", "environment_generation"],
     priority: "Décor crédible, architecture intacte",
   },
   // Aucun modèle de ce dépôt ne produit d'équirectangulaire 2:1. La tâche existe donc dans le
@@ -253,7 +259,12 @@ export function capabilitiesFor(provider: string, model: string): ModelProfile {
   if (provider === "fal" && !/\/edit$|image_urls|multi/i.test(model)) {
     return withEvidence({ provider, model, capabilities: capabilities.filter((entry) => entry !== "multi_image_reference"), evidence: family.evidence, note: `${family.note} Sur fal.ai, cet endpoint n'est pas vérifié comme acceptant plusieurs images.`, maxReferenceImages: 1 });
   }
-  return withEvidence({ provider, model, capabilities, evidence: family.evidence, note: family.note, maxReferenceImages: /gemini-2\.5-/.test(model) ? 3 : family.maxReferenceImages });
+  // Documented input capacity, not a new claim of visual fidelity. Google and
+  // OpenRouter's public /api/v1/images/models catalogue list 14 for these IDs:
+  // https://ai.google.dev/gemini-api/docs/image-generation#use_up_to_14_reference_images
+  // Other providers/endpoints retain their existing limits.
+  const geminiMultiImage = (provider === "google" || provider === "openrouter") && /^(?:google\/)?gemini-(?:3\.1-flash-image|3-pro-image)$/.test(model);
+  return withEvidence({ provider, model, capabilities, evidence: family.evidence, note: family.note, maxReferenceImages: geminiMultiImage ? 14 : /gemini-2\.5-/.test(model) ? 3 : family.maxReferenceImages });
 }
 
 export function modelSupportsTask(provider: string, model: string, task: AiTaskType): boolean {

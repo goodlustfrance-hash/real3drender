@@ -1,43 +1,46 @@
 "use server";
 import { redirect } from "next/navigation";
-import { registerUser, sendEmailVerification, updateProfile } from "@/lib/auth/users.ts";
+import { randomBytes } from "node:crypto";
+import { registerUser, sendEmailVerification } from "@/lib/auth/users.ts";
 import { createSession } from "@/lib/auth/session.ts";
-import { accountModeOrDefault, isAccountMode } from "@/lib/auth/account-mode.ts";
+import { userStore } from "@/lib/auth/user-store.ts";
+import { registrationProfile } from "@/lib/auth/registration-profile.ts";
+import { notifyClientSignup } from "@/lib/auth/signup-notification.ts";
+import { guardAuthForm } from "@/lib/auth/auth-form.ts";
+import { clearGoogleCookie, readGoogleCookie } from "@/lib/auth/google-cookies.ts";
+import { resolveGoogleAccount } from "@/lib/auth/google-oauth.ts";
+import { authSecurityStore } from "@/lib/auth/security-config.ts";
 
-// Même principe que connexion/actions.ts (login) : une Server Action minimale, aucune dépendance
-// client. `reason` propagé en query pour un message d'erreur lisible sur /inscription (voir page.tsx).
 export async function register(formData: FormData): Promise<void> {
-  const email = String(formData.get("email") ?? "").trim();
+  const googleRequested = formData.get("googleSignup") === "1";
+  const google = googleRequested && authSecurityStore.read().googleEnabled ? await readGoogleCookie("identity") : null;
+  const errorPath = google ? "/inscription?google=1&error=" : "/inscription?error=";
+  const email = google?.email ?? String(formData.get("email") ?? "").trim();
+  const blocked = await guardAuthForm(formData, "signup", email);
+  if (blocked) redirect(`${errorPath}${blocked}`);
+  if (googleRequested && !google) redirect("/inscription?error=SECURITY");
+  const profile = registrationProfile(formData);
+  if (!profile) redirect(`${errorPath}IDENTITY_REQUIRED`);
   const password = String(formData.get("password") ?? "");
-  const passwordConfirm = String(formData.get("passwordConfirm") ?? "");
-  if (!email || !password) redirect("/inscription?error=invalid");
-  // La confirmation est vérifiée AVANT toute création : un compte créé avec un mot de passe mal
-  // retapé serait inaccessible à son propriétaire dès la déconnexion suivante.
-  if (password !== passwordConfirm) redirect("/inscription?error=MISMATCH");
-
-  const outcome = await registerUser(email, password);
-  if (!outcome.ok) redirect(`/inscription?error=${outcome.reason}`);
-
-  // Le compte est créé mais reste NON vérifié tant que le lien reçu par email n'est pas confirmé.
-  // Depuis le ticket « FINITION PRODUIT », cela ne bloque plus seulement les capacités IA : tout
-  // l'espace connecté est fermé (voir verified-gate.ts, appliqué par le middleware). L'échec
-  // d'envoi ne doit jamais empêcher la création du compte — l'écran de vérification propose alors
-  // un renvoi.
-  await sendEmailVerification(outcome.userId, outcome.email);
-
-  // Mode d'utilisation (ticket « INSCRIPTION + CHOIX DU MODE UTILISATEUR »). SÉCURITÉ : cette
-  // valeur ne peut être QUE l'un des cinq modes connus — toute autre valeur envoyée dans le
-  // formulaire (y compris "admin" ou "super_admin") retombe sur le mode par défaut. Elle est
-  // écrite via updateProfile, qui n'a structurellement pas accès au champ `role` (voir
-  // ProfileUpdate, user-store.ts) : aucune inscription publique ne peut donner un droit
-  // d'administration.
-  const raw = formData.get("accountMode");
-  const accountMode = accountModeOrDefault(typeof raw === "string" && isAccountMode(raw) ? raw : undefined);
-  await updateProfile(outcome.userId, { accountMode });
-
-  // La session est créée (elle est nécessaire pour renvoyer le lien ou corriger l'adresse), mais
-  // elle ne donne accès qu'à l'écran de vérification tant que l'email n'est pas confirmé : c'est le
-  // middleware qui l'impose, pas cette redirection.
+  if (!google && !password) redirect(`${errorPath}invalid`);
+  if (!google && password !== String(formData.get("passwordConfirm") ?? "")) redirect(`${errorPath}MISMATCH`);
+  if (google) {
+    const resolution = await resolveGoogleAccount(google, userStore, process.env.AUTH_USER_EMAIL);
+    if (resolution.kind !== "signup") redirect("/connexion?error=GOOGLE_LINK_REQUIRED");
+  }
+  // Initial identity and preferences are written together with the account. No public role input.
+  const outcome = google
+    ? await userStore.register(google.email, randomBytes(32).toString("hex"), profile, google.sub)
+    : await registerUser(email, password, process.env, userStore, profile);
+  if (!outcome.ok) redirect(`${errorPath}${outcome.reason}`);
+  if (google) await clearGoogleCookie("identity");
+  // Email outages must not turn a successfully created account into a second signup attempt.
+  const deliveries = await Promise.allSettled([
+    google ? Promise.resolve() : sendEmailVerification(outcome.userId, outcome.email),
+    notifyClientSignup(outcome.email, profile, Boolean(google)),
+  ]);
+  if (deliveries.some(result => result.status === "rejected")) console.warn("[signup] Un envoi email a échoué après création du compte.");
   await createSession({ userId: outcome.userId, email: outcome.email });
+  if (google) redirect("/dashboard");
   redirect("/verification-requise");
 }

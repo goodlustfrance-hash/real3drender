@@ -1,8 +1,10 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { DOCUMENT_TYPE_LABELS, LEVEL_CHOICES, needsConfirmation, type ProjectDocument } from "@/lib/projects/project-document";
+import { analysableDocuments, DOCUMENT_TYPE_LABELS, LEVEL_CHOICES, needsConfirmation, type ProjectDocument } from "@/lib/projects/project-document";
 import { describeDocumentSet, summariseDocuments } from "@/lib/projects/document-summary";
 import { OperationProgress } from "@/components/ui/OperationProgress";
 import { uploadProjectDocument } from "@/components/projects/upload-request";
@@ -125,6 +127,8 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
   accept?: string;
   formatsLabel?: string;
 }) {
+  const ui = useTranslations();
+
   const [documents, setDocuments] = useState<ProjectDocument[]>([]);
   // Progression RÉELLE du dépôt : les fichiers partent un par un, ce compteur est donc un vrai
   // nombre de documents effectivement enregistrés — jamais une estimation (ticket « PROGRESSION
@@ -144,6 +148,12 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
   // Planches multi-vues détectées, en attente de validation, et les choix en cours.
   const [pending, setPending] = useState<PendingViews[]>([]);
   const [choices, setChoices] = useState<Record<string, ViewChoice>>({});
+  const [importingViews, setImportingViews] = useState<string | null>(null);
+  const [readingViews, setReadingViews] = useState(false);
+  const [updatingDocuments, setUpdatingDocuments] = useState(false);
+  const documentUpdateInFlight = useRef(false);
+  const viewImportInFlight = useRef(false);
+  const rebuildRef = useRef<HTMLDivElement>(null);
   const [bim, setBim] = useState<Record<string, BimSummary>>({});
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -179,8 +189,10 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
           body: JSON.stringify({ views: cards.map((card) => ({ id: card.id, name: card.name, selected: card.selected === true, type: card.type, level: card.level })) }),
         }).catch(() => null);
         const payload = response && response.ok ? await response.json().catch(() => null) : null;
-        if (payload) apply(payload);
-        return;
+        if (payload) { apply(payload); return; }
+        // Une erreur de rattachement ne doit pas faire disparaître les pages reconnues.
+        // Garder la sélection disponible pour une confirmation et une nouvelle tentative.
+        autoLinked.current.delete(document.id);
       }
       setPending((current) => (current.some((entry) => entry.documentId === document.id) ? current : [...current, { documentId: document.id, filename: document.filename, cards, pdf: views.pdf === true, pages: views.pages, ignored: views.ignored }]));
       setChoices((current) => {
@@ -203,6 +215,10 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
         }).catch(() => null);
         const payload = response && response.ok ? await response.json().catch(() => null) : null;
         if (payload) apply(payload);
+        else {
+          autoLinked.current.delete(document.id);
+          setPending((current) => current.some(entry => entry.documentId === document.id) ? current : [...current, { documentId: document.id, filename: document.filename, cards, pdf: views.pdf === true, pages: views.pages }]);
+        }
       }
     }
   }, [apply]);
@@ -215,6 +231,7 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
       .then(async (payload) => {
         if (cancelled) return;
         apply(payload);
+        setReadingViews(true);
         // LIASSES DÉJÀ DÉPOSÉES (ticket « PDF MULTIPAGE ») : la décomposition en pages n'existait
         // pas quand ces fichiers ont été envoyés. Les redemander ici évite d'avoir à re-déposer un
         // dossier de 22 pages pour bénéficier du correctif — et ne coûte rien quand le PDF n'a
@@ -234,7 +251,8 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
           await considerViews(projectId, document, views);
         }
       })
-      .catch(() => { /* dossier illisible : la zone de dépôt reste utilisable */ });
+      .catch(() => { /* dossier illisible : la zone de dépôt reste utilisable */ })
+      .finally(() => { if (!cancelled) setReadingViews(false); });
     return () => { cancelled = true; };
   }, [projectId, apply, considerViews]);
 
@@ -296,12 +314,18 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
   }, [activeId, ensureProjectId, apply, considerViews]);
 
   const patch = useCallback(async (patches: Array<{ id: string; type?: string; level?: unknown; order?: number; filename?: string }>) => {
+    if (!activeId || documentUpdateInFlight.current) return false;
+    documentUpdateInFlight.current = true;
+    setUpdatingDocuments(true);
     setError(null);
     try {
       const response = await fetch(`/api/projects/${activeId}/documents`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ documents: patches }) });
       const payload = await response.json();
-      if (response.ok) apply(payload); else setError(payload.error ?? "Mise à jour impossible.");
-    } catch { setError("Mise à jour impossible."); }
+      if (response.ok) { apply(payload); return true; }
+      setError(payload.error ?? "Mise à jour impossible.");
+      return false;
+    } catch { setError("Mise à jour impossible."); return false; }
+    finally { documentUpdateInFlight.current = false; setUpdatingDocuments(false); }
   }, [activeId, apply]);
 
   const remove = useCallback(async (documentId: string) => {
@@ -327,6 +351,7 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
   }, [patch]);
 
   const importViews = useCallback(async (group: PendingViews) => {
+    if (!activeId || viewImportInFlight.current) return;
     setError(null);
     // TOUTES les cartes sont envoyées, pas seulement les cochées : une page non exploitée reste
     // attachée au dossier (ticket « PDF MULTIPAGE RASTER », §6), et le serveur a besoin de son
@@ -337,6 +362,8 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
       return { id: card.id, name: card.name, selected: choice.selected === true, ...(role ? { type: role.type, level: role.level } : {}) };
     });
     if (!chosen.some((card) => card.selected)) { setError("Cochez au moins une page à exploiter : les autres resteront attachées au dossier comme références."); return; }
+    viewImportInFlight.current = true;
+    setImportingViews(group.documentId);
     try {
       const response = await fetch(`/api/projects/${activeId}/documents/${group.documentId}/vues`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ views: chosen }),
@@ -344,8 +371,11 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
       const payload = await response.json();
       if (!response.ok) { setError(payload.error ?? "Import des vues impossible."); return; }
       apply(payload);
+      autoLinked.current.add(group.documentId);
       setPending((current) => current.filter((entry) => entry.documentId !== group.documentId));
+      requestAnimationFrame(() => rebuildRef.current?.scrollIntoView({ block: "center" }));
     } catch { setError("Import des vues impossible."); }
+    finally { viewImportInFlight.current = false; setImportingViews(null); }
   }, [activeId, choices, apply]);
 
   // LE LANCEMENT ET LE SUIVI VIVENT DANS RebuildLauncher (ticket « STUDIO : RELANCER LA
@@ -356,11 +386,21 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
   // demander « est-ce une image de référence ? » pendant qu'on propose ses dessins serait une
   // deuxième question, contradictoire avec la première.
   const awaiting = new Set(pending.map((group) => group.documentId));
-  const uncertain = documents.filter((document) => !awaiting.has(document.id) && needsConfirmation(document));
+  const uncertain = analysableDocuments(documents).filter((document) => !awaiting.has(document.id) && needsConfirmation(document));
+  const attachedPdfPages = documents.filter((document) => document.sourceDocumentId && document.mimeType === "application/pdf").length;
+  const missingLevel = uncertain.some((document) => document.type === "floor_plan" && document.level === null);
+  const confirmRoles = async () => {
+    if (missingLevel || uncertain.length === 0) return;
+    // Les pages rattachées lors de la réouverture n'ont plus de sélection à importer.
+    // Confirmer leurs rôles conserve leurs identifiants, leurs types et leurs niveaux.
+    if (await patch(uncertain.map((document) => ({ id: document.id })))) {
+      requestAnimationFrame(() => rebuildRef.current?.scrollIntoView({ block: "center" }));
+    }
+  };
   const summary = summariseDocuments(documents);
 
   return <section className="documents-panel">
-    <div className="subhead"><h2>{title}</h2><p>RDC, étages, toiture, plan masse, façades, coupes, références — tout dans le même projet.</p></div>
+    <div className="subhead"><h2>{ui(title)}</h2><p>{ui("RDC, étages, toiture, plan masse, façades, coupes, références — tout dans le même projet.")}</p></div>
 
     <label
       className={`documents-drop${dragging ? " is-dragging" : ""}`}
@@ -371,41 +411,49 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
       <input ref={inputRef} type="file" multiple accept={accept} hidden
         onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; void upload(files); }} />
       <Icon name="plan" size={30} />
-      <strong>Déposez tous les documents de votre projet</strong>
-      <span>{formatsLabel} — plusieurs à la fois, en une seule sélection. {MAX_DOCUMENT_MB} Mo par document.</span>
-      <Button type="button" variant="secondary" onClick={() => inputRef.current?.click()}>{busy === "upload" ? "Dépôt en cours…" : "Choisir des fichiers"}</Button>
+      <strong>{ui("Déposez tous les documents de votre projet")}</strong>
+      <span>{ui(formatsLabel)} {ui(" — plusieurs à la fois, en une seule sélection. ")}{MAX_DOCUMENT_MB} {ui(" Mo par document.")}</span>
+      <Button type="button" variant="secondary" onClick={() => inputRef.current?.click()}>{ui(busy === "upload" ? "Dépôt en cours…" : "Choisir des fichiers")}</Button>
     </label>
 
-    {error && <p className="upload-error" role="alert">{error}</p>}
+    {error && pending.length === 0 && <p className="upload-error" role="alert">{ui(error)}</p>}
 
     {/* Dépôt : les octets RÉELLEMENT envoyés pour le document en cours, et le compte des documents
         déjà enregistrés. Aucun pourcentage n'est affiché quand les octets ne sont pas mesurables —
         un faux pourcentage vaut moins qu'un indicateur indéterminé. */}
     {bytes && <OperationProgress
-      label={`${formatUploadProgress(bytes.loaded, bytes.total, bytes.filename)}${uploadProgress && uploadProgress.total > 1 ? ` — document ${uploadProgress.done + 1} sur ${uploadProgress.total}` : ""}`}
+      label={ui("{0}{1}", formatUploadProgress(bytes.loaded, bytes.total, bytes.filename), uploadProgress && uploadProgress.total > 1 ? ` — document ${uploadProgress.done + 1} sur ${uploadProgress.total}` : "")}
       steps={[]} percent={uploadPercent(bytes.loaded, bytes.total) ?? undefined} startedAt={startedAt} compact />}
-    {!bytes && uploadProgress && <OperationProgress label={`Dépôt des documents — ${uploadProgress.done} sur ${uploadProgress.total}`} steps={[]} percent={(uploadProgress.done / uploadProgress.total) * 100} startedAt={startedAt} compact />}
+    {!bytes && uploadProgress && <OperationProgress label={ui(uploadProgress.done === uploadProgress.total ? "Lecture des pages du dossier…" : ui("Dépôt des documents — {0} sur {1}", uploadProgress.done, uploadProgress.total))} steps={[]} percent={uploadProgress.done === uploadProgress.total ? undefined : (uploadProgress.done / uploadProgress.total) * 100} startedAt={startedAt} compact />}
+    {readingViews && !uploadProgress && <OperationProgress label={ui("Lecture des pages du dossier…")} steps={[]} startedAt={null} compact />}
 
     {/* Planche multi-vues : rien n'est importé avant que l'utilisateur ait vu et coché. */}
     {pending.map((group) => <div key={group.documentId} className="views-panel" data-testid="cad-views">
       <div className="views-head">
         <strong>{group.pdf
-          ? <>{group.pages ?? group.cards.length} pages détectées dans 1 PDF — ce n&apos;est pas un plan, c&apos;est un dossier.</>
-          : <>Nous avons détecté plusieurs plans dans ce fichier {group.filename.toLowerCase().endsWith(".dwg") ? "DWG" : "CAD"}. Confirmez leur rôle.</>}</strong>
-        <span>{group.filename} — {group.cards.length} {group.pdf ? "pages à vérifier" : "dessins détectés sur la même planche"}. Vérifiez le rôle et le niveau de chacune : chaque page devient un document de CE projet, sans jamais recopier le fichier.{group.pdf ? " Une page non exploitée reste attachée au dossier comme référence — elle n\u2019alimente simplement pas la géométrie." : ""}</span>
+          ? <>{group.pages ?? group.cards.length} {ui(" pages détectées — confirmez votre dossier")}</>
+          : <>{ui("Nous avons détecté plusieurs plans dans ce fichier ")}{ui(group.filename.toLowerCase().endsWith(".dwg") ? "DWG" : "CAD")}{ui(". Confirmez leur rôle.")}</>}</strong>
+        <span>{group.filename} — {group.cards.length} {ui(group.pdf ? "pages à vérifier" : "dessins détectés sur la même planche")}{ui(". Vérifiez le rôle et le niveau de chacune : chaque page devient un document de CE projet, sans jamais recopier le fichier.")}{ui(group.pdf ? " Une page non exploitée reste attachée au dossier comme référence — elle n\u2019alimente simplement pas la géométrie." : "")}</span>
         {group.pdf && (group.ignored?.length ?? 0) > 0 && (
-          <span className="views-ignored">Écartées&nbsp;: {group.ignored!.map((entry) => `p.${entry.page} ${entry.label}`).join(" · ")}.</span>
+          <span className="views-ignored">{ui("Écartées : ")}{ui(group.ignored!.map((entry) => `p.${entry.page} ${entry.label}`).join(" · "))}.</span>
         )}
       </div>
-      <ul className="views-grid">
+      <div className="views-toolbar">
+        <p>{ui("Vérifiez les pages sélectionnées, puis ajoutez-les au dossier pour préparer la 3D. Leurs rôles sont déjà proposés ci-dessous.")}</p>
+        <Button type="button" onClick={() => void importViews(group)} disabled={importingViews !== null || busy !== "idle" || readingViews} data-testid="import-views">
+          {ui(importingViews === group.documentId ? "Ajout des pages…" : group.pdf ? "Ajouter les pages au dossier" : "Importer les vues sélectionnées")}
+        </Button>
+        {error && <p className="upload-error" role="alert">{ui(error)}</p>}
+      </div>
+      <ul className="views-grid" aria-label={ui(group.pdf ? "Pages du PDF à vérifier" : "Vues à vérifier")} tabIndex={0} aria-busy={importingViews === group.documentId}>
         {group.cards.map((card) => {
           const key = `${group.documentId}:${card.id}`;
           const choice = choices[key] ?? { selected: card.selected, value: choiceValueFor(card) };
           return <li key={card.id} className={`view-card${choice.selected ? " is-selected" : ""}`} data-view={card.id}>
             <label className="view-pick">
-              <input type="checkbox" checked={choice.selected}
+              <input type="checkbox" checked={choice.selected} disabled={importingViews !== null}
                 onChange={(event) => setChoices((current) => ({ ...current, [key]: { ...choice, selected: event.target.checked } }))} />
-              <span>{choice.selected ? "Exploitée" : "Non exploitée"}</span>
+              <span>{ui(choice.selected ? "Exploitée" : "Non exploitée")}</span>
             </label>
             <span className="view-preview" aria-hidden="true">
               {card.preview
@@ -414,48 +462,58 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
                 : <Icon name="plan" size={22} />}
             </span>
             <strong className="view-name">{card.name}</strong>
-            <small className="view-reason">{card.reason}</small>
+            <small className="view-reason">{ui(card.reason)}</small>
             {card.page === undefined
-              ? <small className="view-counts">{card.counts.lines + card.counts.polylines} traits · {card.layers.slice(0, 3).join(", ")}{card.layers.length > 3 ? "…" : ""}</small>
+              ? <small className="view-counts">{card.counts.lines + card.counts.polylines} {ui(" traits · ")}{ui(card.layers.slice(0, 3).join(", "))}{ui(card.layers.length > 3 ? "…" : "")}</small>
               : <small className="view-counts">
-                  {card.pageTypeLabel}{card.scale ? ` · ${card.scale}` : ""}
+                  {ui(card.pageTypeLabel)}{ui(card.scale ? ` · ${card.scale}` : "")}
                   {/* L'OUVRAGE, quand la page en nomme un autre que le bâtiment principal : c'est
                       ce qui empêche de fondre la loge du gardien dans la villa. */}
-                  {card.structure ? <em className="view-structure"> · {card.structure}</em> : ""}
-                  {(card.contributionAllowed?.length ?? 0) > 0 ? ` · apporte : ${card.contributionAllowed!.map((item) => CONTRIBUTION_LABELS[item] ?? item).join(", ")}` : " · n'alimente pas la géométrie"}
+                  {card.structure ? <em className="view-structure"> · {ui(card.structure)}</em> : ""}
+                  {ui((card.contributionAllowed?.length ?? 0) > 0 ? ui(" · apporte : {0}", card.contributionAllowed!.map((item) => CONTRIBUTION_LABELS[item] ?? item).join(", ")) : " · n'alimente pas la géométrie")}
                 </small>}
-            <select className="documents-role" aria-label={`Rôle de la vue ${card.name}`} value={choice.value}
+            <select className="documents-role" aria-label={ui("Rôle de la vue {0}", card.name)} value={choice.value} disabled={importingViews !== null}
               onChange={(event) => setChoices((current) => ({ ...current, [key]: { selected: true, value: event.target.value } }))}>
               {/* Le vocabulaire des rôles ne contient ni « repérage menuiserie » ni « faux plafond » :
                   plutôt que d'afficher « À préciser… » sur une page dont le rôle est parfaitement
                   lu, on affiche CE rôle — et la liste reste ouverte pour le corriger. */}
-              <option value="" disabled>{card.pageTypeLabel ?? "À préciser…"}</option>
-              {LEVEL_CHOICES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+              <option value="" disabled>{ui(card.pageTypeLabel ?? "À préciser…")}</option>
+              {LEVEL_CHOICES.map((item) => <option key={item.value} value={item.value}>{ui(item.label)}</option>)}
             </select>
           </li>;
         })}
       </ul>
       <div className="views-footer">
-        <span>Le fichier d&apos;origine reste dans le dossier : rien n&apos;est supprimé, et aucune page n&apos;est perdue.</span>
+        <span>{ui("Le fichier d'origine reste dans le dossier : rien n'est supprimé, et aucune page n'est perdue.")}</span>
         <span className="views-buttons">
-          <Button type="button" variant="secondary" onClick={() => setPending((current) => current.filter((entry) => entry.documentId !== group.documentId))}>Plus tard</Button>
-          <Button type="button" onClick={() => void importViews(group)} data-testid="import-views">{group.pdf ? "Ajouter les pages au dossier" : "Importer les vues sélectionnées"}</Button>
+          <Button type="button" variant="secondary" disabled={importingViews !== null} onClick={() => setPending((current) => current.filter((entry) => entry.documentId !== group.documentId))}>{ui("Plus tard")}</Button>
         </span>
       </div>
     </div>)}
 
     {documents.length > 0 && <>
-      {uncertain.length > 0 && (
-        <p className="documents-notice" role="status">
-          Nous ne sommes pas certains du rôle de {uncertain.length} document{uncertain.length > 1 ? "s" : ""}. Confirmez-le ci-dessous : un plan mal classé produirait un bâtiment faux.
+      {pending.length === 0 && attachedPdfPages > 0 && !readingViews && (
+        <p className="documents-summary" role="status" data-testid="pages-attached">
+          {attachedPdfPages} {ui(" page")}{ui(attachedPdfPages > 1 ? "s" : "")} {ui(" déjà ajoutée")}{ui(attachedPdfPages > 1 ? "s" : "")} {ui(" au dossier. ")}{ui(uncertain.length > 0 ? "Vérifiez et confirmez les rôles proposés pour préparer la 3D." : readiness.ready ? "Vous pouvez passer à la création du bâtiment 3D." : "Vérifiez les rôles et niveaux ci-dessous pour préparer la 3D.")}
         </p>
       )}
+      {uncertain.length > 0 && pending.length === 0 && !readingViews && (
+        <div className="documents-notice documents-confirmation" data-testid="confirm-document-roles">
+          <p role="status">{uncertain.length} {ui(" document")}{ui(uncertain.length > 1 ? "s" : "")} {ui(" à confirmer. Vérifiez leurs rôles dans la liste ci-dessous ; vous pouvez les corriger avant de valider.")}</p>
+          <Button type="button" onClick={() => void confirmRoles()} disabled={missingLevel || updatingDocuments || busy !== "idle"} data-testid="confirm-roles">
+            {ui(updatingDocuments ? "Confirmation…" : "Confirmer les rôles proposés")}
+          </Button>
+          {missingLevel && <p>{ui("Précisez d'abord le niveau de chaque plan dans la liste : RDC, étage ou sous-sol.")}</p>}
+        </div>
+      )}
+      <details className="documents-details" open={documents.length <= 8 || uncertain.length > 0}>
+      <summary>{documents.length} {ui(" document")}{ui(documents.length > 1 ? "s" : "")} {ui(" dans le dossier — voir les rôles et niveaux")}</summary>
       <ul className="documents-list">
         {documents.map((document, index) => {
           const pendingViews = awaiting.has(document.id);
           const unsure = !pendingViews && needsConfirmation(document);
           return <li key={document.id} className={`documents-row${unsure ? " is-unsure" : ""}`} data-document={document.id}>
-            <span className="documents-order">{String(index + 1).padStart(2, "0")}</span>
+            <span className="documents-order">{ui(String(index + 1).padStart(2, "0"))}</span>
             <span className="documents-thumb" aria-hidden="true">
               {DISPLAYABLE_THUMBNAILS.test(document.mimeType)
                 // eslint-disable-next-line @next/next/no-img-element -- fichier privé servi par une route authentifiée, jamais optimisable par next/image
@@ -466,47 +524,47 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
               <strong>{document.filename}</strong>
               <small>
                 {pendingViews
-                  ? <>Planche multi-vues — choisissez ci-dessus les dessins à importer</>
+                  ? <>{ui("Planche multi-vues — choisissez ci-dessus les dessins à importer")}</>
                   : document.isViewSource
                   // Le fichier d'origine d'une planche découpée : il reste là, mais ce sont ses vues
                   // qui portent la géométrie — le dire évite de croire qu'il a été ignoré par erreur.
-                  ? <>Fichier source — ses vues sont listées ci-dessous, il n&apos;est pas analysé tel quel</>
+                  ? <>{ui("Fichier source — ses vues sont listées ci-dessous, il n'est pas analysé tel quel")}</>
                   : unsure
-                    ? <>Nous pensons que c&apos;est&nbsp;: <em>{DOCUMENT_TYPE_LABELS[document.type]}</em> — confirmez</>
-                    : <>{document.viewName ? `Vue « ${document.viewName} » · ` : ""}{DOCUMENT_TYPE_LABELS[document.type]}{document.confirmedByUser ? " · confirmé" : ""}</>}
-                {" · "}{Math.max(1, Math.round(document.byteSize / 1024))} Ko
-              </small>
+                    ? <>{ui("Nous pensons que c'est : ")}<em>{ui(DOCUMENT_TYPE_LABELS[document.type])}</em> {ui(" — confirmez")}</>
+                    : <>{ui(document.viewName ? ui("Vue « {0} » · ", document.viewName) : "")}{ui(DOCUMENT_TYPE_LABELS[document.type])}{ui(document.confirmedByUser ? " · confirmé" : "")}</>}
+                {ui(" · ")}{Math.max(1, Math.round(document.byteSize / 1024))} {ui(" Ko")}</small>
             </span>
             {document.isViewSource || pendingViews
-              ? <span className="documents-role documents-role-static">{pendingViews ? "Vues à choisir" : "Planche découpée"}</span>
-              : <select className="documents-role" aria-label={`Rôle de ${document.filename}`} value={LEVEL_VALUE(document)} onChange={(event) => setRole(document, event.target.value)}>
-                  <option value="" disabled>À préciser…</option>
-                  {LEVEL_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+              ? <span className="documents-role documents-role-static">{ui(pendingViews ? "Vues à choisir" : "Planche découpée")}</span>
+              : <select className="documents-role" aria-label={ui("Rôle de {0}", document.filename)} value={LEVEL_VALUE(document)} disabled={updatingDocuments} onChange={(event) => setRole(document, event.target.value)}>
+                  <option value="" disabled>{ui(document.type === "other" ? "Autre document" : "À préciser…")}</option>
+                  {LEVEL_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{ui(choice.label)}</option>)}
                 </select>}
             <span className="documents-actions">
-              <button type="button" aria-label="Monter" disabled={index === 0} onClick={() => move(index, -1)}>↑</button>
-              <button type="button" aria-label="Descendre" disabled={index === documents.length - 1} onClick={() => move(index, 1)}>↓</button>
-              <button type="button" aria-label={`Supprimer ${document.filename}`} data-action="delete" onClick={() => void remove(document.id)}><Icon name="trash" size={14} /></button>
+              <button type="button" aria-label={ui("Monter")} disabled={index === 0 || updatingDocuments} onClick={() => move(index, -1)}>↑</button>
+              <button type="button" aria-label={ui("Descendre")} disabled={index === documents.length - 1 || updatingDocuments} onClick={() => move(index, 1)}>↓</button>
+              <button type="button" aria-label={ui("Supprimer {0}", document.filename)} disabled={updatingDocuments} data-action="delete" onClick={() => void remove(document.id)}><Icon name="trash" size={14} /></button>
             </span>
           </li>;
         })}
       </ul>
+      </details>
 
       {/* Résumé AVANT lancement (point 6) : ce que le dossier contient réellement. */}
-      <p className="documents-summary" data-field="summary">{describeDocumentSet(summary).join(" · ")}</p>
+      <p className="documents-summary" data-field="summary">{ui(describeDocumentSet(summary).join(" · "))}</p>
 
       {/* Maquette BIM : ce que le MODÈLE contient, lu dans le fichier (ticket IFC). */}
       {documents.filter((document) => bim[document.id]).map((document) => {
         const model = bim[document.id];
         return <p key={document.id} className="documents-bim" data-field="bim-summary">
-          <strong>{describeBim(model)}</strong>
+          <strong>{ui(describeBim(model))}</strong>
           <small>
-            {model.schema ? `${model.schema} · ` : ""}{model.project ? `${model.project} · ` : ""}
-            Niveaux lus : {model.levelNames.join(" → ")}
-            {model.elements > 0 ? ` · ${model.elements} objet${model.elements > 1 ? "s" : ""} (dalles, toiture, escaliers…)` : ""}
+            {ui(model.schema ? `${model.schema} · ` : "")}{ui(model.project ? `${model.project} · ` : "")}
+            {ui("Niveaux lus : ")}{ui(model.levelNames.join(" → "))}
+            {ui(model.elements > 0 ? ui(" · {0} objet{1} (dalles, toiture, escaliers…)", model.elements, model.elements > 1 ? "s" : "") : "")}
           </small>
           {/* Ce qui n'a pas pu être reconstruit, dit AVANT la création du projet. */}
-          {(model.notes ?? []).map((note) => <small key={note} className="documents-bim-note">{note}</small>)}
+          {(model.notes ?? []).map((note) => <small key={note} className="documents-bim-note">{ui(note)}</small>)}
         </p>;
       })}
 
@@ -515,16 +573,18 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
           à contrôler. */}
       {activeId && <PlanGeometryViewer projectId={activeId} documents={documents} />}
 
-      <RebuildLauncher
+      <div ref={rebuildRef}>
+      {pending.length === 0 && busy === "idle" && !readingViews && <RebuildLauncher
         projectId={activeId}
-        disabled={!readiness.ready || busy !== "idle"}
+        disabled={!readiness.ready || busy !== "idle" || updatingDocuments}
         ctaLabel={ctaLabel}
         busyLabel={busyLabel}
         {...(onRebuilt ? { onRebuilt } : {})}
         aside={readiness.ready
-          ? <p className="documents-ready">Dossier prêt : les plans de niveau seront analysés puis empilés en un seul bâtiment.</p>
-          : <p className="documents-blocked">{readiness.reason}</p>}
-      />
+          ? <p className="documents-ready">{ui("Dossier prêt : les plans de niveau seront analysés puis empilés en un seul bâtiment.")}</p>
+          : <p className="documents-blocked">{ui(readiness.reason)}</p>}
+      />}
+      </div>
     </>}
   </section>;
 }

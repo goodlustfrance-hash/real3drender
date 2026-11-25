@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import type { SceneEditMode } from "@/lib/3d/entity-panel-view";
 
 // Toujours affiché (contrairement à LevelSwitcher, masqué pour un plan à un seul niveau) : le
@@ -12,9 +14,11 @@ import type { SceneEditMode } from "@/lib/3d/entity-panel-view";
 // toutes les largeurs, et son libellé disparaît sur mobile plutôt que de pousser les boutons hors
 // du cadre.
 export function SceneModeToggle({ mode, onChange }: { mode: SceneEditMode; onChange: (mode: SceneEditMode) => void }) {
-  return <div className="mode-toggle" role="group" aria-label="Mode d'édition">
-    <span className="mode-toggle-label">Mode</span>
-    <button type="button" className={`mode-chip${mode === "simple" ? " is-active" : ""}`} aria-pressed={mode === "simple"} onClick={() => onChange("simple")}>Simple</button>
-    <button type="button" className={`mode-chip${mode === "pro" ? " is-active" : ""}`} aria-pressed={mode === "pro"} onClick={() => onChange("pro")}>Pro</button>
+  const ui = useTranslations();
+
+  return <div className="mode-toggle" role="group" aria-label={ui("Mode d'édition")}>
+    <span className="mode-toggle-label">{ui("Mode")}</span>
+    <button type="button" className={`mode-chip${mode === "simple" ? " is-active" : ""}`} aria-pressed={mode === "simple"} onClick={() => onChange("simple")}>{ui("Simple")}</button>
+    <button type="button" className={`mode-chip${mode === "pro" ? " is-active" : ""}`} aria-pressed={mode === "pro"} onClick={() => onChange("pro")}>{ui("Pro")}</button>
   </div>;
 }

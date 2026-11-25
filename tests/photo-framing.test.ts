@@ -23,11 +23,11 @@ async function redesign(photo: string, generated: string) {
   return result;
 }
 
-test("un cadrage rendu différent de la photo est signalé, avec les deux tailles", () => withEnv({ PHOTO_REDESIGN_PROVIDER: "openrouter", OPENROUTER_API_KEY: KEY }, async () => {
+test("un cadrage rendu différent de la photo est rejeté, avec les deux tailles", () => withEnv({ PHOTO_REDESIGN_PROVIDER: "openrouter", OPENROUTER_API_KEY: KEY }, async () => {
   const result = await redesign(await image(2046, 1149), await image(1792, 576));
   assert.deepEqual(result.framingChanged, { source: "2046x1149", result: "1792x576" });
   assert.equal(result.resolution, "1792x576");
-  assert.equal(result.validationFailure, undefined, "l'image reste livrée : l'utilisateur a payé cet appel");
+  assert.match(result.validationFailure!, /cadrage/);
 }));
 
 test("un cadrage conservé ne signale rien, même à une définition différente", () => withEnv({ PHOTO_REDESIGN_PROVIDER: "openrouter", OPENROUTER_API_KEY: KEY }, async () => {

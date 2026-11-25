@@ -119,13 +119,13 @@ function baseDeps(overrides: Partial<Parameters<typeof createVideoGenerationHand
 
 // --- validation de la requête (V1_ALLOWED_MODES/V1_ALLOWED_DURATIONS) -------------------------------
 
-test("V1_ALLOWED_MODES/V1_ALLOWED_DURATIONS reflètent la priorité de l'étape : produit et avant/après, 5s et 10s uniquement", () => {
-  assert.deepEqual([...V1_ALLOWED_MODES].sort(), ["avant-apres", "produit"]);
+test("V1_ALLOWED_MODES/V1_ALLOWED_DURATIONS reflètent la parcours produit, avant/après et visite ; durées historiques sans catalogue", () => {
+  assert.deepEqual([...V1_ALLOWED_MODES].sort(), ["avant-apres", "produit", "visite"]);
   assert.deepEqual([...V1_ALLOWED_DURATIONS].sort((a, b) => a - b), [5, 10]);
 });
 
-test("mode hors V1 ('visite', 'materiau', 'publicite') : 400 VIDEO_INVALID_INPUT, aucun job créé", async () => {
-  for (const mode of ["visite", "materiau", "publicite"]) {
+test("mode non proposé ('materiau', 'publicite') : 400 VIDEO_INVALID_INPUT, aucun job créé", async () => {
+  for (const mode of ["materiau", "publicite"]) {
     const jobs = fakeJobs();
     const handler = createVideoGenerationHandler(baseDeps({ jobs }));
     const response = await handler(request("project-1", { ...BODY_PRODUIT_MODE, mode }), context("project-1"));
@@ -439,4 +439,37 @@ test('an old rejected architectural render cannot become a video source',async()
  const response=await handler(request('project-1',{...BODY_PRODUIT_MODE,source:{kind:'render',renderId:'pending'}}),context('project-1'));
  assert.equal(response.status,404);assert.equal(jobs.createCalls.length,0);assert.equal(quotas,0);assert.equal(calls,0);
  }
+});
+
+test('video choice is validated before quota and credit reservation, including end frame',async()=>{
+  let quota=0,holds=0;const deps=baseDeps({consumeQuota:async()=>{quota++;return alwaysAllowQuota();},credits:{reserve:async()=>{holds++;return {status:'skipped',reason:'no-price',credits:0};},commit:async()=>{},release:async()=>{}},prepare:async(_choice,input)=>{assert.equal(input.endImage,VERSION_1.image);return {error:'Image de fin non prise en charge.',code:'VIDEO_MODEL_INCOMPATIBLE'};}});
+  const response=await createVideoGenerationHandler(deps)(request('project-1',{...BODY_PRODUIT_MODE,confirmed:true,ai:{source:'credits',provider:'openrouter',model:'test/model'},endSource:{kind:'photo',versionId:'v1'}}),context('project-1'));
+  assert.equal(response.status,409);assert.equal(quota,0);assert.equal(holds,0);assert.equal((deps.jobs as ReturnType<typeof fakeJobs>).createCalls.length,0);
+});
+test('chosen personal provider is frozen for the worker, uses the account quota without platform credits and receives two images',async()=>{
+  let quota=0,hold:Record<string,unknown>={};const chosen={providerName:'fal',model:'fal-ai/kling-video/v3/pro/image-to-video',generate:async()=>({video:'unused'})};let factory:unknown;
+  const deps=baseDeps({consumeQuota:async()=>{quota++;return alwaysAllowQuota();},prepare:async(selection,input)=>{assert.equal((selection as {provider:string}).provider,'fal');assert.equal(input.duration,8);return {provider:chosen,keySource:'personal'};},credits:{reserve:async params=>{hold=params;return {status:'skipped',reason:'personal-key',credits:0};},commit:async()=>{},release:async()=>{}},processJob:async(_job,input,worker)=>{factory=worker.providerFactory();assert.equal(input.endImage,VERSION_1.image);}});
+  const response=await createVideoGenerationHandler(deps)(request('project-1',{...BODY_PRODUIT_MODE,duration:8,confirmed:true,ai:{source:'personal',provider:'fal',model:chosen.model},endSource:{kind:'photo',versionId:'v1'}}),context('project-1'));
+  assert.equal(response.status,202);assert.equal(quota,1);assert.equal(hold.personalKey,true);assert.equal(hold.model,chosen.model);assert.equal(factory,chosen);
+  assert.equal((deps.jobs as ReturnType<typeof fakeJobs>).createCalls[0].model,chosen.model);assert.equal((deps.jobs as ReturnType<typeof fakeJobs>).createCalls[0].keySource,'personal');
+});
+test('upload checks project ownership; no remote URL input; confirmation required',async()=>{
+  let preflight=0;const prep=async()=>{preflight++;return {provider:providerReturning({video:'x'})(),keySource:'platform' as const};};
+  let deps=baseDeps({projects:fakeProjects('not-found'),prepare:prep});
+  let response=await createVideoGenerationHandler(deps)(request('project-1',{...BODY_PRODUIT_MODE,startImage:ORIGINAL_PHOTO,confirmed:true}),context('project-1'));
+  assert.equal(response.status,404);assert.equal(preflight,0);
+  deps=baseDeps({prepare:prep});
+  response=await createVideoGenerationHandler(deps)(request('project-1',{...BODY_PRODUIT_MODE,startImage:'https://example.com/private.png',confirmed:true}),context('project-1'));
+  assert.equal(response.status,400);assert.equal(preflight,0);
+  response=await createVideoGenerationHandler(deps)(request('project-1',{...BODY_PRODUIT_MODE,startImage:ORIGINAL_PHOTO}),context('project-1'));
+  assert.equal(response.status,400);assert.equal((await response.json()).code,'VIDEO_CONFIRMATION_REQUIRED');assert.equal(preflight,0);
+});
+
+test('simultaneous retries wait for the same preflight and create one job only',async()=>{
+  let checks=0;let proceed!:()=>void;const gate=new Promise<void>(resolve=>{proceed=resolve;});
+  const deps=baseDeps({prepare:async()=>{checks++;await gate;return {provider:providerReturning({video:'x'})(),keySource:'platform'};}}),handler=createVideoGenerationHandler(deps);
+  const body={...BODY_PRODUIT_MODE,confirmed:true,requestId:'same-click-123456789'};
+  const first=handler(request('project-1',body),context('project-1'));const second=handler(request('project-1',body),context('project-1'));
+  await new Promise(resolve=>setTimeout(resolve,10));proceed();const results=await Promise.all([first,second]);
+  assert.equal(checks,1);assert.equal((deps.jobs as ReturnType<typeof fakeJobs>).createCalls.length,1);assert.equal((await results[1].json()).deduplicated,true);
 });

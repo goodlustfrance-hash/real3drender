@@ -36,6 +36,10 @@ export interface StoredUser {
   /** Nom affiché et société sont FACULTATIFS et purement déclaratifs (étape "PASSE FONCTIONNELLE
    *  UX" — paramètres réellement éditables) : jamais utilisés pour l'authentification ni comme clé
    *  de quoi que ce soit, contrairement à `email`. */
+  firstName?: string;
+  lastName?: string;
+  phone?: string;
+  googleSubject?: string;
   displayName?: string;
   company?: string;
   /** Rôle PERSISTÉ (étape "PASSE PRODUCT CREDIBILITY / PRO", Super Admin) — jamais déterminé par un
@@ -66,7 +70,7 @@ export interface StoredUser {
   companyProfile?: { name?: string; logoFile?: string; website?: string; description?: string; phone?: string };
 }
 
-export interface ProfileUpdate { displayName?: string; company?: string; accountType?: StoredUser["accountType"]; professionalRole?: StoredUser["professionalRole"]; accountMode?: StoredUser["accountMode"]; companyProfile?: StoredUser["companyProfile"]; }
+export interface ProfileUpdate { firstName?: string; lastName?: string; phone?: string; displayName?: string; company?: string; accountType?: StoredUser["accountType"]; professionalRole?: StoredUser["professionalRole"]; accountMode?: StoredUser["accountMode"]; companyProfile?: StoredUser["companyProfile"]; }
 export type UpdateProfileOutcome = { ok: true } | { ok: false; reason: "NOT_FOUND" };
 export type ChangeEmailOutcome =
   | { ok: true; userId: string; email: string }
@@ -87,7 +91,9 @@ export const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 
 export interface UserStore {
-  register(email: string, password: string): Promise<RegisterOutcome>;
+  register(email: string, password: string, profile?: ProfileUpdate, googleSubject?: string): Promise<RegisterOutcome>;
+  findByGoogleSubject(subject: string): Promise<SessionAccount | null>;
+  linkGoogle(userId: string, email: string, subject: string): Promise<boolean>;
   verify(email: string, password: string): Promise<{ userId: string; email: string } | null>;
   /** Non-nullable à dessein : un utilisateur introuvable est traité comme NON vérifié (échoue
    *  fermé), un compte legacy sans champ `emailVerified` comme vérifié (voir StoredUser). */
@@ -102,7 +108,7 @@ export interface UserStore {
   resetPassword(token: string, secret: string, newPassword: string): Promise<ResetPasswordOutcome>;
   changePassword(userId: string, oldPassword: string, newPassword: string): Promise<ChangePasswordOutcome>;
   /** `null` si l'utilisateur est introuvable (jamais une exception). */
-  getProfile(userId: string): Promise<{ displayName?: string; company?: string; accountType?: StoredUser["accountType"]; professionalRole?: StoredUser["professionalRole"]; accountMode?: StoredUser["accountMode"]; companyProfile?: StoredUser["companyProfile"] } | null>;
+  getProfile(userId: string): Promise<ProfileUpdate | null>;
   updateProfile(userId: string, update: ProfileUpdate): Promise<UpdateProfileOutcome>;
   /** Ré-authentification obligatoire (mot de passe ACTUEL) — voir CHANGEMENT D'EMAIL. Marque le
    *  compte NON vérifié (comme une inscription) : l'appelant (users.ts) doit ensuite déclencher un
@@ -174,6 +180,8 @@ function emailKey(normalizedEmail: string): string { return createHash("sha256")
 export function createFileUserStore(dataDir: string): UserStore {
   const byIdDir = join(dataDir, "by-id");
   const byEmailDir = join(dataDir, "by-email");
+  const byGoogleDir = join(dataDir, "by-google");
+  const googlePath = (subject: string) => join(byGoogleDir, `${emailKey(subject)}.json`);
 
   async function writeAtomic(path: string, data: string): Promise<void> {
     const tmp = `${path}.${randomUUID()}.tmp`;
@@ -200,10 +208,10 @@ export function createFileUserStore(dataDir: string): UserStore {
   }
 
   return {
-    async register(rawEmail, password) {
+    async register(rawEmail, password, profile = {}, googleSubject) {
       const email = normalizeEmail(rawEmail);
-      if (!EMAIL_PATTERN.test(email)) return { ok: false, reason: "INVALID_EMAIL" };
-      if (password.length < MIN_PASSWORD_LENGTH) return { ok: false, reason: "WEAK_PASSWORD" };
+      if (email.length > 254 || !EMAIL_PATTERN.test(email)) return { ok: false, reason: "INVALID_EMAIL" };
+      if (password.length < MIN_PASSWORD_LENGTH || password.length > 128) return { ok: false, reason: "WEAK_PASSWORD" };
       await mkdir(byIdDir, { recursive: true });
       await mkdir(byEmailDir, { recursive: true });
       const userId = randomUUID();
@@ -215,11 +223,51 @@ export function createFileUserStore(dataDir: string): UserStore {
       }
       // `emailVerified: false` : tout NOUVEAU compte démarre non vérifié (voir isEmailVerified,
       // qui traite l'absence de ce champ sur un compte déjà existant comme vérifié).
-      const user: StoredUser = { id: userId, email, passwordHash: hashPassword(password), createdAt: new Date().toISOString(), emailVerified: false };
-      await writeAtomic(join(byIdDir, `${userId}.json`), JSON.stringify(user));
+      const user: StoredUser = {
+        id: userId, email, passwordHash: googleSubject ? "" : hashPassword(password), createdAt: new Date().toISOString(), emailVerified: Boolean(googleSubject),
+        firstName: profile.firstName, lastName: profile.lastName, phone: profile.phone,
+        displayName: profile.displayName, company: profile.company, accountMode: profile.accountMode,
+        ...(googleSubject ? { googleSubject } : {}),
+      };
+      let googleReserved = false;
+      try {
+        if (googleSubject) {
+          await mkdir(byGoogleDir, { recursive: true });
+          await writeFile(googlePath(googleSubject), JSON.stringify({ userId }), { flag: "wx", mode: 0o600 });
+          googleReserved = true;
+        }
+        await writeUser(user);
+      } catch (error) {
+        await rm(indexPath, { force: true });
+        if (googleReserved) await rm(googlePath(googleSubject!), { force: true });
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") return { ok: false, reason: "EMAIL_TAKEN" };
+        throw error;
+      }
       return { ok: true, userId, email };
     },
+    async findByGoogleSubject(subject) {
+      try {
+        const index = JSON.parse(await readFile(googlePath(subject), "utf8")) as { userId: string };
+        const user = await readById(index.userId);
+        return user && user.googleSubject === subject ? { id: user.id, email: user.email, role: isAdminRole(user.role) ? user.role : null, suspended: user.suspended === true } : null;
+      } catch { return null; }
+    },
+    async linkGoogle(userId, email, subject) {
+      const user = await readById(userId);
+      if (!user || user.suspended || user.emailVerified === false || user.email !== normalizeEmail(email) || (user.googleSubject && user.googleSubject !== subject)) return false;
+      await mkdir(byGoogleDir, { recursive: true });
+      try { await writeFile(googlePath(subject), JSON.stringify({ userId }), { flag: "wx", mode: 0o600 }); }
+      catch {
+        try {
+          const index = JSON.parse(await readFile(googlePath(subject), "utf8")) as { userId: string };
+          if (index.userId !== userId) return false;
+        } catch { return false; }
+      }
+      await writeUser({ ...user, googleSubject: subject });
+      return true;
+    },
     async verify(rawEmail, password) {
+      if (password.length > 128 || rawEmail.length > 254) return null;
       const email = normalizeEmail(rawEmail);
       try {
         const index = JSON.parse(await readFile(join(byEmailDir, `${emailKey(email)}.json`), "utf8")) as { userId: string };
@@ -268,7 +316,7 @@ export function createFileUserStore(dataDir: string): UserStore {
       return token;
     },
     async resetPassword(token, secret, newPassword) {
-      if (newPassword.length < MIN_PASSWORD_LENGTH) return { ok: false, reason: "WEAK_PASSWORD" };
+      if (newPassword.length < MIN_PASSWORD_LENGTH || newPassword.length > 128) return { ok: false, reason: "WEAK_PASSWORD" };
       const payload = verifyActionToken(token, secret, "reset-password");
       if (!payload) return { ok: false, reason: "INVALID" };
       if (payload.expiresAt <= Date.now()) return { ok: false, reason: "EXPIRED" };
@@ -283,14 +331,14 @@ export function createFileUserStore(dataDir: string): UserStore {
       const user = await readById(userId);
       if (!user) return { ok: false, reason: "NOT_FOUND" };
       if (!verifyPassword(oldPassword, user.passwordHash)) return { ok: false, reason: "INVALID_OLD_PASSWORD" };
-      if (newPassword.length < MIN_PASSWORD_LENGTH) return { ok: false, reason: "WEAK_PASSWORD" };
+      if (newPassword.length < MIN_PASSWORD_LENGTH || newPassword.length > 128) return { ok: false, reason: "WEAK_PASSWORD" };
       await writeUser({ ...user, passwordHash: hashPassword(newPassword) });
       return { ok: true };
     },
     async getProfile(userId) {
       const user = await readById(userId);
       if (!user) return null;
-      return { displayName: user.displayName, company: user.company, accountType: user.accountType, professionalRole: user.professionalRole, accountMode: user.accountMode, companyProfile: user.companyProfile };
+      return { ...(user.firstName !== undefined ? { firstName: user.firstName } : {}), ...(user.lastName !== undefined ? { lastName: user.lastName } : {}), ...(user.phone !== undefined ? { phone: user.phone } : {}), displayName: user.displayName, company: user.company, accountType: user.accountType, professionalRole: user.professionalRole, accountMode: user.accountMode, companyProfile: user.companyProfile };
     },
     async updateProfile(userId, update) {
       const user = await readById(userId);
@@ -298,6 +346,9 @@ export function createFileUserStore(dataDir: string): UserStore {
       const updated: StoredUser = { ...user };
       // Chaîne vide -> champ retiré (jamais une chaîne vide persistée) : "société" est FACULTATIF,
       // l'utilisateur doit pouvoir revenir à "aucune société" aussi facilement qu'il l'a renseignée.
+      for (const field of ["firstName", "lastName", "phone"] as const) {
+        if (update[field] !== undefined) { if (update[field]) updated[field] = update[field]; else delete updated[field]; }
+      }
       if (update.displayName !== undefined) { if (update.displayName) updated.displayName = update.displayName; else delete updated.displayName; }
       if (update.company !== undefined) { if (update.company) updated.company = update.company; else delete updated.company; }
       if (update.accountType !== undefined) { if (update.accountType) updated.accountType = update.accountType; else delete updated.accountType; }
@@ -344,6 +395,7 @@ export function createFileUserStore(dataDir: string): UserStore {
       // reste connectable. Si le retrait de la fiche échouait ensuite, on aurait un compte
       // inaccessible plutôt qu'un compte fantôme encore utilisable.
       await rm(join(byEmailDir, `${emailKey(user.email)}.json`), { force: true });
+      if (user.googleSubject) await rm(googlePath(user.googleSubject), { force: true });
       await rm(join(byIdDir, `${userId}.json`), { force: true });
       return { ok: true };
     },

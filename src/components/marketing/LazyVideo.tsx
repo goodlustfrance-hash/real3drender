@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { useEffect, useRef, type CSSProperties } from "react";
 
 // VIDÉO D'AMBIANCE PARESSEUSE. Une boucle `autoPlay` placée sous la ligne de flottaison se
@@ -6,6 +8,8 @@ import { useEffect, useRef, type CSSProperties } from "react";
 // l'image du hero. Ici le fichier n'est demandé qu'à l'approche de l'écran (300 px), la lecture
 // s'arrête hors champ, et `prefers-reduced-motion` ne lance rien : l'affiche — ou le fond — reste.
 export function LazyVideo({ src, poster, className, style, label }: { src: string; poster?: string; className?: string; style?: CSSProperties; label?: string }) {
+  const ui = useTranslations();
+
   const ref = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -22,5 +26,5 @@ export function LazyVideo({ src, poster, className, style, label }: { src: strin
     return () => observer.disconnect();
   }, [src]);
 
-  return <video ref={ref} className={className} style={style} poster={poster} preload="none" muted loop playsInline aria-label={label} aria-hidden={label ? undefined : true} />;
+  return <video ref={ref} className={className} style={style} poster={poster} preload="none" muted loop playsInline aria-label={ui(label)} aria-hidden={label ? undefined : true} />;
 }

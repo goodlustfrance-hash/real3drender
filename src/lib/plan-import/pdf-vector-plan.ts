@@ -14,13 +14,21 @@
 // jamais en « forçant » une échelle pour faire entrer le dessin — c'est explicitement interdit par
 // le ticket, et c'est ce qui produirait un bâtiment faux mais crédible.
 import type { PlausibilityFinding, ProjectPlan, SitePool, Wall } from "../../types";
+import { applyDimensionedJoinery } from './dimensioned-joinery.ts';
+import { readPlanRoofTrace } from './roof-traces.ts';
+import { applyDocumentedRecesses } from './documented-recesses.ts';
+import { recoverDocumentedWallFragments } from './documented-wall-fragments.ts';
 import { geometryFindings, reliabilityOf } from "../projects/plan-plausibility.ts";
 // La hauteur sous plafond se lit là où le dossier la lit déjà : un seul lecteur, une seule règle.
 import { plateCeilingHeight, readSillMarks, type PlateCeilingHeight, type SillMark } from "../architecture/document-marks.ts";
 import { extractPdfVectorPage, type PdfVectorPage } from "./pdf-vector-extract.ts";
-import { extractImageRasterPage, extractPdfRasterPage, loadPlanImage, type RasterPage } from "./pdf-raster-extract.ts";
-import { readWallMass, type OpeningEvidenceKind, type RasterEvidence } from "./raster-wall-mass.ts";
+import { extractImageRasterPage, extractPdfRasterPage, extractPdfColourJoinery, loadPlanImage, type RasterPage } from "./pdf-raster-extract.ts";
+import { applyRasterColourJoinery, type RasterColourJoinery } from './raster-colour-joinery.ts';
+import { readPdfFilledMasonry } from './pdf-filled-masonry.ts';
+import { withRasterOpeningPreview } from './raster-opening-preview.ts';
+import { readWallMass, type OpeningEvidenceKind, type RasterEvidence, type WallMassReading } from "./raster-wall-mass.ts";
 import { assessSourceFidelity, withSourceFidelity } from "./source-fidelity.ts";
+import { drawingPixels, drawingTexts } from "./raster-sheet-layout.ts";
 import { stripJoineryRuns } from "./raster-vectorize.ts";
 import { classifyPlanPrimitives, type PrimitiveClassification } from "./primitive-classification.ts";
 import { roomsFromWalls } from "./rooms-from-walls.ts";
@@ -130,6 +138,13 @@ export async function readVectorPlanPage(input: {
   levelId: string;
   /** Échelle imposée par l'utilisateur, quand le cartouche est illisible. Jamais devinée. */
   scaleDenominator?: number;
+  /** Local reconstruction candidate. Do not enable in the import runner until the recovered
+   * hosts pass the complete facade/occlusion check, not merely the wall-cut counter. */
+  recoverColourJoinery?: boolean;
+  /** Local candidate only until facade coverage, section heights and the scale are verified. */
+  recoverFilledMasonry?: boolean;
+  /** Companion plans from this PDF only. A calibrated scale is required before recovery. */
+  masonryPageNumbers?: number[];
   /** Compréhension sémantique de la page (couche vision, candidates uniquement), en CLOSURE
    *  paresseuse : elle n'est appelée que si la page s'avère RASTER — un dossier vectoriel ne
    *  paie jamais pour une compréhension qu'il n'utilise pas. `null`/absent : chemin CV seul,
@@ -148,8 +163,25 @@ export async function readVectorPlanPage(input: {
     throw new VectorPlanError("NOT_VECTOR", `Page essentiellement raster : ${page.segments.length} traits vectoriels, ${page.images} image(s), aucune encre mesurable.`, sourceKind);
   }
   try {
+    const calibrated = sourceKind === 'raster' && input.recoverFilledMasonry
+      ? imageScale(source as RasterPage, input.scaleDenominator) : null;
+    if (calibrated && input.masonryPageNumbers?.length) {
+      const perPoint = calibrated.perPoint;
+      const recovered = await readPdfFilledMasonry({ bytes: input.bytes, pageNumber: input.pageNumber, page: source as RasterPage,
+        metresPerPoint: perPoint, companionPageNumbers: input.masonryPageNumbers });
+      if (recovered) {
+        const result = planFromRasterMass({ levelId: input.levelId }, source as RasterPage,
+          calibrated, recovered.fill.reading);
+        result.plan = withRasterOpeningPreview(result.plan);
+        result.plan.provenance = { source: 'imported', provider: 'pdf-raster' };
+        result.plan.pdfEvidence = { page: input.pageNumber, metresPerPoint: perPoint, segments: source.segments, geometry: result.geometry,
+          filledMasonry: { page: recovered.pageNumber, registration: recovered.registration, faceSupport: recovered.faceSupport } };
+        return { ...result, page: { ...result.page, number: input.pageNumber } };
+      }
+    }
     const understanding = sourceKind === "raster" && input.understand ? await input.understand().catch(() => null) : null;
-    return await measurePlanPage(source, sourceKind, { ...input, understanding });
+    const colourJoinery = sourceKind === 'raster' && input.recoverColourJoinery ? await extractPdfColourJoinery(input.bytes, input.pageNumber, source as RasterPage) : [];
+    return await measurePlanPage(source, sourceKind, { ...input, understanding, colourJoinery });
   } catch (error) {
     // Sur une page raster, un refus de lecture (géométrie, échelle, invraisemblance) signifie que
     // l'encre détectée n'était pas un dessin de plan mesurable — couverture, photo, tableau. Le refus
@@ -200,7 +232,8 @@ export async function readRasterImageEvidence(input: { bytes: ArrayBuffer; scale
   const scale = imageScale(page, input.scaleDenominator);
   if (!scale) return null;
   const metresPerPixel = scale.perPoint / image.scale;
-  return { evidence: readWallMass(image.pixels, image.width, image.height, metresPerPixel, { textBoxes: textBoxesOf(page, image.scale) }).evidence, metresPerPixel };
+  const pixels = drawingPixels(image.pixels, image.width, image.height, image.scale, page.drawingBounds);
+  return { evidence: readWallMass(pixels, image.width, image.height, metresPerPixel, { textBoxes: textBoxesOf(page, image.scale) }).evidence, metresPerPixel };
 }
 
 const OPENING_EVIDENCE_NOTE: Record<OpeningEvidenceKind, string> = {
@@ -306,7 +339,20 @@ export async function readRasterImagePlan(input: {
   if (!measuredScale) throw new VectorPlanError("NO_SCALE", NO_IMAGE_SCALE, "raster");
   const perPoint = measuredScale.perPoint;
   const metresPerPixel = perPoint / image.scale;
-  const mass = readWallMass(image.pixels, image.width, image.height, metresPerPixel, { textBoxes: textBoxesOf(page, image.scale) });
+  const pixels = drawingPixels(image.pixels, image.width, image.height, image.scale, page.drawingBounds);
+  const mass = readWallMass(pixels, image.width, image.height, metresPerPixel, { textBoxes: textBoxesOf(page, image.scale) });
+  return planFromRasterMass({ levelId: input.levelId }, page, measuredScale, mass);
+}
+
+/** Same metric conversion for image and PDF rasters; symbol pixels and masonry evidence stay
+ * separate upstream. A companion sheet never changes the main drawing's coordinate frame. */
+export function planFromRasterMass(
+  input: { levelId: string }, page: RasterPage,
+  measuredScale: { perPoint: number; denominator: number; measured: CoteScale | null },
+  mass: WallMassReading,
+): ImagePlanReading {
+  const perPoint = measuredScale.perPoint, metresPerPixel = mass.metresPerPixel;
+  const geometryTexts = drawingTexts(page.texts, page.drawingBounds);
   if (mass.walls.length < 3) throw new VectorPlanError("NO_GEOMETRY", `Aucune masse de murs mesurable dans l'image (${mass.walls.length} mur(s) dessiné(s) retrouvé(s)).`, "raster");
   const round = (value: number) => Math.round(value * 1000) / 1000;
   const walls: ExtractedWall[] = mass.walls.map((wall, index) => ({
@@ -344,11 +390,11 @@ export async function readRasterImagePlan(input: {
 
   const stairs = extractStairs(
     page.segments.map((segment) => ({ ax: segment.ax * perPoint, ay: segment.ay * perPoint, bx: segment.bx * perPoint, by: segment.by * perPoint })),
-    page.texts.map((entry) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint })),
+    geometryTexts.map((entry) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint })),
     input.levelId,
   );
   const ceiling = plateCeilingHeight(page.texts);
-  const sills = readSillMarks(textLines(page.texts)).map((mark) => ({ ...mark, x: mark.x * perPoint, y: mark.y * perPoint }));
+  const sills = readSillMarks(textLines(geometryTexts)).map((mark) => ({ ...mark, x: mark.x * perPoint, y: mark.y * perPoint }));
   const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, "image-raster", ceiling, sills, true);
 
   const typed = typeRasterOpenings(plan.openings, evidenceById, walls);
@@ -358,7 +404,7 @@ export async function readRasterImagePlan(input: {
 
   // LE NOM D'UNE PIÈCE EST CELUI QUI EST ÉCRIT DEDANS. Deux noms dans le même espace clos (un séjour
   // ouvert sur sa cuisine) restent tous deux, rien n'est choisi à la place du dessin.
-  const labels = spaceLabelLines(page.texts).map((label) => ({ text: label.text, point: { x: label.x * perPoint, y: label.y * perPoint } }));
+  const labels = spaceLabelLines(geometryTexts).map((label) => ({ text: label.text, point: { x: label.x * perPoint, y: label.y * perPoint } }));
   plan.rooms = rasterRoomsFromWalls(walls, input.levelId, labels);
   // CHAQUE NOM ÉCRIT A SA FICHE. Un WC, un dégagement que les murs lus ne referment pas n'est pas
   // tu : sa fiche dit qu'il n'a pas d'espace à lui, et pourquoi — c'est une question posée.
@@ -460,6 +506,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   levelId: string;
   scaleDenominator?: number;
   understanding?: RasterUnderstanding | null;
+  colourJoinery?: RasterColourJoinery[];
 }): Promise<VectorPlanReading> {
   // L'échelle vient du CARTOUCHE, jamais d'une estimation à partir du dessin.
   const cartouche = page.texts.map((entry) => entry.text).join(" ");
@@ -468,10 +515,11 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     throw new VectorPlanError("NO_SCALE", "Aucune échelle lisible dans le cartouche : indiquez-la avant de lire cette page.", sourceKind);
   }
   const perPoint = metresPerPoint(denominator);
+  const geometryTexts = sourceKind === "raster" ? drawingTexts(page.texts, (page as RasterPage).drawingBounds) : page.texts;
 
   // Les repères de menuiserie imprimés sur la page. Ils ne fabriquent aucune géométrie : ils servent
   // uniquement de preuve écrite lorsqu'une baie prolonge un mur jusqu'à son jambage réel.
-  const marks = page.texts.flatMap((entry) => {
+  const marks = geometryTexts.flatMap((entry) => {
     const match = PLAN_MARK.exec(entry.text.trim());
     return match ? [{ reference: `${match[1]}-${Number(match[2])}`, position: { x: entry.x * perPoint, y: entry.y * perPoint } }] : [];
   });
@@ -483,7 +531,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   const understanding = input.understanding && sourceKind === "raster" ? input.understanding : null;
   // Les COTES imprimées : elles confirment la largeur d'une travée de façade, qui n'a pas de mur
   // pour la mesurer. Une cote porte des décimales — les entiers nus d'un plan sont des numéros.
-  const dimensions = page.texts.flatMap((entry) => {
+  const dimensions = geometryTexts.flatMap((entry) => {
     const match = /^(\d{1,2})[.,](\d{1,2})$/.exec(entry.text.trim());
     return match ? [{ value: Number(`${match[1]}.${match[2]}`), position: { x: entry.x * perPoint, y: entry.y * perPoint } }] : [];
   });
@@ -499,13 +547,13 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   const segments = rasterJoinery?.masonry ?? page.segments;
   const stairs = extractStairs(
     segments.map((segment) => ({ ax: segment.ax * perPoint, ay: segment.ay * perPoint, bx: segment.bx * perPoint, by: segment.by * perPoint })),
-    page.texts.map((entry) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint })),
+    geometryTexts.map((entry) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint })),
     input.levelId,
   );
   // Les cotes HORS-TOUT imprimées de la planche : les plus grandes valeurs décimales qu'elle porte.
   // Même famille que celle dont `verifyScale` se sert pour contrôler l'emprise — c'est le même
   // relevé, lu au même endroit, et il sert ici à départager les lectures de maçonnerie possibles.
-  const overall = [...new Set(page.texts
+  const overall = [...new Set(geometryTexts
     .filter((entry) => /^\d{1,3}[.,]\d{1,2}$/.test(entry.text.trim()))
     .map((entry) => Number(entry.text.trim().replace(",", ".")))
     .filter((value) => Number.isFinite(value) && value >= 5 && value <= 200))]
@@ -533,7 +581,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   // Elle juge sur la fonction, jamais sur la couleur : raccordement au gros œuvre, séparation de
   // deux espaces que le dossier nomme séparément, épaisseur de cloison. Chaque cloison retenue
   // porte la raison qui l'a fait retenir.
-  const recovery = recoverPartitions({ segments, walls: geometry.walls, texts: page.texts, metresPerPoint: perPoint });
+  const recovery = recoverPartitions({ segments, walls: geometry.walls, texts: geometryTexts, metresPerPoint: perPoint });
   geometry.walls.push(...recovery.recovered.map((partition, index) => ({
     id: `partition-recovered-${index}`,
     start: partition.start,
@@ -585,7 +633,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
       segments,
       metresPerPoint: perPoint,
       ...(sourceKind === "raster" ? { gap: SCAN_GAP_M } : {}),
-      texts: page.texts.map((entry) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint })),
+      texts: geometryTexts.map((entry) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint })),
     });
     const reread = buildVectorGeometry(classification.structural, perPoint, input.levelId, { marks, dimensions, overall, ...(sourceKind === "raster" ? { gap: SCAN_GAP_M } : {}) });
     // Une relecture qui ne relève PLUS RIEN n'est pas une lecture : la classification a écarté
@@ -799,8 +847,12 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
   // sur le document. Les positions passent en mètres, comme les murs, pour pouvoir être rapprochées
   // des ouvertures mesurées.
   const ceiling = plateCeilingHeight(page.texts);
-  const sills = readSillMarks(page.texts).map((mark) => ({ ...mark, x: mark.x * perPoint, y: mark.y * perPoint }));
-  const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, sourceKind === "raster" ? "pdf-raster" : "pdf-vector", ceiling, sills, classification !== null);
+  const sills = readSillMarks(geometryTexts).map((mark) => ({ ...mark, x: mark.x * perPoint, y: mark.y * perPoint }));
+  const measuredPlan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, sourceKind === "raster" ? "pdf-raster" : "pdf-vector", ceiling, sills, classification !== null);
+  const plan = sourceKind === 'raster' ? applyRasterColourJoinery(measuredPlan, input.colourJoinery ?? [], perPoint, input.levelId) : recoverDocumentedWallFragments(
+    applyDocumentedRecesses(applyDimensionedJoinery(measuredPlan, page, perPoint, input.pageNumber).plan, page, perPoint, input.pageNumber),
+    page, perPoint, input.pageNumber,
+  );
 
   // §9 — CE QUE LE DOSSIER NOMME, ET CE QUE LA RECONSTRUCTION EN MONTRE.
   //
@@ -865,7 +917,8 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
       refused: [],
     };
   }
-  plan.pdfEvidence = { page: input.pageNumber, metresPerPoint: perPoint, segments: page.segments, geometry, marks,
+  const roofTrace = sourceKind === 'raster' ? null : readPlanRoofTrace(page, perPoint, input.pageNumber);
+  plan.pdfEvidence = { ...(roofTrace ? { roofTrace } : {}), page: input.pageNumber, metresPerPoint: perPoint, segments: page.segments, geometry, marks,
     ...(rasterJoinery ? { rasterJoineryDecisions: rasterJoinery.decisions } : {}),
     // CE QUI A ÉTÉ ÉCARTÉ DE L'APPARIEMENT SE DIT. Une lecture qui retire 400 m de lignes d'axe
     // et 245 m de mobilier doit pouvoir le montrer : c'est la preuve de la décision, et c'est ce
@@ -985,8 +1038,8 @@ function toProjectPlan(geometry: VectorPlanGeometry, levelId: string, perPoint: 
         positionOnWall: opening.positionOnWall,
         width: opening.width,
         // L'ALLÈGE EST LUE, PAS SUPPOSÉE : « All 0.90 » écrit à côté de cette baie dit où elle
-        // commence. La HAUTEUR, elle, n'est pas sur un plan — c'est une coupe horizontale ; elle
-        // viendra de l'altitude de linteau relevée sur les façades (voir accommodateLintel).
+        // commence. Les cotes largeur × hauteur et les arcs sont lus par applyDimensionedJoinery ;
+        // le linteau de façade complète seulement les hauteurs que le plan ne fournit pas.
         ...(sill ? { elevationZ: sill.sill } : {}),
         confidence: scannedProvider(provider) ? 0.85 : 1,
         provenance,

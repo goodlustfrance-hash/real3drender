@@ -1,4 +1,4 @@
-import { requireUser } from "@/lib/auth/session";
+import { requireArchitect as requireUser } from "@/lib/auth/require-architect";
 import { cabinetStore } from "@/lib/cabinet/cabinet-store";
 import { createCabinetLogoDeleteHandler, createCabinetLogoReadHandler, createCabinetLogoUploadHandler } from "@/lib/cabinet/cabinet-handler";
 

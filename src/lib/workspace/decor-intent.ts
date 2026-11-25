@@ -23,7 +23,7 @@ export type DecorSection = "all" | "furniture" | "materials" | "exterior" | "lig
 export const DECOR_SECTION_LABELS: Record<DecorSection, string> = {
   all: "Tout",
   furniture: "Mobilier",
-  materials: "Matériaux",
+  materials: "Couleurs & matières",
   exterior: "Extérieur",
   light: "Lumière",
   style: "Style",

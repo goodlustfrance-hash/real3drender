@@ -59,3 +59,14 @@ test("la requête d'estimation transmet le choix validé et utilise uniquement l
   assert.equal((await handler(new Request("http://local/api/account/credits?capability=unknown"))).status, 400);
   assert.equal(calls.length, 1);
 });
+
+test('video estimate follows the chosen model and a personal key integrated in another workshop',async()=>{
+  setPersonalProviderConfig('video-owner','image-render','openrouter','fake-shared-key');
+  const selection={capability:'video' as const,source:'personal' as const,provider:'openrouter',model:'google/veo-3.1'};
+  const snapshot=await creditSnapshot('video-owner',50,selection),entry=snapshot.capabilities.find(v=>v.capability==='video')!;
+  assert.equal(entry.personalKey,true);assert.equal(entry.model,'google/veo-3.1');
+  let received:unknown;
+  const handler=createAccountCreditsHandler({requireUser:async()=>({userId:'video-owner',email:'test@example.test'}),snapshot:async(_id,value)=>{received=value;return snapshot;}});
+  const response=await handler(new Request('http://local/api/account/credits?capability=video&source=personal&provider=fal&model=fal-ai/kling-video/v3/pro/image-to-video'));
+  assert.equal(response.status,200);assert.deepEqual(received,{capability:'video',source:'personal',provider:'fal',model:'fal-ai/kling-video/v3/pro/image-to-video'});
+});

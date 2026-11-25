@@ -1,3 +1,5 @@
+"use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
 import Image from "next/image";
 import Link from "next/link";
 import { Icon } from "@/components/ui/Icon";
@@ -12,19 +14,21 @@ import { DESIGNER_MATERIALS, DESIGNER_PHOTO_ACTIONS, DESIGNER_STYLES, type Desig
 //
 // Aucun moteur n'est touché : chaque entrée ouvre un écran qui existe déjà.
 export function DesignerJourney({ journey, photoHref, materialsHref }: { journey: Journey; photoHref: string; materialsHref: string }) {
+  const ui = useTranslations();
+
   return <section className="workspace-section journey" data-testid="designer-journey">
     <div className="subhead">
-      <h2>Créer, transformer, présenter</h2>
-      <Link href="/aide" className="text-link">Besoin d&apos;aide ? ↗</Link>
+      <h2>{ui("Créer, transformer, présenter")}</h2>
+      <Link href="/aide" className="text-link">{ui("Besoin d'aide ? ↗")}</Link>
     </div>
 
     <Link href={journey.next.href} className="journey-next" data-testid="designer-next">
       <span className="journey-next-body">
-        <span className="eyebrow">Prochaine action</span>
-        <strong>{journey.next.label}</strong>
+        <span className="eyebrow">{ui("Prochaine action")}</span>
+        <strong>{ui(journey.next.label)}</strong>
         {journey.summary
-          ? <small data-field="designer-summary">{journey.summary}</small>
-          : <small>{journey.next.copy}</small>}
+          ? <small data-field="designer-summary">{ui(journey.summary)}</small>
+          : <small>{ui(journey.next.copy)}</small>}
       </span>
       <span className="journey-next-go" aria-hidden="true"><Icon name="arrow-right" size={20} /></span>
     </Link>
@@ -35,14 +39,14 @@ export function DesignerJourney({ journey, photoHref, materialsHref }: { journey
           <Link href={step.href}>
             <span className="journey-visual">
               <Image src={step.media} alt="" fill sizes="(max-width: 900px) 100vw, 320px" style={{ objectFit: "cover" }} loading="eager" />
-              <span className="journey-num" aria-hidden="true">{String(step.index).padStart(2, "0")}</span>
-              {step.state === "done" && <span className="journey-done" aria-label="Étape faite">✓</span>}
+              <span className="journey-num" aria-hidden="true">{ui(String(step.index).padStart(2, "0"))}</span>
+              {step.state === "done" && <span className="journey-done" aria-label={ui("Étape faite")}>✓</span>}
             </span>
             <span className="journey-body">
-              <strong>{step.title}</strong>
-              <small>{step.copy}</small>
-              {step.detail && <small className="journey-detail">{step.detail}</small>}
-              <span className="journey-cta">{step.cta} →</span>
+              <strong>{ui(step.title)}</strong>
+              <small>{ui(step.copy)}</small>
+              {step.detail && <small className="journey-detail">{ui(step.detail)}</small>}
+              <span className="journey-cta">{ui(step.cta)} →</span>
             </span>
           </Link>
         </li>
@@ -51,12 +55,12 @@ export function DesignerJourney({ journey, photoHref, materialsHref }: { journey
 
     {/* STYLES — chaque direction ouvre Photo Studio avec le style DÉJÀ coché. */}
     <div className="design-strip" data-testid="designer-styles">
-      <p className="design-strip-title">Styles</p>
+      <p className="design-strip-title">{ui("Styles")}</p>
       <div className="design-style-row">
         {DESIGNER_STYLES.map((style) => (
           <Link key={style.id} href={`/projets/nouveau?type=photo&style=${encodeURIComponent(style.label)}`} className="design-style" data-style={style.id}>
             <span className="design-style-visual"><Image src={style.image} alt="" fill sizes="(max-width: 900px) 40vw, 200px" style={{ objectFit: "cover" }} loading="eager" /></span>
-            <strong>{style.label}</strong>
+            <strong>{ui(style.label)}</strong>
           </Link>
         ))}
       </div>
@@ -65,17 +69,17 @@ export function DesignerJourney({ journey, photoHref, materialsHref }: { journey
     {/* ACTIONS PHOTO STUDIO — les huit gestes réels, remontés ici plutôt que découverts au fond
        d'un panneau. Elles ouvrent le Photo Studio, qui les porte. */}
     <div className="design-strip" data-testid="designer-actions">
-      <p className="design-strip-title">Sur une photo</p>
+      <p className="design-strip-title">{ui("Sur une photo")}</p>
       <div className="design-chip-row">
         {DESIGNER_PHOTO_ACTIONS.map((action) => (
-          <Link key={action.id} href={photoHref} className="design-chip" data-action={action.id}>{action.label}</Link>
+          <Link key={action.id} href={photoHref} className="design-chip" data-action={action.id}>{ui(action.label)}</Link>
         ))}
       </div>
     </div>
 
     {/* MATIÈRES — la vraie texture du catalogue en vignette, jamais un aplat inventé. */}
     <div className="design-strip" data-testid="designer-materials">
-      <p className="design-strip-title">Matières</p>
+      <p className="design-strip-title">{ui("Matières")}</p>
       <div className="design-material-row">
         {DESIGNER_MATERIALS.map((material) => (
           <Link key={material.id} href={materialsHref} className="design-material" data-material={material.id}>
@@ -85,7 +89,7 @@ export function DesignerJourney({ journey, photoHref, materialsHref }: { journey
                   chargement de la page en laissait plusieurs vides — constaté en production. */}
               {material.thumbnail && <Image src={material.thumbnail} alt="" width={96} height={96} unoptimized loading="eager" />}
             </span>
-            <small>{material.label}</small>
+            <small>{ui(material.label)}</small>
           </Link>
         ))}
       </div>

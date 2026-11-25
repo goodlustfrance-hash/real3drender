@@ -361,7 +361,7 @@ test("une exception non catégorisée renvoie 500 générique, jamais de détail
 test("quota mensuel atteint : 429 QUOTA_EXCEEDED, jamais d'appel provider", async () => {
   let providerCalled = false;
   const exhaustedQuota = async () => ({ allowed: false, used: 40, limit: 40, remaining: 0, period: "2026-01" });
-  const handler = createPhotoRedesignHandler({ requireUser: authenticated, rateLimit: createRateLimiter().rateLimit, consumeQuota: exhaustedQuota, getStorageBytes: zeroStorage, providerFactory: () => { providerCalled = true; return providerReturning({ image: "x" })(); }, log: NOOP_LOG, projects: fakeProjects("owned-photo") });
+  const handler = createPhotoRedesignHandler({ requireUser: authenticated, rateLimit: createRateLimiter().rateLimit, consumeQuota: exhaustedQuota, getStorageBytes: zeroStorage, providerFactory: () => ({ redesign: async () => { providerCalled = true; return { image: "x" }; } }), log: NOOP_LOG, projects: fakeProjects("owned-photo") });
   const response = await handler(request("project-1", VALID_BODY), context("project-1"));
   assert.equal(response.status, 429);
   assert.equal((await response.json()).code, "QUOTA_EXCEEDED");
@@ -413,7 +413,7 @@ test("résultat payé mais intégration rejetée : coût journalisé, aucun hist
   assert.equal(response.status, 502);
   assert.match((await response.json()).error, /Résultat rejeté/);
   assert.equal(projects.appendCalls.length, 0);
-  assert.equal(calls, 1); assert.equal(commits, 1); assert.equal(releases, 0);
+  assert.equal(calls, 1); assert.equal(commits, 0); assert.equal(releases, 1);
   assert.equal(logs.length, 1); assert.equal(logs[0].success, false); assert.equal(logs[0].costUsd, 0.04);
   assert.equal((logs[0].timings as Record<string, number>).provider, 1100);
   assert.equal((logs[0].timings as Record<string, number>).integration, 20);
@@ -433,4 +433,30 @@ for (const source of ["platform", "personal"] as const) test(`Photo réserve le 
   assert.equal(reservations.length, 1);
   assert.equal(reservations[0].model, model);
   assert.equal(reservations[0].personalKey, source === "personal");
+});
+
+test("invalid paid output releases held credits, is not committed and is not saved", async () => {
+  const events: string[] = [];
+  const projects = fakeProjects("owned-photo");
+  const handler = createPhotoRedesignHandler({ requireUser: authenticated, rateLimit: createRateLimiter().rateLimit, consumeQuota: alwaysAllowQuota, getStorageBytes: zeroStorage, providerFactory: providerReturning({ image: "data:image/png;base64,x", costUsd: .04, validationFailure: "Cadrage incompatible." }), log: NOOP_LOG, projects,
+    credits: {
+      reserve: async () => ({ status: "reserved" as const, reservationId: "hold-photo", credits: 5 }),
+      commit: async () => { events.push("commit"); },
+      release: async () => { events.push("release"); },
+    },
+  });
+  const response = await handler(request("project-1", VALID_BODY), context("project-1"));
+  assert.equal(response.status, 502);
+  assert.equal((await response.json()).code, "PHOTO_REDESIGN_INVALID_RESULT");
+  assert.deepEqual(events, ["release"]);
+  assert.equal(projects.appendCalls.length, 0);
+});
+
+test("a descendant of a reframed photo is rejected before any quota, credit or provider call", async () => {
+  let calls = 0;
+  const base=fakeProjects("owned-photo");
+  const projects={...base,getForUser:async()=>({sourceType:"photo",photoProposals:[{id:"bad",framingChanged:{source:"1000x667",result:"864x1184"}},{id:"child",basedOn:"bad"}] as PhotoRedesignProposal[]})};
+  const handler=createPhotoRedesignHandler({requireUser:authenticated,projects,rateLimit:createRateLimiter().rateLimit,consumeQuota:async()=>{calls++;return alwaysAllowQuota();},getStorageBytes:zeroStorage,providerFactory:()=>{calls++;return null;},log:NOOP_LOG});
+  const response=await handler(request("project-1",{...VALID_BODY,basedOnVersionId:"child"}),context("project-1"));
+  assert.equal(response.status,400);assert.match((await response.json()).error,/originale/);assert.equal(calls,0);
 });

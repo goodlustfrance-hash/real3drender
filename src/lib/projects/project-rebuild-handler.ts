@@ -1,4 +1,5 @@
 import { preserveArchitecturalLayers } from '../architecture/persistence.ts';
+import { preserveRebuiltSite, SiteRebuildRegistrationError } from '../architecture/rebuild-site.ts';
 import { elementsFromDocumentaryMentions } from "../architecture/element-parser.ts";
 import { buildArchitecturalCompleteness, type ArchitecturalEvidence } from "../architecture/completeness.ts";
 import { validatedSectionReading } from "../architecture/validated-section-reading.ts";
@@ -42,6 +43,8 @@ import type { RebuildDocumentFailure } from "./rebuild-job.ts";
 import { currentUserId } from "../auth/request-context.ts";
 import { countCutOpenings } from "../3d/opening-cut-count.ts";
 import { NORMALIZABLE_RASTER_TYPES } from "../plan-import/raster-normalization.ts";
+import { svgImportAdapter } from "../plan-import/svg-import-adapter.ts";
+import { resolveTracedRoofs, type FlatRoofLine } from '../architecture/traced-roofs.ts';
 import type { RasterEvidence } from "../plan-import/raster-wall-mass.ts";
 import { assessSourceFidelity, unverifiableFidelity, withSourceFidelity } from "../plan-import/source-fidelity.ts";
 export type { RebuildStep } from "./rebuild-steps.ts";
@@ -78,6 +81,9 @@ const FAILURE_REASONS: Record<string, string> = {
 };
 
 const planOpeningCount = (plan: ProjectPlan) => plan.doors.length + plan.windows.length + plan.openings.length;
+// A printed scale contradicted by the page cannot associate a measured width with a schedule.
+// Preserve the schedule, but do not manufacture a bay from an accidental numeric match.
+const unresolvedPageScale = (plan: ProjectPlan) => plan.detectedElements.some(element => element.metadata?.kind === 'page-scale' && element.metadata?.status === 'requires_user_resolution');
 
 /** Ce que le plan de masse a APPORTÉ, en français, pour le panneau Sources. Compté sur ce qui a été
  *  réellement construit — jamais sur ce que la page semblait promettre. */
@@ -121,7 +127,7 @@ export interface ProjectRebuildDeps {
    *  perdre une géométrie exacte, et la payer. Facultative : sans elle, le comportement est
    *  exactement celui d'avant. Un refus de lecture (page raster, échelle non vérifiable, géométrie
    *  invraisemblable) fait retomber sur l'analyse d'image, jamais sur un plan inventé. */
-  readPdfVector?: (input: { bytes: ArrayBuffer; pageNumber: number; levelId: string; scaleDenominator?: number; understand?: () => Promise<RasterUnderstanding | null> }) => Promise<ProjectPlan>;
+  readPdfVector?: (input: { bytes: ArrayBuffer; pageNumber: number; levelId: string; scaleDenominator?: number; masonryPageNumbers?: number[]; understand?: () => Promise<RasterUnderstanding | null> }) => Promise<ProjectPlan>;
   /** LECTURE D'UN PLAN IMAGE sur son dessin (ticket « FIDÉLITÉ AU PLAN SOURCE ») : murs, baies et
    *  noms de pièces mesurés localement. Elle LÈVE quand l'image n'est pas mesurable. Facultative :
    *  sans elle, une image part à l'analyse IA comme avant — mais jugée sur ses preuves. */
@@ -313,7 +319,13 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           // reconnaissables, et le registre CAD la refusait comme « format non pris en charge ».
           const origin = document.sourceDocumentId ? project.documents.find((entry) => entry.id === document.sourceDocumentId) ?? document : document;
           const cad = deps.readCad && deps.isCad?.({ filename: origin.filename, mimeType: origin.mimeType });
+          const svg = svgImportAdapter.supports(origin);
           const pageNumber = pageNumberOf(document.viewId);
+          const masonryPageNumbers = document.type === 'floor_plan' ? project.documents.filter(other =>
+            (other.sourceDocumentId ?? other.id) === (document.sourceDocumentId ?? document.id)
+            && (other.pageType === 'menuiserie_aluminium' || other.pageType === 'menuiserie_schedule')
+            && (other.level === null || other.level === document.level))
+            .flatMap(other => { const page = pageNumberOf(other.viewId); return page === null ? [] : [page]; }) : [];
           // ORDRE DE PRÉFÉRENCE : géométrie exacte d'abord, devinette ensuite.
           //   1. CAD  -> le fichier PORTE sa géométrie ;
           //   2. page PDF vectorielle -> ses traits sont mesurables ;
@@ -325,16 +337,16 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           const understand = allowAi && deps.understandPage && pageNumber !== null && document.mimeType === "application/pdf"
             ? () => deps.understandPage!({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber, userId: user.userId })
             : undefined;
-          const vector = !cad && deps.readPdfVector && pageNumber !== null && document.mimeType === "application/pdf"
+          const vector = !cad && !svg && deps.readPdfVector && pageNumber !== null && document.mimeType === "application/pdf"
             // L'ÉCHELLE TRANCHÉE PAR L'UTILISATEUR passe avant le cartouche, et seulement si elle
             // existe : c'est la réponse au point de résolution ouvert par une planche qui contredit
             // sa propre échelle (voir ProjectDocument.scaleDenominator).
-            ? await deps.readPdfVector({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber, levelId: `level-${String(document.level)}`, ...(document.scaleDenominator ? { scaleDenominator: document.scaleDenominator } : {}), understand }).catch(() => null)
+            ? await deps.readPdfVector({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber, levelId: `level-${String(document.level)}`, ...(document.scaleDenominator ? { scaleDenominator: document.scaleDenominator } : {}), ...(masonryPageNumbers.length ? { masonryPageNumbers } : {}), understand }).catch(() => null)
             : null;
           // UN PLAN IMAGE SE LIT SUR SON DESSIN (ticket « FIDÉLITÉ AU PLAN SOURCE ») : murs, baies et
           // noms écrits sont MESURÉS localement, sans appel payant. Le refus de cette lecture
           // (échelle illisible, aucun mur dessiné) est gardé : c'est la cause à dire.
-          const image = !cad && NORMALIZABLE_RASTER_TYPES.has(document.mimeType);
+          const image = !cad && !svg && NORMALIZABLE_RASTER_TYPES.has(document.mimeType);
           const imageBytes = () => new Uint8Array(bytes).buffer as ArrayBuffer;
           const imageFile = () => new File([new Uint8Array(bytes)], document.filename, { type: document.mimeType });
           let imageRefusal: unknown = null;
@@ -343,7 +355,11 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
               .then((read) => ({ ...read, source: { filename: document.filename, mimeType: document.mimeType, page: 1, pdfFirstPageOnly: false } }))
               .catch((error: unknown) => { imageRefusal = error; return null; })
             : null;
-          const plan = cad
+          // Le SVG possède déjà son lecteur vectoriel local. Il suit le même assemblage que
+          // les plans CAD ; un fichier invalide échoue sans basculer vers une analyse payante.
+          const plan = svg
+            ? (await svgImportAdapter.convert({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, filename: origin.filename })).plan
+            : cad
             ? await deps.readCad!({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, filename: origin.filename, mimeType: origin.mimeType, ...(document.viewId ? { viewId: document.viewId } : {}) })
             : vector
               ? vector
@@ -512,6 +528,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       // et assez lent pour faire dépasser la reconstruction du délai du serveur.
       progress("vertical", `${readable.length} coupe(s) et façade(s) à dépouiller`);
       const marksByDocument = new Map<string, AltitudeMark[]>();
+      const flatRoofLines: FlatRoofLine[] = [];
       if (deps.readPageMarks && sources.length > 0) {
         for (const document of readable) {
           if (document.mimeType !== "application/pdf") continue;
@@ -521,6 +538,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           if (!bytes) continue;
           const read = await deps.readPageMarks({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber: page, documentId: document.id, documentName: document.filename, pageType: document.pageType }).catch(() => null);
           if (read) architecturalEvidence.push(...(read.architecturalEvidence ?? []));
+          if (read) flatRoofLines.push(...(read.flatRoofLines ?? []));
           if (read && read.altitudes.length > 0) marksByDocument.set(document.id, read.altitudes);
         }
       }
@@ -638,7 +656,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         // LA BAIE DOCUMENTÉE précède le rapprochement : elle CRÉE l'ouverture que la fiche viendra
         // enrichir. Uniquement pour les plans scannés — le chemin vectoriel isole ses baies à la
         // plume, et lui en ajouterait de doublons.
-        if (source.plan.provenance?.provider === "pdf-raster" && joineryForBuilding.length > 0) {
+        if (source.plan.provenance?.provider === "pdf-raster" && !source.plan.pdfEvidence?.filledMasonry && joineryForBuilding.length > 0 && !unresolvedPageScale(source.plan)) {
           const levelId = `level-${index}`;
           const bays = applyDocumentedBayGaps({ walls: source.plan.walls, openings: source.plan.openings, items: joineryForBuilding.filter((item) => item.level === null || item.level === String(source.level)), levelId });
           sources[index] = { ...source, plan: { ...source.plan, walls: bays.walls, openings: bays.openings } };
@@ -656,6 +674,14 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         // peut enrichir n'importe quel niveau : c'est sa largeur et, quand il existe, son repère
         // écrit qui la rattachent — jamais son absence d'information.
         const items = joineryForBuilding.filter((item) => item.level === null || item.level === levelKey);
+        if (unresolvedPageScale(source.plan) || source.plan.pdfEvidence?.filledMasonry) {
+          matchesByLevel.push({ levelIndex: index, levelId, items, matches: [] });
+          const reason = source.plan.pdfEvidence?.filledMasonry
+            ? 'Repères de menuiserie à réconcilier entre les planches : une égalité de largeur ne suffit pas à attribuer une fiche.'
+            : 'Échelle du plan non résolue : le rapprochement avec les dimensions de la nomenclature reste à établir.';
+          for (const item of items) unmatchedJoinery.push({ levelId, reference: item.reference, reason });
+          return;
+        }
         if (!page || items.length === 0) { matchesByLevel.push({ levelIndex: index, levelId, items, matches: [] }); return; }
         const result = matchJoinery({ openings: source.plan.openings, marks: page.marks, items, documentId: page.documentId, page: page.page });
         matchesByLevel.push({ levelIndex: index, levelId, items, matches: result.matches });
@@ -814,7 +840,13 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       // qu'un faîtage d'aperçu (voir defaultRoofForLevel).
       const documentedRoof = dossierRoof(altitudeMarks);
       if (documentedRoof) withLintel.documentedRoof = documentedRoof;
-      const accommodated = accommodateDocumentedOpenings(withLintel);
+      // The trace is still in source coordinates. This reader currently accepts one level only;
+      // the registration offset is applied before matching it with the assembled wall geometry.
+      const sourceTrace = sources.length === 1 ? sources[0].plan.pdfEvidence?.roofTrace : undefined;
+      const offset = assembled.alignment[0]?.offset ?? { x: 0, y: 0 };
+      const shiftRoofPoint = (p: { x: number; y: number }) => ({ x: p.x + offset.x, y: p.y + offset.y });
+      const trace = sourceTrace ? { ...sourceTrace, outline: sourceTrace.outline.map(shiftRoofPoint), panes: sourceTrace.panes.map(p => p.map(shiftRoofPoint)), ridge: sourceTrace.ridge.map(shiftRoofPoint) as [{ x: number; y: number }, { x: number; y: number }] } : undefined;
+      const accommodated = accommodateDocumentedOpenings(resolveTracedRoofs(withLintel, trace, altitudeMarks, flatRoofLines));
       // L'ACROTÈRE N'EST PAS UN ÉTAGE (bug production « gros volume supérieur ») : un niveau
       // TOITURE dont la hauteur n'est pas cotée recevait la hauteur d'aperçu (2,70 m) et ses
       // murs d'acrotère devenaient un volume plein qui écrasait la façade. Sa hauteur est celle
@@ -902,7 +934,8 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       })));
       finalPlan.canonicalArchitecture = { version: 1, elements: elementsFromDocumentaryMentions(architecturalEvidence) };
       finalPlan.architecturalCompleteness = buildArchitecturalCompleteness(finalPlan, architecturalEvidence);
-      finalPlan = preserveArchitecturalLayers(project.plan??null,finalPlan);
+      finalPlan = preserveArchitecturalLayers(project.plan??null, preserveRebuiltSite(project.plan??null, finalPlan));
+      site = finalPlan.site ?? site;
       progress("saving", `${finalPlan.walls.length} murs, ${planOpeningCount(finalPlan)} ouvertures`);
       await deps.savePlan(id, user.userId, finalPlan);
 
@@ -1009,6 +1042,10 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       }, { status: 201 });
     } catch (error) {
       if (error instanceof AuthError) return Response.json({ error: "Authentification requise.", code: "UNAUTHENTICATED" }, { status: 401 });
+      if (error instanceof SiteRebuildRegistrationError) return Response.json({
+        error: "Le nouveau plan n’a pas pu être recalé avec les aménagements extérieurs existants. Le bâtiment et la piscine sont conservés ; aucune nouvelle maquette n’a été enregistrée.",
+        code: "SITE_FRAME_CHANGED_RECONCILIATION_REQUIRED",
+      }, { status: 409 });
       // La cause réelle part dans les journaux du serveur : un 500 muet ne se diagnostique pas.
       console.error("[rebuild] échec", error);
       return Response.json({ error: "Reconstruction impossible.", code: "REBUILD_FAILED" }, { status: 500 });

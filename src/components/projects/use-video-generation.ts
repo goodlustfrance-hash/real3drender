@@ -1,3 +1,4 @@
+import type { VideoAiSelection } from "@/lib/video/video-models";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { VideoDuration, VideoFormat, VideoMode, VideoSource, VideoStyle } from "@/lib/video/types";
 import type { VideoJob, VideoJobStatus } from "@/lib/video/video-job-store";
@@ -11,7 +12,7 @@ export interface GeneratedVideo { id: string; url: string; mode: VideoMode; styl
 // `motionId`/`viewName` (facultatifs, étape "PASSE CIBLÉE STUDIO 3D", point 5) : transmis tels
 // quels au corps de la requête, validés côté serveur contre le catalogue réel de mouvements (voir
 // video-handler.ts) — jamais interprétés ici.
-export interface VideoGenerationParams { source: VideoSource; mode: VideoMode; style: VideoStyle; duration: VideoDuration; format: VideoFormat; prompt: string; motionId?: string; viewName?: string; }
+export interface VideoGenerationParams { ai?:VideoAiSelection; confirmed?:boolean; startImage?:string; endImage?:string; endSource?:VideoSource; source: VideoSource; mode: VideoMode; style: VideoStyle; duration: VideoDuration; format: VideoFormat; prompt: string; motionId?: string; viewName?: string; }
 
 // La clé d'idempotence du clic vit dans un module partagé : le rendu, Photo Studio et la vidéo
 // envoient exactement la même chose, et le serveur applique la même règle aux trois.
@@ -110,8 +111,8 @@ export function useVideoGeneration(projectId: string | undefined): UseVideoGener
     const requestId = newRequestId();
     try {
       const response = await fetch(`/api/projects/${pid}/videos`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...params, requestId }) });
-      const payload = await response.json().catch(() => ({})) as { job?: { id: string; status: VideoJobStatus }; code?: string };
-      if (!response.ok || !payload.job) { setError(messageForVideoResponse(response.status, payload.code)); setStatus("failed"); return; }
+      const payload = await response.json().catch(() => ({})) as { job?: { id: string; status: VideoJobStatus }; code?: string; error?:string };
+      if (!response.ok || !payload.job) { setError(payload.error || messageForVideoResponse(response.status, payload.code)); setStatus("failed"); return; }
       pollJob(pid, payload.job.id);
     } catch {
       setError(messageForVideoResponse(0, undefined));

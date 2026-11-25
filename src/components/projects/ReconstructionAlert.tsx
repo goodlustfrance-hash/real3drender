@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 
 import { useState } from "react";
 import type { FindingResolution, PlanReliability } from "@/types";
@@ -18,11 +20,8 @@ import { MAX_SCALE_DENOMINATOR, MIN_SCALE_DENOMINATOR } from "@/lib/plan-import/
 // croire un message. Rien n'est affiché quand rien n'a été relevé — un dossier correctement
 // reconstruit ne doit pas être inquiété.
 //
-// UN CONSTAT QUI SE TRANCHE SE TRANCHE ICI. Une planche réduite garde le cartouche de son original,
-// et rien sur le tirage ne dit de combien : le contrôle de surface PROUVE que l'échelle annoncée
-// est impossible sans pouvoir donner la vraie. Aucune mesure ne tranchera — seul l'utilisateur le
-// peut. Lui dire « indiquez l'échelle réelle » sans lui donner où l'écrire laissait le dossier
-// bloqué sur un bâtiment lu deux fois trop petit, dont les murs passent pour de la menuiserie.
+// Un contrôle de lecture non résolu n'invalide pas le dossier architectural. La saisie d'une
+// échelle connue reste un recours facultatif ; l'utilisateur n'a pas à inventer une mesure.
 export function ReconstructionAlert({ reliability, projectId, onResolved }: {
   reliability?: PlanReliability | null;
   /** Sans lui, les constats restent affichés — mais sans action : une correction s'enregistre sur
@@ -32,31 +31,33 @@ export function ReconstructionAlert({ reliability, projectId, onResolved }: {
    *  géométrie devant être RECALCULÉE pour que la décision ait un effet. */
   onResolved?: () => void;
 }) {
+  const ui = useTranslations();
+
   if (!reliability || reliability.findings.length === 0) return null;
   const blocking = !reliability.trustworthy;
   return (
     <div className={`reconstruction-alert${blocking ? " is-blocking" : ""}`} role="alert" data-reconstruction-alert={blocking ? "blocking" : "warning"}>
       <p className="reconstruction-alert-title">
-        {blocking
+        {ui(blocking
           ? "Reconstruction à vérifier — la géométrie ne correspond pas au dossier."
-          : "Reconstruction incomplète — certains éléments n’ont pas pu être résolus."}
+          : "Reconstruction incomplète — certains éléments n’ont pas pu être résolus.")}
       </p>
       <ul className="reconstruction-alert-list">
         {reliability.findings.map((finding) => (
           <li key={`${finding.code}-${finding.levelId ?? "plan"}`}>
-            <strong>{finding.message}</strong>
-            <span>{finding.measured}</span>
+            <strong>{ui(finding.code === "PAGE_SCALE_UNCONFIRMED" ? "L’application n’a pas encore résolu l’échelle du dessin." : finding.message)}</strong>
+            <span>{ui(finding.code === "PAGE_SCALE_UNCONFIRMED" ? "Les dimensions du modèle restent provisoires. Les cotes et les repères du dossier doivent être recoupés par le lecteur automatique ; la validation du document n’est pas remise en cause." : finding.measured)}</span>
             {finding.resolution && projectId
-              ? <PageScaleResolution resolution={finding.resolution} projectId={projectId} onResolved={onResolved} />
+              ? <details>
+                  <summary>{ui("Saisir une échelle connue (facultatif)")}</summary>
+                  <PageScaleResolution resolution={finding.resolution} projectId={projectId} onResolved={onResolved} />
+                </details>
               : null}
           </li>
         ))}
       </ul>
       <p className="reconstruction-alert-note">
-        Les documents d’origine sont intacts&nbsp;: corrigez le type ou le niveau d’un document dans
-        «&nbsp;Vérifier mon dossier&nbsp;», puis relancez la reconstruction. Les murs et les
-        ouvertures restent modifiables à la main dans le Studio.
-      </p>
+        {ui("Les documents d’origine sont intacts. La reconstruction doit être vérifiée contre ces sources avant de produire un rendu fidèle.")}</p>
     </div>
   );
 }
@@ -66,6 +67,8 @@ export function ReconstructionAlert({ reliability, projectId, onResolved }: {
  *  imprime, et ce serait une deuxième échelle impossible. Rien n'est proposé par défaut — une
  *  suggestion serait une valeur inventée. */
 function PageScaleResolution({ resolution, projectId, onResolved }: { resolution: FindingResolution; projectId: string; onResolved?: () => void }) {
+  const ui = useTranslations();
+
   const [value, setValue] = useState("");
   const [state, setState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -94,31 +97,26 @@ function PageScaleResolution({ resolution, projectId, onResolved }: { resolution
 
   if (state === "saved") {
     return <p className="reconstruction-alert-resolved">
-      Échelle enregistrée pour la page {resolution.page}. Relancez la reconstruction pour que la
-      géométrie soit recalculée à cette échelle.
-    </p>;
+      {ui("Échelle enregistrée pour la page ")}{resolution.page}{ui(". Relancez la reconstruction pour que la géométrie soit recalculée à cette échelle.")}</p>;
   }
   return (
     <form className="reconstruction-alert-resolution" onSubmit={submit}>
-      <label htmlFor={`page-scale-${resolution.documentId}`}>Échelle réelle de la page {resolution.page}</label>
+      <label htmlFor={`page-scale-${resolution.documentId}`}>{ui("Échelle connue du dessin — page ")}{resolution.page}</label>
       <div className="reconstruction-alert-resolution-row">
         <span aria-hidden="true">1/</span>
         <input
           id={`page-scale-${resolution.documentId}`} type="number" inputMode="numeric"
           min={floor} max={MAX_SCALE_DENOMINATOR} step={1} value={value}
-          placeholder={`≥ ${floor}`} onChange={(event) => setValue(event.target.value)}
+          placeholder={ui("≥ {0}", floor)} onChange={(event) => setValue(event.target.value)}
           aria-describedby={`page-scale-help-${resolution.documentId}`}
         />
         <button type="submit" className="button button-quiet" disabled={state === "saving"}>
-          {state === "saving" ? "Enregistrement…" : "Enregistrer"}
+          {ui(state === "saving" ? "Enregistrement…" : "Enregistrer")}
         </button>
       </div>
       <p id={`page-scale-help-${resolution.documentId}`} className="reconstruction-alert-resolution-help">
-        Le cartouche annonce 1/{resolution.statedDenominator}, ce que la planche dément : au moins
-        1/{floor}. Si ce tirage est une réduction, l’échelle est écrite sur l’original ou se mesure
-        sur une cote connue.
-      </p>
-      {error ? <p role="status" className="reconstruction-alert-resolution-error">{error}</p> : null}
+        {ui("Échelle lue dans le cartouche : 1/")}{resolution.statedDenominator}{ui(". Utilisez cette correction uniquement si vous connaissez l’échelle applicable à ce fichier. Ne renseignez pas de valeur estimée. Les dimensions du modèle restent provisoires tant que la lecture n’est pas résolue.")}</p>
+      {error ? <p role="status" className="reconstruction-alert-resolution-error">{ui(error)}</p> : null}
     </form>
   );
 }

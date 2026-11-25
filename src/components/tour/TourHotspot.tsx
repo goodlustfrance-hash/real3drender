@@ -1,4 +1,6 @@
 "use client";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+
 import { Html } from "@react-three/drei";
 import type { TourHotspot as TourHotspotData } from "@/lib/3d/tour";
 
@@ -12,6 +14,8 @@ import type { TourHotspot as TourHotspotData } from "@/lib/3d/tour";
 // `occlude={false}` le laisse visible à travers un mur : un point situé dans la pièce voisine ou à
 // l'étage doit rester atteignable, c'est exactement ce qui permet la navigation multi-étages.
 export function TourHotspot({ hotspot, onSelect }: { hotspot: TourHotspotData; onSelect: (pointId: string) => void }) {
+  const ui = useTranslations();
+
   const distance = hotspot.distanceMeters >= 10 ? `${Math.round(hotspot.distanceMeters)} m` : `${hotspot.distanceMeters.toFixed(1)} m`;
   return <group position={[hotspot.world.x, hotspot.world.y, hotspot.world.z]}>
     <Html center distanceFactor={12} zIndexRange={[40, 10]} occlude={false} style={{ pointerEvents: "auto" }}>
@@ -22,12 +26,12 @@ export function TourHotspot({ hotspot, onSelect }: { hotspot: TourHotspotData; o
         data-hotspot-name={hotspot.point.name}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => { event.stopPropagation(); onSelect(hotspot.point.id); }}
-        title={`Aller à ${hotspot.point.name}`}
+        title={ui("Aller à {0}", hotspot.point.name)}
       >
         <span className="tour-hotspot-dot" aria-hidden="true" />
         <span className="tour-hotspot-label">
           {hotspot.point.name}
-          <small>{hotspot.isOtherLevel ? `${hotspot.levelName} · ${distance}` : distance}</small>
+          <small>{ui(hotspot.isOtherLevel ? `${hotspot.levelName} · ${distance}` : distance)}</small>
         </span>
       </button>
     </Html>

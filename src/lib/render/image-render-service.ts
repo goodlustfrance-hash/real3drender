@@ -1,3 +1,4 @@
+import { compositeSelection, validateSelectionMask } from "./selection-inpainting.ts";
 import { shadowValidation, type ArchitectureValidation } from "./shadow-validation.ts";
 import { validateGeometrySource, compareRenderGeometry, matchSourceFraming, type GeometryComparison } from "./geometry-validation.ts";
 import type { ImageRenderInput, ImageRenderProvider, ImageRenderResult, RenderErrorCode } from "./types";
@@ -24,6 +25,7 @@ export class ImageRenderService {
         try { await validateGeometrySource(source); }
         catch { throw new RenderError("RENDER_GEOMETRY_UNVERIFIED", "Guides Studio absents ou invalides — génération annulée avant appel IA."); }
       }
+      await validateSelectionMask(source);
       const mode = "enforced";
       const provided = await provider.render(structuredClone(source));
       const validationAt = Date.now();
@@ -43,6 +45,7 @@ export class ImageRenderService {
         result = { ...provided, image: framed.image };
         framingError = framed.aspectRatioError;
       } catch { /* Image illisible : la comparaison ci-dessous le constatera et ne certifiera rien. */ }
+      if (source.selectionMask) result = { ...result, image: await compositeSelection(source, result.image) };
       try {
         await validateGeometrySource(source);
         validation = shadowValidation(await compareRenderGeometry(source, result.image, framingError), mode);

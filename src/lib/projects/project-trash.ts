@@ -23,13 +23,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Le compte d'amorçage est le seul identifiant de compte qui ne soit pas un UUID. */
 const BOOTSTRAP_USER_ID = "bootstrap-user";
 
-export type TrashArea = "project-documents" | "renders" | "videos" | "video-jobs" | "project-assets";
+export type TrashArea = "project-documents" | "renders" | "videos" | "video-jobs" | "project-assets" | "project-prompts" | "project-deliverables";
 
 export interface ProjectTrashRoots {
   /** Dossier des fiches projet (`<id>.json`). */
   projects: string;
   /** Dossiers rangés `<racine>/<userId>/<projectId>`. */
-  areas: Record<TrashArea, string>;
+  areas: Record<Exclude<TrashArea, "project-prompts" | "project-deliverables">, string> & Partial<Record<"project-prompts" | "project-deliverables", string>>;
   trash: string;
   journal: string;
 }
@@ -163,6 +163,8 @@ export function productionTrashRoots(): ProjectTrashRoots {
       videos: process.env.VIDEO_DATA_DIR || join(root, "videos"),
       "video-jobs": process.env.VIDEO_JOBS_DATA_DIR || join(root, "video-jobs"),
       "project-assets": process.env.PROJECT_ASSETS_DIR || join(root, "project-assets"),
+      "project-prompts": join(root, "project-prompts"),
+      "project-deliverables": join(root, "project-deliverables"),
     },
     trash: join(root, ".trash"),
     journal: join(root, "deletion-journal.jsonl"),
