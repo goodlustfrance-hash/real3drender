@@ -31,6 +31,10 @@ const MIN_SEGMENT_M = 0.005;
 const MERGE_OFFSET_M = 0.03;
 const MERGE_GAP_M = 0.03;
 const MIN_OPENING_M = 0.4;
+/** Longueur maximale d'un poteau ou d'un trumeau isolé, et entraxe à partir duquel deux d'entre eux
+ *  ne forment plus un mur percé. */
+const MAX_PIER_LENGTH_M = 1.6;
+const PIER_MIN_SPACING_M = 2.5;
 const MAX_OPENING_M = 8;
 const LOW_WALL_THICKNESS_M = 0.15;
 const MIN_LOW_WALL_M = 0.8;
@@ -38,6 +42,8 @@ const MIN_GLAZING_THICKNESS_M = 0.03;
 const MAX_GLAZING_THICKNESS_M = 0.4;
 const MIN_GLAZED_WALL_M = 0.6;
 const GLAZED_WALL_MIN_THICKNESS_M = 0.1;
+/** Longueur minimale d'une paroi fine reprise hors des calques de murs : au-delà de tout meuble. */
+const MIN_FINE_ENCLOSURE_M = 2.5;
 
 export interface CadWall { id: string; start: CADPoint; end: CADPoint; thickness: number; low: boolean; glazed: boolean; layers: string[]; solidSourceId?: string }
 export interface CadOpening { id: string; kind: "door" | "window" | "opening"; hostWallId: string; position: CADPoint; width: number; positionOnWall: number; evidence: string }
@@ -346,6 +352,12 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
           unresolvedGeometry.push({ sourceId: group.faces.filter(face => Math.abs(face.offset - wall.centre) <= wall.thickness / 2 + m(0.01)).map(face => face.sourceId).join(","), position: { x: group.ux * t - group.uy * wall.centre, y: group.uy * t + group.ux * wall.centre }, reason: "intervalle entre retours courts : continuité du support non démontrée" });
           break;
         }
+        // DEUX POTEAUX ALIGNÉS NE SONT PAS UN MUR PERCÉ D'UNE BAIE. Deux massifs courts (la taille
+        // d'un poteau ou d'un trumeau), séparés par bien plus qu'une porte, sans aucun profil de
+        // menuiserie entre eux : ce sont deux éléments porteurs d'une salle ouverte. Reliés, ils
+        // devenaient un mur plein de 60 cm d'épaisseur en travers de la salle (mesuré : la trame de
+        // poteaux d'un restaurant, 1,4 m de massif tous les 6 m).
+        if (!coveredByProfile && gap >= m(PIER_MIN_SPACING_M) && gap >= Math.max(wall.t1 - wall.t0, nextSolid) * 2 && wall.t1 - wall.t0 <= m(MAX_PIER_LENGTH_M) && nextSolid <= m(MAX_PIER_LENGTH_M)) break;
         supportedLength += nextSolid;
         // Un écart plus court qu'une ouverture est un joint : un poteau de chaînage, une reprise
         // de trait. Le mur continue, et la recherche d'ouvertures aussi.
@@ -588,6 +600,60 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
       const margin = Math.min(m(0.05), (band.t1 - band.t0) * 0.05);
       addOpening("window", cadWall, { t0: band.t0 + margin, t1: band.t1 - margin, ux: group.ux, uy: group.uy, wallT0: band.t0, wallLength: band.t1 - band.t0 }, "menuiserie dessinée sans maçonnerie (mur vitré)");
       glazedWalls += 1;
+    }
+  }
+
+  // 4. ENVELOPPE FINE HORS CALQUE DE MURS. Quand le fichier nomme ses murs, les calques non
+  //    reconnus sont écartés — à raison, ils portent le mobilier et les détails. Mais certains
+  //    exports (ArchiCAD) ne mettent sur le calque de murs que la MAÇONNERIE PORTEUSE : la façade
+  //    vitrée entre les poteaux, la véranda et les cloisons légères sont de simples doubles traits
+  //    sur un calque de dessin général. Sans eux le bâtiment reste ouvert sur trois côtés : aucun
+  //    plancher, aucune pièce (mesuré : un restaurant dont seuls deux murs et sept poteaux sortaient).
+  //    Ne sont repris que de LONGS doubles traits parallèles, d'épaisseur de cloison ou de vitrage,
+  //    raccordés à une construction déjà lue — jamais un meuble isolé, jamais un motif répété. Ils
+  //    sont posés comme parois vitrées à confirmer, pas comme maçonnerie.
+  if (filter.prefersNamedLayers) {
+    const fineInk = uniqueSegments(segmentsOfDocument(document, (layer) => filter.role(layer) === "other", false)
+      .filter((segment) => !swingIds.has(segment.id) && Math.hypot(segment.b.x - segment.a.x, segment.b.y - segment.a.y) >= m(MIN_FINE_ENCLOSURE_M)));
+    const candidates: Array<{ band: Band; ux: number; uy: number }> = [];
+    for (const group of orientationGroups(fineInk, () => false)) {
+      const { bands } = pairFaces(group, m(MIN_GLAZING_THICKNESS_M), m(MAX_GLAZING_THICKNESS_M), m(MIN_FINE_ENCLOSURE_M));
+      for (const band of mergeBands(bands, m(0.005), m(0.03))) {
+        if (band.t1 - band.t0 < m(MIN_FINE_ENCLOSURE_M)) continue;
+        const neighbours = group.faces.filter((face) => Math.abs(face.offset - band.centre) <= Math.max(band.thickness * 3, m(0.6)) && Math.min(face.t1, band.t1) - Math.max(face.t0, band.t0) > (band.t1 - band.t0) * 0.5).length;
+        if (neighbours >= 5) continue;
+        candidates.push({ band, ux: group.ux, uy: group.uy });
+      }
+    }
+    const distanceToWall = (point: CADPoint, wall: CadWall) => {
+      const dx = wall.end.x - wall.start.x, dy = wall.end.y - wall.start.y, l2 = dx * dx + dy * dy;
+      const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - wall.start.x) * dx + (point.y - wall.start.y) * dy) / l2));
+      return Math.hypot(point.x - (wall.start.x + dx * t), point.y - (wall.start.y + dy * t)) - wall.thickness / 2;
+    };
+    // Deux passes : une paroi raccordée à la maçonnerie peut à son tour porter la suivante (les
+    // retours d'une véranda partent de la façade vitrée, pas d'un mur).
+    for (let pass = 0; pass < 2; pass += 1) {
+      for (const candidate of candidates.splice(0)) {
+        const { band, ux, uy } = candidate;
+        const point = (t: number): CADPoint => ({ x: ux * t - uy * band.centre, y: uy * t + ux * band.centre });
+        const carried = walls.some((wall) => {
+          const frame = wallFrames.get(wall.id);
+          if (!frame || Math.abs(frame.ux * uy - frame.uy * ux) > Math.sin(2 * Math.PI / 180)) return false;
+          const sign = frame.ux * ux + frame.uy * uy >= 0 ? 1 : -1;
+          const lo = Math.min(band.t0 * sign, band.t1 * sign), hi = Math.max(band.t0 * sign, band.t1 * sign);
+          const overlap = Math.min(hi, frame.t1 + m(0.05)) - Math.max(lo, frame.t0 - m(0.05));
+          return Math.abs(band.centre * sign - frame.centre) <= frame.thickness / 2 + band.thickness / 2 + m(0.05) && overlap >= (hi - lo) * 0.5;
+        });
+        if (carried) continue;
+        if (![point(band.t0), point(band.t1)].some((end) => walls.some((wall) => distanceToWall(end, wall) <= m(0.35)))) { candidates.push(candidate); continue; }
+        const thickness = Math.max(band.thickness, m(GLAZED_WALL_MIN_THICKNESS_M));
+        const cadWall: CadWall = { id: `cad-wall-${nextWallId++}`, start: point(band.t0), end: point(band.t1), thickness, low: false, glazed: true, layers: [...band.layers] };
+        walls.push(cadWall);
+        wallFrames.set(cadWall.id, { ux, uy, centre: band.centre, t0: band.t0, t1: band.t1, thickness });
+        const margin = Math.min(m(0.05), (band.t1 - band.t0) * 0.05);
+        addOpening("window", cadWall, { t0: band.t0 + margin, t1: band.t1 - margin, ux, uy, wallT0: band.t0, wallLength: band.t1 - band.t0 }, "paroi fine en double trait hors calque de murs (vitrage ou cloison légère) ; nature à confirmer");
+        glazedWalls += 1;
+      }
     }
   }
 

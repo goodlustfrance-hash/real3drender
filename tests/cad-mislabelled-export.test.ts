@@ -89,3 +89,41 @@ test("une unité déclarée que textes ET cotes contredisent est corrigée, dans
   // Trop peu de mesures : la déclaration est conservée.
   assert.equal(contradictedCadUnit(drawing("mm", 15, 150, 4)), null);
 });
+
+// --- Murs d'un export qui ne met sur son calque de murs que la maçonnerie porteuse ---------------
+import { extractCadWalls } from "../src/lib/cad/cad-walls.ts";
+import { layerFilterOf } from "../src/lib/cad/cad-layers.ts";
+
+let nextLine = 0;
+const rectangle = (layer: string, x0: number, y0: number, x1: number, y1: number) => [
+  [x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0],
+].map(([ax, ay, bx, by]) => ({ id: `l${nextLine++}`, layer, start: { x: ax, y: ay }, end: { x: bx, y: by } }));
+const stroke = (layer: string, ax: number, ay: number, bx: number, by: number) => ({ id: `l${nextLine++}`, layer, start: { x: ax, y: ay }, end: { x: bx, y: by } });
+
+test("deux poteaux alignés et éloignés restent deux poteaux, pas un mur percé", () => {
+  // Deux massifs de 1,40 × 0,50 m sur le calque de murs, séparés de 6 m, rien entre eux.
+  const document = createCanonicalDocument({ sourceFormat: "dxf", producedBy: "test", units: "m", lines: [...rectangle("Murs", 0, 0, 1.4, 0.5), ...rectangle("Murs", 7.4, 0, 8.8, 0.5)] });
+  const { walls } = extractCadWalls(document, layerFilterOf(document));
+  const along = walls.filter((wall) => Math.abs(wall.end.y - wall.start.y) < 0.01);
+  assert.equal(along.length, 2);
+  for (const wall of along) assert.ok(Math.abs(wall.end.x - wall.start.x) < 1.5, "aucun mur ne traverse l'intervalle entre les poteaux");
+});
+
+test("une façade en double trait hors calque de murs est reprise, un meuble ne l'est pas", () => {
+  const document = createCanonicalDocument({
+    sourceFormat: "dxf", producedBy: "test", units: "m",
+    lines: [
+      // Mur porteur de 6 m × 0,30 m sur le calque de murs.
+      ...rectangle("Murs", 0, 0, 0.3, 6),
+      // Façade vitrée : deux traits parallèles de 8 m, à 10 cm, partant du mur — calque de dessin.
+      stroke("Dessin general", 0.3, 0, 8.3, 0), stroke("Dessin general", 0.3, 0.1, 8.3, 0.1),
+      // Un meuble de 1,8 m en double trait, isolé au milieu de la salle : trop court, non raccordé.
+      stroke("Dessin general", 3, 3, 4.8, 3), stroke("Dessin general", 3, 3.1, 4.8, 3.1),
+    ],
+  });
+  const { walls } = extractCadWalls(document, layerFilterOf(document));
+  const glazed = walls.filter((wall) => wall.glazed);
+  assert.equal(glazed.length, 1);
+  assert.ok(Math.abs(Math.abs(glazed[0].end.x - glazed[0].start.x) - 8) < 0.05);
+  assert.ok(Math.abs(glazed[0].start.y - 0.05) < 0.01, "la paroi est posée entre ses deux traits");
+});
