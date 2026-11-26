@@ -306,3 +306,21 @@ test("deux espaces ouverts nommés se partagent l'emprise, séparés exactement 
   // Aucun nom, aucun espace : rien n'est inventé.
   assert.equal(labelledZones({ grid, footprint, walls: [wall], rooms: [], levelId: "level-0", metre: 1, labels: [] }).length, 0);
 });
+
+test("un nom écrit dans un encadré hors du plan désigne l'espace que pointe son trait de rappel", () => {
+  const grid = createGrid({ minX: 0, minY: 0, maxX: 12, maxY: 6 }, 0.1, 6);
+  const footprint = new Uint8Array(grid.cols * grid.rows);
+  stampGridPolygon(grid, footprint, [[{ x: 0, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 6 }, { x: 0, y: 6 }]]);
+  const wall = { id: "w", start: { x: 6, y: 0 }, end: { x: 6, y: 6 }, thickness: 0.2 } as never;
+  const labels = [{ text: "Restaurant", point: { x: 3, y: 2 } }, { text: "Cuisine", point: { x: 9, y: 9 } }];
+  // Sans trait de rappel, le nom écrit hors du bâtiment ne désigne rien.
+  assert.deepEqual(labelledZones({ grid, footprint, walls: [wall], rooms: [], levelId: "level-0", metre: 1, labels }).map((zone) => zone.name), ["Restaurant"]);
+  // Avec son encadré et sa flèche qui pointe dans la pièce de droite, il la nomme.
+  const paths = [
+    [{ x: 8, y: 8.5 }, { x: 10, y: 8.5 }, { x: 10, y: 9.5 }, { x: 8, y: 9.5 }, { x: 8, y: 8.5 }],
+    [{ x: 8.2, y: 8.5 }, { x: 9, y: 3 }],
+  ];
+  const zones = labelledZones({ grid, footprint, walls: [wall], rooms: [], levelId: "level-0", metre: 1, labels, paths });
+  assert.deepEqual(zones.map((zone) => zone.name).sort(), ["Cuisine", "Restaurant"]);
+  assert.ok(Math.abs((zones.find((zone) => zone.name === "Cuisine")?.estimatedArea ?? 0) - 36) < 3);
+});

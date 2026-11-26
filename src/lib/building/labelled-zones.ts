@@ -34,7 +34,16 @@ export interface LabelledZoneInput {
   levelId: string;
   /** Mètres par unité du plan. */
   metre: number;
+  /** Les traits du dessin source (unités du plan) : ils servent à suivre le TRAIT DE RAPPEL d'un nom
+   *  écrit hors du plan, dans un encadré, jusqu'à l'espace qu'il désigne. */
+  paths?: Coordinate[][];
 }
+
+/** Portée autour d'un nom sans encadré où peut partir son trait de rappel. */
+const LEADER_START_M = 1.5;
+const MIN_LEADER_M = 1;
+const MAX_LEADER_M = 30;
+const MAX_CALLOUT_DIAGONAL_M = 15;
 
 export function labelledZones(input: LabelledZoneInput): Room[] {
   const { grid, footprint, metre } = input;
@@ -51,14 +60,14 @@ export function labelledZones(input: LabelledZoneInput): Room[] {
   for (const room of input.rooms) if (room.polygon && room.polygon.length >= 3) stampPolygon(grid, blocked, [room.polygon.map(toMetres)]);
   const free = (index: number) => footprint[index] === 1 && blocked[index] === 0;
 
-  const cellOf = (point: Coordinate): { col: number; row: number } => ({ col: Math.floor((point.x - grid.minX) / grid.cell), row: Math.floor((point.y - grid.minY) / grid.cell) });
+  const cellOf = (point: { x: number; y: number }): { col: number; row: number } => ({ col: Math.floor((point.x - grid.minX) / grid.cell), row: Math.floor((point.y - grid.minY) / grid.cell) });
   const valid = (col: number, row: number) => col >= 0 && row >= 0 && col < grid.cols && row < grid.rows;
   const owner = new Int16Array(size).fill(-1);
   const queue: number[] = [];
   const seeded: ZoneLabel[] = [];
-  for (const label of input.labels) {
-    const at = cellOf(toMetres(label.point));
-    // Le nom est souvent écrit à cheval sur un trait : on prend la cellule libre la plus proche.
+  // Le nom est souvent écrit à cheval sur un trait : on prend la cellule libre la plus proche.
+  const nearestFree = (point: Coordinate): number => {
+    const at = cellOf(point);
     let best = -1, bestDistance = Infinity;
     const reach = Math.ceil(SEED_REACH_M / grid.cell);
     for (let dr = -reach; dr <= reach; dr += 1) for (let dc = -reach; dc <= reach; dc += 1) {
@@ -68,6 +77,44 @@ export function labelledZones(input: LabelledZoneInput): Room[] {
       const distance = dc * dc + dr * dr;
       if (free(index) && owner[index] === -1 && distance < bestDistance) { best = index; bestDistance = distance; }
     }
+    return best;
+  };
+  // UN NOM ÉCRIT HORS DU PLAN, DANS UN ENCADRÉ, DÉSIGNE SON ESPACE PAR UN TRAIT DE RAPPEL. Sur une
+  // planche technique chargée, « CUISINE 54 m² » est reporté en marge et une flèche pointe dans la
+  // cuisine : pris à sa position écrite, le nom tombait hors du bâtiment et la cuisine n'existait
+  // pas. Le trait suivi part de l'encadré du nom (à défaut, de son voisinage immédiat) et sa
+  // pointe tombe dans un espace libre du niveau ; rien n'est déduit quand aucun trait ne le fait.
+  const paths = (input.paths ?? []).filter((path) => path.length >= 2).map((path) => path.map(toMetres));
+  const leaderTarget = (point: Coordinate): Coordinate | null => {
+    const boxes = paths.flatMap((path) => {
+      const ring = path.length === 5 && Math.hypot(path[0].x - path[4].x, path[0].y - path[4].y) < 1e-6 ? path.slice(0, 4) : path;
+      if (ring.length !== 4) return [];
+      const xs = ring.map((corner) => corner.x), ys = ring.map((corner) => corner.y);
+      const box = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+      const diagonal = Math.hypot(box.maxX - box.minX, box.maxY - box.minY);
+      return diagonal <= MAX_CALLOUT_DIAGONAL_M && point.x >= box.minX && point.x <= box.maxX && point.y >= box.minY && point.y <= box.maxY ? [{ box, diagonal }] : [];
+    }).sort((first, second) => first.diagonal - second.diagonal);
+    const callout = boxes[0]?.box;
+    const near = (candidate: Coordinate) => callout
+      ? candidate.x >= callout.minX - 0.3 && candidate.x <= callout.maxX + 0.3 && candidate.y >= callout.minY - 0.3 && candidate.y <= callout.maxY + 0.3
+      : Math.hypot(candidate.x - point.x, candidate.y - point.y) <= LEADER_START_M;
+    let target: Coordinate | null = null, longest = 0;
+    for (const path of paths) {
+      const first = path[0], last = path[path.length - 1];
+      let length = 0;
+      for (let index = 1; index < path.length; index += 1) length += Math.hypot(path[index].x - path[index - 1].x, path[index].y - path[index - 1].y);
+      if (length < MIN_LEADER_M || length > MAX_LEADER_M || length <= longest) continue;
+      for (const [from, to] of [[first, last], [last, first]] as const) {
+        if (!near(from) || near(to) || nearestFree(to) === -1) continue;
+        target = to; longest = length;
+      }
+    }
+    return target;
+  };
+  for (const label of input.labels) {
+    const written = toMetres(label.point);
+    let best = nearestFree(written);
+    if (best === -1) { const pointed = leaderTarget(written); if (pointed) best = nearestFree(pointed); }
     if (best === -1) continue;
     owner[best] = seeded.length;
     seeded.push(label);

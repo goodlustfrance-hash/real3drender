@@ -180,6 +180,9 @@ export function reconstructBuilding(input: ProjectPlan, options: { excludedSurfa
   const drawnLabelsOfLevel = (levelId: string): Array<SpaceLabel & { height: number }> => (plan.sourceDrawings ?? [])
     .filter((drawing) => drawing.levelId === levelId)
     .flatMap((drawing) => drawing.labels ?? [])
+    // Un dessin source enregistré par une version antérieure, ou venu d'une autre lecture, peut
+    // porter une étiquette incomplète : elle est ignorée, jamais une cause d'échec de reconstruction.
+    .filter((label) => typeof label?.text === "string" && Number.isFinite(label.position?.x) && Number.isFinite(label.position?.y))
     .map((label) => ({ text: plainDrawnLabel(label.text).replace(/[\s-]+$/, ""), point: label.position, height: label.height }))
     .filter((label) => isRoomName(label.text));
   const labelsOfLevel = (levelId: string): SpaceLabel[] => [
@@ -227,7 +230,7 @@ export function reconstructBuilding(input: ProjectPlan, options: { excludedSurfa
       const heights = candidates.map((label) => label.height).filter((height) => height > 0);
       const tallest = Math.max(0, ...heights), smallest = Math.min(Infinity, ...heights);
       const open = tallest >= smallest * 1.5 ? candidates.filter((label) => label.height >= tallest * 0.75) : candidates;
-      const zones = labelledZones({ grid: footprints.grid, footprint: footprint.mask, walls: levelWalls, rooms: titled, labels: open.map((label) => ({ text: titleCase(label.text.replace(/\s+/g, " ").trim()), point: label.point })), levelId: level.id, metre: toMeters(1, plan.unit) });
+      const zones = labelledZones({ grid: footprints.grid, footprint: footprint.mask, walls: levelWalls, rooms: titled, labels: open.map((label) => ({ text: titleCase(label.text.replace(/\s+/g, " ").trim()), point: label.point })), levelId: level.id, metre: toMeters(1, plan.unit), paths: (plan.sourceDrawings ?? []).filter((drawing) => drawing.levelId === level.id).flatMap((drawing) => drawing.paths) });
       rooms.push(...zones);
       roomsAdded += zones.length;
     }
