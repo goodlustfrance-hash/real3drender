@@ -20,8 +20,9 @@ import { separateCadRoofRole } from "./cad-roof-role.ts";
 import type { ProjectPlan } from "../../types";
 import { assembleMultiLevelPlan, levelDisplayName, type LevelSource } from "../projects/multi-level-plan.ts";
 import type { ProjectDocumentLevel } from "../projects/project-document.ts";
-import { canonicalBounds, canonicalSummary, type CADPoint, type CanonicalCADDocument } from "./canonical-cad.ts";
+import { canonicalBounds, canonicalSummary, translateCanonicalDocument, type CADPoint, type CanonicalCADDocument } from "./canonical-cad.ts";
 import { layerFilterOf } from "./cad-layers.ts";
+import { cadFurniture } from "./cad-furniture.ts";
 import { canonicalToProjectPlan } from "./canonical-to-plan.ts";
 import { detectCADViews, extractCADView, plainCadText, type CADView } from "./cad-views.ts";
 import { labelledPolygons, readCadSite } from "./cad-site.ts";
@@ -261,7 +262,16 @@ export function cadLevelPlan(document: CanonicalCADDocument, view: CADView, opti
   const warnings = [...converted.warnings];
   let plan = converted.plan;
   const geometry = converted.geometry;
-  if (!geometry || (!options.roofs && !options.ground)) return { plan, warnings };
+  if (!geometry) return { plan, warnings };
+  // LE MOBILIER DU NIVEAU vient du CADRE du dessin, tous calques confondus — comme ses noms et son
+  // site : le document du niveau ne garde que les calques de bâtiment, et c'est précisément sur les
+  // autres que le mobilier est dessiné.
+  {
+    const around = siteDocumentOf(document, view, options.views, angle);
+    const furniture = cadFurniture(translateCanonicalDocument(around, { x: -geometry.offset.x, y: -geometry.offset.y }), layerFilterOf(document), geometry.scale);
+    if (furniture.length > 0) plan = { ...plan, drawnFurniture: furniture };
+  }
+  if (!options.roofs && !options.ground) return { plan, warnings };
   const toPlan = (point: CADPoint): Coordinate => ({ x: (point.x - geometry.offset.x) * geometry.scale, y: (point.y - geometry.offset.y) * geometry.scale });
   // Les mots et les polygones nommés viennent du CADRE du dessin, tous calques confondus : sur le
   // dossier de recette, les terrasses d'étage et la piscine sont des polygones d'un calque

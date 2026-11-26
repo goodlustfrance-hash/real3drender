@@ -330,7 +330,9 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
       if (typeof metadata.sheetOriginY === "number") metadata.sheetOriginY -= shift.y + (shift.y > 0 ? margin : 0);
       const again = canonicalToProjectPlan({ ...moved, metadata }, source);
       return again.geometry
-        ? { ...again, geometry: { ...again.geometry, offset: { x: again.geometry.offset.x + shift.x + (shift.x > 0 ? margin : 0), y: again.geometry.offset.y + shift.y + (shift.y > 0 ? margin : 0) } } }
+        // `geometry.offset` est ce que l'appelant RETRANCHE d'un point du dessin d'origine pour le
+        // porter dans le plan (voir cadLevelPlan) : le dessin ayant avancé de `shift`, il recule d'autant.
+        ? { ...again, geometry: { ...again.geometry, offset: { x: again.geometry.offset.x - shift.x - (shift.x > 0 ? margin : 0), y: again.geometry.offset.y - shift.y - (shift.y > 0 ? margin : 0) } } }
         : again;
     }
   }
