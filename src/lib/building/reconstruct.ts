@@ -12,6 +12,7 @@
 //
 // Fonction PURE et IDEMPOTENTE : reconstruire un plan déjà reconstruit rend le même plan. C'est ce
 // qui garantit qu'enregistrer puis recharger conserve exactement la reconstruction.
+import { labelledZones } from "./labelled-zones.ts";
 import type { Door, Opening, ProjectPlan, Room, Wall, Window } from "../../types";
 import { toMeters } from "../3d/coordinates.ts";
 import { BUILDING_RECONSTRUCTION_VERSION, emptyStatusCount, type BuildingReconstruction, type StageReport, type StatusCount, type UnresolvedElement } from "./building-model.ts";
@@ -76,6 +77,9 @@ const plainDrawnLabel = (value: string): string => value
 
 /** « WC HOMMES » → « WC Hommes » : un sigle court reste en capitales, un mot prend sa majuscule. */
 const titleCase = (name: string): string => name.split(" ").map((word) => (word.length <= 3 && word === word.toUpperCase() ? word : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())).join(" ");
+
+/** Libellés qui désignent un accès ou un objet, jamais un espace. */
+const NOT_A_SPACE = /^(entr[ée]es?|sorties?|acc[eè]s|issues?|desk|comptoir|ascenseur)\b/i;
 
 /** Un libellé court, fait de mots : au plus trois, sans ponctuation de note ni chiffre en tête. */
 const isRoomName = (text: string): boolean => text.length >= 2 && text.length <= 30
@@ -173,10 +177,10 @@ export function reconstructBuilding(input: ProjectPlan, options: { excludedSurfa
   // aux pièces : chaque espace clos sortait « Pièce N » alors que son nom était écrit dedans. Ne
   // sont retenus que des libellés courts ; une note de chantier, une surface (« 54m2 ») ou un
   // repère technique (« TV - UTP + HDMI ») n'est pas un nom de pièce.
-  const drawnLabelsOfLevel = (levelId: string): SpaceLabel[] => (plan.sourceDrawings ?? [])
+  const drawnLabelsOfLevel = (levelId: string): Array<SpaceLabel & { height: number }> => (plan.sourceDrawings ?? [])
     .filter((drawing) => drawing.levelId === levelId)
     .flatMap((drawing) => drawing.labels ?? [])
-    .map((label) => ({ text: plainDrawnLabel(label.text), point: label.position }))
+    .map((label) => ({ text: plainDrawnLabel(label.text).replace(/[\s-]+$/, ""), point: label.position, height: label.height }))
     .filter((label) => isRoomName(label.text));
   const labelsOfLevel = (levelId: string): SpaceLabel[] => [
     ...spaceLabels.filter((space) => !space.levelId || space.levelId === levelId).map((space) => ({ text: space.label, point: space.point })),
@@ -209,6 +213,24 @@ export function reconstructBuilding(input: ProjectPlan, options: { excludedSurfa
     });
     rooms.push(...titled);
     roomsAdded += titled.length;
+    // LES ESPACES OUVERTS QUE LE PLAN NOMME (voir labelled-zones.ts) : les noms qui ne sont tombés
+    // dans aucune pièce fermée délimitent chacun leur espace dans l'emprise du niveau. Un libellé
+    // d'accès ou de mobilier (« Entrée restaurant », « Desk réception ») désigne une porte ou un
+    // objet, pas un espace.
+    const footprint = cad ? footprints?.byLevel.get(level.id) : undefined;
+    if (footprint && footprints) {
+      const candidates = drawn.filter((label) => !NOT_A_SPACE.test(label.text) && !titled.some((room) => room.polygon && room.polygon.length >= 3 && pointInPolygon(label.point, room.polygon)));
+      // LA TAILLE DU TEXTE DIT L'IMPORTANCE DE L'ESPACE. Un plan écrit « Restaurant » et « Cuisine »
+      // en grand, « Techniques » ou « Mini bar » en petit : quand cette hiérarchie existe, seuls les
+      // grands noms délimitent un espace ouvert — sinon une étiquette de local technique s'attribuait
+      // 190 m² de salle. Sans hiérarchie, tous les noms comptent.
+      const heights = candidates.map((label) => label.height).filter((height) => height > 0);
+      const tallest = Math.max(0, ...heights), smallest = Math.min(Infinity, ...heights);
+      const open = tallest >= smallest * 1.5 ? candidates.filter((label) => label.height >= tallest * 0.75) : candidates;
+      const zones = labelledZones({ grid: footprints.grid, footprint: footprint.mask, walls: levelWalls, rooms: titled, labels: open.map((label) => ({ text: titleCase(label.text.replace(/\s+/g, " ").trim()), point: label.point })), levelId: level.id, metre: toMeters(1, plan.unit) });
+      rooms.push(...zones);
+      roomsAdded += zones.length;
+    }
   }
   // Les pièces GARDÉES d'une reconstruction antérieure reçoivent, elles aussi, les noms que le dessin
   // prouve — sans recalcul de leur géométrie (nameDrawnRooms, room-cells.ts).

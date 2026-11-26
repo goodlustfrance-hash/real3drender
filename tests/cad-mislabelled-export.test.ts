@@ -287,3 +287,22 @@ test("une pièce d'un plan CAD prend le nom écrit dans son contour, jamais une 
   assert.deepEqual(rooms.map((room) => room.name).sort(), ["Pièce 2", "WC Hommes"].sort());
   assert.equal(rooms.find((room) => room.name === "WC Hommes")?.reconstructionStatus, "documented");
 });
+
+import { labelledZones } from "../src/lib/building/labelled-zones.ts";
+import { createGrid, stampPolygon as stampGridPolygon } from "../src/lib/building/grid.ts";
+
+test("deux espaces ouverts nommés se partagent l'emprise, séparés exactement par le mur qui les sépare", () => {
+  // Une emprise de 12 × 6 m ; un mur plein en x = 6 de y = 0 à 4,5 (passage libre au-dessus).
+  const grid = createGrid({ minX: 0, minY: 0, maxX: 12, maxY: 6 }, 0.1, 1);
+  const footprint = new Uint8Array(grid.cols * grid.rows);
+  stampGridPolygon(grid, footprint, [[{ x: 0, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 6 }, { x: 0, y: 6 }]]);
+  const wall = { id: "w", start: { x: 6, y: 0 }, end: { x: 6, y: 4.5 }, thickness: 0.2 } as never;
+  const zones = labelledZones({ grid, footprint, walls: [wall], rooms: [], levelId: "level-0", metre: 1, labels: [{ text: "Restaurant", point: { x: 3, y: 2 } }, { text: "Cuisine", point: { x: 9, y: 2 } }] });
+  assert.deepEqual(zones.map((zone) => zone.name).sort(), ["Cuisine", "Restaurant"]);
+  for (const zone of zones) {
+    assert.ok(Math.abs((zone.estimatedArea ?? 0) - 36) < 3, `${zone.name} : ${zone.estimatedArea} m²`);
+    assert.equal(zone.reconstructionStatus, "needs_confirmation");
+  }
+  // Aucun nom, aucun espace : rien n'est inventé.
+  assert.equal(labelledZones({ grid, footprint, walls: [wall], rooms: [], levelId: "level-0", metre: 1, labels: [] }).length, 0);
+});

@@ -1,0 +1,111 @@
+// ESPACES OUVERTS NOMMÉS PAR LE PLAN.
+//
+// Une pièce se déduit de murs qui la FERMENT. Or les grands espaces d'un restaurant, d'un commerce
+// ou d'un plateau — la salle, la cuisine ouverte, la véranda — ne sont fermés par rien : une file
+// de poteaux, une cloison qui s'arrête, un passage sans porte. Le plan les nomme pourtant en toutes
+// lettres (« Restaurant 237 m² », « Cuisine »), et sans eux le bâtiment n'avait pour pièces que ses
+// cabines de toilettes.
+//
+// Ce module ne ferme aucun mur et n'en invente aucun. Il part de ce qui est SÛR — l'emprise du
+// niveau, ses murs, ses pièces déjà fermées, et la position de chaque nom écrit — et attribue
+// chaque point libre de l'emprise au nom le plus proche EN CONTOURNANT LES MURS (distance de
+// parcours, pas à vol d'oiseau). Un mur plein sépare donc deux espaces exactement là où il est ;
+// là où rien ne les sépare, la limite tombe à mi-chemin et le contour est dit « à confirmer ».
+import type { Coordinate, Room, Wall } from "../../types";
+import { gridIndex, stampPolygon, stampSegment, traceRings, signedRingArea, type Grid } from "./grid.ts";
+
+export interface ZoneLabel { text: string; point: Coordinate }
+
+/** En deçà, ce n'est pas un espace : un recoin que le nom d'à côté n'a pas atteint. */
+const MIN_ZONE_M2 = 6;
+const SIMPLIFY_M = 0.12;
+/** Portée à laquelle un nom écrit sur un trait de mur retrouve l'espace libre voisin. */
+const SEED_REACH_M = 0.6;
+export const LABELLED_ZONE_NOTE = "espace ouvert délimité autour du nom écrit sur le plan — contour à confirmer";
+
+export interface LabelledZoneInput {
+  grid: Grid;
+  /** Emprise du niveau sur la grille (mètres). */
+  footprint: Uint8Array;
+  walls: Wall[];
+  /** Pièces déjà fermées du niveau : elles ne sont ni recouvertes ni renommées. */
+  rooms: Room[];
+  labels: ZoneLabel[];
+  levelId: string;
+  /** Mètres par unité du plan. */
+  metre: number;
+}
+
+export function labelledZones(input: LabelledZoneInput): Room[] {
+  const { grid, footprint, metre } = input;
+  if (input.labels.length === 0) return [];
+  const size = grid.cols * grid.rows;
+  const toMetres = (point: Coordinate): Coordinate => ({ x: point.x * metre, y: point.y * metre });
+  // Ce qui arrête le parcours : les murs (une cellule et demie au moins, pour qu'aucun mur fin ou
+  // oblique ne laisse passer en diagonale) et les pièces déjà fermées.
+  const blocked = new Uint8Array(size);
+  for (const wall of input.walls) {
+    const half = ((wall.thickness ?? wall.estimatedThickness ?? 0.15 / metre) * metre) / 2;
+    stampSegment(grid, blocked, toMetres(wall.start), toMetres(wall.end), Math.max(half, grid.cell * 0.75));
+  }
+  for (const room of input.rooms) if (room.polygon && room.polygon.length >= 3) stampPolygon(grid, blocked, [room.polygon.map(toMetres)]);
+  const free = (index: number) => footprint[index] === 1 && blocked[index] === 0;
+
+  const cellOf = (point: Coordinate): { col: number; row: number } => ({ col: Math.floor((point.x - grid.minX) / grid.cell), row: Math.floor((point.y - grid.minY) / grid.cell) });
+  const valid = (col: number, row: number) => col >= 0 && row >= 0 && col < grid.cols && row < grid.rows;
+  const owner = new Int16Array(size).fill(-1);
+  const queue: number[] = [];
+  const seeded: ZoneLabel[] = [];
+  for (const label of input.labels) {
+    const at = cellOf(toMetres(label.point));
+    // Le nom est souvent écrit à cheval sur un trait : on prend la cellule libre la plus proche.
+    let best = -1, bestDistance = Infinity;
+    const reach = Math.ceil(SEED_REACH_M / grid.cell);
+    for (let dr = -reach; dr <= reach; dr += 1) for (let dc = -reach; dc <= reach; dc += 1) {
+      const col = at.col + dc, row = at.row + dr;
+      if (!valid(col, row)) continue;
+      const index = gridIndex(grid, col, row);
+      const distance = dc * dc + dr * dr;
+      if (free(index) && owner[index] === -1 && distance < bestDistance) { best = index; bestDistance = distance; }
+    }
+    if (best === -1) continue;
+    owner[best] = seeded.length;
+    seeded.push(label);
+    queue.push(best);
+  }
+  if (seeded.length === 0) return [];
+  // Parcours en largeur depuis tous les noms à la fois : chaque cellule libre revient au nom qui
+  // l'atteint le premier.
+  for (let head = 0; head < queue.length; head += 1) {
+    const index = queue[head];
+    const col = index % grid.cols, row = (index - col) / grid.cols;
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nextCol = col + dc, nextRow = row + dr;
+      if (!valid(nextCol, nextRow)) continue;
+      const next = gridIndex(grid, nextCol, nextRow);
+      if (owner[next] !== -1 || !free(next)) continue;
+      owner[next] = owner[index];
+      queue.push(next);
+    }
+  }
+
+  const zones: Room[] = [];
+  seeded.forEach((label, zone) => {
+    const mask = new Uint8Array(size);
+    let cells = 0;
+    for (let index = 0; index < size; index += 1) if (owner[index] === zone) { mask[index] = 1; cells += 1; }
+    const area = cells * grid.cell * grid.cell;
+    if (area < MIN_ZONE_M2) return;
+    const outer = traceRings(grid, mask, SIMPLIFY_M).outers.sort((first, second) => Math.abs(signedRingArea(second)) - Math.abs(signedRingArea(first)))[0];
+    if (!outer || outer.length < 3) return;
+    const polygon = outer.map((point) => ({ x: Math.round((point.x / metre) * 1000) / 1000, y: Math.round((point.y / metre) * 1000) / 1000, space: "plan" as const }));
+    zones.push({
+      id: `zone-${input.levelId}-${zone}-${Math.round(label.point.x * 20)}-${Math.round(label.point.y * 20)}`,
+      name: label.text, type: "unknown", levelId: input.levelId, polygon,
+      estimatedArea: Math.round(area * 10) / 10, position: { ...label.point, space: "plan" as const },
+      confidence: 0.6, provenance: { source: "computed", provider: "cad-supports" },
+      reconstructionStatus: "needs_confirmation", reconstructionNote: LABELLED_ZONE_NOTE,
+    } as Room);
+  });
+  return zones;
+}
