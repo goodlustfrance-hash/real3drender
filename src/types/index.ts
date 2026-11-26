@@ -83,7 +83,7 @@ export type PlausibilityCode = "FABRICATED_GRID" | "NO_PERIMETER_WALL" | "NO_INT
  *  chose. Un constat sans résolution reste un constat — c'est le cas de la plupart —, mais une
  *  échelle de planche contredite se tranche, et il faut alors pouvoir la trancher là où elle est
  *  signalée plutôt que de renvoyer l'utilisateur chercher où cliquer. */
-export interface FindingResolution { kind: "page-scale"; documentId: string; page: number; statedDenominator: number; minimumDenominator: number; }
+export interface FindingResolution { kind: "page-scale"; documentId: string; page: number; statedDenominator: number; minimumDenominator: number; /** Échelle ESTIMÉE (image sans cotes) : la plus grande dimension du bâtiment telle qu'elle sort à cette échelle, en mètres. L'utilisateur en donne la vraie valeur, et l'échelle s'en déduit. */ estimatedExtentM?: number; }
 export interface PlausibilityFinding { code: PlausibilityCode; severity: "blocking" | "warning"; message: string; measured: string; levelId?: string; resolution?: FindingResolution; }
 /** `trustworthy: false` interdit de présenter la scène comme une reconstruction fidèle du dossier.
  *  `ceiling` est le plafond de confiance imposé par les constats. */

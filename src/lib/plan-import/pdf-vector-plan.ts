@@ -13,6 +13,7 @@
 // Un refus n'est jamais silencieux : il porte sa raison et ce qui a été mesuré. Et il ne se rattrape
 // jamais en « forçant » une échelle pour faire entrer le dessin — c'est explicitement interdit par
 // le ticket, et c'est ce qui produirait un bâtiment faux mais crédible.
+import { ASSUMED_WALL_THICKNESS_M, estimateScaleFromWallThickness, type WallScaleEstimate } from "./raster-scale-estimate.ts";
 import type { PlausibilityFinding, ProjectPlan, SitePool, Wall } from "../../types";
 import { applyDimensionedJoinery } from './dimensioned-joinery.ts';
 import { readPlanRoofTrace } from './roof-traces.ts';
@@ -22,7 +23,7 @@ import { geometryFindings, reliabilityOf } from "../projects/plan-plausibility.t
 // La hauteur sous plafond se lit là où le dossier la lit déjà : un seul lecteur, une seule règle.
 import { plateCeilingHeight, readSillMarks, type PlateCeilingHeight, type SillMark } from "../architecture/document-marks.ts";
 import { extractPdfVectorPage, type PdfVectorPage } from "./pdf-vector-extract.ts";
-import { extractImageRasterPage, extractPdfRasterPage, extractPdfColourJoinery, loadPlanImage, type RasterPage } from "./pdf-raster-extract.ts";
+import { extractImageRasterPage, extractPdfRasterPage, extractPdfColourJoinery, loadPlanImage, type PlanImage, type RasterPage } from "./pdf-raster-extract.ts";
 import { applyRasterColourJoinery, type RasterColourJoinery } from './raster-colour-joinery.ts';
 import { readPdfFilledMasonry } from './pdf-filled-masonry.ts';
 import { withRasterOpeningPreview } from './raster-opening-preview.ts';
@@ -218,6 +219,18 @@ function imageScale(page: RasterPage, scaleDenominator?: number): { perPoint: nu
   return measured ? { perPoint: measured.metresPerPoint, denominator: measured.denominator, measured } : null;
 }
 
+type ImageScale = { perPoint: number; denominator: number; measured: CoteScale | null; estimated?: WallScaleEstimate };
+
+/** À DÉFAUT DE COTES, l'échelle est ESTIMÉE sur l'épaisseur des murs pleins de l'image (voir
+ *  raster-scale-estimate.ts). Elle permet de lire toute la géométrie du dessin plutôt que de la
+ *  faire proposer par un modèle ; le plan porte alors un constat « échelle à confirmer ». */
+function estimatedImageScale(image: PlanImage): ImageScale | null {
+  const estimated = estimateScaleFromWallThickness(image.pixels, image.width, image.height);
+  if (!estimated) return null;
+  const perPoint = estimated.metresPerPixel * image.scale;
+  return { perPoint, denominator: Math.max(1, Math.round(perPoint / metresPerPoint(1))), measured: null, estimated };
+}
+
 /** Les boîtes des mots lus, ramenées aux pixels de l'image de travail. */
 const textBoxesOf = (page: RasterPage, pixelsPerPoint: number) => page.texts.map(({ bounds }) => ({ x0: bounds.x0 * pixelsPerPoint, y0: bounds.y0 * pixelsPerPoint, x1: bounds.x1 * pixelsPerPoint, y1: bounds.y1 * pixelsPerPoint }));
 
@@ -229,7 +242,7 @@ const NO_IMAGE_SCALE ="Échelle non mesurable : l'image ne porte pas assez de co
 export async function readRasterImageEvidence(input: { bytes: ArrayBuffer; scaleDenominator?: number }): Promise<{ evidence: RasterEvidence; metresPerPixel: number } | null> {
   const image = await loadPlanImage(input.bytes);
   const page = await extractImageRasterPage(input.bytes, image);
-  const scale = imageScale(page, input.scaleDenominator);
+  const scale = imageScale(page, input.scaleDenominator) ?? estimatedImageScale(image);
   if (!scale) return null;
   const metresPerPixel = scale.perPoint / image.scale;
   const pixels = drawingPixels(image.pixels, image.width, image.height, image.scale, page.drawingBounds);
@@ -335,7 +348,7 @@ export async function readRasterImagePlan(input: {
 }): Promise<ImagePlanReading> {
   const image = await loadPlanImage(input.bytes);
   const page = await extractImageRasterPage(input.bytes, image);
-  const measuredScale = imageScale(page, input.scaleDenominator);
+  const measuredScale: ImageScale | null = imageScale(page, input.scaleDenominator) ?? estimatedImageScale(image);
   if (!measuredScale) throw new VectorPlanError("NO_SCALE", NO_IMAGE_SCALE, "raster");
   const perPoint = measuredScale.perPoint;
   const metresPerPixel = perPoint / image.scale;
@@ -348,7 +361,7 @@ export async function readRasterImagePlan(input: {
  * separate upstream. A companion sheet never changes the main drawing's coordinate frame. */
 export function planFromRasterMass(
   input: { levelId: string }, page: RasterPage,
-  measuredScale: { perPoint: number; denominator: number; measured: CoteScale | null },
+  measuredScale: ImageScale,
   mass: WallMassReading,
 ): ImagePlanReading {
   const perPoint = measuredScale.perPoint, metresPerPixel = mass.metresPerPixel;
@@ -423,9 +436,26 @@ export function planFromRasterMass(
   }
   // LA RECONSTRUCTION EST REPROJETÉE SUR L'IMAGE : même repère, aucun recalage.
   const checked = withSourceFidelity(plan, assessSourceFidelity(plan, mass.evidence, { registration: "identity", labels }), "lecture de l'image à confirmer : la reconstruction ne couvre pas assez le dessin");
+  // UNE ÉCHELLE ESTIMÉE EST DITE, ET SE CORRIGE D'UNE SEULE DIMENSION. Le constat porte la plus
+  // grande dimension du bâtiment telle qu'elle sort à l'échelle estimée : il suffit à l'utilisateur
+  // d'en donner la vraie valeur pour que tout le plan soit remis à l'échelle.
+  if (measuredScale.estimated && walls.length > 0) {
+    const xs = walls.flatMap((wall) => [wall.start.x, wall.end.x]), ys = walls.flatMap((wall) => [wall.start.y, wall.end.y]);
+    const extent = Math.round(Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 100) / 100;
+    checked.detectedElements.push({
+      id: `${input.levelId}-scale-estimated`, type: "other",
+      name: `Échelle estimée sur l'épaisseur des murs (supposés de ${Math.round(ASSUMED_WALL_THICKNESS_M * 100)} cm) : la plus grande dimension du bâtiment sortirait à ${extent.toFixed(2)} m.`,
+      position: { x: (page.width * perPoint) / 2, y: (page.height * perPoint) / 2 }, confidence: 1,
+      metadata: {
+        status: "requires_user_resolution", kind: "page-scale", page: 1, estimated: 1,
+        statedDenominator: measuredScale.denominator, minimumDenominator: 1, estimatedExtentM: extent,
+        action: "Indiquer la vraie longueur de la plus grande dimension du bâtiment : les dimensions lues sont provisoires tant qu'elle n'est pas confirmée.",
+      },
+    });
+  }
   return {
     sourceKind: "raster", plan: checked, geometry, scale,
-    scaleLabel: measuredScale.measured ? `mesurée sur ${measuredScale.measured.cotes.length} cotes imprimées` : `1/${measuredScale.denominator}`,
+    scaleLabel: measuredScale.measured ? `mesurée sur ${measuredScale.measured.cotes.length} cotes imprimées` : measuredScale.estimated ? `estimée sur l'épaisseur des murs (1/${measuredScale.denominator}), à confirmer` : `1/${measuredScale.denominator}`,
     findings, page: { width: page.width, height: page.height, number: 1 },
     raster: page, evidence: mass.evidence, metresPerPixel, measuredScale: measuredScale.measured,
   };

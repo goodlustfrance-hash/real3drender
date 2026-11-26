@@ -426,3 +426,45 @@ test("le mobilier lu devient des meubles du catalogue, aux dimensions mesurées"
   assert.equal(drawnFurniturePlacements({}, demoFurnitureCatalog).length, 0);
   assert.equal(drawnFurniturePlacements({ drawnFurniture: [{ id: "a", kind: "sofa", position: { x: 1, y: 1 }, rotationZ: 0, width: 2, depth: 0.9 }] }, []).length, 0);
 });
+
+// --- Image de plan sans cotes : échelle estimée sur l'épaisseur des murs --------------------------
+import { ASSUMED_WALL_THICKNESS_M, estimateScaleFromWallThickness } from "../src/lib/plan-import/raster-scale-estimate.ts";
+import { unresolvedScaleFindings } from "../src/lib/projects/plan-plausibility.ts";
+
+/** Une image RGBA blanche sur laquelle on peint des rectangles noirs. */
+function canvas(width: number, height: number) {
+  const pixels = new Uint8ClampedArray(width * height * 4).fill(255);
+  const fill = (x0: number, y0: number, x1: number, y1: number, value = 0) => { for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) { const k = (y * width + x) * 4; pixels[k] = pixels[k + 1] = pixels[k + 2] = value; } };
+  return { pixels, fill };
+}
+
+test("l'échelle d'une image sans cotes est estimée sur l'épaisseur de ses murs pleins", () => {
+  // Un carré de murs de 10 px d'épaisseur, 400 px de côté, avec quelques traits fins de mobilier.
+  const { pixels, fill } = canvas(600, 600);
+  fill(100, 100, 500, 110); fill(100, 490, 500, 500); fill(100, 100, 110, 500); fill(490, 100, 500, 500); fill(300, 110, 310, 490);
+  fill(150, 200, 250, 201); fill(150, 200, 151, 300); fill(350, 350, 450, 352);
+  const estimate = estimateScaleFromWallThickness(pixels, 600, 600);
+  assert.ok(estimate);
+  assert.equal(estimate.wallPixels, 10);
+  assert.ok(Math.abs(estimate.metresPerPixel - ASSUMED_WALL_THICKNESS_M / 10) < 1e-9);
+});
+
+test("sans mur plein, aucune échelle n'est estimée", () => {
+  // Un croquis au trait fin : des murs en double trait d'un pixel.
+  const thin = canvas(600, 600);
+  for (const offset of [0, 12]) { thin.fill(100 + offset, 100 + offset, 500 - offset, 101 + offset); thin.fill(100 + offset, 499 - offset, 500 - offset, 500 - offset); thin.fill(100 + offset, 100 + offset, 101 + offset, 500 - offset); thin.fill(499 - offset, 100 + offset, 500 - offset, 500 - offset); }
+  assert.equal(estimateScaleFromWallThickness(thin.pixels, 600, 600), null);
+  // Une image vide, ou un aplat coloré qui n'est pas du noir.
+  assert.equal(estimateScaleFromWallThickness(canvas(300, 300).pixels, 300, 300), null);
+  const grey = canvas(600, 600); grey.fill(100, 100, 500, 500, 190);
+  assert.equal(estimateScaleFromWallThickness(grey.pixels, 600, 600), null);
+});
+
+test("une échelle estimée est annoncée comme telle, avec la dimension qui permet de la corriger", () => {
+  const findings = unresolvedScaleFindings([{ id: "s", type: "other", name: "Échelle estimée", position: { x: 1, y: 1 }, confidence: 1, metadata: { status: "requires_user_resolution", kind: "page-scale", page: 1, estimated: 1, statedDenominator: 63, minimumDenominator: 1, estimatedExtentM: 18.45, documentId: "doc-1" } }]);
+  assert.equal(findings.length, 1);
+  assert.match(findings[0].message, /estimée/);
+  assert.match(findings[0].measured ?? "", /18\.45 m/);
+  assert.ok(!/undefined/.test(`${findings[0].message} ${findings[0].measured}`));
+  assert.deepEqual(findings[0].resolution, { kind: "page-scale", documentId: "doc-1", page: 1, statedDenominator: 63, minimumDenominator: 1, estimatedExtentM: 18.45 });
+});

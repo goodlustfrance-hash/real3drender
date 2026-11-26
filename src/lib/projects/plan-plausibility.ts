@@ -217,6 +217,21 @@ export function unresolvedScaleFindings(elements: ProjectPlan["detectedElements"
   for (const element of elements) {
     if (element.metadata?.kind !== "page-scale" || element.metadata.status !== "requires_user_resolution") continue;
     const { page, statedDenominator, minimumDenominator, printedSurfaceM2, sheetSurfaceM2, documentId } = element.metadata;
+    // ÉCHELLE ESTIMÉE (image sans cotes lisibles) : ce n'est pas un cartouche contredit, c'est une
+    // échelle que rien n'a mesurée. Le constat le dit, et propose de la fixer par une dimension.
+    const estimatedExtentM = element.metadata.estimatedExtentM;
+    if (element.metadata.estimated === 1 && typeof estimatedExtentM === "number") {
+      findings.push({
+        code: "PAGE_SCALE_UNCONFIRMED",
+        severity: "warning",
+        message: "Échelle du plan estimée : les dimensions de ce niveau sont provisoires.",
+        measured: `l'image ne porte pas de cotes lisibles ; l'échelle a été estimée sur l'épaisseur des murs, et la plus grande dimension du bâtiment sort à ${estimatedExtentM.toFixed(2)} m.`,
+        ...(typeof documentId === "string" && typeof page === "number" && typeof statedDenominator === "number" && typeof minimumDenominator === "number"
+          ? { resolution: { kind: "page-scale" as const, documentId, page, statedDenominator, minimumDenominator, estimatedExtentM } }
+          : {}),
+      });
+      continue;
+    }
     findings.push({
       code: "PAGE_SCALE_UNCONFIRMED",
       severity: "warning",

@@ -73,12 +73,18 @@ function PageScaleResolution({ resolution, projectId, onResolved }: { resolution
   const [state, setState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
   const [error, setError] = useState<string | null>(null);
   const floor = Math.max(resolution.minimumDenominator, MIN_SCALE_DENOMINATOR);
+  // ÉCHELLE ESTIMÉE (image sans cotes) : on ne demande pas un dénominateur, qui ne veut rien dire
+  // pour une capture d'écran, mais UNE dimension réelle — la plus grande du bâtiment. L'échelle
+  // s'en déduit par une règle de trois.
+  const estimatedExtent = resolution.estimatedExtentM;
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    const denominator = Number(value);
+    const typed = Number(value.replace(",", "."));
+    const denominator = estimatedExtent ? resolution.statedDenominator * (typed / estimatedExtent) : typed;
+    if (estimatedExtent && !(Number.isFinite(typed) && typed > 0)) { setError("Indiquez la longueur réelle en mètres, par exemple 27,5."); return; }
     if (!Number.isFinite(denominator) || denominator < floor || denominator > MAX_SCALE_DENOMINATOR) {
-      setError(`Indiquez un dénominateur entre ${floor} et ${MAX_SCALE_DENOMINATOR}.`);
+      setError(estimatedExtent ? "Cette longueur donne une échelle hors des valeurs acceptées. Vérifiez la dimension saisie." : `Indiquez un dénominateur entre ${floor} et ${MAX_SCALE_DENOMINATOR}.`);
       return;
     }
     setState("saving"); setError(null);
@@ -98,6 +104,27 @@ function PageScaleResolution({ resolution, projectId, onResolved }: { resolution
   if (state === "saved") {
     return <p className="reconstruction-alert-resolved">
       {ui("Échelle enregistrée pour la page ")}{resolution.page}{ui(". Relancez la reconstruction pour que la géométrie soit recalculée à cette échelle.")}</p>;
+  }
+  if (estimatedExtent) {
+    return (
+      <form className="reconstruction-alert-resolution" onSubmit={submit}>
+        <label htmlFor={`page-scale-${resolution.documentId}`}>{ui("Longueur réelle de la plus grande dimension du bâtiment (m)")}</label>
+        <div className="reconstruction-alert-resolution-row">
+          <input
+            id={`page-scale-${resolution.documentId}`} type="text" inputMode="decimal" value={value}
+            placeholder={estimatedExtent.toFixed(2)} onChange={(event) => setValue(event.target.value)}
+            aria-describedby={`page-scale-help-${resolution.documentId}`}
+          />
+          <span aria-hidden="true">m</span>
+          <button type="submit" className="button button-quiet" disabled={state === "saving"}>
+            {ui(state === "saving" ? "Enregistrement…" : "Enregistrer")}
+          </button>
+        </div>
+        <p id={`page-scale-help-${resolution.documentId}`} className="reconstruction-alert-resolution-help">
+          {ui("L’image ne porte pas de cotes lisibles : l’échelle a été estimée sur l’épaisseur des murs, et la plus grande dimension du bâtiment sort à ")}{estimatedExtent.toFixed(2)}{ui(" m. Indiquez sa vraie longueur pour remettre tout le plan à l’échelle. Les dimensions restent provisoires tant que ce n’est pas fait.")}</p>
+        {error ? <p role="status" className="reconstruction-alert-resolution-error">{ui(error)}</p> : null}
+      </form>
+    );
   }
   return (
     <form className="reconstruction-alert-resolution" onSubmit={submit}>

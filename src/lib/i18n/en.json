@@ -5986,5 +5986,10 @@
   "Trop de fragments détectés. Préparez les pièces dans votre logiciel 3D avant l’import.": "Too many fragments detected. Prepare the parts in your 3D software before importing.",
   "Géométrie incompatible avec la séparation.": "Geometry incompatible with separation.",
   "Séparation impossible.": "Unable to separate parts.",
-  "La séparation a pris trop de temps. Simplifiez le modèle avant de réessayer.": "Separation took too long. Simplify the model before trying again."
+  "La séparation a pris trop de temps. Simplifiez le modèle avant de réessayer.": "Separation took too long. Simplify the model before trying again.",
+  "Longueur réelle de la plus grande dimension du bâtiment (m)": "Actual length of the building's longest dimension (m)",
+  "L’image ne porte pas de cotes lisibles : l’échelle a été estimée sur l’épaisseur des murs, et la plus grande dimension du bâtiment sort à": "The image has no readable dimensions: the scale was estimated from the wall thickness, and the building's longest dimension comes out at",
+  "m. Indiquez sa vraie longueur pour remettre tout le plan à l’échelle. Les dimensions restent provisoires tant que ce n’est pas fait.": "m. Enter its actual length to rescale the whole plan. Dimensions remain provisional until you do.",
+  "Indiquez la longueur réelle en mètres, par exemple 27,5.": "Enter the actual length in metres, for example 27.5.",
+  "Cette longueur donne une échelle hors des valeurs acceptées. Vérifiez la dimension saisie.": "This length gives a scale outside the accepted range. Check the dimension you entered."
 }
