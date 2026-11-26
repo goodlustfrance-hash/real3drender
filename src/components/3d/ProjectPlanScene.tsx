@@ -96,7 +96,12 @@ export function ProjectPlanScene({ plan: sourcePlan, furniture, catalog, selecti
     {/* Dalles et couvertures du bâtiment reconstruit. Une toiture posée ou retirée par
         l'utilisateur remplace la couverture déduite : ce qui a été décidé prime sur ce qui a été
         supposé. */}
-    {!isolatedRoom && <BuildingSurfaces showUpperSlabs={fullExport || presentation} plan={plan} visibleLevelIds={visibleLevelIds} showCovers={!workCut && !edits.roof && !edits.roofDismissed} selection={selection} onSelect={onSelect} surfaceMaterials={edits.surfaceMaterials} materialOverrides={edits.materialOverrides} />}
+    {/* LA COUVERTURE NEUTRE NE FERME PAS LA MAQUETTE DE TRAVAIL. Déduite faute de toiture documentée,
+        elle posait un couvercle gris sur tout bâtiment fermé : à l'ouverture, le Studio montrait une
+        boîte, et rien de l'intérieur qu'on vient y aménager. Elle n'apparaît plus que là où l'on
+        regarde le bâtiment fini — présentation, rendu, export. Une toiture lue sur le dossier ou
+        posée par l'utilisateur reste visible partout (CadRoofs, RoofMesh ci-dessous). */}
+    {!isolatedRoom && <BuildingSurfaces showUpperSlabs={fullExport || presentation} plan={plan} visibleLevelIds={visibleLevelIds} showCovers={(fullExport || presentation) && !workCut && !edits.roof && !edits.roofDismissed} selection={selection} onSelect={onSelect} surfaceMaterials={edits.surfaceMaterials} materialOverrides={edits.materialOverrides} />}
     {/* LES TOITS LUS SUR LES PLANS D'ÉTAGE (cad-roofs.ts) : posés sur le niveau qu'ils couvrent, hors
         de la vue intérieure et de la découpe de travail — comme les couvertures déduites. */}
     {!workCut && !edits.roof && !edits.roofDismissed && <CadRoofs roofs={plan.cadRoofs} unit={plan.unit} visibleLevelIds={visibleLevelIds} selection={selection} onSelect={onSelect} surfaceMaterials={edits.surfaceMaterials} materialOverrides={edits.materialOverrides} />}
