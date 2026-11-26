@@ -27,6 +27,8 @@ const MIN_CLOSED_RATIO = 0.4;
 /** Portée à laquelle un mur « borde » une zone ouverte. */
 const BORDER_REACH_M = 10;
 const SIMPLIFY_M = 0.08;
+/** Largeur en deçà de laquelle une zone fermée est l'épaisseur d'une paroi, pas un espace à couvrir. */
+const MIN_COVERED_WIDTH_M = 1.2;
 export const DEFAULT_SLAB_THICKNESS_M = 0.2;
 export const COVER_THICKNESS_M = 0.25;
 export const COVER_OVERHANG_M = 0.25;
@@ -136,6 +138,17 @@ export function levelFootprints(plan: ProjectPlan): Footprints | null {
     bordered = dilate(grid, erode(grid, bordered, CLOSE_M), CLOSE_M + CLOSE_M);
     for (let index = 0; index < ink.length; index += 1) if (core[index] || !hullMask[index] || water[index]) bordered[index] = 0;
     bordered = dropSmall(grid, bordered);
+    // UN TROU AU MILIEU D'UNE DALLE N'EST PAS UN VIDE. Le centre d'une grande salle ouverte est à plus
+    // de dix mètres de trois de ses murs : il n'était « bordé » par rien et restait sans sol, alors
+    // que la dalle l'entourait de toutes parts (mesuré : une salle de restaurant de 15 × 16 m, sol
+    // percé de rectangles entre ses poteaux). Ce que l'emprise et les murs enferment entièrement
+    // appartient à l'emprise — une cour, elle, est fermée par des MURS et relève déjà du cœur.
+    {
+      const solid = new Uint8Array(ink.length);
+      for (let index = 0; index < ink.length; index += 1) solid[index] = ink[index] || core[index] || bordered[index] ? 1 : 0;
+      const reachable = outsideOf(grid, solid);
+      for (let index = 0; index < ink.length; index += 1) if (!solid[index] && !reachable[index] && hullMask[index] && !water[index]) bordered[index] = 1;
+    }
 
     let mask: Uint8Array = new Uint8Array(ink.length);
     for (let index = 0; index < ink.length; index += 1) mask[index] = core[index] || bordered[index] ? 1 : 0;
@@ -279,6 +292,16 @@ export function buildCovers(plan: ProjectPlan, footprints: Footprints | null): {
     for (let index = 0; index < exposed.length; index += 1) exposed[index] = source[index] && !covered[index] ? 1 : 0;
     // Une lisière de quelques centimètres entre deux étages n'est pas un toit à couvrir.
     exposed = dilate(grid, erode(grid, exposed, 0.3), 0.3);
+    // UN TOIT COUVRE UNE PIÈCE, PAS UN MUR. L'intervalle entre les deux traits d'une façade vitrée
+    // ou d'un mur double est « fermé » sans être un espace : couvert, il posait un chapeau sombre
+    // sur chaque mur de la maquette. N'est couvert que ce qui, quelque part, fait plus d'un mètre
+    // vingt de large.
+    {
+      const wide = dilate(grid, erode(grid, exposed, MIN_COVERED_WIDTH_M / 2), MIN_COVERED_WIDTH_M / 2 + 0.2);
+      const kept = new Uint8Array(exposed.length);
+      for (const component of maskComponents(grid, exposed)) if (component.cells.some((cell) => wide[cell])) for (const cell of component.cells) kept[cell] = 1;
+      exposed = kept;
+    }
     if (maskArea(grid, exposed) < MIN_COVER_M2) continue;
     const base = levelBase + wallTopOf(plan, level);
     const surfaces = ringsToSurfaces(grid, dilate(grid, exposed, COVER_OVERHANG_M), perMetre);
