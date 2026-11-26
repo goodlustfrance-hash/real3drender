@@ -156,3 +156,15 @@ test("la même planche déposée deux fois ne bloque pas le dossier sur « même
   const conflict = [...once, { ...viewDocument("c1", "s3", "RDC variante", 0, 5), byteSize: 123456 }];
   assert.equal(documentSetReadiness(conflict).ready, false);
 });
+
+import { ALL_LEVELS, initialLevelVisibility } from "../src/lib/3d/level-visibility.ts";
+import type { Level } from "../src/types";
+
+test("un bâtiment avec sous-sol s'ouvre sur son rez-de-chaussée, une maison sans sous-sol s'ouvre entière", () => {
+  const level = (id: string, elevationZ: number, role?: Level["role"]) => ({ id, name: id, index: 0, elevationZ, height: 2.5, unit: "m", ...(role ? { role } : {}) }) as Level;
+  assert.equal(initialLevelVisibility([level("sous-sol", -2.75), level("rdc", 0), level("etage", 2.75)]), "rdc");
+  assert.equal(initialLevelVisibility([level("rdc", 0), level("etage", 2.75)]), ALL_LEVELS);
+  assert.equal(initialLevelVisibility([level("rdc", 0)]), ALL_LEVELS);
+  // Un sous-sol seul sous une toiture n'a pas de rez-de-chaussée à préférer.
+  assert.equal(initialLevelVisibility([level("sous-sol", -2.75), level("toit", 0, "roof")]), ALL_LEVELS);
+});

@@ -109,7 +109,7 @@ import { VideoCreatePanel } from "@/components/video/VideoCreatePanel";
 import { ImaginePanel, type ImaginePanelStatus } from "@/components/3d/ImaginePanel";
 import { TYPE_LABEL, type SceneEditMode } from "@/lib/3d/entity-panel-view";
 import { planFraming } from "@/lib/3d/geometry";
-import { ALL_LEVELS, retainSelection } from "@/lib/3d/level-visibility";
+import { ALL_LEVELS, initialLevelVisibility, retainSelection } from "@/lib/3d/level-visibility";
 import { resolveSelection, sameSelection } from "@/lib/3d/selection";
 import { applyFurnitureEdits, applyOpeningEdits, applySceneEditOperation, applyWallEdits } from "@/lib/3d/scene-edits";
 import { findFurnitureAsset, resolveFurnitureAsset } from "@/lib/3d/furniture";
@@ -481,6 +481,15 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
   // déplacés ou supprimés par l'utilisateur. C'est cette liste — jamais plan.levels — qui pilote la
   // scène, le sélecteur de niveaux, les validations et le rendu.
   const levels = useMemo(() => resolveLevels(plan?.levels ?? [], history.present), [plan, history.present]);
+  // Niveau d'ouverture, choisi UNE fois par projet chargé (voir initialLevelVisibility) : ensuite
+  // c'est l'utilisateur qui décide, et son choix n'est plus jamais réécrit.
+  const [openedLevelFor, setOpenedLevelFor] = useState<string | null>(null);
+  const openingKey = plan && levels.length > 0 ? projectId ?? "local" : null;
+  if (openingKey && openedLevelFor !== openingKey) {
+    setOpenedLevelFor(openingKey);
+    const initial = initialLevelVisibility(levels);
+    if (initial !== ALL_LEVELS) setActiveLevelId(initial);
+  }
   const editContext = useMemo(() => ({ editableRoofs: plan?.cadRoofs, finishableRoofs: (reviewedPlan ?? plan)?.cadRoofs?.filter(roof=>roof.status==="kept"), reviewIds: reviewedPlan?.building?.unresolved.map(e => e.id), placements: [...furniture, ...history.present.addedFurniture], levelIds: levels.map((level) => level.id), levels, catalog, walls: committedWalls, openings: committedOpenings, rooms: reviewedPlan?.rooms ?? [], unit: plan?.unit ?? "m" as const }), [furniture, history.present.addedFurniture, levels, plan, reviewedPlan, catalog, committedWalls, committedOpenings]);
 
   // Prévisualisation Imagine (V1) : `applySceneEditOperation` est la MÊME fonction pure que
