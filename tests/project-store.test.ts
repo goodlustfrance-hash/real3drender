@@ -167,6 +167,10 @@ test("saveEditsIfOwned() sauvegarde les modifications et met à jour updatedAt, 
   await store.savePlanIfOwned(created.id, "user-1", plan);
   const beforeEdits = await store.getForUser(created.id, "user-1");
   const edits = editsWithWallOverride(2.7);
+  // `updatedAt` est une date à la milliseconde : sur une machine rapide, deux écritures tombent dans
+  // la même, et le test échouait une fois sur six sans que rien ne soit faux. On laisse passer une
+  // milliseconde entière avant d'écrire — c'est l'horodatage qu'on vérifie, pas la vitesse du disque.
+  await new Promise((resolve) => setTimeout(resolve, 3));
   const updated = await store.saveEditsIfOwned(created.id, "user-1", edits);
   assert.deepEqual(updated.edits?.edits, edits);
   assert.deepEqual(updated.plan, stored(plan));
