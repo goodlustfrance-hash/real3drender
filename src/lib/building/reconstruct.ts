@@ -65,6 +65,23 @@ export function hasCurrentReconstruction(plan: ProjectPlan): boolean {
   return plan.building?.version === BUILDING_RECONSTRUCTION_VERSION;
 }
 
+/** Un texte CAD débarrassé de son formatage MTEXT (« {\\C30;\\LRDC} » est « RDC »). */
+const plainDrawnLabel = (value: string): string => value
+  .replace(/\\[LlOoKk]/g, "")
+  .replace(/\\[A-Za-z][^;\\]*;/g, " ")
+  .replace(/\\P|\\~|\^J/g, " ")
+  .replace(/[{}]/g, " ")
+  .replace(/\s+/g, " ")
+  .trim();
+
+/** « WC HOMMES » → « WC Hommes » : un sigle court reste en capitales, un mot prend sa majuscule. */
+const titleCase = (name: string): string => name.split(" ").map((word) => (word.length <= 3 && word === word.toUpperCase() ? word : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())).join(" ");
+
+/** Un libellé court, fait de mots : au plus trois, sans ponctuation de note ni chiffre en tête. */
+const isRoomName = (text: string): boolean => text.length >= 2 && text.length <= 30
+  && /\p{L}{2,}/u.test(text) && !/[!:+=@/\\]|\d\s*m\s*[2²]/i.test(text) && !/^\d/.test(text)
+  && text.split(/\s+/).length <= 3;
+
 export function reconstructBuilding(input: ProjectPlan, options: { excludedSurfaceIds?: ReadonlySet<string> } = {}): ProjectPlan {
   const stages: StageReport[] = [];
   const unresolved: UnresolvedElement[] = input.detectedElements.filter(element => (element.metadata?.cadStatus === "needs_confirmation" || element.metadata?.geometryStatus === "needs_confirmation")).map(element => ({ id: element.id, kind: element.metadata?.reviewKind === "roof" ? "roof" : "wall", position: element.position, levelId: typeof element.metadata?.levelId === "string" ? element.metadata.levelId : input.levels.find(level => element.id.startsWith(`${level.id}:`))?.id ?? (input.levels.length === 1 ? input.levels[0].id : undefined), status: "needs_confirmation", reason: `${element.metadata?.reason} ; source ${element.metadata?.sourceId}` }));
@@ -151,9 +168,20 @@ export function reconstructBuilding(input: ProjectPlan, options: { excludedSurfa
     stair.name && sameWord(label, stair.name)
     && stair.footprint && stair.footprint.length >= 3 && distanceToPolygon(point, stair.footprint) <= ANNOTATION_REACH_M);
   const spaceLabels = (plan.documentedSpaces ?? []).filter((space) => !namesAnOuvrage(space.label, space.point));
-  const labelsOfLevel = (levelId: string): SpaceLabel[] => spaceLabels
-    .filter((space) => !space.levelId || space.levelId === levelId)
-    .map((space) => ({ text: space.label, point: space.point }));
+  // LES NOMS ÉCRITS SUR UN DESSIN CAD. Un plan DWG porte ses noms de pièces en toutes lettres
+  // (« CUISINE », « WC HOMMES », « SAS ») — conservés avec le dessin source, mais jamais proposés
+  // aux pièces : chaque espace clos sortait « Pièce N » alors que son nom était écrit dedans. Ne
+  // sont retenus que des libellés courts ; une note de chantier, une surface (« 54m2 ») ou un
+  // repère technique (« TV - UTP + HDMI ») n'est pas un nom de pièce.
+  const drawnLabelsOfLevel = (levelId: string): SpaceLabel[] => (plan.sourceDrawings ?? [])
+    .filter((drawing) => drawing.levelId === levelId)
+    .flatMap((drawing) => drawing.labels ?? [])
+    .map((label) => ({ text: plainDrawnLabel(label.text), point: label.position }))
+    .filter((label) => isRoomName(label.text));
+  const labelsOfLevel = (levelId: string): SpaceLabel[] => [
+    ...spaceLabels.filter((space) => !space.levelId || space.levelId === levelId).map((space) => ({ text: space.label, point: space.point })),
+    ...drawnLabelsOfLevel(levelId),
+  ];
   // CE QUE LE DESSIN DIT DES PIÈCES SANS NOM ÉCRIT : les appareils sanitaires relevés sur la planche
   // et les portes du niveau (voir drawnName, room-cells.ts).
   const evidenceOfLevel = (levelId: string) => ({
@@ -170,8 +198,17 @@ export function reconstructBuilding(input: ProjectPlan, options: { excludedSurfa
     const found = cad
       ? cad.rooms.map((room) => ({ ...room, levelId: level.id, reconstructionStatus: room.reconstructionStatus ?? "inferred" as const, reconstructionNote: room.reconstructionNote ?? "pièce déduite des murs qui la ferment" }))
       : roomCellsFromWalls(levelWalls, level.id, plan.unit, labelsOfLevel(level.id), (plan.facadeSpans ?? []).filter((span) => !span.levelId || span.levelId === level.id), evidenceOfLevel(level.id));
-    rooms.push(...found);
-    roomsAdded += found.length;
+    // Une pièce d'un dessin CAD prend le nom ÉCRIT dans son contour, quand il y en a un (deux au
+    // plus : au-delà, ce sont des repères, pas un nom).
+    const drawn = cad ? drawnLabelsOfLevel(level.id) : [];
+    const titled = drawn.length === 0 ? found : found.map((room) => {
+      if (!room.polygon || room.polygon.length < 3 || !/^Pièce \d+$/.test(room.name)) return room;
+      const names = [...new Set(drawn.filter((label) => pointInPolygon(label.point, room.polygon!)).map((label) => label.text.replace(/\s+/g, " ").trim()))];
+      if (names.length === 0 || names.length > 2) return room;
+      return { ...room, name: names.map(titleCase).join(" / "), reconstructionStatus: "documented" as const, reconstructionNote: "nom écrit sur le plan" };
+    });
+    rooms.push(...titled);
+    roomsAdded += titled.length;
   }
   // Les pièces GARDÉES d'une reconstruction antérieure reçoivent, elles aussi, les noms que le dessin
   // prouve — sans recalcul de leur géométrie (nameDrawnRooms, room-cells.ts).

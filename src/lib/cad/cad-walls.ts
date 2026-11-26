@@ -44,6 +44,10 @@ const MIN_GLAZED_WALL_M = 0.6;
 const GLAZED_WALL_MIN_THICKNESS_M = 0.1;
 /** Longueur minimale d'une paroi fine reprise hors des calques de murs : au-delà de tout meuble. */
 const MIN_FINE_ENCLOSURE_M = 2.5;
+/** Une paroi dessinée en aplat hors calque de murs : épaisseur de cloison à mur, longueur de paroi. */
+const MIN_STRIP_THICKNESS_M = 0.05;
+const MAX_STRIP_THICKNESS_M = 0.5;
+const MIN_STRIP_LENGTH_M = 1.5;
 
 export interface CadWall { id: string; start: CADPoint; end: CADPoint; thickness: number; low: boolean; glazed: boolean; layers: string[]; solidSourceId?: string }
 export interface CadOpening { id: string; kind: "door" | "window" | "opening"; hostWallId: string; position: CADPoint; width: number; positionOnWall: number; evidence: string }
@@ -261,13 +265,37 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
     return role === "wall" || role === "low_wall" || (!filter.prefersNamedLayers && role === "other");
   };
   const isLow = (layer: string) => filter.role(layer) === "low_wall";
+  // Un SOLID est de la matière où qu'il soit ; une hachure ne l'est que pleine ET sur un calque de
+  // murs — les aplats des autres calques colorent des meubles, des sols, des légendes.
+  const masonryFill = (fill: { sourceEntityType: string; solid?: boolean; layer: string }) => fill.sourceEntityType !== "HATCH" || (fill.solid === true && (filter.role(fill.layer) === "wall" || filter.role(fill.layer) === "low_wall"));
   const longEnough = (segment: RawSegment) => Math.hypot(segment.b.x - segment.a.x, segment.b.y - segment.a.y) >= m(MIN_SEGMENT_M);
   const symbolLayer = (layer: string) => filter.keeps(layer) || filter.role(layer) === "other";
   const symbols = cadDoorSymbols({ ...document, lines: document.lines.filter(l => symbolLayer(l.layer)), polylines: document.polylines.filter(p => symbolLayer(p.layer)), arcs: document.arcs.filter(a => symbolLayer(a.layer)) }, metre);
   const swingIds = new Set(symbols.flatMap(symbol => symbol.sourceIds));
   // Les traits VUS et LIBRES des calques de murs (jardinière, pergola, toiture du niveau inférieur)
   // ne sont pas des faces de murs coupés : voir projectedWallWeight et freeProjectedInk.
-  const wallInk = segmentsOfDocument(document, wallRole, true);
+  // LE MUR POCHÉ. Un aplat plein sur un calque de murs EST un mur coupé : son contour donne ses
+  // faces, exactement comme deux traits parallèles. Certains exports ne dessinent leurs murs que
+  // comme cela ; sans ces contours, il ne restait que les rares murs redessinés en traits.
+  //
+  // UN MUR PEUT AUSSI ÊTRE UN APLAT HORS CALQUE DE MURS : la « partie à construire » d'un projet
+  // d'aménagement est couramment un rectangle coloré, long et mince, posé sur un calque quelconque
+  // (mesuré : les cloisons neuves et le mur mitoyen d'un restaurant, en jaune sur un calque « None »).
+  // N'est retenu qu'un rectangle exact aux proportions d'une paroi — jamais une surface de sol,
+  // de couloir ou de meuble, qui n'ont pas cette minceur.
+  const wallStrip = (points: CADPoint[]): boolean => {
+    if (points.length !== 4) return false;
+    const side = (index: number) => ({ x: points[(index + 1) % 4].x - points[index].x, y: points[(index + 1) % 4].y - points[index].y });
+    const [a, b, c] = [side(0), side(1), side(2)];
+    const la = Math.hypot(a.x, a.y), lb = Math.hypot(b.x, b.y), lc = Math.hypot(c.x, c.y);
+    if (la === 0 || lb === 0 || Math.abs(a.x * b.x + a.y * b.y) > la * lb * 0.01 || Math.abs(la - lc) > Math.max(la, lc) * 0.01) return false;
+    const thin = Math.min(la, lb), long = Math.max(la, lb);
+    return thin >= m(MIN_STRIP_THICKNESS_M) && thin <= m(MAX_STRIP_THICKNESS_M) && long >= m(MIN_STRIP_LENGTH_M) && long >= thin * 4;
+  };
+  const pocheInk: RawSegment[] = (document.fills ?? []).filter((fill) => fill.sourceEntityType === "HATCH" && fill.solid === true && fill.points.length >= 3
+    && (filter.role(fill.layer) === "wall" || filter.role(fill.layer) === "low_wall" || (filter.role(fill.layer) === "other" && wallStrip(fill.points))))
+    .flatMap((fill) => fill.points.map((point, index) => ({ id: fill.id, a: point, b: fill.points[(index + 1) % fill.points.length], layer: fill.layer, block: fill.block })));
+  const wallInk = [...segmentsOfDocument(document, wallRole, true), ...pocheInk];
   const seenFromAbove = projectedWallWeight(wallInk, metre);
   const freeInk = seenFromAbove ? freeProjectedInk(wallInk, seenFromAbove, metre) : new Set<RawSegment>();
   const segments = wallInk.filter(segment => longEnough(segment) && !swingIds.has(segment.id) && !freeInk.has(segment));
@@ -367,7 +395,7 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
           continue;
         }
         const filledJoint = (document.fills ?? []).some(fill => {
-          if (!["wall", "structure", "other"].includes(filter.role(fill.layer))) return false;
+          if (!["wall", "structure", "other"].includes(filter.role(fill.layer)) || !masonryFill(fill)) return false;
           const along = fill.points.map(p => p.x * group.ux + p.y * group.uy), lateral = fill.points.map(p => -p.x * group.uy + p.y * group.ux);
           return Math.min(...along) <= wall.t1 + m(0.02) && Math.max(...along) >= next.t0 - m(0.02) && Math.min(...lateral) <= wall.centre && Math.max(...lateral) >= wall.centre;
         });
@@ -419,7 +447,7 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
   // Rectangular filled masonry at a wall junction (often an inserted column).
   // Its dimensions are measured from the transformed polygon, not from a name.
   for (const fill of document.fills ?? []) {
-    if (!["wall", "structure", "other"].includes(filter.role(fill.layer)) || fill.points.length !== 4) continue;
+    if (!["wall", "structure", "other"].includes(filter.role(fill.layer)) || !masonryFill(fill) || fill.points.length !== 4) continue;
     const [a, b, c, d] = fill.points;
     const ux0 = b.x - a.x, uy0 = b.y - a.y, vx = d.x - a.x, vy = d.y - a.y;
     const length = Math.hypot(ux0, uy0), thickness = Math.hypot(vx, vy);

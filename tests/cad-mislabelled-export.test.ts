@@ -208,3 +208,82 @@ test("une porte dont l'arc est une polyligne brisée est reconnue par son vantai
   // Sans vantail dessiné, la même polyligne ne prouve rien.
   assert.equal(cadDoorSymbols({ ...door, lines: [] }, 1).length, 0);
 });
+
+// --- Hachures : le mur poché ------------------------------------------------------------------
+import { readDxfHatches } from "../src/lib/cad/dxf-hatch.ts";
+
+const hatchByEdges = (layer: string, x0: number, y0: number, x1: number, y1: number): Array<[number | string, string]> => [
+  [0, "HATCH"], [8, layer], [2, "SOLID"], [70, "1"], [91, "1"], [92, "1"], [93, "4"],
+  [72, "1"], [10, String(x0)], [20, String(y0)], [11, String(x1)], [21, String(y0)],
+  [72, "1"], [10, String(x1)], [20, String(y0)], [11, String(x1)], [21, String(y1)],
+  [72, "1"], [10, String(x1)], [20, String(y1)], [11, String(x0)], [21, String(y1)],
+  [72, "1"], [10, String(x0)], [20, String(y1)], [11, String(x0)], [21, String(y0)],
+  [97, "0"], [75, "0"], [76, "1"], [98, "0"],
+];
+
+test("les contours d'une hachure sont lus, par bords comme par polyligne, dans le dessin et dans un bloc", () => {
+  const text = `${pairs(
+    [0, "SECTION"], [2, "BLOCKS"], [0, "BLOCK"], [2, "MUR_1"], [10, "0"], [20, "0"],
+    ...hatchByEdges("Murs", 0, 0, 3, 0.2),
+    [0, "ENDBLK"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"],
+    ...hatchByEdges("Murs", 0, 0, 0.3, 6),
+    // Contour POLYLIGNE : 92 = 3 (externe + polyligne), sans arrondi, fermé, trois sommets.
+    [0, "HATCH"], [8, "Sols"], [2, "ANSI31"], [70, "0"], [91, "1"], [92, "3"], [72, "0"], [73, "1"], [93, "3"], [10, "0"], [20, "0"], [10, "4"], [20, "0"], [10, "4"], [20, "3"], [97, "0"],
+    [0, "ENDSEC"], [0, "EOF"],
+  )}\n`;
+  const hatches = readDxfHatches(text);
+  assert.equal(hatches.entities.length, 2);
+  assert.deepEqual(hatches.entities[0].loops[0], [{ x: 0, y: 0 }, { x: 0.3, y: 0 }, { x: 0.3, y: 6 }, { x: 0, y: 6 }]);
+  assert.equal(hatches.entities[0].solid, true);
+  assert.equal(hatches.entities[1].solid, false);
+  assert.equal(hatches.entities[1].loops[0].length, 3);
+  assert.equal(hatches.blocks.get("MUR_1")?.[0].loops[0].length, 4);
+  // Lues, elles ne sont plus comptées comme « non interprétées ».
+  const document = readDxfDocument(text, "poche.dxf");
+  assert.equal((document.fills ?? []).filter((fill) => fill.sourceEntityType === "HATCH").length, 2);
+  assert.ok(!document.warnings.some((warning) => /HATCH=/.test(warning)));
+});
+
+test("un mur dessiné seulement en aplat est reconstruit, sur son calque ou en bande mince ailleurs", () => {
+  const fill = (id: string, layer: string, x0: number, y0: number, x1: number, y1: number) => ({ id, layer, points: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], sourceEntityType: "HATCH" as const, solid: true });
+  const document = createCanonicalDocument({
+    sourceFormat: "dxf", producedBy: "test", units: "m",
+    // Un seul trait sur le calque de murs pour que le fichier « nomme » ses murs : tout le reste est aplat.
+    lines: [stroke("Murs", 20, 20, 21, 20)],
+    fills: [
+      fill("porteur", "Murs", 0, 0, 0.3, 6),            // mur porteur poché
+      fill("cloison", "Couleurs", 0.3, 5.9, 5, 6),       // paroi à construire : bande mince hors calque
+      fill("couloir", "Couleurs", 6, 0, 9, 6),           // surface de couloir : jamais un mur
+      fill("motif", "Murs", 10, 0, 10.3, 6),             // même forme, mais hachure NON pleine ci-dessous
+    ].map((entry) => (entry.id === "motif" ? { ...entry, solid: false } : entry)),
+  });
+  const { walls } = extractCadWalls(document, layerFilterOf(document));
+  const spans = walls.map((wall) => ({ dx: Math.abs(wall.end.x - wall.start.x), dy: Math.abs(wall.end.y - wall.start.y), x: (wall.start.x + wall.end.x) / 2 }));
+  assert.ok(spans.some((span) => span.dy > 5.9 && Math.abs(span.x - 0.15) < 0.01), "le mur porteur poché est un mur");
+  assert.ok(spans.some((span) => Math.abs(span.dx - 4.7) < 0.05), "la bande mince est une paroi");
+  assert.ok(!spans.some((span) => span.x > 6), "ni la surface de couloir ni le motif hachuré ne deviennent des murs");
+});
+
+import { reconstructBuilding } from "../src/lib/building/reconstruct.ts";
+
+test("une pièce d'un plan CAD prend le nom écrit dans son contour, jamais une note ni une surface", () => {
+  const document = createCanonicalDocument({
+    sourceFormat: "dxf", producedBy: "test", units: "m",
+    // Deux pièces fermées de 3 × 3 m côte à côte, murs de 20 cm dessinés par leurs deux faces.
+    lines: [
+      ...rectangle("Murs", 0, 0, 6.6, 0.2), ...rectangle("Murs", 0, 3.2, 6.6, 3.4),
+      ...rectangle("Murs", 0, 0.2, 0.2, 3.2), ...rectangle("Murs", 3.2, 0.2, 3.4, 3.2), ...rectangle("Murs", 6.4, 0.2, 6.6, 3.2),
+    ],
+    texts: [
+      { id: "t1", layer: "Textes", position: { x: 1.5, y: 1.7 }, value: "{\\C30;\\LWC HOMMES}", height: 0.2 },
+      { id: "t2", layer: "Textes", position: { x: 1.5, y: 1.2 }, value: "11m2", height: 0.2 },
+      { id: "t3", layer: "Textes", position: { x: 4.8, y: 1.7 }, value: "!!! CALCUL OBLIGATOIRE PAR BUREAU D'ETUDE !!!", height: 0.2 },
+    ],
+  });
+  const { plan } = canonicalToProjectPlan(document, { filename: "plan.dxf", mimeType: "application/dxf" });
+  const rooms = reconstructBuilding(plan).rooms;
+  assert.equal(rooms.length, 2);
+  assert.deepEqual(rooms.map((room) => room.name).sort(), ["Pièce 2", "WC Hommes"].sort());
+  assert.equal(rooms.find((room) => room.name === "WC Hommes")?.reconstructionStatus, "documented");
+});

@@ -79,7 +79,9 @@ export function contradictedCadUnit(document: CanonicalCADDocument): Exclude<CAD
   return candidates.sort((first, second) => Math.abs(height * CAD_UNIT_TO_METERS[first] - 0.33) - Math.abs(height * CAD_UNIT_TO_METERS[second] - 0.33))[0];
 }
 
-export interface CADFill { id: string; layer: string; points: CADPoint[]; sourceEntityType: "SOLID"; space?: CADSpace; block?: string }
+/** Une surface PLEINE du dessin : un SOLID, ou le contour d'une hachure (HATCH). `solid` distingue
+ *  l'aplat — de la matière coupée, un mur poché — du motif hachuré, qui n'est qu'un rendu. */
+export interface CADFill { id: string; layer: string; points: CADPoint[]; sourceEntityType: "SOLID" | "HATCH"; solid?: boolean; space?: CADSpace; block?: string }
 
 export interface CADPoint { x: number; y: number; z?: number }
 

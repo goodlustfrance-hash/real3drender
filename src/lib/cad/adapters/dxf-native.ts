@@ -21,6 +21,7 @@ import type { IEntity, IArcEntity, ILineEntity, ILwpolylineEntity } from "dxf-pa
 import { CADImportError, extensionOf, type CADAdapterAvailability, type CADImportAdapter, type CADImportInput } from "../cad-adapter.ts";
 import { contradictedCadUnit, createCanonicalDocument, type CADPoint, type CADUnit, type CanonicalCADDocument } from "../canonical-cad.ts";
 import { repairDxfPairs } from "../dxf-repair.ts";
+import { readDxfHatches, type DxfHatch } from "../dxf-hatch.ts";
 
 // Table $INSUNITS -> unité canonique (codes DXF standards d'un plan d'architecture). Un code absent
 // ou non mappé reste "unknown" : l'échelle est alors SUPPOSÉE, et le dit (voir canonical-to-plan).
@@ -143,6 +144,11 @@ export function readDxfDocument(text: string, filename: string): CanonicalCADDoc
     const raw = own === undefined || own === -1 ? layerWeights.get(layer) : own;
     return raw !== undefined && raw >= 0 ? raw / 100 : undefined;
   };
+  // Une hachure dont aucun contour n'a pu être lu (bord en ellipse ou en spline, contour absent)
+  // reste DITE : seules celles réellement lues sortent du décompte des entités non interprétées.
+  const hatches = readDxfHatches(repair.text);
+  const readHatches = hatches.entities.length + [...hatches.blocks.values()].reduce((total, list) => total + list.length, 0);
+  if (rawCounts.HATCH !== undefined) { rawCounts.HATCH -= readHatches; if (rawCounts.HATCH <= 0) delete rawCounts.HATCH; }
   const unhandled = Object.entries(rawCounts).filter(([type]) => ["HATCH", "SPLINE", "ELLIPSE", "3DFACE", "IMAGE"].includes(type));
   if (repair.repairedLines > 0) document.warnings.push(`${repair.repairedLines} texte(s) du dessin contenai(en)t un retour à la ligne : le fichier a été réaligné avant lecture, sans perte de géométrie.`);
   if (unhandled.length) document.warnings.push(`needs_confirmation : entités CAD non interprétées ${unhandled.map(([type, count]) => `${type}=${count}`).join(", ")} (document entier, définitions incluses, sans extrusion).`);
@@ -191,6 +197,15 @@ export function readDxfDocument(text: string, filename: string): CanonicalCADDoc
         const points = order.map(index => apply(matrix, solid.points![index]));
         (document.fills ??= []).push({ id, layer, points, sourceEntityType: "SOLID", ...space, ...origin });
       }
+      return;
+    }
+    if (entity.type === "HATCH") {
+      // Les hachures viennent de la lecture brute (dxf-hatch.ts) : chaque contour devient une
+      // surface du document, transformée comme le reste de son bloc.
+      const hatch = entity as IEntity & { hatch?: DxfHatch };
+      hatch.hatch?.loops.forEach((loop, loopIndex) => {
+        (document.fills ??= []).push({ id: `${id}:${loopIndex}`, layer, points: loop.map((point) => apply(matrix, point)), sourceEntityType: "HATCH", solid: hatch.hatch!.solid, ...space, ...origin });
+      });
       return;
     }
     if (entity.type === "ARC") {
@@ -248,8 +263,18 @@ export function readDxfDocument(text: string, filename: string): CanonicalCADDoc
     }
   };
 
+  // LES HACHURES, que dxf-parser écarte avant même de les rendre : relues dans le texte et rangées là
+  // où elles sont écrites — dans le dessin, ou dans la définition de leur bloc, pour suivre chacune
+  // de ses insertions avec sa transformation.
+  const asEntity = (hatch: DxfHatch) => ({ type: "HATCH", layer: hatch.layer, inPaperSpace: hatch.paperSpace, hatch }) as unknown as IEntity;
+  for (const [name, list] of hatches.blocks) {
+    const block = blocks[name];
+    if (block && Array.isArray(block.entities)) block.entities.push(...list.map(asEntity));
+  }
+  parsed.entities.push(...hatches.entities.map(asEntity));
+
   parsed.entities.forEach((entity: IEntity, index: number) => {
-    const prefix = entity.type === "LINE" ? "line" : entity.type === "LWPOLYLINE" || entity.type === "POLYLINE" || entity.type === "CIRCLE" ? "polyline" : entity.type === "ARC" ? "arc" : entity.type === "TEXT" || entity.type === "MTEXT" ? "text" : entity.type === "INSERT" ? "block" : entity.type.startsWith("DIMENSION") ? "dimension" : "entity";
+    const prefix = entity.type === "LINE" ? "line" : entity.type === "LWPOLYLINE" || entity.type === "POLYLINE" || entity.type === "CIRCLE" ? "polyline" : entity.type === "ARC" ? "arc" : entity.type === "TEXT" || entity.type === "MTEXT" ? "text" : entity.type === "INSERT" ? "block" : entity.type === "HATCH" ? "hatch" : entity.type.startsWith("DIMENSION") ? "dimension" : "entity";
     visit(entity, `${prefix}-${index}`, IDENTITY, null, undefined, 0, true);
   });
 
