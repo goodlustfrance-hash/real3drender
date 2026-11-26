@@ -48,6 +48,7 @@ export interface LevelSource {
 const sheetOf = (source: LevelSource) => source.plan.sourceDrawings?.find((drawing) => drawing.sheet)?.sheet;
 
 const shift = (point: Coordinate, by: Coordinate): Coordinate => ({ x: point.x + by.x, y: point.y + by.y });
+const hasPosition = (element: { position?: { x?: unknown; y?: unknown } }): boolean => Number.isFinite(element?.position?.x) && Number.isFinite(element?.position?.y);
 const shiftRing = (ring: Coordinate[], by: Coordinate): Coordinate[] => ring.map((point) => shift(point, by));
 /** Le site lu sur la planche suit le niveau qui le porte dans le repère du bâtiment. */
 function shiftSite(site: SitePlan, by: Coordinate): SitePlan {
@@ -328,7 +329,11 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
     stairs: resolvedStairs.stairs,
     facadeSpans,
     sourceDrawings: sources.flatMap((source,index)=>(source.plan.sourceDrawings??[]).map(drawing=>({...drawing,levelId:`level-${index}`,paths:drawing.paths.map(path=>path.map(point=>shift(point,alignment[index]?.offset??{x:0,y:0}))),labels:drawing.labels?.map(label=>({...label,position:shift(label.position,alignment[index]?.offset??{x:0,y:0})}))}))),
-    detectedElements: sources.flatMap((source, index) => source.plan.detectedElements.map((element) => (() => {
+    // UN ÉLÉMENT DÉTECTÉ SANS POSITION NE PEUT PAS ÊTRE POSÉ. Une analyse d'image par IA rend
+    // parfois un élément « vu » sans coordonnées ; le déplacer avec son niveau faisait échouer la
+    // reconstruction ENTIÈRE sur une erreur interne (« Reconstruction impossible », sans raison).
+    // Il est écarté ici : rien de construit n'en dépend, et le reste du bâtiment est assemblé.
+    detectedElements: sources.flatMap((source, index) => source.plan.detectedElements.filter(hasPosition).map((element) => (() => {
       const offset=alignment[index]?.offset ?? {x:0,y:0};
       let metadata: typeof element.metadata=element.metadata ? {...element.metadata,levelId:`level-${index}`} : undefined;
       if(typeof metadata?.sourceGeometry==='string') {

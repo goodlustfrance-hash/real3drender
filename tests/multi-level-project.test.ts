@@ -247,3 +247,19 @@ test("un dossier incertain refuse la reconstruction AVANT tout appel payant", as
   assert.equal((await response.json()).code, "DOCUMENTS_NOT_READY");
   assert.equal(called, 0, "aucune analyse ne doit partir sur un dossier non confirmé");
 });
+
+test("un élément détecté sans position n'empêche pas d'assembler les niveaux", () => {
+  // Rendu par une analyse d'image IA : un élément « vu », sans coordonnées. Il faisait échouer toute
+  // la reconstruction sur « Cannot read properties of undefined (reading 'x') ».
+  const square = (): Array<[number, number, number, number]> => [[0, 0, 8, 0], [8, 0, 8, 6], [8, 6, 0, 6], [0, 6, 0, 0]];
+  const sousSol = planWith(square());
+  const rdc = planWith(square());
+  (sousSol as unknown as { detectedElements: unknown[] }).detectedElements = [
+    { id: "el-0", type: "other", name: "gaine", confidence: 0.4 },
+    { id: "el-1", type: "other", name: "poteau", position: { x: 2, y: 2 }, confidence: 0.6 },
+  ];
+  const assembled = assembleMultiLevelPlan([{ level: -1, name: "Sous-sol", plan: sousSol }, { level: 0, name: "RDC", plan: rdc }]);
+  const plan = (assembled as unknown as { plan?: ProjectPlan }).plan ?? (assembled as unknown as ProjectPlan);
+  assert.equal(plan.levels.length, 2);
+  assert.deepEqual(plan.detectedElements.map((element) => element.name), ["poteau"]);
+});
