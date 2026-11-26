@@ -315,11 +315,14 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
   // couvre et son altitude sont posés ensuite (voir cad-roofs.ts, placeCadRoofs).
   const siteIndex = sources.findIndex((source) => source.plan.site);
   const site = siteIndex >= 0 ? shiftSite(sources[siteIndex].plan.site!, alignment[siteIndex]?.offset ?? { x: 0, y: 0 }) : undefined;
+  const drawnFurniture = sources.flatMap((source, index) => (source.plan.drawnFurniture ?? []).map((item) => ({ ...item, id: `level-${index}:${item.id}`, levelId: `level-${index}`, position: shift(item.position as Coordinate, alignment[index]?.offset ?? { x: 0, y: 0 }) })));
   const cadRoofs = sources.flatMap((source, index) => (source.plan.cadRoofs ?? []).map((roof) => ({ ...shiftRoof(roof, alignment[index]?.offset ?? { x: 0, y: 0 }), id: `level-${index}:${roof.id}`, drawnOnLevelId: `level-${index}` })));
   const assembled: ProjectPlan = {
     ...base,
     ...(site ? { site } : { site: undefined }),
     ...(cadRoofs.length ? { cadRoofs } : { cadRoofs: undefined }),
+    // Le mobilier dessiné suit son niveau, comme ses murs.
+    ...(drawnFurniture.length ? { drawnFurniture } : {}),
     levels,
     rooms,
     walls,

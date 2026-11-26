@@ -355,3 +355,74 @@ test("un escalier tournant est reconnu à ses marches en éventail, pas un faisc
   assert.equal(cadStairs(fan.slice(0, 4), "level-0").length, 0);
   assert.equal(cadStairs(Array.from({ length: 13 }, (_, index) => radial((index * 12 * Math.PI) / 180, 0.5, 1.2 + (index % 4) * 0.35)), "level-0").length, 0);
 });
+
+// --- Mobilier dessiné sur un plan CAD ---------------------------------------------------------
+import { cadFurniture, furnitureKindOfBlock } from "../src/lib/cad/cad-furniture.ts";
+import { drawnFurniturePlacements } from "../src/lib/3d/drawn-furniture.ts";
+import { demoFurnitureCatalog } from "../src/lib/3d/furniture-catalog.ts";
+
+const circle = (id: string, layer: string, cx: number, cy: number, radius: number) => ({ id, layer, closed: true, points: Array.from({ length: 16 }, (_, index) => ({ x: cx + radius * Math.cos((index * Math.PI) / 8), y: cy + radius * Math.sin((index * Math.PI) / 8) })) });
+/** Les traits d'un bloc développé : même identifiant d'insertion, nom du bloc porté par chaque trait. */
+const blockRect = (insert: string, block: string, layer: string, x0: number, y0: number, x1: number, y1: number) =>
+  [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]].map(([ax, ay, bx, by], index) => ({ id: `${insert}/0.0.${index}`, layer, block, start: { x: ax, y: ay }, end: { x: bx, y: by } }));
+
+test("le nom d'un bloc dit le meuble, dans plusieurs langues, sans confondre les faux amis", () => {
+  assert.equal(furnitureKindOfBlock("FAUTEAUL EXT"), "armchair");
+  assert.equal(furnitureKindOfBlock("Chaise_bistrot"), "chair");
+  assert.equal(furnitureKindOfBlock("CANAPE 3P"), "sofa");
+  assert.equal(furnitureKindOfBlock("Dining Table 180"), "table");
+  assert.equal(furnitureKindOfBlock("LIT 160"), "bed");
+  assert.equal(furnitureKindOfBlock("silla comedor"), "chair");
+  // Ni une table de chevet, ni un évier, ni un WC, ni un mur ne sont des meubles à poser ici.
+  for (const name of ["Table de chevet", "EVIER DEBOUATTAGE", "WC suspendu", "Wall_67", "Group-251", "Tablette"]) assert.equal(furnitureKindOfBlock(name), null, name);
+});
+
+test("tables rondes et meubles nommés sont lus sur le plan ; symboles et sanitaires ne le sont pas", () => {
+  const document = createCanonicalDocument({
+    sourceFormat: "dxf", producedBy: "test", units: "cm",
+    polylines: [
+      circle("t1", "Dessin", 300, 300, 40),                                  // table ronde Ø 80
+      circle("s1", "Dessin", 900, 300, 40), circle("s2", "Dessin", 900, 300, 28), circle("s3", "Dessin", 900, 300, 15), // bouche de soufflage
+      circle("p1", "Dessin", 1500, 300, 8),                                  // siphon Ø 16
+    ],
+    lines: [
+      stroke("Murs", 0, 0, 2000, 0),
+      ...blockRect("block-7", "FAUTEUIL EXT", "Dessin", 270, 200, 330, 260),  // fauteuil 60 × 60, sous la table
+      ...blockRect("block-8", "CANAPE 3P", "Dessin", 500, 500, 720, 590),     // canapé 220 × 90
+      ...blockRect("block-9", "CHAISE", "Dessin", 1200, 1200, 2400, 2400),    // bloc « chaise » de 12 m : mal nommé, écarté
+      // Une cuvette de WC sur un calque « mobilier », sans nom de bloc : de la taille d'une chaise.
+      stroke("Mobilier", 1700, 800, 1740, 800), stroke("Mobilier", 1740, 800, 1740, 860), stroke("Mobilier", 1740, 860, 1700, 860), stroke("Mobilier", 1700, 860, 1700, 800),
+    ],
+  });
+  const furniture = cadFurniture(document, layerFilterOf(document), 0.01);
+  assert.deepEqual(furniture.map((item) => item.kind).sort(), ["armchair", "round-table", "sofa"]);
+  const table = furniture.find((item) => item.kind === "round-table")!;
+  assert.deepEqual(table.position, { x: 3, y: 3 });
+  assert.ok(Math.abs(table.width - 0.8) < 0.01);
+  const sofa = furniture.find((item) => item.kind === "sofa")!;
+  assert.ok(Math.abs(sofa.width - 2.2) < 0.01 && Math.abs(sofa.depth - 0.9) < 0.01);
+  // Le fauteuil regarde la table : son avant (axe local +Y) pointe vers elle.
+  const armchair = furniture.find((item) => item.kind === "armchair")!;
+  const front = { x: -Math.sin(armchair.rotationZ), y: Math.cos(armchair.rotationZ) };
+  assert.ok(front.y > 0.99 && Math.abs(front.x) < 0.05);
+});
+
+test("le mobilier lu devient des meubles du catalogue, aux dimensions mesurées", () => {
+  const placements = drawnFurniturePlacements({ drawnFurniture: [
+    { id: "a", kind: "round-table", position: { x: 3, y: 3 }, rotationZ: 0, width: 0.8, depth: 0.8, levelId: "level-1" },
+    { id: "b", kind: "sofa", position: { x: 6, y: 5 }, rotationZ: 0, width: 2.2, depth: 0.9 },
+    { id: "c", kind: "chair", position: { x: 3, y: 2 }, rotationZ: 0, width: 0.45, depth: 0.5 },
+  ] }, demoFurnitureCatalog);
+  assert.equal(placements.length, 3);
+  const byId = new Map(demoFurnitureCatalog.map((asset) => [asset.id, asset] as const));
+  const [table, sofa] = placements;
+  assert.equal(table.levelId, "level-1");
+  // La table basse du catalogue est mise au diamètre mesuré et à hauteur de table de repas.
+  const nominal = byId.get(table.assetId)!.nominalDimensions!;
+  assert.ok(Math.abs(nominal.width * table.transform.scale.x - 0.8) < 0.01);
+  assert.ok(Math.abs(nominal.height * table.transform.scale.z - 0.75) < 0.01);
+  assert.ok(Math.abs(byId.get(sofa.assetId)!.nominalDimensions!.width * sofa.transform.scale.x - 2.2) < 0.01);
+  // Sans mobilier dessiné, ou sans modèle au catalogue, rien n'est posé.
+  assert.equal(drawnFurniturePlacements({}, demoFurnitureCatalog).length, 0);
+  assert.equal(drawnFurniturePlacements({ drawnFurniture: [{ id: "a", kind: "sofa", position: { x: 1, y: 1 }, rotationZ: 0, width: 2, depth: 0.9 }] }, []).length, 0);
+});

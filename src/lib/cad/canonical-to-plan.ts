@@ -22,6 +22,7 @@ import { CAD_UNIT_TO_METERS, canonicalBounds, canonicalSummary, inferredCadUnit,
 import { keepBuildingGeometry } from "./cad-layers.ts";
 import { extractCadWalls } from "./cad-walls.ts";
 import { cadStairs } from "./cad-stairs.ts";
+import { cadFurniture } from "./cad-furniture.ts";
 import { assessCadFidelity } from "./cad-fidelity.ts";
 import { withSourceFidelity } from "../plan-import/source-fidelity.ts";
 
@@ -381,7 +382,11 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
       faces: extraction.faces.map((face) => ({ a: metres(face.a), b: metres(face.b) })),
     });
     if (fidelity.status === "mismatch") warnings.push(`Reconstruction à confirmer : ${fidelity.reasons.join(" ; ")}.`);
-    if (plan) return { plan: withSourceDrawing(withSourceFidelity(plan, fidelity, `à confirmer : ${fidelity.reasons.join(" ; ")}`)), warnings, geometry: { offset, scale, seenInk: extraction.seenInk.map((segment) => ({ a: metres(segment.a), b: metres(segment.b) })) } };
+    // LE MOBILIER DESSINÉ (voir cad-furniture.ts) : lu sur le dessin d'avant filtrage — c'est le
+    // filtre des calques qui l'écarte du bâtiment — et attaché au plan, hors de ses murs.
+    const drawnFurniture = plan ? cadFurniture(translateCanonicalDocument(input, offset), filtered.filter, scale) : [];
+    if (drawnFurniture.length > 0) warnings.push(`${drawnFurniture.length} meuble(s) dessiné(s) reconnu(s) sur le plan (${drawnFurniture.filter((item) => item.kind === "round-table" || item.kind === "table").length} table(s), ${drawnFurniture.filter((item) => item.kind === "chair" || item.kind === "armchair").length} siège(s), ${drawnFurniture.filter((item) => item.kind === "sofa").length} canapé(s), ${drawnFurniture.filter((item) => item.kind === "bed").length} lit(s)) : proposés dans la maquette, à confirmer.`);
+    if (plan) return { plan: { ...withSourceDrawing(withSourceFidelity(plan, fidelity, `à confirmer : ${fidelity.reasons.join(" ; ")}`)), ...(drawnFurniture.length > 0 ? { drawnFurniture } : {}) }, warnings, geometry: { offset, scale, seenInk: extraction.seenInk.map((segment) => ({ a: metres(segment.a), b: metres(segment.b) })) } };
     // La RAISON du refus est dite : sans elle, un repli silencieux sur des traits sans épaisseur ne
     // laissait aucune piste pour comprendre pourquoi un niveau sortait dégradé.
     warnings.push(`La reconstruction par appariement n'a pas produit un plan valide (${getProjectPlanValidationErrors(raw).slice(0, 3).join(" ; ") || "raison non précisée"}) : repli sur la conversion trait par trait.`);

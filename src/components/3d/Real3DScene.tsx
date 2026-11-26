@@ -113,6 +113,7 @@ import { ALL_LEVELS, initialLevelVisibility, retainSelection } from "@/lib/3d/le
 import { resolveSelection, sameSelection } from "@/lib/3d/selection";
 import { applyFurnitureEdits, applyOpeningEdits, applySceneEditOperation, applyWallEdits } from "@/lib/3d/scene-edits";
 import { findFurnitureAsset, resolveFurnitureAsset } from "@/lib/3d/furniture";
+import { drawnFurniturePlacements } from "@/lib/3d/drawn-furniture";
 import { planOpenings } from "@/lib/3d/scene-model";
 import { normalizeInitialEdits } from "@/lib/3d/edit-persistence";
 import { canRedo, canUndo, commitSceneEdit, createEditHistory, redo, undo } from "@/lib/3d/edit-history";
@@ -170,7 +171,7 @@ const subscribeNarrowScreen = (callback: () => void) => {
   return () => query.removeEventListener("change", callback);
 };
 
-export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catalog: catalogProp = NO_CATALOG, initialEdits, onEditsChange, projectId, projectName, backHref, saveStatus, onRetrySave, initialAction, initialAssetId }: { plan?: ProjectPlan; furniture?: FurniturePlacement[]; catalog?: FurnitureAssetRef[]; initialEdits?: SceneEdits; onEditsChange?: (edits: SceneEdits) => void; projectId?: string; projectName?: string; backHref?: string; saveStatus?: "idle" | "saving" | "saved" | "failed"; onRetrySave?: () => void; initialAction?: SceneActionId | null; initialAssetId?: string }) {
+export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_FURNITURE, catalog: catalogProp = NO_CATALOG, initialEdits, onEditsChange, projectId, projectName, backHref, saveStatus, onRetrySave, initialAction, initialAssetId }: { plan?: ProjectPlan; furniture?: FurniturePlacement[]; catalog?: FurnitureAssetRef[]; initialEdits?: SceneEdits; onEditsChange?: (edits: SceneEdits) => void; projectId?: string; projectName?: string; backHref?: string; saveStatus?: "idle" | "saving" | "saved" | "failed"; onRetrySave?: () => void; initialAction?: SceneActionId | null; initialAssetId?: string }) {
   const ui = useTranslations();
 
   const router = useRouter();
@@ -285,6 +286,9 @@ export function Real3DScene({ plan: initialPlan, furniture = NO_FURNITURE, catal
     const knownIds = new Set(baseCatalog.map((asset) => asset.id));
     return [...baseCatalog, ...importedRefs.filter((asset) => !knownIds.has(asset.id))];
   }, [baseCatalog, importedRefs]);
+  // LE MOBILIER DESSINÉ SUR LE PLAN entre dans la scène comme tout meuble d'origine : il se déplace,
+  // se remplace et se supprime par les mêmes éditions (voir drawn-furniture.ts).
+  const furniture = useMemo(() => { const drawn = drawnFurniturePlacements(plan, catalog); return drawn.length > 0 ? [...furnitureProp, ...drawn] : furnitureProp; }, [furnitureProp, plan, catalog]);
   const [rejected, setRejected] = useState<string | null>(null);
   const [invalidatedNodes, setInvalidatedNodes] = useState<number | null>(null);
 

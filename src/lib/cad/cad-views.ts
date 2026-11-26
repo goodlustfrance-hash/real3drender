@@ -653,7 +653,10 @@ export function extractCADView(document: CanonicalCADDocument, view: CADView): C
   // appartiennent, même s'ils n'ont pas servi à le découper : c'est eux qui prouvent les portes.
   const tight = (point: CADPoint) => contains(view.bounds, point, 0);
   const filter = layerFilterOf(document);
-  const belongs = (id: string, layer: string, points: CADPoint[]) => ids.has(id) || ((filter.keeps(layer) || filter.role(layer) === "other") && points.every(tight));
+  // Le MOBILIER dessiné dans l'emprise suit son dessin lui aussi : il n'entre jamais dans les murs
+  // (le filtre des calques l'en écarte), mais il est lu ensuite pour meubler la maquette — sans
+  // lui, un plan d'aménagement arrivait vide.
+  const belongs = (id: string, layer: string, points: CADPoint[]) => ids.has(id) || ((filter.keeps(layer) || filter.role(layer) === "other" || filter.role(layer) === "furniture") && points.every(tight));
   const lines = document.lines.filter((line) => belongs(line.id, line.layer, [line.start, line.end]));
   const polylines = document.polylines.filter((polyline) => belongs(polyline.id, polyline.layer, polyline.points));
   const arcs = document.arcs.filter((arc) => belongs(arc.id, arc.layer, [arc.center]));
