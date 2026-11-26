@@ -478,6 +478,26 @@ export function detectCADViews(document: CanonicalCADDocument, options: DetectCA
       }
     }
     const bandsAbsorbed = merged.filter((entry) => entry.segments.length > 0).map((entry) => ({ ...entry, bounds: boundsOfSegments(entry.segments) }));
+    // UN CADRE DE FEUILLE, UN DESSIN. Sur une planche où chaque plan a son propre cadre, les murs
+    // d'un même plan ne se touchent pas toujours : une salle ouverte portée par des poteaux laisse
+    // sa file de façade à dix mètres de ses murs du fond. Le découpage spatial en faisait deux
+    // groupes, n'en gardait qu'un, et le niveau entier devenait une bande de 27 × 3,6 m (mesuré :
+    // la mezzanine d'un restaurant). Les groupes rangés dans le MÊME cadre — le plus serré, celui
+    // qui ne contient aucun autre cadre — sont les morceaux d'un seul dessin.
+    {
+      const preFrames = sheetFrames(document, space, bandsAbsorbed.map((entry) => entry.bounds), Math.max(minDiagonal * 2, diagonal * 0.08));
+      const isLeaf = (frame: CADBounds) => !preFrames.some((other) => other !== frame && insideBounds(other, frame, 0));
+      const hosts = new Map<CADBounds, (typeof bandsAbsorbed)[number]>();
+      for (const entry of [...bandsAbsorbed]) {
+        const frame = frameOf(preFrames, entry.bounds);
+        if (!frame || !isLeaf(frame)) continue;
+        const host = hosts.get(frame);
+        if (!host) { hosts.set(frame, entry); continue; }
+        host.segments.push(...entry.segments);
+        host.bounds = boundsOfSegments(host.segments);
+        bandsAbsorbed.splice(bandsAbsorbed.indexOf(entry), 1);
+      }
+    }
     // Une bande étroite (un escalier de détail, une échelle graphique) ou un fragment de moins de
     // quatre mètres n'est pas un dessin de bâtiment.
     const kept = bandsAbsorbed

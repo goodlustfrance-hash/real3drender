@@ -15,7 +15,7 @@
 // Le chemin retenu est toujours dit dans les avertissements : un mur « déduit d'un trait » ne doit
 // jamais être confondu avec un mur lu dans un fichier BIM.
 import type { BimSource, Coordinate, DetectedElement, Opening, ProjectPlan, Provenance, Room, Stair } from "../../types";
-import { hasSelfIntersection, normalizeProjectPlan, polygonArea as polygonArea2D } from "../plan-analysis.ts";
+import { getProjectPlanValidationErrors, hasSelfIntersection, normalizeProjectPlan, polygonArea as polygonArea2D } from "../plan-analysis.ts";
 import { roomsFromWalls } from "../plan-import/rooms-from-walls.ts";
 import { buildImportedPlan, segmentsToWalls, type LineSegment2D } from "../plan-import/geometry-to-plan.ts";
 import { CAD_UNIT_TO_METERS, canonicalBounds, canonicalSummary, inferredCadUnit, translateCanonicalDocument, type CADOpening, type CanonicalCADDocument } from "./canonical-cad.ts";
@@ -311,6 +311,27 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
   const unknownLayer = (layer: string) => filtered.filter.role(layer) === "other" && !filtered.filter.keeps(layer);
   const unknown = translateCanonicalDocument({ ...input, lines: input.lines.filter(l => unknownLayer(l.layer)), polylines: input.polylines.filter(p => unknownLayer(p.layer)), arcs: input.arcs.filter(a => unknownLayer(a.layer)) }, offset);
   const extraction = extractCadWalls({ ...document, lines: [...document.lines, ...unknown.lines], polylines: [...document.polylines, ...unknown.polylines], arcs: [...document.arcs, ...unknown.arcs] }, filtered.filter, scale);
+  // UNE PAROI REPRISE HORS CALQUE DE MURS PEUT DÉBORDER DU RECADRAGE. Le dessin est calé sur ses
+  // calques de bâtiment ; une façade vitrée ou une véranda tracée sur un calque de dessin général
+  // peut dépasser de ce cadre, donc tomber en coordonnées négatives — que le ProjectPlan refuse. Le
+  // plan entier était alors rejeté et remplacé, sans un mot, par des traits sans épaisseur (mesuré :
+  // la mezzanine d'un restaurant). Le dessin est translaté d'autant et relu : aucune dimension ne
+  // change, et le repère de planche suit.
+  {
+    const ends = extraction.walls.flatMap((wall) => [wall.start, wall.end]);
+    const shift = { x: Math.max(0, -Math.min(0, ...ends.map((point) => point.x))), y: Math.max(0, -Math.min(0, ...ends.map((point) => point.y))) };
+    if (shift.x > 0 || shift.y > 0) {
+      const margin = 1e-6;
+      const moved = translateCanonicalDocument(input, { x: shift.x + (shift.x > 0 ? margin : 0), y: shift.y + (shift.y > 0 ? margin : 0) });
+      const metadata = { ...moved.metadata };
+      if (typeof metadata.sheetOriginX === "number") metadata.sheetOriginX -= shift.x + (shift.x > 0 ? margin : 0);
+      if (typeof metadata.sheetOriginY === "number") metadata.sheetOriginY -= shift.y + (shift.y > 0 ? margin : 0);
+      const again = canonicalToProjectPlan({ ...moved, metadata }, source);
+      return again.geometry
+        ? { ...again, geometry: { ...again.geometry, offset: { x: again.geometry.offset.x + shift.x + (shift.x > 0 ? margin : 0), y: again.geometry.offset.y + shift.y + (shift.y > 0 ? margin : 0) } } }
+        : again;
+    }
+  }
   if (extraction.walls.length >= 3) {
     const toCoordinate = (point: { x: number; y: number }): Coordinate => ({ x: point.x * scale, y: point.y * scale, space: "plan" });
     const provenance: Provenance = { source: "imported", provider: "cad-walls" };
@@ -348,7 +369,9 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
     });
     if (fidelity.status === "mismatch") warnings.push(`Reconstruction à confirmer : ${fidelity.reasons.join(" ; ")}.`);
     if (plan) return { plan: withSourceDrawing(withSourceFidelity(plan, fidelity, `à confirmer : ${fidelity.reasons.join(" ; ")}`)), warnings, geometry: { offset, scale, seenInk: extraction.seenInk.map((segment) => ({ a: metres(segment.a), b: metres(segment.b) })) } };
-    warnings.push("La reconstruction par appariement n'a pas produit un plan valide : repli sur la conversion trait par trait.");
+    // La RAISON du refus est dite : sans elle, un repli silencieux sur des traits sans épaisseur ne
+    // laissait aucune piste pour comprendre pourquoi un niveau sortait dégradé.
+    warnings.push(`La reconstruction par appariement n'a pas produit un plan valide (${getProjectPlanValidationErrors(raw).slice(0, 3).join(" ; ") || "raison non précisée"}) : repli sur la conversion trait par trait.`);
   }
   const segments = canonicalSegments(document);
   if (segments.length === 0) return { plan: withSourceDrawing(buildImportedPlan([], source)), warnings };

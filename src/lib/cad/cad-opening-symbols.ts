@@ -35,6 +35,37 @@ export function cadDoorSymbols(document: CanonicalCADDocument, metre: number): C
     if (Math.abs(dot) > 0.21 || Math.abs(length / radius - Math.PI / 2) > 0.21) continue;
     curves.push({ id: poly.id, centre, radius, ends: [a, c] });
   }
+  // L'ARC DE DÉBATTEMENT EN TRAITS BRISÉS. Certains exports (ArchiCAD vers DWG) ne tracent pas un
+  // quart de cercle mais une polyligne de quatre à huit points, grossière, qui ne passe par aucun
+  // cercle : l'ajustement ci-dessus la rejette, et aucune porte du fichier n'était reconnue. Sa
+  // géométrie reste probante quand le VANTAIL est dessiné : un trait de la longueur d'une porte
+  // part d'une extrémité de la polyligne et aboutit à la charnière, l'autre extrémité est à la même
+  // distance de cette charnière, à angle droit. La charnière est donc LUE sur le vantail, jamais
+  // déduite de la polyligne.
+  const leafCandidates = document.lines.map(line => ({ a: line.start, b: line.end, length: distance(line.start, line.end) }))
+    .filter(line => line.length * metre >= 0.35 && line.length * metre <= 1.8);
+  for (const poly of document.polylines) {
+    if (poly.closed || poly.points.length < 4 || poly.points.length > 8 || curves.some(curve => curve.id === poly.id)) continue;
+    const first = poly.points[0], last = poly.points[poly.points.length - 1];
+    const found: Array<{ hinge: CADPoint; radius: number; ends: CADPoint[] }> = [];
+    for (const [open, closed] of [[first, last], [last, first]] as const) {
+      for (const leaf of leafCandidates) {
+        const reach = Math.max(0.03 / metre, leaf.length * 0.04);
+        const hinge = distance(leaf.a, open) <= reach ? leaf.b : distance(leaf.b, open) <= reach ? leaf.a : null;
+        if (!hinge) continue;
+        const toClosed = distance(hinge, closed);
+        if (Math.abs(toClosed - leaf.length) > leaf.length * 0.1) continue;
+        const cosine = ((open.x - hinge.x) * (closed.x - hinge.x) + (open.y - hinge.y) * (closed.y - hinge.y)) / (leaf.length * toClosed);
+        if (Math.abs(cosine) > 0.26) continue;
+        // Le tracé reste au voisinage du débattement. Aucune borne basse : ces polylignes sont des
+        // arcs dégradés qui zigzaguent jusque près de la charnière (mesuré sur le fichier réel).
+        if (poly.points.some(point => distance(point, hinge) > leaf.length * 1.6)) continue;
+        if (!found.some(other => distance(other.hinge, hinge) <= reach)) found.push({ hinge, radius: leaf.length, ends: [open, closed] });
+      }
+    }
+    // Une seule lecture possible, sinon rien n'est affirmé.
+    if (found.length === 1) curves.push({ id: poly.id, centre: found[0].hinge, radius: found[0].radius, ends: found[0].ends });
+  }
   const segments = [
     ...document.lines.map(line => ({ id: line.id, a: line.start, b: line.end })),
     ...document.polylines.filter(p => p.points.length <= 4).flatMap(p => p.points.slice(1).map((b, i) => ({ id: p.id, a: p.points[i], b }))),

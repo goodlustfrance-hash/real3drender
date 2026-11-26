@@ -168,3 +168,43 @@ test("un bâtiment avec sous-sol s'ouvre sur son rez-de-chaussée, une maison sa
   // Un sous-sol seul sous une toiture n'a pas de rez-de-chaussée à préférer.
   assert.equal(initialLevelVisibility([level("sous-sol", -2.75), level("toit", 0, "roof")]), ALL_LEVELS);
 });
+
+import { canonicalToProjectPlan } from "../src/lib/cad/canonical-to-plan.ts";
+
+test("une paroi reprise qui déborde du cadre des murs ne fait pas retomber le plan en traits sans épaisseur", () => {
+  const document = createCanonicalDocument({
+    sourceFormat: "dxf", producedBy: "test", units: "m",
+    lines: [
+      // Deux murs porteurs en équerre, calés sur l'origine.
+      ...rectangle("Murs", 0, 0, 0.3, 6), ...rectangle("Murs", 0.3, 5.7, 6, 6), ...rectangle("Murs", 5.7, 0, 6, 5.7),
+      // Une façade vitrée en double trait qui part du mur vers les X NÉGATIFS, hors calque de murs.
+      stroke("Dessin general", -8, 0, 0, 0), stroke("Dessin general", -8, 0.1, 0, 0.1),
+    ],
+  });
+  const { plan, warnings } = canonicalToProjectPlan(document, { filename: "plan.dxf", mimeType: "application/dxf" });
+  assert.ok(!warnings.some((warning) => /repli sur la conversion trait par trait/.test(warning)), warnings.join(" | "));
+  assert.ok(plan.walls.every((wall) => wall.provenance?.provider === "cad-walls"));
+  assert.ok(plan.walls.every((wall) => wall.start.x >= 0 && wall.start.y >= 0 && wall.end.x >= 0 && wall.end.y >= 0));
+  // La façade de 8 m est bien là, et rien n'a été redimensionné.
+  assert.ok(plan.walls.some((wall) => Math.abs(Math.abs(wall.end.x - wall.start.x) - 8) < 0.05));
+});
+
+import { cadDoorSymbols } from "../src/lib/cad/cad-opening-symbols.ts";
+
+test("une porte dont l'arc est une polyligne brisée est reconnue par son vantail", () => {
+  // Relevé sur le fichier réel : sept points en zigzag de l'extrémité du vantail ouvert au jambage.
+  const swing = [[0, 0], [-0.18, -0.23], [-0.29, -0.5], [0.79, 0.33], [0.83, 0.04], [0.94, -0.23], [1.12, 1.12]].map(([x, y]) => ({ x, y }));
+  const door = createCanonicalDocument({
+    sourceFormat: "dxf", producedBy: "test", units: "m",
+    polylines: [{ id: "arc", layer: "Portes", points: swing, closed: false }],
+    // Le vantail : un rectangle fin de 1,12 m, de l'extrémité ouverte à la charnière.
+    lines: [stroke("Portes", 0, 0, 1.12, 0), stroke("Portes", 0, 0.04, 1.12, 0.04), stroke("Portes", 0, 0, 0, 0.04)],
+  });
+  const symbols = cadDoorSymbols(door, 1);
+  assert.equal(symbols.length, 1);
+  assert.ok(Math.abs(symbols[0].radius - 1.12) < 0.01);
+  assert.ok(Math.abs(symbols[0].hinge.x - 1.12) < 0.05 && Math.abs(symbols[0].hinge.y) < 0.05);
+  assert.deepEqual(symbols[0].closed, { x: 1.12, y: 1.12 });
+  // Sans vantail dessiné, la même polyligne ne prouve rien.
+  assert.equal(cadDoorSymbols({ ...door, lines: [] }, 1).length, 0);
+});
