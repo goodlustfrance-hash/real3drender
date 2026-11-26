@@ -21,6 +21,7 @@ import { buildImportedPlan, segmentsToWalls, type LineSegment2D } from "../plan-
 import { CAD_UNIT_TO_METERS, canonicalBounds, canonicalSummary, inferredCadUnit, translateCanonicalDocument, type CADOpening, type CanonicalCADDocument } from "./canonical-cad.ts";
 import { keepBuildingGeometry } from "./cad-layers.ts";
 import { extractCadWalls } from "./cad-walls.ts";
+import { cadStairs } from "./cad-stairs.ts";
 import { assessCadFidelity } from "./cad-fidelity.ts";
 import { withSourceFidelity } from "../plan-import/source-fidelity.ts";
 
@@ -348,6 +349,16 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
       const position = { x: host.start.x + (host.end.x - host.start.x) * item.positionOnWall, y: host.start.y + (host.end.y - host.start.y) * item.positionOnWall, space: "plan" as const };
       return { id: item.id, type: item.kind, hostWallId: item.hostWallId, position, positionStatus: "known", positionOnWall: item.positionOnWall, width: item.width * scale, confidence: item.kind === "opening" ? 0.6 : 0.8, provenance, reconstructionConcerns: item.kind === "opening" ? ["dimensions", "type"] : ["dimensions"], reconstructionStatus: "needs_confirmation", reconstructionNote: `${item.evidence} ; hauteur et allège absentes du plan horizontal` } as Opening;
     };
+    // LES ESCALIERS DESSINÉS (voir cad-stairs.ts) : cherchés hors des calques de murs et de
+    // menuiseries, dans les traits que le filtre des calques écarte du bâtiment — c'est là qu'un
+    // export range ses marches.
+    const stairLayer = (layer: string) => filtered.filter.role(layer) === "other" || filtered.filter.role(layer) === "structure";
+    const stairInk = [...document.lines, ...unknown.lines].filter((line) => stairLayer(line.layer)).map((line) => ({ ax: line.start.x * scale, ay: line.start.y * scale, bx: line.end.x * scale, by: line.end.y * scale }))
+      // Une marche est souvent un CONTOUR (polyligne) : tous ses côtés comptent, fermeture comprise.
+      .concat([...document.polylines, ...unknown.polylines].filter((polyline) => stairLayer(polyline.layer)).flatMap((polyline) => {
+        const points = polyline.closed && polyline.points.length > 2 ? [...polyline.points, polyline.points[0]] : polyline.points;
+        return points.slice(1).map((point, index) => ({ ax: points[index].x * scale, ay: points[index].y * scale, bx: point.x * scale, by: point.y * scale }));
+      }));
     const report = extraction.report;
     warnings.push(`${report.walls} mur(s) reconstruit(s) par appariement des faces (${report.lowWalls} muret(s), ${report.glazedWalls} mur(s) vitré(s)) ; ${report.doors} porte(s), ${report.windows} fenêtre(s) et ${report.passages} passage(s) prouvés par le dessin ; ${report.unpairedFaces} trait(s) de mur isolé(s) non promus en murs.${report.projectedLines > 0 ? ` ${report.projectedLines} trait(s) fin(s) des calques de murs lus comme éléments VUS (muret, jardinière, pergola, toiture du niveau inférieur) et non comme murs coupés.` : ""}`);
     const raw = {
@@ -355,7 +366,9 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
       doors: [...extraction.openings.filter((item) => item.kind === "door").map(toOpening), ...extraction.unresolvedSymbols.map((symbol, index) => ({ id: `cad-unresolved-door-${index}`, type: "door", reconstructionConcerns: ["host"], position: toCoordinate(symbol.position), positionStatus: "known", width: symbol.width * scale, reconstructionStatus: "unresolved", confidence: 0.6, provenance, reconstructionNote: `arc et vantail reconnus ; mur hôte non résolu ; sources ${symbol.sourceIds.join(", ")}` }))],
       windows: extraction.openings.filter((item) => item.kind === "window").map(toOpening),
       openings: extraction.openings.filter((item) => item.kind === "opening").map(toOpening),
-      stairs: [], detectedElements: extraction.unresolvedGeometry.map((item, index) => ({ id: `cad-unresolved-geometry-${index}`, type: "other", name: item.reason, position: toCoordinate(item.position), confidence: 0.4, provenance, metadata: { cadStatus: "needs_confirmation", sourceId: item.sourceId, reason: item.reason, ...(document.arcs.find(arc=>arc.id===item.sourceId) ? {sourceGeometry:JSON.stringify((()=>{const arc=document.arcs.find(arc=>arc.id===item.sourceId)!;return {kind:'arc',center:toCoordinate(arc.center),radius:arc.radius*scale,startAngle:arc.startAngle,endAngle:arc.endAngle,unit:'m'};})())}: {}) } })), confidence: 0.8, provenance: { source: "imported" },
+      // Sans `levelId` : le plan d'un dessin n'a pas encore ses niveaux (ils sont posés à la
+      // normalisation, puis à l'assemblage du dossier), et un niveau inexistant ferait rejeter le plan.
+      stairs: cadStairs(stairInk, "level-0").map((stair) => ({ ...stair, levelId: undefined })), detectedElements: extraction.unresolvedGeometry.map((item, index) => ({ id: `cad-unresolved-geometry-${index}`, type: "other", name: item.reason, position: toCoordinate(item.position), confidence: 0.4, provenance, metadata: { cadStatus: "needs_confirmation", sourceId: item.sourceId, reason: item.reason, ...(document.arcs.find(arc=>arc.id===item.sourceId) ? {sourceGeometry:JSON.stringify((()=>{const arc=document.arcs.find(arc=>arc.id===item.sourceId)!;return {kind:'arc',center:toCoordinate(arc.center),radius:arc.radius*scale,startAngle:arc.startAngle,endAngle:arc.endAngle,unit:'m'};})())}: {}) } })), confidence: 0.8, provenance: { source: "imported" },
       source: { filename: source.filename, mimeType: source.mimeType, page: 1, pdfFirstPageOnly: false },
     };
     const plan = normalizeProjectPlan(raw);

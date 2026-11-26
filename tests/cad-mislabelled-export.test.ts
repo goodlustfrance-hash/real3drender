@@ -324,3 +324,34 @@ test("un nom écrit dans un encadré hors du plan désigne l'espace que pointe s
   assert.deepEqual(zones.map((zone) => zone.name).sort(), ["Cuisine", "Restaurant"]);
   assert.ok(Math.abs((zones.find((zone) => zone.name === "Cuisine")?.estimatedArea ?? 0) - 36) < 3);
 });
+
+// --- Escaliers d'un dessin CAD ----------------------------------------------------------------
+import { cadStairs } from "../src/lib/cad/cad-stairs.ts";
+
+test("une volée droite dessinée sans le mot « Escalier » est reconnue à ses nez de marche", () => {
+  // Neuf nez de marche de 1,20 m, giron 30 cm, entre deux limons.
+  const nosings = Array.from({ length: 9 }, (_, index) => ({ ax: 0, ay: index * 0.3, bx: 1.2, by: index * 0.3 }));
+  const stringers = [{ ax: 0, ay: 0, bx: 0, by: 2.4 }, { ax: 1.2, ay: 0, bx: 1.2, by: 2.4 }];
+  const stairs = cadStairs([...nosings, ...stringers], "level-0");
+  assert.equal(stairs.length, 1);
+  assert.equal(stairs[0].stepCount, 8);
+  assert.ok(Math.abs((stairs[0].tread ?? 0) - 0.3) < 0.005 && Math.abs((stairs[0].width ?? 0) - 1.2) < 0.01);
+  assert.ok(stairs[0].warnings?.some((warning) => /à confirmer/.test(warning)));
+  // Trois traits parallèles ne sont pas un escalier.
+  assert.equal(cadStairs(nosings.slice(0, 3), "level-0").length, 0);
+});
+
+test("un escalier tournant est reconnu à ses marches en éventail, pas un faisceau quelconque", () => {
+  const radial = (angle: number, inner = 0.5, outer = 1.7) => ({ ax: 5 + inner * Math.cos(angle), ay: 5 + inner * Math.sin(angle), bx: 5 + outer * Math.cos(angle), by: 5 + outer * Math.sin(angle) });
+  // Treize rayons tous les 12° : douze marches de 1,20 m d'emmarchement.
+  const fan = Array.from({ length: 13 }, (_, index) => radial((index * 12 * Math.PI) / 180));
+  const stairs = cadStairs(fan, "level-0");
+  assert.equal(stairs.length, 1);
+  assert.equal(stairs[0].name, "Escalier tournant");
+  assert.equal(stairs[0].stepCount, 12);
+  assert.ok(Math.abs((stairs[0].width ?? 0) - 1.2) < 0.01);
+  assert.ok(stairs[0].steps?.every((step) => step.kind === "winder" && step.polygon.length === 4));
+  // Quatre rayons seulement, ou des rayons de longueurs disparates : rien n'est affirmé.
+  assert.equal(cadStairs(fan.slice(0, 4), "level-0").length, 0);
+  assert.equal(cadStairs(Array.from({ length: 13 }, (_, index) => radial((index * 12 * Math.PI) / 180, 0.5, 1.2 + (index % 4) * 0.35)), "level-0").length, 0);
+});
