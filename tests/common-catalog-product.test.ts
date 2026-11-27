@@ -116,6 +116,27 @@ test("modèle 3D facultatif : présent -> vue 360° ; absent -> vues photo, jama
   assert.equal(buildProductSheet(resolveCommonCatalog(await store.read()).find((asset) => asset.id === soloId)!).viewerMode, "single");
 });
 
+test("deux images enregistrées dans la même milliseconde gardent chacune leur fichier et leur nom de vue", async (t) => {
+  // L'horloge est FIGÉE : deux petites images écrites coup sur coup tombent réellement dans la
+  // même milliseconde, mais seulement de temps en temps — c'est ce qui faisait échouer le test
+  // ci-dessus par intermittence. Ici le cas est certain. Tant que le fichier était nommé d'après
+  // l'heure seule, la seconde image écrasait la première et « Profil » remplaçait « Face ».
+  t.mock.method(Date, "now", () => 1_764_000_000_000);
+  const store = await freshStore();
+  const face = new File([new Uint8Array([1, 1, 1, 1])], "face.jpg", { type: "image/jpeg" });
+  const profil = new File([new Uint8Array([2, 2, 2, 2])], "profil.jpg", { type: "image/jpeg" });
+  const handler = createCreateCommonAssetHandler({ requireAdmin: async () => ADMIN, store, newId: () => "memems" });
+  const id = await createdId(await handler(request(sofaForm([face, profil], {}, ["Face", "Profil"]))));
+
+  const addition = (await store.read()).additions.find((item) => item.id === id)!;
+  const files = [addition.thumbnailFile!, ...(addition.galleryFiles ?? [])];
+  assert.equal(new Set(files).size, 2, "une image = un fichier, jamais deux images sous le même nom");
+  assert.deepEqual(files.map((file) => addition.viewLabels?.[file]), ["Face", "Profil"]);
+  // Le contenu surtout : la première photo est toujours la première, pas une copie de la seconde.
+  assert.deepEqual([...(await store.readFile(id, files[0]))!.bytes], [1, 1, 1, 1]);
+  assert.deepEqual([...(await store.readFile(id, files[1]))!.bytes], [2, 2, 2, 2]);
+});
+
 test("fiche produit : n'affiche que ce qui est renseigné, et dit le vrai statut de publication", async () => {
   const store = await freshStore();
   const handler = createCreateCommonAssetHandler({ requireAdmin: async () => ADMIN, store, newId: () => "fiche1" });

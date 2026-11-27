@@ -3,6 +3,7 @@
 // écrit ATOMIQUEMENT (fichier temporaire + rename), plus un dossier de fichiers par asset pour les
 // miniatures/modèles téléversés. Lecture tolérante : un document absent ou corrompu retombe sur un
 // document vide, jamais une exception qui rendrait la bibliothèque inaccessible.
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CommonAssetAddition, CommonAssetOverride, CommonAssetStatus, CommonCatalogDocument, CommonCategory } from "./common-catalog-types";
@@ -26,13 +27,25 @@ export interface CommonCatalogStore {
   tombstoneAsset(assetId: string): Promise<CommonCatalogDocument>;
   upsertCategory(category: CommonCategory): Promise<CommonCatalogDocument>;
   removeCategory(categoryId: string): Promise<CommonCatalogDocument>;
+  /** Enregistre un fichier et rend le nom qui lui a été attribué. Ce nom est UNIQUE : deux appels
+   *  ne rendent jamais le même, même pour le même asset au même instant. La création d'un produit
+   *  s'appuie dessus — elle rattache chaque nom de vue au fichier rendu ici. */
   saveFile(assetId: string, kind: "thumbnail" | "gallery" | "model", file: { name: string; bytes: Uint8Array }): Promise<string>;
   readFile(assetId: string, filename: string): Promise<{ bytes: Buffer; mimeType: string } | null>;
 }
 
+/** Nom sous lequel un fichier téléversé est enregistré : jamais le nom reçu, seulement son
+ *  extension, derrière un nom fabriqué ici.
+ *
+ *  L'heure seule NE SUFFIT PAS à rendre ce nom unique. `Date.now()` compte en millisecondes, et
+ *  deux petites images d'un même produit s'enregistrent couramment dans la même milliseconde :
+ *  elles recevaient alors le même nom, la seconde écrasait la première sur le disque, et son nom de
+ *  vue (« Profil ») remplaçait celui de la première (« Face ») — une photo perdue sans aucune
+ *  erreur. Le suffixe aléatoire rend chaque nom unique ; l'heure reste en tête pour que le dossier
+ *  d'un asset se lise dans l'ordre des téléversements. */
 function sanitizeFilename(name: string): string {
   const extension = name.split(".").pop()?.toLowerCase() ?? "";
-  return `${Date.now().toString(36)}.${/^[a-z0-9]{1,5}$/.test(extension) ? extension : "bin"}`;
+  return `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}.${/^[a-z0-9]{1,5}$/.test(extension) ? extension : "bin"}`;
 }
 
 export function createFileCommonCatalogStore(dataDir: string): CommonCatalogStore {
