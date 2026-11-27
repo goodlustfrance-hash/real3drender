@@ -105,6 +105,20 @@ NEW="$RELEASE_PREFIX$ID"
 [ "$(readlink -f "$BUILD_DIR" 2>/dev/null)" = "$(readlink -f "$LINK" 2>/dev/null)" ] && fail "le répertoire de build désigne la release servie"
 rm -rf "$BUILD_DIR"
 
+# LES DÉPENDANCES SUIVENT LE CODE. Un commit qui ajoute un paquet (package-lock.json) échouait au
+# build — « Module not found » — tant que personne n'avait pensé à l'installer à la main sur le
+# serveur. L'installation n'a lieu que si le verrou a changé depuis la dernière ; `npm install`
+# AJOUTE ce qui manque sans vider node_modules, que la version servie continue d'utiliser.
+LOCK_STAMP="$ROOT/node_modules/.deployed-lock.sha256"
+lock_hash="$(sha256sum "$ROOT/package-lock.json" | cut -d' ' -f1)"
+if [ "$(cat "$LOCK_STAMP" 2>/dev/null || true)" != "$lock_hash" ]; then
+  log "package-lock.json a changé → installation des dépendances"
+  ( cd "$ROOT" && npm install --no-audit --no-fund ) || fail "l'installation des dépendances a échoué — rien n'a été basculé"
+  # `npm install` peut réécrire le verrou (métadonnées) : c'est celui du dépôt qui fait foi.
+  ( cd "$ROOT" && git checkout -- package-lock.json 2>/dev/null ) || true
+  printf '%s\n' "$lock_hash" > "$LOCK_STAMP"
+fi
+
 # Le nom du répertoire de BUILD est fixe (`.next-build`) et non horodaté : Next ajoute une entrée
 # `<distDir>/types/**/*.ts` à tsconfig.json À CHAQUE build. Avec un nom horodaté, ce fichier
 # grossirait d'une paire d'entrées par déploiement, dont la plupart pointeraient vers des releases
