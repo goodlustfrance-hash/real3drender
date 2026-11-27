@@ -757,3 +757,12 @@ test("un niveau dont l'échelle est confirmée devient la référence, et n'est 
   // Tous confirmés : rien à accorder.
   assert.equal(harmonisedScaleFactors([bare(confirmed), { ...bare(HARMONY_MEZZANINE), basis: "confirmed", factor: 1.2 }]).size, 0);
 });
+
+test("le constat d'échelle estimée dit sur quoi elle repose", () => {
+  const finding = (metadata: Record<string, unknown>) => unresolvedScaleFindings([{ id: "s", type: "other", name: "Échelle estimée", position: { x: 1, y: 1 }, confidence: 1, metadata: { status: "requires_user_resolution", kind: "page-scale", page: 1, estimated: 1, statedDenominator: 95, minimumDenominator: 1, estimatedExtentM: 27.66, documentId: "doc-1", ...metadata } }])[0];
+  assert.match(finding({ scaleBasis: "doors", doorLeafCount: 9 }).measured, /sur la largeur de ses portes \(9 portes\)/);
+  assert.match(finding({ scaleBasis: "harmonised" }).measured, /en accord avec les autres niveaux du bâtiment/);
+  assert.match(finding({}).measured, /sur l'épaisseur des murs/);
+  // Une échelle CONFIRMÉE n'est pas un point à résoudre.
+  assert.equal(unresolvedScaleFindings([{ id: "c", type: "other", name: "Échelle confirmée : 1/96.", position: { x: 1, y: 1 }, confidence: 1, metadata: { status: "confirmed", kind: "page-scale", page: 1, statedDenominator: 96, scaleBasis: "confirmed", scaleFactor: 1.5 } }]).length, 0);
+});

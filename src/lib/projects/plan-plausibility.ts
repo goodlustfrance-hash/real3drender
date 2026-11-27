@@ -212,6 +212,13 @@ function footprintsByLevel(plan: Pick<ProjectPlan, "walls" | "levels">): Array<{
  *
  *  Elle n'est jamais BLOQUANTE : ce qui a été lu reste lu, et l'utilisateur seul peut donner la
  *  vraie échelle — la déduire d'une inégalité serait l'inventer. */
+/** Sur quoi une échelle estimée repose (voir pdf-vector-plan.ts) : c'est dit à l'utilisateur. */
+function estimateBasis(metadata: Record<string, unknown>): string {
+  if (metadata.scaleBasis === "doors") return `sur la largeur de ses portes${typeof metadata.doorLeafCount === "number" ? ` (${metadata.doorLeafCount} portes)` : ""}`;
+  if (metadata.scaleBasis === "harmonised") return "en accord avec les autres niveaux du bâtiment";
+  return "sur l'épaisseur des murs";
+}
+
 export function unresolvedScaleFindings(elements: ProjectPlan["detectedElements"]): PlausibilityFinding[] {
   const findings: PlausibilityFinding[] = [];
   for (const element of elements) {
@@ -225,7 +232,7 @@ export function unresolvedScaleFindings(elements: ProjectPlan["detectedElements"
         code: "PAGE_SCALE_UNCONFIRMED",
         severity: "warning",
         message: "Échelle du plan estimée : les dimensions de ce niveau sont provisoires.",
-        measured: `l'image ne porte pas de cotes lisibles ; l'échelle a été estimée sur l'épaisseur des murs, et la plus grande dimension du bâtiment sort à ${estimatedExtentM.toFixed(2)} m.`,
+        measured: `l'image ne porte pas de cotes lisibles ; l'échelle a été estimée ${estimateBasis(element.metadata)}, et la plus grande dimension du bâtiment sort à ${estimatedExtentM.toFixed(2)} m.`,
         ...(typeof documentId === "string" && typeof page === "number" && typeof statedDenominator === "number" && typeof minimumDenominator === "number"
           ? { resolution: { kind: "page-scale" as const, documentId, page, statedDenominator, minimumDenominator, estimatedExtentM } }
           : {}),
