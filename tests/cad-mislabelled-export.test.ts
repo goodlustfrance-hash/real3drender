@@ -817,3 +817,41 @@ test("sur une image, un siège dessiné contre une table ronde est rendu avec el
   assert.equal(furniture.filter((item) => item.kind === "round-table").length, 1);
   assert.equal(furniture.filter((item) => item.kind === "chair").length, 2);
 });
+
+// --- Plans d'annonce : surfaces écrites, dessin au bord de l'image ---------------------------------
+import { lengthTexts } from "../src/lib/plan-import/pdf-vector-plan.ts";
+import { assessSourceFidelity, fidelityGrids } from "../src/lib/plan-import/source-fidelity.ts";
+
+test("une surface écrite dans une pièce n'est pas une cote hors-tout", () => {
+  const word = (text: string, x0: number, y0: number, width: number) => ({ text, bounds: { x0, y0, x1: x0 + width, y1: y0 + 10 } });
+  const texts = [
+    word("Séjour", 100, 100, 40), word("20,4", 100, 115, 22), word("m²", 125, 115, 12),      // surface, unité lue juste
+    word("10,1", 300, 115, 22), word("m°", 325, 116, 12),                                     // unité mal lue par l'OCR
+    word("14,2", 500, 115, 22), word("m2", 526, 114, 12),
+    word("12,60", 100, 400, 28),                                                               // une vraie cote, seule
+    word("8,35", 300, 400, 22), word("m²", 300, 430, 12),                                      // « m² » d'une AUTRE ligne : ne compte pas
+    word("3,20", 500, 400, 22), word("m", 600, 400, 8),                                        // « m » loin sur la ligne : une longueur
+  ];
+  const kept = lengthTexts(texts);
+  for (const area of ["20,4", "10,1", "14,2"]) assert.ok(!kept.includes(area), `${area} est une surface`);
+  for (const length of ["12,60", "8,35", "3,20", "Séjour"]) assert.ok(kept.includes(length), `${length} doit rester`);
+});
+
+test("un dessin posé près du bord de l'image garde son emprise : elle ne déborde pas jusqu'au bord", () => {
+  // Une pièce de 10,4 m dont les murs sont à 80 cm du bord de l'image — moins que la fermeture (1,30 m).
+  const drawing = canvas(600, 600);
+  drawing.fill(40, 40, 560, 50); drawing.fill(40, 550, 560, 560); drawing.fill(40, 40, 50, 560); drawing.fill(550, 40, 560, 560);
+  const reading = readWallMass(drawing.pixels, 600, 600, WRITTEN_MPP);
+  assert.equal(reading.walls.length, 4);
+  const plan = { unit: "m", walls: reading.walls.map((wall, index) => ({ id: `w${index}`, ...wall })), doors: [], windows: [], openings: [], rooms: [] } as unknown as Parameters<typeof fidelityGrids>[0];
+  const { cols, rows, cellM } = reading.evidence;
+  const { drawnFootprint, modelFootprint } = fidelityGrids(plan, reading.evidence, { registration: "identity" });
+  // Aucune cellule d'emprise hors des murs : ni dans la marge, ni au bord de la grille.
+  const outside = (grid: Uint8Array) => { let count = 0; for (let row = 0; row < rows; row += 1) for (let col = 0; col < cols; col += 1) { const x = (col + 0.5) * cellM, y = (row + 0.5) * cellM; if (grid[row * cols + col] && (x < 0.7 || y < 0.7 || x > 11.3 || y > 11.3)) count += 1; } return count; };
+  assert.equal(outside(drawnFootprint), 0);
+  assert.equal(outside(modelFootprint), 0);
+  // … et l'emprise est bien celle de la pièce : environ 10,4 m × 10,4 m.
+  const area = drawnFootprint.reduce((total, cell) => total + cell, 0) * cellM * cellM;
+  assert.ok(Math.abs(area - 10.4 * 10.4) < 3, `emprise ${area.toFixed(1)} m²`);
+  assert.equal(assessSourceFidelity(plan, reading.evidence, { registration: "identity" }).status, "faithful");
+});

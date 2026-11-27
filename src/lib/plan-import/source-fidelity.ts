@@ -120,7 +120,19 @@ function fillHoles(grid: Grid, cols: number, rows: number): Grid {
  *  1,3 m, soit 2,6 m de vide), puis remplie. Un décrochement plus large reste un décrochement. */
 function footprintOf(walls: Grid, cols: number, rows: number, cellM: number): Grid {
   const radius = Math.round(1.3 / cellM);
-  return erode(fillHoles(dilate(walls, cols, rows, radius), cols, rows), cols, rows, radius);
+  // LA FERMETURE SE FAIT SUR UNE GRILLE ÉLARGIE. Un dessin posé près du bord de l'image (marge de
+  // l'ordre de la fermeture) voyait ses murs dilatés toucher ce bord ; l'érosion, qui ne connaît
+  // rien au-delà de la grille, n'y reprenait rien, et l'emprise « débordait » jusqu'au bord — d'un
+  // côté de la comparaison seulement dès qu'une cellule d'écart séparait dessin et modèle (mesuré :
+  // un appartement lu à l'identique jugé infidèle, recouvrement 77 %). Avec une marge vide plus
+  // large que la fermeture, dilatation puis érosion referment les baies et rien d'autre.
+  const pad = radius + 1, paddedCols = cols + pad * 2, paddedRows = rows + pad * 2;
+  const padded = new Uint8Array(paddedCols * paddedRows);
+  for (let row = 0; row < rows; row += 1) padded.set(walls.subarray(row * cols, (row + 1) * cols), (row + pad) * paddedCols + pad);
+  const closed = erode(fillHoles(dilate(padded, paddedCols, paddedRows, radius), paddedCols, paddedRows), paddedCols, paddedRows, radius);
+  const footprint = new Uint8Array(cols * rows);
+  for (let row = 0; row < rows; row += 1) footprint.set(closed.subarray((row + pad) * paddedCols + pad, (row + pad) * paddedCols + pad + cols), row * cols);
+  return footprint;
 }
 
 function largestComponent(grid: Grid, cols: number, rows: number): number {

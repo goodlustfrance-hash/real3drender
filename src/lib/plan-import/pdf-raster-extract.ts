@@ -252,7 +252,7 @@ export async function loadPlanImage(bytes:ArrayBuffer):Promise<PlanImage> {
 /** Un plan IMAGE (PNG, JPEG, WEBP) devient la même RasterPage qu'une page PDF scannée : mêmes
  *  traits, même OCR positionné, mêmes zones d'eau — donc le même pipeline canonique ensuite. */
 export async function extractImageRasterPage(bytes:ArrayBuffer,loaded?:PlanImage):Promise<RasterPage> {
- const key=createHash('sha256').update(new Uint8Array(bytes)).update(':image-raster-v4').digest('hex');
+ const key=createHash('sha256').update(new Uint8Array(bytes)).update(':image-raster-v5').digest('hex');
  const dir=process.env.PDF_PRIMITIVES_CACHE_DIR??join(process.cwd(),'data','pdf-primitives'),file=join(dir,`${key}.json`);
  try{return JSON.parse(await readFile(file,'utf8')) as RasterPage;}catch{}
  const {default:sharp}=await import('sharp');
@@ -271,6 +271,21 @@ export async function extractImageRasterPage(bytes:ArrayBuffer,loaded?:PlanImage
   for(const block of data.blocks??[])for(const paragraph of block.paragraphs)for(const line of paragraph.lines)for(const word of line.words){
    if(word.confidence<45||!word.text.trim())continue;const b=word.bbox;
    texts.push({text:word.text.trim(),x:b.x0/ocrScale,y:b.y1/ocrScale,confidence:word.confidence/100,bounds:{x0:b.x0/ocrScale,y0:b.y0/ocrScale,x1:b.x1/ocrScale,y1:b.y1/ocrScale}});
+  }
+  // UNE SECONDE LECTURE, À L'ÉCHELLE DE L'IMAGE. La reconnaissance de caractères dépend de la taille
+  // des lettres : agrandie deux fois pour ses petites cotes, l'image perd des mots écrits GRAND, que
+  // le moteur lit à leur taille d'origine (mesuré : « Cuisine », seul au milieu de sa pièce, ignoré
+  // à ×2 et lu avec 95 % d'assurance à ×1 — la pièce restait sans nom). Les mots des deux lectures
+  // sont réunis ; quand les deux lisent au même endroit, le plus assuré est gardé.
+  if(ocrFactor>1.2){
+   const {data:plain}=await worker.recognize(image.png,{},{blocks:true,text:true});
+   for(const block of plain.blocks??[])for(const paragraph of block.paragraphs)for(const line of paragraph.lines)for(const word of line.words){
+    if(word.confidence<45||!word.text.trim())continue;const b=word.bbox;
+    const read:RasterText={text:word.text.trim(),x:b.x0/scale,y:b.y1/scale,confidence:word.confidence/100,bounds:{x0:b.x0/scale,y0:b.y0/scale,x1:b.x1/scale,y1:b.y1/scale}};
+    const cx=(read.bounds.x0+read.bounds.x1)/2,cy=(read.bounds.y0+read.bounds.y1)/2;
+    const same=texts.findIndex((other)=>{const ox=(other.bounds.x0+other.bounds.x1)/2,oy=(other.bounds.y0+other.bounds.y1)/2;return (cx>=other.bounds.x0&&cx<=other.bounds.x1&&cy>=other.bounds.y0&&cy<=other.bounds.y1)||(ox>=read.bounds.x0&&ox<=read.bounds.x1&&oy>=read.bounds.y0&&oy<=read.bounds.y1);});
+    if(same===-1)texts.push(read);else if(read.confidence>texts[same].confidence)texts[same]=read;
+   }
   }
   // LE TEXTE ÉCRIT DE BAS EN HAUT. Une mention le long d'un couloir, d'une limite, d'une façade se
   // lit en tournant la feuille d'un quart de tour : l'image est relue ainsi. Dans l'image tournée

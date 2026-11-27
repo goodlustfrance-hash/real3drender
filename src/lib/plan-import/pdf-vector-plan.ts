@@ -283,7 +283,7 @@ function scaledMass(mass: WallMassReading, factor: number): WallMassReading {
     ...(mass.obliqueStrokes ? { obliqueStrokes: mass.obliqueStrokes.map((stroke) => ({ start: at(stroke.start), end: at(stroke.end) })) } : {}),
     ...(mass.roundTables ? { roundTables: mass.roundTables.map((table) => ({ position: at(table.position), diameter: round(table.diameter * factor) })) } : {}),
     ...(mass.seatCells ? { seatCells: mass.seatCells.map((cell) => ({ position: at(cell.position), size: round(cell.size * factor) })) } : {}),
-    evidence: { ...mass.evidence, cellM: mass.evidence.cellM * factor, openings: mass.evidence.openings.map((opening) => ({ ...opening, position: at(opening.position), width: round(opening.width * factor) })) },
+    evidence: { ...mass.evidence, cellM: mass.evidence.cellM * factor, openings: mass.evidence.openings.map((opening) => ({ ...opening, position: at(opening.position), width: round(opening.width * factor), ...(opening.thickness !== undefined ? { thickness: round(opening.thickness * factor) } : {}) })) },
   };
 }
 
@@ -468,6 +468,23 @@ export async function readRasterImagePlan(input: {
   return planFromRasterMass({ levelId: input.levelId }, page, measuredScale, mass);
 }
 
+/** UNE SURFACE N'EST PAS UNE COTE. Sur un plan d'annonce, chaque pièce porte sa surface — « 20,4 m² »
+ *  — que l'OCR rend en deux mots, « 20,4 » et « m² » (souvent lu « m° » ou « m2 »). Le nombre seul
+ *  avait tout d'une cote hors-tout : la vérification d'échelle lui comparait l'emprise du bâtiment
+ *  et refusait la lecture. Un nombre suivi, sur sa ligne, d'une unité de surface n'est pas rendu. */
+const AREA_UNIT = /^m\s*[²2°º?]\.?$|^m[²2]$|^sqm$|^sq\.?$/i;
+export function lengthTexts(texts: Array<{ text: string; bounds: { x0: number; y0: number; x1: number; y1: number } }>): string[] {
+  return texts.filter((entry) => {
+    const text = entry.text.trim();
+    // Écrite d'un seul tenant (« 20,4m² ») : ce n'est pas un nombre nu, la vérification l'ignore déjà.
+    if (!/^\d{1,3}[.,]\d{1,2}$/.test(text)) return true;
+    const height = Math.max(1, entry.bounds.y1 - entry.bounds.y0);
+    return !texts.some((other) => other !== entry && AREA_UNIT.test(other.text.trim())
+      && other.bounds.x0 >= entry.bounds.x1 - 1 && other.bounds.x0 - entry.bounds.x1 <= height * 1.5
+      && Math.min(other.bounds.y1, entry.bounds.y1) - Math.max(other.bounds.y0, entry.bounds.y0) >= height * 0.4);
+  }).map((entry) => entry.text);
+}
+
 /** Sur quoi repose une échelle estimée, dit en clair. */
 function estimateBasisLabel(scale: ImageScale): string {
   if (scale.basis === "doors" && scale.doors) return `sur la largeur des portes (${scale.doors.count} portes, supposées de ${Math.round(ASSUMED_DOOR_LEAF_M * 100)} cm)`;
@@ -553,7 +570,10 @@ export function planFromRasterMass(
     metresPerPoint: perPoint,
     extent: geometry.extent,
     thicknesses: walls.map((wall) => wall.thickness),
-    texts: page.texts.map((entry) => entry.text),
+    // UNE ÉCHELLE ESTIMÉE NE SE RÉFUTE PAS SUR UN NOMBRE LU : elle est déjà dite incertaine, et
+    // une seule dimension la corrige. Lui opposer la plus grande valeur imprimée faisait refuser la
+    // lecture entière. Pour une échelle mesurée ou confirmée, les SURFACES sont écartées d'abord.
+    texts: measuredScale.estimated ? [] : lengthTexts(page.texts),
     measured: measuredScale.measured,
     minimumChecks: 1,
   });
