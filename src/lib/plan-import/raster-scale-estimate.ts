@@ -12,8 +12,11 @@
 // de lire TOUTE la géométrie du dessin, dans ses vraies proportions.
 //
 // Elle n'est jamais présentée comme mesurée : le plan qui en sort porte un constat « échelle à
-// confirmer » (voir planFromRasterMass), et une seule dimension connue suffit à la corriger. Quand
-// l'image ne montre aucun mur plein (murs en double trait, croquis au trait fin), rien n'est estimé.
+// confirmer » (voir planFromRasterMass), et une seule dimension connue suffit à la corriger.
+//
+// UN PLAN AU TRAIT (murs dessinés par leurs deux faces, sans aplat) n'a pas de mur plein : son
+// épaisseur de mur est alors l'ÉCART entre deux traits fins parallèles (voir outlinedWallScale).
+// Quand l'image ne montre ni l'un ni l'autre — un croquis à trait simple — rien n'est estimé.
 
 /** Épaisseur prêtée au mur le plus répandu du dessin. */
 export const ASSUMED_WALL_THICKNESS_M = 0.2;
@@ -79,7 +82,8 @@ export function estimateScaleFromWallThickness(pixels: ArrayLike<number>, width:
   }
   let wallInk = 0;
   for (let thickness = MIN_WALL_PX; thickness <= limit; thickness += 1) wallInk += histogram[thickness];
-  if (wallInk < ink * MIN_WALL_INK_SHARE) return null;
+  // Pas de mur PLEIN : le dessin est peut-être au trait, ses murs tracés par leurs deux faces.
+  if (wallInk < ink * MIN_WALL_INK_SHARE) return outlinedWallScale(dark, width, height, limit, { minX, maxX, minY, maxY });
   // L'épaisseur dominante, lissée sur ±1 pixel : l'anticrénelage étale un mur sur deux largeurs.
   let best = 0, bestMass = 0;
   for (let thickness = MIN_WALL_PX; thickness <= limit; thickness += 1) {
@@ -89,6 +93,61 @@ export function estimateScaleFromWallThickness(pixels: ArrayLike<number>, width:
   if (best === 0 || bestMass < wallInk * 0.12) return null;
   const metresPerPixel = ASSUMED_WALL_THICKNESS_M / best;
   const extent = Math.max(maxX - minX, maxY - minY) * metresPerPixel;
+  if (!(extent >= MIN_EXTENT_M && extent <= MAX_EXTENT_M)) return null;
+  return { metresPerPixel, wallPixels: best };
+}
+
+/** Un trait est FIN jusqu'à cette largeur : au-delà, c'est de la matière. */
+const MAX_LINE_PX = 3;
+/** Longueur cumulée (en pixels) qu'il faut au moins lire à l'épaisseur dominante : quelques mètres de
+ *  murs, pas l'intérieur d'une lettre ou d'un symbole. */
+const MIN_OUTLINED_RUN_PX = 400;
+
+/** UN PLAN AU TRAIT : chaque mur est dessiné par ses DEUX FACES, deux traits fins parallèles. Son
+ *  épaisseur est l'écart, faces comprises, le plus souvent traversé — une rangée de pixels qui
+ *  coupe un mur vertical rencontre trait, blanc, trait, et le fait sur toute la longueur du mur. Les
+ *  pièces donnent des écarts bien plus grands, les lettres des écarts sans suite.
+ *
+ *  Le double trait doit être ISOLÉ : du vide, au moins deux fois son écart, de part et d'autre. Une
+ *  hachure (trait, blanc, trait, blanc, trait…) et les trois traits d'un vitrage répètent leur
+ *  écart ; ce n'est pas l'épaisseur d'un mur, et l'échelle qu'on en tirerait serait fausse du
+ *  simple au double. */
+function outlinedWallScale(dark: Uint8Array, width: number, height: number, limit: number, box: { minX: number; maxX: number; minY: number; maxY: number }): WallScaleEstimate | null {
+  const histogram = new Float64Array(limit + 1);
+  const starts: number[] = [], ends: number[] = [];
+  const scan = (length: number, at: (index: number) => number) => {
+    // Les traits rencontrés le long de la rangée : [début, fin[.
+    starts.length = 0; ends.length = 0;
+    let open = -1;
+    for (let index = 0; index <= length; index += 1) {
+      const on = index < length && dark[at(index)] === 1;
+      if (on && open === -1) open = index;
+      if (!on && open !== -1) { starts.push(open); ends.push(index); open = -1; }
+    }
+    for (let run = 0; run + 1 < starts.length; run += 1) {
+      const first = ends[run] - starts[run], second = ends[run + 1] - starts[run + 1];
+      if (first > MAX_LINE_PX || second > MAX_LINE_PX) continue;
+      const gap = starts[run + 1] - ends[run];
+      const thickness = first + gap + second;
+      if (gap < MIN_WALL_PX - 1 || thickness > limit) continue;
+      const before = run === 0 ? Infinity : starts[run] - ends[run - 1];
+      const after = run + 2 >= starts.length ? Infinity : starts[run + 2] - ends[run + 1];
+      if (before < gap * 2 || after < gap * 2) continue;
+      histogram[thickness] += 1;
+    }
+  };
+  // En travers des murs VERTICAUX, rangée par rangée ; puis des murs HORIZONTAUX, colonne par colonne.
+  for (let row = 0; row < height; row += 1) scan(width, (col) => row * width + col);
+  for (let col = 0; col < width; col += 1) scan(height, (row) => row * width + col);
+  let best = 0, bestMass = 0, total = 0;
+  for (let thickness = MIN_WALL_PX; thickness <= limit; thickness += 1) {
+    total += histogram[thickness];
+    const mass = histogram[thickness] + (histogram[thickness - 1] ?? 0) * 0.5 + (histogram[thickness + 1] ?? 0) * 0.5;
+    if (mass > bestMass) { bestMass = mass; best = thickness; }
+  }
+  if (best === 0 || histogram[best] < MIN_OUTLINED_RUN_PX || bestMass < total * 0.2) return null;
+  const metresPerPixel = ASSUMED_WALL_THICKNESS_M / best;
+  const extent = Math.max(box.maxX - box.minX, box.maxY - box.minY) * metresPerPixel;
   if (!(extent >= MIN_EXTENT_M && extent <= MAX_EXTENT_M)) return null;
   return { metresPerPixel, wallPixels: best };
 }

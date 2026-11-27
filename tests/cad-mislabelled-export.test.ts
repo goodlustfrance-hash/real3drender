@@ -430,6 +430,7 @@ test("le mobilier lu devient des meubles du catalogue, aux dimensions mesurées"
 // --- Image de plan sans cotes : échelle estimée sur l'épaisseur des murs --------------------------
 import { ASSUMED_WALL_THICKNESS_M, estimateScaleFromWallThickness } from "../src/lib/plan-import/raster-scale-estimate.ts";
 import { unresolvedScaleFindings } from "../src/lib/projects/plan-plausibility.ts";
+import { repairOcrRoomName } from "../src/lib/plan-import/ocr-room-names.ts";
 
 /** Une image RGBA blanche sur laquelle on peint des rectangles noirs. */
 function canvas(width: number, height: number) {
@@ -449,15 +450,43 @@ test("l'échelle d'une image sans cotes est estimée sur l'épaisseur de ses mur
   assert.ok(Math.abs(estimate.metresPerPixel - ASSUMED_WALL_THICKNESS_M / 10) < 1e-9);
 });
 
-test("sans mur plein, aucune échelle n'est estimée", () => {
-  // Un croquis au trait fin : des murs en double trait d'un pixel.
-  const thin = canvas(600, 600);
-  for (const offset of [0, 12]) { thin.fill(100 + offset, 100 + offset, 500 - offset, 101 + offset); thin.fill(100 + offset, 499 - offset, 500 - offset, 500 - offset); thin.fill(100 + offset, 100 + offset, 101 + offset, 500 - offset); thin.fill(499 - offset, 100 + offset, 500 - offset, 500 - offset); }
-  assert.equal(estimateScaleFromWallThickness(thin.pixels, 600, 600), null);
+test("un plan au trait : l'échelle est estimée sur l'écart de ses murs en double trait", () => {
+  // Des murs dessinés par leurs deux faces, d'un pixel, à 12 px l'une de l'autre : 13 px hors tout.
+  const outlined = canvas(600, 600);
+  for (const offset of [0, 12]) { outlined.fill(100 + offset, 100 + offset, 500 - offset, 101 + offset); outlined.fill(100 + offset, 499 - offset, 500 - offset, 500 - offset); outlined.fill(100 + offset, 100 + offset, 101 + offset, 500 - offset); outlined.fill(499 - offset, 100 + offset, 500 - offset, 500 - offset); }
+  // Du mobilier au trait simple et une cloison fine (5 px) n'y changent rien.
+  outlined.fill(200, 250, 300, 251); outlined.fill(200, 250, 201, 330); outlined.fill(300, 113, 301, 487); outlined.fill(304, 113, 305, 487);
+  const estimate = estimateScaleFromWallThickness(outlined.pixels, 600, 600);
+  assert.ok(estimate);
+  assert.equal(estimate.wallPixels, 13);
+  assert.ok(Math.abs(estimate.metresPerPixel - ASSUMED_WALL_THICKNESS_M / 13) < 1e-9);
+});
+
+test("sans mur plein ni double trait isolé, aucune échelle n'est estimée", () => {
+  // Un croquis au trait SIMPLE : chaque mur est un seul trait, rien ne dit son épaisseur.
+  const single = canvas(600, 600);
+  single.fill(100, 100, 500, 101); single.fill(100, 499, 500, 500); single.fill(100, 100, 101, 500); single.fill(499, 100, 500, 500); single.fill(300, 100, 301, 500);
+  assert.equal(estimateScaleFromWallThickness(single.pixels, 600, 600), null);
+  // Une HACHURE répète son écart : ce n'est pas l'épaisseur d'un mur.
+  const hatched = canvas(600, 600);
+  for (let x = 100; x < 500; x += 8) hatched.fill(x, 100, x + 1, 500);
+  assert.equal(estimateScaleFromWallThickness(hatched.pixels, 600, 600), null);
   // Une image vide, ou un aplat coloré qui n'est pas du noir.
   assert.equal(estimateScaleFromWallThickness(canvas(300, 300).pixels, 300, 300), null);
   const grey = canvas(600, 600); grey.fill(100, 100, 500, 500, 190);
   assert.equal(estimateScaleFromWallThickness(grey.pixels, 600, 600), null);
+});
+
+test("un nom de pièce abîmé par l'OCR est réparé, un mot inconnu est laissé tel quel", () => {
+  // Les trois lectures relevées sur des plans réels.
+  assert.equal(repairOcrRoomName("DISCC HEQUE"), "DISCOTHÈQUE");
+  assert.equal(repairOcrRoomName("ORCULATION SOUS"), "CIRCULATION SOUS");
+  assert.equal(repairOcrRoomName("t CUISI"), "CUISINE");
+  assert.equal(repairOcrRoomName("Chambrc 2"), "Chambre 2");
+  // Un nom correct, un nom que le module ne connaît pas, un nom propre : inchangés.
+  for (const name of ["SEJOUR", "Salle de bains", "Chambre 1", "Showroom", "Espace détente", "WC", "Bureaux", "GRAND SALON"]) assert.equal(repairOcrRoomName(name), name);
+  // Un mot de plan qui RESSEMBLE à un nom d'espace n'en est pas la forme abîmée.
+  for (const name of ["PILIER", "BOUCHE VMC", "Entre axes", "POTEAU"]) assert.equal(repairOcrRoomName(name), name);
 });
 
 test("une échelle estimée est annoncée comme telle, avec la dimension qui permet de la corriger", () => {

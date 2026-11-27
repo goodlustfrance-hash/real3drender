@@ -35,6 +35,7 @@ import { stripJoineryRuns } from "./raster-vectorize.ts";
 import { classifyPlanPrimitives, type PrimitiveClassification } from "./primitive-classification.ts";
 import { roomsFromWalls } from "./rooms-from-walls.ts";
 import { diagnoseDocumentedSpaces, looksLikeSpaceLabel, recoverPartitions } from "./partition-recovery.ts";
+import { repairOcrRoomName } from "./ocr-room-names.ts";
 import type { RasterUnderstanding } from "./raster-understanding.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
@@ -439,7 +440,8 @@ export function planFromRasterMass(
 
   // LE NOM D'UNE PIÈCE EST CELUI QUI EST ÉCRIT DEDANS. Deux noms dans le même espace clos (un séjour
   // ouvert sur sa cuisine) restent tous deux, rien n'est choisi à la place du dessin.
-  const labels = spaceLabelLines(geometryTexts).map((label) => ({ text: label.text, point: { x: label.x * perPoint, y: label.y * perPoint } }));
+  // Ces noms viennent de l'OCR : un mot abîmé par un trait est réparé, rien d'autre n'est touché.
+  const labels = spaceLabelLines(geometryTexts).map((label) => ({ text: repairOcrRoomName(label.text), point: { x: label.x * perPoint, y: label.y * perPoint } }));
   plan.rooms = rasterRoomsFromWalls(walls, input.levelId, labels);
   // CHAQUE NOM ÉCRIT A SA FICHE. Un WC, un dégagement que les murs lus ne referment pas n'est pas
   // tu : sa fiche dit qu'il n'a pas d'espace à lui, et pourquoi — c'est une question posée.

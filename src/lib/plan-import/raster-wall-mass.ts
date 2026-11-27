@@ -41,6 +41,15 @@ const OUTLINED_CONVENTION_M = 15;
 const SOLID_SHARE = 0.5;
 const OUTLINED_WALL_MIN_M = 0.1;
 const OUTLINED_WALL_MAX_M = 0.35;
+/** UNE CLOISON FINE EN DOUBLE TRAIT (carreau de plâtre, plaque sur ossature : 5 à 10 cm) a une âme
+ *  de quelques centimètres. Elle n'est lue que LONGUE et DÉGAGÉE des deux côtés : c'est ce qui la
+ *  distingue d'un dormant de fenêtre, d'un plan de vasque ou d'un vantail de porte. */
+const THIN_PARTITION_MIN_M = 0.03;
+const THIN_PARTITION_MIN_LENGTH_M = 1.3;
+/** Vide que la cloison doit avoir de part et d'autre, au-delà de ses deux traits : plus que l'âme du
+ *  mur le plus épais (35 cm), pour qu'aucune lame entre deux traits d'un mur ne passe pour elle. */
+const THIN_PARTITION_CLEAR_M = 0.4;
+const THIN_PARTITION_CLEAR_SHARE = 0.6;
 const CLOSING_M = 0.03;
 export const MASS_MIN_THICKNESS_M = 0.05;
 export const MASS_MAX_THICKNESS_M = 0.6;
@@ -142,11 +151,12 @@ export function fillEnclosedNarrowCells(mask: Uint8Array, width: number, height:
   const framedCandidates: Array<{ members: number[]; minX: number; maxX: number; minY: number; maxY: number }> = [];
   for (let start = 0; start < width * height; start += 1) {
     if (mask[start] || seen[start]) continue;
-    let top = 0, count = 0, tooBig = false, border = false;
+    let top = 0, count = 0, total = 0, tooBig = false, border = false;
     let minX = width, maxX = 0, minY = height, maxY = 0;
     stack[top++] = start; seen[start] = 1;
     while (top > 0) {
       const i = stack[--top];
+      total += 1;
       if (!tooBig) { if (count < limit) members[count++] = i; else tooBig = true; }
       const x = i % width, y = (i - x) / width;
       if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
@@ -156,7 +166,19 @@ export function fillEnclosedNarrowCells(mask: Uint8Array, width: number, height:
       if (y > 0 && !seen[i - width] && !mask[i - width]) { seen[i - width] = 1; stack[top++] = i - width; }
       if (y < height - 1 && !seen[i + width] && !mask[i + width]) { seen[i + width] = 1; stack[top++] = i + width; }
     }
-    if (tooBig || border) continue;
+    if (border) continue;
+    if (tooBig) {
+      // UN MUR EN DOUBLE TRAIT PLUS LONG QUE 12 M — un pignon aveugle, un mur mitoyen, un refend
+      // d'immeuble. Son âme dépasse la taille d'une cellule de hachure et n'était pas lue : le mur
+      // le plus long du bâtiment manquait. Une bande droite de la largeur d'un mur, presque pleine
+      // dans son rectangle, n'est rien d'autre, quelle que soit sa longueur.
+      if (!options.outlined) continue;
+      const boxWidth = maxX - minX + 1, boxHeight = maxY - minY + 1;
+      const narrow = Math.min(boxWidth, boxHeight), long = Math.max(boxWidth, boxHeight);
+      if (total < boxWidth * boxHeight * 0.8 || long < narrow * 3 || narrow < OUTLINED_WALL_MIN_M / metresPerPixel || narrow > OUTLINED_WALL_MAX_M / metresPerPixel) continue;
+      for (let y = minY; y <= maxY; y += 1) for (let x = minX; x <= maxX; x += 1) if (seen[y * width + x] && !mask[y * width + x]) filled[y * width + x] = 1;
+      continue;
+    }
     const extent = Math.hypot(maxX - minX + 1, maxY - minY + 1);
     const cellMean = count / extent;
     // DEUX FAMILLES DE CELLULES : l'intervalle COURT et oblique d'une hachure (moins de 85 cm, moins
@@ -186,7 +208,33 @@ export function fillEnclosedNarrowCells(mask: Uint8Array, width: number, height:
       return Math.sqrt(Math.max(0, minor)) <= cellWidth / 2;
     };
     const hatch = tiny || (extent <= HATCH_SHORT_EXTENT_M / metresPerPixel && cellMean <= cellWidth && count <= boxWidth * boxHeight * 0.6 && straight());
-    if (!hatch && !(options.outlined && outlinedWall)) {
+    // LA CLOISON FINE : même bande droite, mais d'âme plus étroite qu'un mur. Sur un plan au trait,
+    // ce sont elles qui séparent les pièces ; sans elles, le logement n'était qu'une seule pièce
+    // entre ses murs extérieurs. Chaque point de sa longueur doit voir du vide de part et d'autre.
+    const thinPartition = () => {
+      if (count < boxWidth * boxHeight * 0.8 || narrow < Math.max(2, THIN_PARTITION_MIN_M / metresPerPixel) || narrow >= OUTLINED_WALL_MIN_M / metresPerPixel) return false;
+      if (long < THIN_PARTITION_MIN_LENGTH_M / metresPerPixel || extent > extentMax) return false;
+      const horizontal = boxWidth >= boxHeight;
+      const clear = Math.ceil(THIN_PARTITION_CLEAR_M / metresPerPixel), pen = Math.max(3, Math.ceil(0.03 / metresPerPixel));
+      const inked = (along: number, across: number) => {
+        const x = horizontal ? along : across, y = horizontal ? across : along;
+        return x < 0 || y < 0 || x >= width || y >= height ? true : mask[y * width + x] === 1;
+      };
+      // Depuis le bord de l'âme : le trait de face (quelques pixels), puis du vide sur toute la portée.
+      const side = (along: number, from: number, step: number) => {
+        let across = from, line = 0;
+        while (inked(along, across) && line <= pen) { across += step; line += 1; }
+        if (line === 0 || line > pen) return false;
+        for (let run = 0; run < clear; run += 1) if (inked(along, across + run * step)) return false;
+        return true;
+      };
+      const first = horizontal ? minX : minY, last = horizontal ? maxX : maxY;
+      const low = horizontal ? minY : minX, high = horizontal ? maxY : maxX;
+      let free = 0;
+      for (let along = first; along <= last; along += 1) if (side(along, low - 1, -1) && side(along, high + 1, 1)) free += 1;
+      return free >= (last - first + 1) * THIN_PARTITION_CLEAR_SHARE;
+    };
+    if (!hatch && !(options.outlined && (outlinedWall || thinPartition()))) {
       if (extent <= FRAMED_CELL_EXTENT_M / metresPerPixel) framedCandidates.push({ members: Array.from(members.subarray(0, count)), minX, maxX, minY, maxY });
       continue;
     }
