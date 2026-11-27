@@ -28,7 +28,7 @@ import { extractImageRasterPage, extractPdfRasterPage, extractPdfColourJoinery, 
 import { applyRasterColourJoinery, type RasterColourJoinery } from './raster-colour-joinery.ts';
 import { readPdfFilledMasonry } from './pdf-filled-masonry.ts';
 import { withRasterOpeningPreview } from './raster-opening-preview.ts';
-import { inkMask, readWallMass, type OpeningEvidenceKind, type RasterEvidence, type WallMassReading } from "./raster-wall-mass.ts";
+import { inkMask, readWallMass, WALL_INK_LUMINANCE, type OpeningEvidenceKind, type RasterEvidence, type WallMassReading } from "./raster-wall-mass.ts";
 import { assessSourceFidelity, withSourceFidelity } from "./source-fidelity.ts";
 import { drawingPixels, drawingTexts } from "./raster-sheet-layout.ts";
 import { stripJoineryRuns } from "./raster-vectorize.ts";
@@ -430,8 +430,39 @@ export async function readRasterImagePlan(input: {
    *  portes s'il en montre assez. N'a aucun effet sur une échelle mesurée ou imposée. */
   estimate?: { factor: number; note: string };
 }): Promise<ImagePlanReading> {
-  const image = await loadPlanImage(input.bytes);
-  const page = await extractImageRasterPage(input.bytes, image);
+  const loaded = await loadPlanImage(input.bytes);
+  const page = await extractImageRasterPage(input.bytes, loaded);
+  try {
+    return readImageOnce(input, loaded, page);
+  } catch (error) {
+    // DES MURS TRÈS CLAIRS. Un plan d'annonce remplit volontiers ses murs en gris pâle ou en beige :
+    // pour le lecteur, qui tient pour du fond tout ce qui est plus clair qu'un filigrane, ce plan
+    // n'avait AUCUN mur. La lecture normale ayant échoué faute de murs, l'image est relue en tenant
+    // pour de l'encre tout ce qui n'est pas le blanc du papier. Si cela ne donne rien non plus,
+    // c'est le premier refus qui est rendu.
+    if (!(error instanceof VectorPlanError) || (error.code !== "NO_SCALE" && error.code !== "NO_GEOMETRY")) throw error;
+    const pale = paleInkPromoted(loaded.pixels);
+    if (!pale) throw error;
+    try { return readImageOnce(input, { ...loaded, pixels: pale }, page); } catch { throw error; }
+  }
+}
+
+/** Tout ce qui est nettement plus sombre que le blanc du papier devient du noir. `null` si l'image
+ *  n'a presque rien de tel : il n'y a pas de murs clairs à y chercher. */
+const PALE_INK_LUMINANCE = 232;
+export function paleInkPromoted(pixels: Uint8ClampedArray): Uint8ClampedArray | null {
+  const promoted = pixels.slice();
+  let pale = 0;
+  for (let k = 0; k < promoted.length; k += 4) {
+    const luminance = 0.299 * promoted[k] + 0.587 * promoted[k + 1] + 0.114 * promoted[k + 2];
+    if (luminance >= PALE_INK_LUMINANCE) continue;
+    if (luminance >= WALL_INK_LUMINANCE) pale += 1;
+    promoted[k] = promoted[k + 1] = promoted[k + 2] = 0;
+  }
+  return pale >= promoted.length / 4 / 500 ? promoted : null;
+}
+
+function readImageOnce(input: { levelId: string; scaleDenominator?: number; estimate?: { factor: number; note: string } }, image: PlanImage, page: RasterPage): ImagePlanReading {
   const firstScale: ImageScale | null = imageScale(page, input.scaleDenominator) ?? estimatedImageScale(image);
   if (!firstScale) throw new VectorPlanError("NO_SCALE", NO_IMAGE_SCALE, "raster");
   const pixels = drawingPixels(image.pixels, image.width, image.height, image.scale, page.drawingBounds);

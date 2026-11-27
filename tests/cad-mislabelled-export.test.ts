@@ -819,7 +819,7 @@ test("sur une image, un siège dessiné contre une table ronde est rendu avec el
 });
 
 // --- Plans d'annonce : surfaces écrites, dessin au bord de l'image ---------------------------------
-import { lengthTexts } from "../src/lib/plan-import/pdf-vector-plan.ts";
+import { lengthTexts, paleInkPromoted } from "../src/lib/plan-import/pdf-vector-plan.ts";
 import { assessSourceFidelity, fidelityGrids } from "../src/lib/plan-import/source-fidelity.ts";
 
 test("une surface écrite dans une pièce n'est pas une cote hors-tout", () => {
@@ -854,4 +854,41 @@ test("un dessin posé près du bord de l'image garde son emprise : elle ne débo
   const area = drawnFootprint.reduce((total, cell) => total + cell, 0) * cellM * cellM;
   assert.ok(Math.abs(area - 10.4 * 10.4) < 3, `emprise ${area.toFixed(1)} m²`);
   assert.equal(assessSourceFidelity(plan, reading.evidence, { registration: "identity" }).status, "faithful");
+});
+
+test("des murs gris ou bleus donnent la même échelle que des murs noirs ; le liseré d'un trait noir n'est pas un mur", () => {
+  // Le même carré de murs de 10 px, en noir, en gris soutenu, en bleu : même épaisseur lue.
+  const drawn = (r: number, g: number, b: number) => {
+    const pixels = new Uint8ClampedArray(600 * 600 * 4).fill(255);
+    const fill = (x0: number, y0: number, x1: number, y1: number, colour = [r, g, b]) => { for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) { const k = (y * 600 + x) * 4; pixels[k] = colour[0]; pixels[k + 1] = colour[1]; pixels[k + 2] = colour[2]; } };
+    fill(100, 100, 500, 110); fill(100, 490, 500, 500); fill(100, 100, 110, 500); fill(490, 100, 500, 500); fill(300, 110, 310, 490);
+    // Du mobilier au trait noir fin, comme sur tout plan.
+    fill(150, 200, 250, 201, [0, 0, 0]); fill(150, 200, 151, 300, [0, 0, 0]); fill(350, 350, 450, 352, [0, 0, 0]);
+    return pixels;
+  };
+  for (const [r, g, b] of [[17, 17, 17], [140, 140, 140], [39, 73, 109]]) assert.equal(estimateScaleFromWallThickness(drawn(r, g, b), 600, 600)?.wallPixels, 10, `murs rgb(${r},${g},${b})`);
+  // Un gris pâle (filigrane, trame de sol) n'est pas de l'encre : rien n'est estimé.
+  assert.equal(estimateScaleFromWallThickness(drawn(205, 205, 205), 600, 600), null);
+  // Des murs en DOUBLE TRAIT noir, bordés du liseré gris de l'anticrénelage : l'échelle reste celle de l'écart des traits.
+  const outlined = canvas(600, 600);
+  const stroke = (x0: number, y0: number, x1: number, y1: number) => { outlined.fill(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 150); outlined.fill(x0, y0, x1, y1, 0); };
+  for (const offset of [0, 12]) { stroke(100 + offset, 100 + offset, 500 - offset, 101 + offset); stroke(100 + offset, 499 - offset, 500 - offset, 500 - offset); stroke(100 + offset, 100 + offset, 101 + offset, 500 - offset); stroke(499 - offset, 100 + offset, 500 - offset, 500 - offset); }
+  assert.equal(estimateScaleFromWallThickness(outlined.pixels, 600, 600)?.wallPixels, 13);
+});
+
+test("des murs gris pâle, invisibles pour la lecture normale, sont lus une fois le clair tenu pour de l'encre", () => {
+  // Une pièce aux murs gris clair (196) et son mobilier au trait noir.
+  const pale = canvas(600, 600);
+  pale.fill(100, 100, 500, 110, 196); pale.fill(100, 490, 500, 500, 196); pale.fill(100, 100, 110, 500, 196); pale.fill(490, 100, 500, 500, 196);
+  pale.fill(200, 250, 300, 251); pale.fill(200, 250, 201, 330);
+  assert.equal(readWallMass(pale.pixels, 600, 600, WRITTEN_MPP).walls.length, 0);
+  assert.equal(estimateScaleFromWallThickness(pale.pixels, 600, 600), null);
+  const promoted = paleInkPromoted(pale.pixels)!;
+  assert.ok(promoted);
+  assert.equal(estimateScaleFromWallThickness(promoted, 600, 600)?.wallPixels, 10);
+  assert.equal(readWallMass(promoted, 600, 600, WRITTEN_MPP).walls.length, 4);
+  // L'image d'origine n'est pas modifiée ; une image sans rien de pâle n'a pas de seconde lecture.
+  assert.equal(pale.pixels[(105 * 600 + 300) * 4], 196);
+  const plain = canvas(600, 600); plain.fill(100, 100, 500, 110);
+  assert.equal(paleInkPromoted(plain.pixels), null);
 });

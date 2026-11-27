@@ -29,6 +29,10 @@ const MIN_WALL_INK_SHARE = 0.08;
 const MIN_EXTENT_M = 3;
 const MAX_EXTENT_M = 400;
 const DARK = 96;
+/** L'encre telle que le lecteur de murs la définit (voir inkMask, raster-wall-mass.ts). */
+const INK_LUMINANCE = 170, INK_SATURATION = 80, INK_SATURATED_FLOOR = 110;
+/** Largeur du liseré d'anticrénelage autour d'un trait noir. */
+const HALO_PX = 2;
 
 export interface WallScaleEstimate {
   metresPerPixel: number;
@@ -41,14 +45,45 @@ export interface WallScaleEstimate {
 export function estimateScaleFromWallThickness(pixels: ArrayLike<number>, width: number, height: number): WallScaleEstimate | null {
   const size = width * height;
   if (size === 0 || pixels.length < size * 4) return null;
-  const dark = new Uint8Array(size);
-  let ink = 0;
+  // Du NOIR, ou presque, d'abord : un aplat coloré (sol, zone, légende) n'est pas un mur poché.
+  const black = new Uint8Array(size);
+  // … puis TOUTE L'ENCRE, telle que le lecteur de murs la voit (gris soutenu, couleur franche) : bien
+  // des plans d'annonce remplissent leurs murs en gris ou en bleu. Pris au noir seul, ces murs
+  // n'existaient pas, et l'échelle sortait d'un détail du mobilier — fausse de 70 % sur un plan aux
+  // murs gris. L'encre entière n'est consultée que si le noir ne montre AUCUN mur plein.
+  const inked = new Uint8Array(size);
   for (let index = 0; index < size; index += 1) {
-    const k = index * 4;
-    // Du NOIR, ou presque : un aplat coloré (sol, zone, légende) n'est pas un mur poché.
-    const high = Math.max(pixels[k], pixels[k + 1], pixels[k + 2]);
-    if (high < DARK) { dark[index] = 1; ink += 1; }
+    const k = index * 4, r = pixels[k], g = pixels[k + 1], b = pixels[k + 2];
+    const high = Math.max(r, g, b), low = Math.min(r, g, b);
+    if (high < DARK) black[index] = 1;
+    if (0.299 * r + 0.587 * g + 0.114 * b < INK_LUMINANCE || (high - low > INK_SATURATION && low < INK_SATURATED_FLOOR)) inked[index] = 1;
   }
+  const dark = solidWalls(black, width, height);
+  if (dark?.solid) return dark.solid;
+  // Un trait noir anticrénelé s'entoure d'un liseré gris : ce n'est pas un mur gris. Les murs en
+  // couleur ne comptent que s'il en reste une fois ôté ce qui borde le noir (deux pixels) ; leur
+  // épaisseur, elle, est mesurée sur l'encre entière, cerne compris.
+  const apart = Uint8Array.from(inked);
+  for (let row = 0; row < height; row += 1) for (let col = 0; col < width; col += 1) {
+    if (black[row * width + col] !== 1) continue;
+    for (let dy = -HALO_PX; dy <= HALO_PX; dy += 1) for (let dx = -HALO_PX; dx <= HALO_PX; dx += 1) {
+      const x = col + dx, y = row + dy;
+      if (x >= 0 && y >= 0 && x < width && y < height) apart[y * width + x] = 0;
+    }
+  }
+  if (solidWalls(apart, width, height)?.solid) {
+    const coloured = solidWalls(inked, width, height);
+    if (coloured?.solid) return coloured.solid;
+  }
+  return dark ? outlinedWallScale(black, width, height, dark.limit, dark.box) : null;
+}
+
+/** Les murs PLEINS d'un masque d'encre : leur épaisseur dominante. `solid` est nul quand le masque
+ *  n'en montre pas ; `limit` et `box` servent alors à chercher des murs en double trait. */
+function solidWalls(dark: Uint8Array, width: number, height: number): { solid: WallScaleEstimate | null; limit: number; box: { minX: number; maxX: number; minY: number; maxY: number } } | null {
+  const size = width * height;
+  let ink = 0;
+  for (let index = 0; index < size; index += 1) ink += dark[index];
   if (ink < 400) return null;
   // L'épaisseur LOCALE d'un pixel d'encre : la plus courte de ses deux traversées, horizontale et
   // verticale. Sur un mur, c'est son épaisseur ; sur un trait fin, un ou deux pixels.
@@ -82,19 +117,20 @@ export function estimateScaleFromWallThickness(pixels: ArrayLike<number>, width:
   }
   let wallInk = 0;
   for (let thickness = MIN_WALL_PX; thickness <= limit; thickness += 1) wallInk += histogram[thickness];
+  const box = { minX, maxX, minY, maxY };
   // Pas de mur PLEIN : le dessin est peut-être au trait, ses murs tracés par leurs deux faces.
-  if (wallInk < ink * MIN_WALL_INK_SHARE) return outlinedWallScale(dark, width, height, limit, { minX, maxX, minY, maxY });
+  if (wallInk < ink * MIN_WALL_INK_SHARE) return { solid: null, limit, box };
   // L'épaisseur dominante, lissée sur ±1 pixel : l'anticrénelage étale un mur sur deux largeurs.
   let best = 0, bestMass = 0;
   for (let thickness = MIN_WALL_PX; thickness <= limit; thickness += 1) {
     const mass = histogram[thickness] + (histogram[thickness - 1] ?? 0) * 0.5 + (histogram[thickness + 1] ?? 0) * 0.5;
     if (mass > bestMass) { bestMass = mass; best = thickness; }
   }
-  if (best === 0 || bestMass < wallInk * 0.12) return null;
+  if (best === 0 || bestMass < wallInk * 0.12) return { solid: null, limit, box };
   const metresPerPixel = ASSUMED_WALL_THICKNESS_M / best;
   const extent = Math.max(maxX - minX, maxY - minY) * metresPerPixel;
-  if (!(extent >= MIN_EXTENT_M && extent <= MAX_EXTENT_M)) return null;
-  return { metresPerPixel, wallPixels: best };
+  if (!(extent >= MIN_EXTENT_M && extent <= MAX_EXTENT_M)) return { solid: null, limit, box };
+  return { solid: { metresPerPixel, wallPixels: best }, limit, box };
 }
 
 /** Un trait est FIN jusqu'à cette largeur : au-delà, c'est de la matière. */
