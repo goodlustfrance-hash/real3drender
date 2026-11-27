@@ -769,3 +769,35 @@ test("placard et gaine : étroits, ils ne deviennent jamais des pièces", async 
   const narrow = rooms.filter((room) => (room.estimatedArea ?? 0) < 4);
   assert.equal(narrow.length, 0, `aucun faux espace : ${JSON.stringify(rooms.map((room) => room.estimatedArea))}`);
 });
+
+test("plan franchement penché (photo, scan de travers) : redressé jusqu'à 10°, dans les deux sens", async () => {
+  for (const tilt of [4, -7]) {
+    const png = await render(RECTANGLE.map((wall) => wallShape(wall, "#111")).join(""), 10, 6, { rotate: tilt });
+    const image = await loadPlanImage(png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) as ArrayBuffer);
+    assert.ok(Math.abs(Math.abs(image.deskewDegrees) - Math.abs(tilt)) <= 0.4, `penchement de ${tilt}° mesuré ${image.deskewDegrees}`);
+    const metresPerPixel = (1 / PX_PER_M) * ((10 + 2 * MARGIN_M) * PX_PER_M) / image.width;
+    const long = readWallMass(image.pixels, image.width, image.height, metresPerPixel).walls.filter((wall) => Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) >= 3);
+    assert.ok(long.length >= 4, `${long.length} grands murs lus à ${tilt}°`);
+    for (const wall of long) {
+      const angle = Math.abs((Math.atan2(wall.end.y - wall.start.y, wall.end.x - wall.start.x) * 180 / Math.PI) % 90);
+      assert.ok(Math.min(angle, 90 - angle) <= 1, `mur redressé : ${angle.toFixed(2)}°`);
+    }
+  }
+  // Un dessin DROIT n'est pas tourné, même avec des murs obliques dans le plan.
+  const straight = await render([...RECTANGLE, { a: [2, 1] as P, b: [5, 3] as P, t: 0.2 }].map((wall) => wallShape(wall, "#111")).join(""), 10, 6);
+  assert.equal((await loadPlanImage(straight.buffer.slice(straight.byteOffset, straight.byteOffset + straight.byteLength) as ArrayBuffer)).deskewDegrees, 0);
+});
+
+test("plan en négatif (traits clairs sur fond sombre) : remis en positif, même lecture", async () => {
+  const positive = await render(RECTANGLE.map((wall) => wallShape(wall, "#111")).join(""), 10, 6);
+  const negative = await sharp(positive).negate({ alpha: false }).png().toBuffer();
+  const image = await loadPlanImage(negative.buffer.slice(negative.byteOffset, negative.byteOffset + negative.byteLength) as ArrayBuffer);
+  // Le fond est redevenu clair, les murs sombres.
+  let light = 0;
+  for (let index = 0; index < image.width * image.height; index += 97) if (image.pixels[index * 4] > 200) light += 1;
+  assert.ok(light > (image.width * image.height) / 97 * 0.7);
+  const metresPerPixel = (1 / PX_PER_M) * ((10 + 2 * MARGIN_M) * PX_PER_M) / image.width;
+  const reading = readWallMass(image.pixels, image.width, image.height, metresPerPixel);
+  const shift = (point: { x: number; y: number }) => ({ x: point.x - MARGIN_M, y: point.y - MARGIN_M });
+  assertFaithful(reading.walls.map((wall) => ({ ...wall, start: shift(wall.start), end: shift(wall.end) })), RECTANGLE, "négatif");
+});

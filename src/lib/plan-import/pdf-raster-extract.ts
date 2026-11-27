@@ -220,6 +220,9 @@ export const IMAGE_PAGE_LONG_EDGE_PT=1190.55;
 /** Résolution de travail : sous 2 400 px le trait fin d'une cote disparaît, au-delà de 4 800 px
  *  l'OCR et la binarisation coûtent sans rien lire de plus. */
 const IMAGE_MIN_EDGE_PX=2400,IMAGE_MAX_EDGE_PX=4800;
+/** Penchement maximal redressé sur une image (photo, scan de travers), et luminance moyenne sous
+ *  laquelle une feuille est en négatif. */
+const IMAGE_MAX_SKEW_DEG=10,DARK_SHEET_MEAN=95;
 /** L'OCR lit mal un chiffre de moins de ~25 px de haut : l'image est relue agrandie pour le texte
  *  seul, les positions revenant au repère de la page virtuelle. */
 const IMAGE_OCR_MIN_SCALE=5;
@@ -231,7 +234,13 @@ const IMAGE_OCR_MIN_SCALE=5;
 export interface PlanImage { png:Buffer; pixels:Uint8ClampedArray; width:number; height:number; scale:number; deskewDegrees:number }
 export async function loadPlanImage(bytes:ArrayBuffer):Promise<PlanImage> {
  const {default:sharp}=await import('sharp');
- const oriented=await sharp(Buffer.from(bytes),{failOn:'none'}).rotate().flatten({background:'#ffffff'}).png().toBuffer();
+ let oriented=await sharp(Buffer.from(bytes),{failOn:'none'}).rotate().flatten({background:'#ffffff'}).png().toBuffer();
+ // UN PLAN EN NÉGATIF — traits clairs sur fond sombre, « bleu d'architecte », capture en mode
+ // sombre. Tout le lecteur suppose de l'encre sombre sur papier clair : sur un tel plan, c'est le
+ // fond qui passait pour de l'encre, et rien n'était lu. Une image dont la moyenne est sombre est
+ // remise en positif (niveaux de gris inversés, puis étirés pour que le fond redevienne blanc).
+ const tone=await sharp(oriented).greyscale().stats();
+ if((tone.channels[0]?.mean??255)<DARK_SHEET_MEAN)oriented=await sharp(oriented).greyscale().negate({alpha:false}).normalise().toColourspace('srgb').png().toBuffer();
  const metadata=await sharp(oriented).metadata();
  const long0=Math.max(metadata.width??0,metadata.height??0);
  if(!long0)throw new Error('IMAGE_UNREADABLE');
@@ -239,7 +248,7 @@ export async function loadPlanImage(bytes:ArrayBuffer):Promise<PlanImage> {
  let png=factor===1?oriented:await sharp(oriented).resize(Math.round((metadata.width??0)*factor),Math.round((metadata.height??0)*factor),{kernel:'lanczos3'}).png().toBuffer();
  const decode=async(buffer:Buffer)=>{const {data,info}=await sharp(buffer).ensureAlpha().raw().toBuffer({resolveWithObject:true});return {pixels:new Uint8ClampedArray(data.buffer,data.byteOffset,data.byteLength),width:info.width,height:info.height};};
  let decoded=await decode(png);
- const skew=estimateSkew(binarizeAdaptive(decoded.pixels,decoded.width,decoded.height,decoded.width/IMAGE_PAGE_LONG_EDGE_PT),decoded.width,decoded.height);
+ const skew=estimateSkew(binarizeAdaptive(decoded.pixels,decoded.width,decoded.height,decoded.width/IMAGE_PAGE_LONG_EDGE_PT),decoded.width,decoded.height,IMAGE_MAX_SKEW_DEG);
  if(skew!==0){
   // estimateSkew rend l'angle dont il faut CISAILLER pour redresser : les lignes horizontales du
   // dessin descendent de tan(skew) par pixel. Tourner l'image de -skew les remet à plat.
@@ -252,7 +261,7 @@ export async function loadPlanImage(bytes:ArrayBuffer):Promise<PlanImage> {
 /** Un plan IMAGE (PNG, JPEG, WEBP) devient la même RasterPage qu'une page PDF scannée : mêmes
  *  traits, même OCR positionné, mêmes zones d'eau — donc le même pipeline canonique ensuite. */
 export async function extractImageRasterPage(bytes:ArrayBuffer,loaded?:PlanImage):Promise<RasterPage> {
- const key=createHash('sha256').update(new Uint8Array(bytes)).update(':image-raster-v5').digest('hex');
+ const key=createHash('sha256').update(new Uint8Array(bytes)).update(':image-raster-v6').digest('hex');
  const dir=process.env.PDF_PRIMITIVES_CACHE_DIR??join(process.cwd(),'data','pdf-primitives'),file=join(dir,`${key}.json`);
  try{return JSON.parse(await readFile(file,'utf8')) as RasterPage;}catch{}
  const {default:sharp}=await import('sharp');

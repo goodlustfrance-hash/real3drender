@@ -78,26 +78,58 @@ export function binarizeAdaptive(pixels: Uint8ClampedArray, width: number, heigh
   return binary;
 }
 
+/** Penchement d'un scan posé à peu près droit, et gain de netteté exigé d'un angle plus fort. */
+const SMALL_SKEW_DEG = 2.5, LARGE_SKEW_GAIN = 1.25;
+
 /** Angle de penchement par VARIANCE DU PROFIL DE PROJECTION : un plan droit projette ses murs
  *  horizontaux en lignes nettes — le profil est contrasté. Penché, tout s'étale. */
-export function estimateSkew(binary: Uint8Array, width: number, height: number): number {
+export function estimateSkew(binary: Uint8Array, width: number, height: number, maxDegrees = SMALL_SKEW_DEG): number {
   const ink: Array<[number, number]> = [];
   const step = 3;
   for (let y = 0; y < height; y += step) for (let x = 0; x < width; x += step) if (binary[y * width + x]) ink.push([x, y]);
   if (ink.length < 100) return 0;
-  let best = 0, bestVariance = -1;
-  for (let degrees = -2.5; degrees <= 2.5; degrees += 0.1) {
+  const varianceAt = (degrees: number) => {
     const shear = Math.tan((degrees * Math.PI) / 180);
-    const bins = new Float64Array(height + Math.ceil(Math.abs(shear) * width) + 2);
-    for (const [x, y] of ink) bins[Math.round(y - x * shear) + 1] += 1;
+    // Un cisaillement positif fait remonter les points de droite AU-DESSUS de la première rangée :
+    // le profil est décalé d'autant, sans quoi cette encre sortait du tableau et n'était pas comptée
+    // — insensible à un degré, décisif à quatre.
+    const lift = shear > 0 ? Math.ceil(shear * width) : 0;
+    // Le profil est compté par tranches de la hauteur du PAS d'échantillonnage. Compté rangée par
+    // rangée, l'angle nul remplissait une rangée sur trois et laissait les autres vides : un
+    // contraste artificiel, qui faisait gagner « droit » contre un vrai penchement de 4°.
+    const bins = new Float64Array(Math.ceil((height + Math.ceil(Math.abs(shear) * width)) / step) + 3);
+    for (const [x, y] of ink) bins[Math.round((y - x * shear + lift) / step) + 1] += 1;
     let mean = 0;
     for (const count of bins) mean += count;
     mean /= bins.length;
     let variance = 0;
     for (const count of bins) variance += (count - mean) * (count - mean);
+    return variance;
+  };
+  let best = 0, bestVariance = -1;
+  for (let degrees = -SMALL_SKEW_DEG; degrees <= SMALL_SKEW_DEG; degrees += 0.1) {
+    const variance = varianceAt(degrees);
     if (variance > bestVariance) { bestVariance = variance; best = degrees; }
   }
-  return Math.abs(best) < 0.15 ? 0 : best;
+  // UN PLAN FRANCHEMENT PENCHÉ — photographié, scanné de travers, de 3 à 10°. Au-delà du petit
+  // penchement d'un scan, la recherche se fait d'abord à gros pas, puis finement autour du meilleur
+  // angle. Il n'est retenu que s'il rend le profil NETTEMENT plus contrasté que tout angle faible :
+  // sans cela, un dessin droit aux quelques traits obliques serait tourné à tort.
+  if (maxDegrees > SMALL_SKEW_DEG) {
+    let coarse = 0, coarseVariance = -1;
+    for (let degrees = -maxDegrees; degrees <= maxDegrees; degrees += 0.5) {
+      if (Math.abs(degrees) <= SMALL_SKEW_DEG) continue;
+      const variance = varianceAt(degrees);
+      if (variance > coarseVariance) { coarseVariance = variance; coarse = degrees; }
+    }
+    if (coarseVariance > bestVariance * LARGE_SKEW_GAIN) {
+      for (let degrees = coarse - 0.5; degrees <= coarse + 0.5; degrees += 0.1) {
+        const variance = varianceAt(degrees);
+        if (variance > bestVariance) { bestVariance = variance; best = degrees; }
+      }
+    }
+  }
+  return Math.abs(best) < 0.15 ? 0 : Math.round(best * 10) / 10;
 }
 
 /** Redressement par cisaillement : les verticales restent verticales, les horizontales
