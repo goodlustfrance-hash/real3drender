@@ -13,7 +13,7 @@
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { Box3, PerspectiveCamera, Vector2, type Camera, type Scene, type WebGLRenderer } from "three";
 import { visibleModelBounds } from "./scene-render-camera.ts";
-import { azimuthFrom, tourPose, type TourBounds, type TourKind } from "./tour-path.ts";
+import { azimuthFrom, FLYOVER_FOV_DEGREES, loopingTour, tourPose, type TourBounds, type TourKind } from "./tour-path.ts";
 
 export interface TourVideoSettings { kind: TourKind; seconds: number; width: number; height: number; fps: number }
 export interface TourVideoResult { blob: Blob; mimeType: string; extension: "mp4" | "webm"; width: number; height: number; seconds: number; frames: number; realtime: boolean }
@@ -53,7 +53,7 @@ export async function recordTourVideo(gl: WebGLRenderer, scene: Scene, camera: C
   const width = Math.max(2, Math.round(settings.width / 2) * 2), height = Math.max(2, Math.round(settings.height / 2) * 2);
   if (!(seconds > 0 && seconds <= 120) || !(fps >= 10 && fps <= 60)) throw new Error("Réglages de vidéo invalides");
   const bounds = boundsOf(scene);
-  const fov = camera instanceof PerspectiveCamera ? camera.fov : DEFAULT_FOV;
+  const fov = kind === "flyover" ? FLYOVER_FOV_DEGREES : camera instanceof PerspectiveCamera ? camera.fov : DEFAULT_FOV;
   const aspect = width / height;
   const start = azimuthFrom(camera.getWorldPosition(camera.position.clone()), bounds);
   const reach = Math.hypot(bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y, bounds.max.z - bounds.min.z);
@@ -61,7 +61,7 @@ export async function recordTourVideo(gl: WebGLRenderer, scene: Scene, camera: C
   const frames = Math.max(2, Math.round(seconds * fps));
   const place = (index: number) => {
     // Un tour complet ne répète pas sa première image ; les autres parcours finissent sur la dernière.
-    const pose = tourPose(kind, kind === "orbit" ? index / frames : index / (frames - 1), bounds, aspect, fov, start);
+    const pose = tourPose(kind, loopingTour(kind) ? index / frames : index / (frames - 1), bounds, aspect, fov, start);
     tourCamera.position.set(pose.position.x, pose.position.y, pose.position.z);
     tourCamera.lookAt(pose.target.x, pose.target.y, pose.target.z);
     tourCamera.updateMatrixWorld(true);

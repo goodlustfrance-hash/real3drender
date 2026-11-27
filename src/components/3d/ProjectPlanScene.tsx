@@ -26,7 +26,7 @@ import { CadRoofs } from "@/components/3d/CadRoofs";
 
 const ignoreSelection = () => {};
 
-export function ProjectPlanScene({ plan: sourcePlan, furniture, catalog, selection, activeLevelId, onSelect, edits, showOpeningMarkers = false, siteDebug = false, presentation = false, workCut = false, workshopRoomId, fullExport=false, roomView = "cut" }: { plan: ProjectPlan; furniture: FurniturePlacement[]; catalog: FurnitureAssetRef[]; selection: SceneSelection | null; activeLevelId: LevelVisibility; onSelect: (selection: SceneSelection) => void; edits: SceneEdits; showOpeningMarkers?: boolean; siteDebug?: boolean; presentation?: boolean; workCut?: boolean; workshopRoomId?: string | null; fullExport?: boolean; roomView?: "top" | "cut" | "interior" }) {
+export function ProjectPlanScene({ plan: sourcePlan, furniture, catalog, selection, activeLevelId, onSelect, edits, showOpeningMarkers = false, siteDebug = false, presentation = false, workCut = false, workshopRoomId, fullExport=false, roomView = "cut", openTop = false }: { plan: ProjectPlan; furniture: FurniturePlacement[]; catalog: FurnitureAssetRef[]; selection: SceneSelection | null; activeLevelId: LevelVisibility; onSelect: (selection: SceneSelection) => void; edits: SceneEdits; showOpeningMarkers?: boolean; siteDebug?: boolean; presentation?: boolean; workCut?: boolean; workshopRoomId?: string | null; fullExport?: boolean; roomView?: "top" | "cut" | "interior"; /** Toiture, couvertures et planchers hauts ôtés : le survol intérieur d'une vidéo de visite. */ openTop?: boolean }) {
   countRender("ProjectPlanScene");
   const plan = useMemo(() => effectivePlan(sourcePlan, edits), [sourcePlan, edits]);
   // Le bâtiment est mémoïsé indépendamment du mobilier : éditer un meuble conserve les
@@ -101,14 +101,14 @@ export function ProjectPlanScene({ plan: sourcePlan, furniture, catalog, selecti
         boîte, et rien de l'intérieur qu'on vient y aménager. Elle n'apparaît plus que là où l'on
         regarde le bâtiment fini — présentation, rendu, export. Une toiture lue sur le dossier ou
         posée par l'utilisateur reste visible partout (CadRoofs, RoofMesh ci-dessous). */}
-    {!isolatedRoom && <BuildingSurfaces showUpperSlabs={fullExport || presentation} plan={plan} visibleLevelIds={visibleLevelIds} showCovers={(fullExport || presentation) && !workCut && !edits.roof && !edits.roofDismissed} selection={selection} onSelect={onSelect} surfaceMaterials={edits.surfaceMaterials} materialOverrides={edits.materialOverrides} />}
+    {!isolatedRoom && <BuildingSurfaces showUpperSlabs={(fullExport || presentation) && !openTop} plan={plan} visibleLevelIds={visibleLevelIds} showCovers={(fullExport || presentation) && !openTop && !workCut && !edits.roof && !edits.roofDismissed} selection={selection} onSelect={onSelect} surfaceMaterials={edits.surfaceMaterials} materialOverrides={edits.materialOverrides} />}
     {/* LES TOITS LUS SUR LES PLANS D'ÉTAGE (cad-roofs.ts) : posés sur le niveau qu'ils couvrent, hors
         de la vue intérieure et de la découpe de travail — comme les couvertures déduites. */}
-    {!workCut && !edits.roof && !edits.roofDismissed && <CadRoofs roofs={plan.cadRoofs} unit={plan.unit} visibleLevelIds={visibleLevelIds} selection={selection} onSelect={onSelect} surfaceMaterials={edits.surfaceMaterials} materialOverrides={edits.materialOverrides} />}
+    {!workCut && !openTop && !edits.roof && !edits.roofDismissed && <CadRoofs roofs={plan.cadRoofs} unit={plan.unit} visibleLevelIds={visibleLevelIds} selection={selection} onSelect={onSelect} surfaceMaterials={edits.surfaceMaterials} materialOverrides={edits.materialOverrides} />}
     {/* Vue intérieure : le sol de la pièce, et son PLAFOND — la dalle de l'étage au-dessus, ou la
         couverture quand rien n'est au-dessus, percée là où l'étage est un vide. */}
     {interior && <BuildingSurfaces plan={plan} visibleLevelIds={roomLevelIds} showUpperSlabs coverLevelIds={ceilingLevelIds} showCovers={!edits.roof && !edits.roofDismissed} selection={selection} onSelect={onSelect} surfaceMaterials={edits.surfaceMaterials} materialOverrides={edits.materialOverrides} />}
-    {!workCut && edits.roof && roofVisible && <RoofMesh roof={edits.roof} override={edits.materialOverrides?.roof} unit={plan.unit} isSelected={selection?.entityType === "roof"} onSelect={onSelect} />}
+    {!workCut && !openTop && edits.roof && roofVisible && <RoofMesh roof={edits.roof} override={edits.materialOverrides?.roof} unit={plan.unit} isSelected={selection?.entityType === "roof"} onSelect={onSelect} />}
     {interior && edits.roof && <RoofMesh roof={edits.roof} override={edits.materialOverrides?.roof} unit={plan.unit} isSelected={false} onSelect={ignoreSelection} />}
     {/* L'aménagement extérieur LU SUR LE PLAN DE MASSE (ticket « PLAN DE MASSE / AMÉNAGEMENT ») :
         au sol, hors des niveaux, visible depuis n'importe quel étage — comme le jardin l'est

@@ -8,7 +8,7 @@
 // Ce module est pur (aucun accès au navigateur ni à three.js) : il rend, pour un instant t de 0 à
 // 1, où est la caméra et ce qu'elle regarde. L'enregistrement est dans tour-video.ts.
 
-export type TourKind = "orbit" | "reveal" | "approach";
+export type TourKind = "orbit" | "reveal" | "approach" | "flyover";
 
 export interface TourPoint { x: number; y: number; z: number }
 /** Boîte englobante du bâtiment, en mètres, Y vers le haut. */
@@ -19,12 +19,24 @@ export const TOUR_KINDS: Array<{ id: TourKind; name: string; description: string
   { id: "orbit", name: "Tour complet", description: "La caméra fait le tour du bâtiment. La vidéo boucle sans raccord." },
   { id: "reveal", name: "Survol plongeant", description: "Depuis le ciel, la caméra descend en spirale jusqu’à une vue de trois quarts." },
   { id: "approach", name: "Approche", description: "La caméra arrive de loin, presque à hauteur d’homme, et s’arrête devant le bâtiment." },
+  { id: "flyover", name: "Survol intérieur", description: "La caméra passe juste au-dessus des murs et parcourt les pièces, toiture ôtée. La vidéo boucle sans raccord." },
 ];
+
+/** Les parcours qui reviennent à leur point de départ : leur dernière image précède la première. */
+export const loopingTour = (kind: TourKind): boolean => kind === "orbit" || kind === "flyover";
 
 /** Marge autour du bâtiment : il ne touche jamais le bord de l'image. */
 const FIT_MARGIN = 1.06;
 /** La caméra ne descend jamais sous cette hauteur au-dessus du pied du bâtiment. */
 const MIN_EYE_HEIGHT_M = 1.5;
+/** Survol intérieur : part des dimensions de l'emprise que parcourt la boucle, de part et d'autre du
+ *  centre ; avance du regard sur la boucle ; hauteur de la caméra au-dessus des têtes de murs. */
+const FLYOVER_REACH = 0.32;
+const FLYOVER_LOOK_AHEAD = (62 * Math.PI) / 180;
+const FLYOVER_MIN_LIFT_M = 2.4, FLYOVER_MAX_LIFT_M = 5;
+/** Le survol se filme au grand-angle : de si près, un objectif normal ne montrerait qu'un pan de mur. */
+export const FLYOVER_FOV_DEGREES = 58;
+const STOREY_HEIGHT_M = 3;
 
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -70,6 +82,20 @@ function restingElevation(aspect: number, radius: number, halfHeight: number): n
 export function tourPose(kind: TourKind, t: number, bounds: TourBounds, aspect: number, fovDegrees: number, startAzimuth = Math.PI / 4): TourPose {
   const { centre, radius, halfHeight, distanceAt } = tourFraming(bounds, aspect, fovDegrees);
   const time = Math.min(1, Math.max(0, Number.isFinite(t) ? t : 0));
+  if (kind === "flyover") {
+    // LE SURVOL INTÉRIEUR. La caméra ne regarde plus le bâtiment de dehors : elle le parcourt, juste
+    // au-dessus de ses murs, sur une boucle qui reste à l'intérieur de son emprise (une ellipse aux
+    // deux tiers de ses demi-dimensions). Elle regarde DEVANT elle, vers le sol des pièces qu'elle
+    // va survoler — c'est l'aménagement qu'on voit défiler, pas un volume qui tourne.
+    const reachX = (bounds.max.x - bounds.min.x) * FLYOVER_REACH, reachZ = (bounds.max.z - bounds.min.z) * FLYOVER_REACH;
+    const at = (angle: number) => ({ x: centre.x + reachX * Math.sin(angle), z: centre.z + reachZ * Math.cos(angle) });
+    const angle = startAzimuth + time * Math.PI * 2;
+    const here = at(angle), ahead = at(angle + FLYOVER_LOOK_AHEAD);
+    const lift = clamp(halfHeight * 1.4, FLYOVER_MIN_LIFT_M, FLYOVER_MAX_LIFT_M);
+    // Le regard descend vers le sol du niveau survolé : le dernier, sous les têtes de murs.
+    const floor = Math.max(bounds.min.y, bounds.max.y - Math.min(halfHeight * 2, STOREY_HEIGHT_M));
+    return { position: { x: here.x, y: bounds.max.y + lift, z: here.z }, target: { x: ahead.x, y: floor, z: ahead.z } };
+  }
   const resting = restingElevation(aspect, radius, halfHeight);
   let azimuth = startAzimuth, elevation = resting, zoom = 1;
   if (kind === "orbit") {

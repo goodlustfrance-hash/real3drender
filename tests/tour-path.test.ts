@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { azimuthFrom, tourDimensions, tourFraming, tourPose, TOUR_FORMATS, TOUR_KINDS, type TourBounds, type TourKind } from "../src/lib/3d/tour-path.ts";
+import { azimuthFrom, loopingTour, tourDimensions, tourFraming, tourPose, TOUR_FORMATS, TOUR_KINDS, type TourBounds, type TourKind } from "../src/lib/3d/tour-path.ts";
 
 // Le parcours de caméra d'une vidéo de visite se calcule sur le seul volume du bâtiment : ces
 // volumes sont synthétiques, aucune règle ne connaît un projet particulier.
@@ -28,7 +28,8 @@ function fits(bounds: TourBounds, pose: { position: { x: number; y: number; z: n
 }
 
 test("le bâtiment entier reste dans l'image, à chaque instant, dans chaque format", () => {
-  for (const bounds of [HOUSE, TOWER]) for (const kind of TOUR_KINDS.map((entry) => entry.id)) for (const format of TOUR_FORMATS) {
+  // Les parcours EXTÉRIEURS : le survol intérieur, lui, est dans le bâtiment (voir plus bas).
+  for (const bounds of [HOUSE, TOWER]) for (const kind of TOUR_KINDS.map((entry) => entry.id).filter((id) => id !== "flyover")) for (const format of TOUR_FORMATS) {
     const aspect = format.width / format.height;
     for (let step = 0; step <= 40; step += 1) {
       const pose = tourPose(kind, step / 40, bounds, aspect, FOV, 0.7);
@@ -94,4 +95,28 @@ test("les dimensions d'une vidéo sont paires et au grand côté demandé", () =
   assert.deepEqual(tourDimensions("square", 1280), { width: 1280, height: 1280 });
   assert.deepEqual(tourDimensions("landscape", 1280), { width: 1280, height: 720 });
   for (const format of TOUR_FORMATS) for (const edge of [641, 999, 1280, 1921]) { const size = tourDimensions(format.id, edge); assert.equal(size.width % 2, 0); assert.equal(size.height % 2, 0); }
+});
+
+test("le survol intérieur reste dans l'emprise, au-dessus des murs, et regarde devant lui vers le sol", () => {
+  for (const bounds of [HOUSE, TOWER]) {
+    const top = bounds.max.y;
+    for (let step = 0; step <= 60; step += 1) {
+      const pose = tourPose("flyover", step / 60, bounds, 16 / 9, FOV, 0.3);
+      // Dans l'emprise, loin des façades ; au-dessus des têtes de murs, de 2,40 m à 5 m.
+      assert.ok(pose.position.x > bounds.min.x + 1 && pose.position.x < bounds.max.x - 1 && pose.position.z > bounds.min.z + 1 && pose.position.z < bounds.max.z - 1);
+      assert.ok(pose.position.y >= top + 2.4 - 1e-9 && pose.position.y <= top + 5 + 1e-9);
+      // Le regard porte dans l'emprise aussi, et descend : vers le sol du dernier niveau.
+      assert.ok(pose.target.x > bounds.min.x && pose.target.x < bounds.max.x && pose.target.z > bounds.min.z && pose.target.z < bounds.max.z);
+      assert.ok(pose.target.y < top - 1 && pose.target.y >= bounds.min.y);
+      // … et il regarde DEVANT : vers où la caméra sera un instant plus tard.
+      const later = tourPose("flyover", (step + 2) / 60 > 1 ? (step + 2) / 60 - 1 : (step + 2) / 60, bounds, 16 / 9, FOV, 0.3);
+      const heading = { x: later.position.x - pose.position.x, z: later.position.z - pose.position.z }, gaze = { x: pose.target.x - pose.position.x, z: pose.target.z - pose.position.z };
+      assert.ok(heading.x * gaze.x + heading.z * gaze.z > 0, `t=${step / 60} : la caméra regarde derrière elle`);
+    }
+    // Une boucle : la dernière image rejoint la première.
+    assert.deepEqual(tourPose("flyover", 1, bounds, 16 / 9, FOV, 0.3).position.y, tourPose("flyover", 0, bounds, 16 / 9, FOV, 0.3).position.y);
+    const first = tourPose("flyover", 0, bounds, 16 / 9, FOV, 0.3).position, last = tourPose("flyover", 1, bounds, 16 / 9, FOV, 0.3).position;
+    assert.ok(Math.hypot(first.x - last.x, first.z - last.z) < 1e-6);
+  }
+  assert.ok(loopingTour("flyover") && loopingTour("orbit") && !loopingTour("reveal") && !loopingTour("approach"));
 });

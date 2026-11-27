@@ -204,6 +204,7 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
   const [measurementData, setMeasurementData] = useState<{ points: MeasuredPoint[]; edits: SceneEdits | null }>({ points: [], edits: null });
   const [measurementError, setMeasurementError] = useState("");
   const [presentation, setPresentation] = useState(false);
+  const [tourOpenTop, setTourOpenTop] = useState(false);
   const [canvasExpanded, setCanvasExpanded] = useState(false);
   useEffect(() => {
     if (!canvasExpanded) return;
@@ -1567,12 +1568,13 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
     if (exportLock.current || renderInFlight.current || !captureRef.current) throw new Error("La scène n’est pas encore disponible pour l’export.");
     exportLock.current = true;
     const wasPresentation = presentation;
-    setExportBusy(true); setPresentation(true);
+    // Le survol intérieur filme les pièces d'en haut : toiture et couvertures sont ôtées le temps du tournage.
+    setExportBusy(true); setPresentation(true); setTourOpenTop(settings.kind === "flyover");
     try {
       await abortable(new Promise(resolve => setTimeout(resolve, 650)), signal);
       await abortable(new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))), signal);
       return await captureRef.current.recordTour(settings, signal, progress);
-    } finally { setPresentation(wasPresentation); setExportBusy(false); exportLock.current = false; }
+    } finally { setTourOpenTop(false); setPresentation(wasPresentation); setExportBusy(false); exportLock.current = false; }
   };
 
   const previewRenderFraming = async () => {
@@ -1755,7 +1757,7 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
                 site (piscine, jardins, terrasses), le vrai sol existe : la grille, posée à z = 0, se
                 dessinait par-dessus l'eau de la piscine (plus basse) et la quadrillait vue de dessus. */}
             {!presentation && !workshopRoomId && !(plan?.site && (plan.site.pools.length > 0 || plan.site.surfaces.length > 0)) && <SceneGrid />}
-            {plan && <ProjectPlanScene fullExport={fullExport} plan={plan} furniture={editedFurniture} catalog={catalog} selection={presentation || measurementActive ? null : selection} activeLevelId={activeLevelId} onSelect={select} edits={displayEdits} showOpeningMarkers={!presentation && !measurementActive && !workshopRoomId && (dimensionsVisible || activeAction === "structure" || activeAction === "add")} siteDebug={!presentation && siteDebug} presentation={presentation} workCut={(!!wallPlacement || !!workshopRoomId) && !presentation} workshopRoomId={wallPlacement ? null : workshopRoomId} roomView={roomView} />}
+            {plan && <ProjectPlanScene fullExport={fullExport} openTop={tourOpenTop} plan={plan} furniture={editedFurniture} catalog={catalog} selection={presentation || measurementActive ? null : selection} activeLevelId={activeLevelId} onSelect={select} edits={displayEdits} showOpeningMarkers={!presentation && !measurementActive && !workshopRoomId && (dimensionsVisible || activeAction === "structure" || activeAction === "add")} siteDebug={!presentation && siteDebug} presentation={presentation} workCut={(!!wallPlacement || !!workshopRoomId) && !presentation} workshopRoomId={wallPlacement ? null : workshopRoomId} roomView={roomView} />}
             {!presentation && !measurementActive && plan && dimensionsVisible && reviewedPlan && <DimensionsOverlay plan={interiorRoom ? {...reviewedPlan,rooms:[interiorRoom]} : reviewedPlan} walls={editedWalls} openings={editedOpenings} mode={mode} selection={selection} activeLevelId={activeLevelId} />}
             {/* Gizmo/barre contextuelle masqués pendant une prévisualisation Imagine : un meuble
                 SUGGÉRÉ (pas encore committé) resterait sinon sélectionnable/déplaçable alors qu'il

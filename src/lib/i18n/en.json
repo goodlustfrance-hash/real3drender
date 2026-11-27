@@ -6027,5 +6027,7 @@
   "La maquette est vide : il n’y a rien à filmer.": "The model is empty: there is nothing to film.",
   "Ce navigateur ne sait pas enregistrer de vidéo. Essayez avec Chrome, Edge ou Safari récents.": "This browser cannot record video. Try a recent Chrome, Edge or Safari.",
   "L’enregistrement vidéo a échoué.": "Video recording failed.",
-  "Réglages de vidéo invalides": "Invalid video settings"
+  "Réglages de vidéo invalides": "Invalid video settings",
+  "Survol intérieur": "Interior flyover",
+  "La caméra passe juste au-dessus des murs et parcourt les pièces, toiture ôtée. La vidéo boucle sans raccord.": "The camera glides just above the walls and travels over the rooms, roof removed. The video loops seamlessly."
 }
