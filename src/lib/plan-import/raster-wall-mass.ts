@@ -1468,8 +1468,19 @@ export function readWallMass(pixels: ArrayLike<number>, width: number, height: n
     // preuve des façades entières. Un fragment de lettre, isolé dans sa pièce, ne touche aucun mur.
     const walls = raw.filter((band) => !isStub(band, metresPerPixel));
     const reach = CLUSTER_REACH_M / metresPerPixel;
+    // … ou dès qu'il fait PARTIE d'un mur retenu. Un sol carrelé tire un trait contre le mur tous
+    // les 40 cm : la mesure d'épaisseur s'y interrompt, et le mur entier se lit en morceaux courts
+    // qui ne touchent que d'autres morceaux. Le recousu en refait bien UN mur, mais la preuve, elle,
+    // n'en gardait rien : la cuisine d'un plan lu à l'identique sortait de l'emprise « du dessin »,
+    // et la lecture était jugée infidèle. Un morceau posé dans l'axe et l'épaisseur d'un mur retenu
+    // est la matière de ce mur.
+    const partOfKept = (band: Band) => kept.some((wall) => {
+      if (!collinear(band, wall)) return false;
+      const middle = pointToBand(scale(add(band.a, band.b), 0.5), wall);
+      return middle.distance <= wall.t / 2 + 1 && middle.along >= -1 && middle.along <= lengthOf(wall) + 1;
+    });
     for (const band of raw) {
-      if (isStub(band, metresPerPixel) && !walls.some((other) => segmentDistance(band, other) <= Math.max(band.t, other.t) / 2 + reach)) continue;
+      if (isStub(band, metresPerPixel) && !walls.some((other) => segmentDistance(band, other) <= Math.max(band.t, other.t) / 2 + reach) && !partOfKept(band)) continue;
       if (![band.a, band.b].every((point) => point.x >= minX && point.x <= maxX && point.y >= minY && point.y <= maxY)) continue;
       const u = unitOf(band), n = normalOf(band), length = lengthOf(band);
       for (let s = 0; s <= length; s += cellPx / 2) for (let o = -band.t / 2; o <= band.t / 2; o += cellPx / 2) {

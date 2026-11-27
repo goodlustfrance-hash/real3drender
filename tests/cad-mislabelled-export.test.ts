@@ -892,3 +892,33 @@ test("des murs gris pâle, invisibles pour la lecture normale, sont lus une fois
   const plain = canvas(600, 600); plain.fill(100, 100, 500, 110);
   assert.equal(paleInkPromoted(plain.pixels), null);
 });
+
+test("un sol à lames (parquet) n'est pas un escalier ; une volée traversée par un trait d'axe en reste une", () => {
+  const strokes = (count: number, spacing: number, width: number) => Array.from({ length: count }, (_, index) => ({ ax: 0, ay: index * spacing, bx: width, by: index * spacing }));
+  const sides = (length: number, width: number) => [{ ax: 0, ay: 0, bx: 0, by: length }, { ax: width, ay: 0, bx: width, by: length }];
+  // Des lames de parquet de 14 cm sur 1,30 m de large : une sur deux ferait un giron de 28 cm.
+  assert.equal(cadStairs([...strokes(14, 0.14, 1.3), ...sides(1.82, 1.3)], "level-0").length, 0);
+  // La même largeur avec de VRAIS nez de marche tous les 28 cm : un escalier.
+  const flight = [...strokes(8, 0.28, 1.3), ...sides(1.96, 1.3)];
+  assert.equal(cadStairs(flight, "level-0").length, 1);
+  // … y compris quand deux traits d'axe tombent entre des marches.
+  assert.equal(cadStairs([...flight, { ax: 0, ay: 0.42, bx: 1.3, by: 0.42 }, { ax: 0, ay: 1.26, bx: 1.3, by: 1.26 }], "level-0").length, 1);
+});
+
+test("un mur longé par un carrelage reste une preuve de mur : la pièce carrelée ne sort pas de l'emprise", () => {
+  // Une pièce de 8 m ; sa moitié droite est carrelée, un trait tous les 40 cm, jusqu'au contact des murs.
+  const drawing = canvas(600, 600);
+  drawing.fill(100, 100, 500, 110); drawing.fill(100, 490, 500, 500); drawing.fill(100, 100, 110, 500); drawing.fill(490, 100, 500, 500);
+  for (let x = 310; x < 490; x += 20) drawing.fill(x, 110, x + 1, 490, 120);
+  for (let y = 130; y < 490; y += 20) drawing.fill(300, y, 490, y + 1, 120);
+  const reading = readWallMass(drawing.pixels, 600, 600, WRITTEN_MPP);
+  assert.equal(reading.walls.length, 4);
+  // La preuve couvre le mur de droite sur toute sa hauteur, pas seulement ses deux bouts.
+  const { cols, cellM, wall } = reading.evidence;
+  const column = Math.floor((495 * WRITTEN_MPP) / cellM);
+  let covered = 0, total = 0;
+  for (let y = 2.4; y < 9.6; y += cellM) { total += 1; if (wall[Math.floor(y / cellM) * cols + column]) covered += 1; }
+  assert.ok(covered / total > 0.9, `mur carrelé couvert à ${(covered / total * 100).toFixed(0)} %`);
+  const plan = { unit: "m", walls: reading.walls.map((entry, index) => ({ id: `w${index}`, ...entry })), doors: [], windows: [], openings: [], rooms: [] } as unknown as Parameters<typeof fidelityGrids>[0];
+  assert.equal(assessSourceFidelity(plan, reading.evidence, { registration: "identity" }).status, "faithful");
+});

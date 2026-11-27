@@ -23,6 +23,8 @@ import { extractStairs, ladders, MAX_STAIR_WIDTH_M, MIN_STAIR_WIDTH_M, type Ladd
 /** Nez de marche qu'il faut au moins compter, faute du mot écrit : un calepinage de quelques traits
  *  ou un meuble à lattes n'en aligne pas autant à giron d'escalier. */
 const MIN_CAD_NOSINGS = 6;
+/** Part des intervalles entre deux nez de marche où un autre trait peut tomber (trait d'axe). */
+const MAX_BETWEEN_SHARE = 0.5;
 /** Marches en éventail qu'il faut au moins compter pour un escalier tournant. */
 /** Largeur à partir de laquelle une nappe peut porter deux volées côte à côte. */
 const MIN_DOUBLE_FLIGHT_WIDTH_M = 1.4;
@@ -41,6 +43,11 @@ type StairEntry = ProjectStair;
 function straightStairs(segments: StairSegment[], levelId: string): ProjectStair[] {
   const candidates: Ladder[] = [...ladders(segments, "h"), ...ladders(segments, "v")]
     .filter((ladder) => ladder.lines.length >= MIN_CAD_NOSINGS && ladder.hi - ladder.lo >= MIN_STAIR_WIDTH_M && ladder.hi - ladder.lo <= MAX_STAIR_WIDTH_M)
+    // UN SOL À LAMES N'EST PAS UN ESCALIER. Un parquet dessine ses lames tous les 10 à 15 cm : une
+    // sur deux fait un « giron » parfait de 28 cm, et un bout de séjour devenait un escalier de cinq
+    // marches. Une vraie volée n'a rien ENTRE deux nez de marche, sinon un trait d'axe de loin en
+    // loin ; un trait dans plus de la moitié des intervalles est un motif de sol.
+    .filter((ladder) => (ladder.between ?? 0) <= (ladder.lines.length - 1) * MAX_BETWEEN_SHARE)
     .sort((first, second) => second.lines.length - first.lines.length);
   const stairs: ProjectStair[] = [];
   const overlaps = (a: { minX: number; minY: number; maxX: number; maxY: number }, b: { minX: number; minY: number; maxX: number; maxY: number }) => a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;

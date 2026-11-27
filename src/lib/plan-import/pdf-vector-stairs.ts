@@ -177,7 +177,10 @@ function seeds(groups: FixedGroup[]): Array<[number, number]> {
   return found;
 }
 
-export interface Ladder { axis: "h" | "v"; lines: number[]; lo: number; hi: number; tread: number; }
+/** `between` : les traits de la même famille qui tombent ENTRE deux nez de marche retenus, loin de
+ *  l'un comme de l'autre. Un trait d'axe en traverse quelques-uns ; un sol à lames (parquet,
+ *  bardage, caillebotis) en a un dans chaque intervalle. */
+export interface Ladder { axis: "h" | "v"; lines: number[]; lo: number; hi: number; tread: number; between?: number; }
 
 /** LA PLUS LONGUE SUITE À PAS CONSTANT parmi des traits alignés. Écrite comme une PROGRESSION —
  *  « où est le trait suivant, à un giron d'ici ? » — et non comme un parcours de proche en proche :
@@ -219,7 +222,9 @@ export function ladders(segments: StairSegment[], axis: "h" | "v"): Ladder[] {
         && !group.spans.some(([a, b]) => Math.min(b, hi) - Math.max(a, lo) > EXTENT_TOLERANCE_M && b - a > hi - lo + MAX_NOSING_OVERRUN_M))
       .map((group) => group.fixed);
     const { chain, step } = longestRegularChain(lines);
-    if (chain.length >= MIN_NOSINGS) found.push({ axis, lines: chain, lo, hi, tread: step });
+    if (chain.length < MIN_NOSINGS) continue;
+    const between = lines.filter((line) => line > chain[0] && line < chain[chain.length - 1] && chain.every((nosing) => Math.abs(nosing - line) > step * 0.25)).length;
+    found.push({ axis, lines: chain, lo, hi, tread: step, between });
   }
   // Plusieurs amorces décrivent la même volée, plus ou moins bien : celle qui couvre le plus de
   // surface de marches est la bonne lecture, et elle interdit les autres au même endroit. Un
