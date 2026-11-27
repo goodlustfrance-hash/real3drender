@@ -13,6 +13,7 @@
 // Un refus n'est jamais silencieux : il porte sa raison et ce qui a été mesuré. Et il ne se rattrape
 // jamais en « forçant » une échelle pour faire entrer le dessin — c'est explicitement interdit par
 // le ticket, et c'est ce qui produirait un bâtiment faux mais crédible.
+import { cadStairs } from "../cad/cad-stairs.ts";
 import { ASSUMED_WALL_THICKNESS_M, estimateScaleFromWallThickness, type WallScaleEstimate } from "./raster-scale-estimate.ts";
 import type { PlausibilityFinding, ProjectPlan, SitePool, Wall } from "../../types";
 import { applyDimensionedJoinery } from './dimensioned-joinery.ts';
@@ -368,13 +369,37 @@ export function planFromRasterMass(
   const geometryTexts = drawingTexts(page.texts, page.drawingBounds);
   if (mass.walls.length < 3) throw new VectorPlanError("NO_GEOMETRY", `Aucune masse de murs mesurable dans l'image (${mass.walls.length} mur(s) dessiné(s) retrouvé(s)).`, "raster");
   const round = (value: number) => Math.round(value * 1000) / 1000;
-  const walls: ExtractedWall[] = mass.walls.map((wall, index) => ({
+  // LES ESCALIERS DESSINÉS SANS ÊTRE NOMMÉS (voir cad/cad-stairs.ts). Une image de plan écrit
+  // rarement « Escalier » : ses marches — une nappe de traits fins parallèles — étaient lues comme
+  // autant de petits murs. Reconnues ici à leur géométrie, elles deviennent un escalier, et les
+  // « murs » qu'elles faisaient naître sont retirés. Quand le mot est écrit, c'est le lecteur
+  // d'origine qui garde la main, plus bas.
+  const stairInk = page.segments.map((segment) => ({ ax: segment.ax * perPoint, ay: segment.ay * perPoint, bx: segment.bx * perPoint, by: segment.by * perPoint }));
+  const stairTexts = geometryTexts.map((entry) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint }));
+  const writtenStairs = extractStairs(stairInk, stairTexts, input.levelId);
+  const drawnStairs = writtenStairs.length === 0 ? cadStairs(stairInk, input.levelId) : [];
+  const stairBoxes = drawnStairs.flatMap((stair) => {
+    const points = stair.footprint ?? [];
+    if (points.length === 0) return [];
+    const boxXs = points.map((point) => point.x), boxYs = points.map((point) => point.y);
+    return [{ minX: Math.min(...boxXs), maxX: Math.max(...boxXs), minY: Math.min(...boxYs), maxY: Math.max(...boxYs), reach: (stair.width ?? 1) * 2 + 0.3 }];
+  });
+  // Une marche lue comme un mur : mince, pas plus longue que l'emmarchement, et STRICTEMENT dans
+  // l'emprise de l'escalier — les murs de la cage, eux, sont sur son pourtour.
+  const isTread = (wall: { start: { x: number; y: number }; end: { x: number; y: number }; thickness: number }) => stairBoxes.some((box) => {
+    const midX = (wall.start.x + wall.end.x) / 2, midY = (wall.start.y + wall.end.y) / 2;
+    return wall.thickness <= 0.12 && Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) <= box.reach
+      && midX > box.minX + 0.1 && midX < box.maxX - 0.1 && midY > box.minY + 0.1 && midY < box.maxY - 0.1;
+  });
+  const massWalls: Array<ExtractedWall | null> = mass.walls.map((wall, index) => (isTread(wall) ? null : {
     id: `${input.levelId}-w${index}`, start: wall.start, end: wall.end, thickness: wall.thickness,
     axis: Math.abs(wall.end.x - wall.start.x) >= Math.abs(wall.end.y - wall.start.y) ? "h" : "v",
   }));
+  const walls: ExtractedWall[] = massWalls.filter((wall): wall is ExtractedWall => wall !== null);
+  if (walls.length < 3) throw new VectorPlanError("NO_GEOMETRY", `Aucune masse de murs mesurable dans l'image (${walls.length} mur(s) dessiné(s) retrouvé(s)).`, "raster");
   const evidenceById = new Map<string, OpeningEvidenceKind>();
   const openings: ExtractedOpening[] = mass.openings.flatMap((opening, index) => {
-    const host = walls[opening.hostIndex];
+    const host = massWalls[opening.hostIndex];
     if (!host) return [];
     const dx = host.end.x - host.start.x, dy = host.end.y - host.start.y, lengthSq = dx * dx + dy * dy;
     const t = lengthSq === 0 ? 0.5 : Math.max(0, Math.min(1, ((opening.position.x - host.start.x) * dx + (opening.position.y - host.start.y) * dy) / lengthSq));
@@ -401,14 +426,11 @@ export function planFromRasterMass(
   });
   if (!scale.ok) throw new VectorPlanError("SCALE_UNVERIFIED", scale.reason ?? "Échelle non confirmée.", "raster");
 
-  const stairs = extractStairs(
-    page.segments.map((segment) => ({ ax: segment.ax * perPoint, ay: segment.ay * perPoint, bx: segment.bx * perPoint, by: segment.by * perPoint })),
-    geometryTexts.map((entry) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint })),
-    input.levelId,
-  );
+  const stairs = writtenStairs;
   const ceiling = plateCeilingHeight(page.texts);
   const sills = readSillMarks(textLines(geometryTexts)).map((mark) => ({ ...mark, x: mark.x * perPoint, y: mark.y * perPoint }));
   const plan = toProjectPlan(geometry, input.levelId, perPoint, page, stairs, "image-raster", ceiling, sills, true);
+  if (drawnStairs.length > 0) plan.stairs = [...plan.stairs, ...drawnStairs.map((stair) => ({ ...stair, levelId: input.levelId }))];
 
   const typed = typeRasterOpenings(plan.openings, evidenceById, walls);
   plan.doors = typed.doors;

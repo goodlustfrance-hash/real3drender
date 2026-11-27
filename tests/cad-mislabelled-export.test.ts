@@ -468,3 +468,26 @@ test("une échelle estimée est annoncée comme telle, avec la dimension qui per
   assert.ok(!/undefined/.test(`${findings[0].message} ${findings[0].measured}`));
   assert.deepEqual(findings[0].resolution, { kind: "page-scale", documentId: "doc-1", page: 1, statedDenominator: 63, minimumDenominator: 1, estimatedExtentM: 18.45 });
 });
+
+test("deux volées côte à côte, séparées par leur jour, ne sont pas une volée deux fois trop large", () => {
+  // Sept nez de marche de 2,10 m (deux volées de 1 m et un jour), giron 30 cm, et le trait du jour.
+  const nosings = Array.from({ length: 7 }, (_, index) => ({ ax: 0, ay: index * 0.3, bx: 2.1, by: index * 0.3 }));
+  const frame = [{ ax: 0, ay: 0, bx: 0, by: 1.8 }, { ax: 2.1, ay: 0, bx: 2.1, by: 1.8 }];
+  const well = { ax: 1.05, ay: 0, bx: 1.05, by: 1.8 };
+  const [single] = cadStairs([...nosings, ...frame], "level-0");
+  assert.equal(single.name, "Escalier");
+  assert.equal(single.stepCount, 6);
+  const [double] = cadStairs([...nosings, ...frame, well], "level-0");
+  assert.equal(double.name, "Escalier à deux volées");
+  assert.equal(double.stepCount, 12);
+  // Quatorze contremarches : six par volée, plus celle du palier et celle de l'arrivée.
+  assert.equal(double.riserCount, 14);
+  assert.ok(Math.abs((double.width ?? 0) - 1.05) < 0.01);
+  // La seconde volée reprend au-dessus du palier : aucun indice de marche n'est partagé, et le
+  // palier (indice 7) n'est pas une marche.
+  const indices = double.steps!.map((step) => step.index);
+  assert.deepEqual(indices, [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13]);
+  // Chaque marche tient dans SA moitié de l'emmarchement.
+  assert.ok(double.steps!.slice(0, 6).every((step) => Math.max(...step.polygon.map((point) => point.x)) <= 1.051));
+  assert.ok(double.steps!.slice(6).every((step) => Math.min(...step.polygon.map((point) => point.x)) >= 1.049));
+});

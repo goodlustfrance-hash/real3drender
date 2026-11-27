@@ -24,6 +24,8 @@ import { extractStairs, ladders, MAX_STAIR_WIDTH_M, MIN_STAIR_WIDTH_M, type Ladd
  *  ou un meuble à lattes n'en aligne pas autant à giron d'escalier. */
 const MIN_CAD_NOSINGS = 6;
 /** Marches en éventail qu'il faut au moins compter pour un escalier tournant. */
+/** Largeur à partir de laquelle une nappe peut porter deux volées côte à côte. */
+const MIN_DOUBLE_FLIGHT_WIDTH_M = 1.4;
 const MIN_FAN_TREADS = 8;
 const MIN_FAN_STEP = (4 * Math.PI) / 180;
 const MAX_FAN_STEP = (30 * Math.PI) / 180;
@@ -62,6 +64,37 @@ function straightStairs(segments: StairSegment[], levelId: string): ProjectStair
     if (taken.some((other) => overlaps(stair.bounds, other))) continue;
     taken.push(stair.bounds);
     const exact = stair.warnings.length === 0 && stair.nosings === stair.treads.length + 1;
+    // DEUX VOLÉES CÔTE À CÔTE (escalier à retour). Leurs nez de marche sont alignés : la nappe les
+    // prend pour UNE volée deux fois trop large, moitié moins haute — six marches pour franchir un
+    // étage, soit 39 cm de contremarche (mesuré). Le trait du JOUR central, ou du limon commun, les
+    // sépare : parallèle au sens de montée, au milieu de l'emmarchement, sur presque toute la volée.
+    const well = stair.flights.length <= 1 ? wellOf(ladder, box, local) : null;
+    if (well !== null && stair.treads.every((tread) => tread.kind === "straight" && tread.polygon.length === 4)) {
+      const count = stair.treads.length;
+      const half = (polygon: Coordinate[], side: "low" | "high"): Coordinate[] => {
+        const xs = polygon.map((point) => point.x), ys = polygon.map((point) => point.y);
+        const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+        const [x0, x1, y0, y1] = ladder.axis === "h"
+          ? (side === "low" ? [minX, well, minY, maxY] : [well, maxX, minY, maxY])
+          : (side === "low" ? [minX, maxX, minY, well] : [minX, maxX, well, maxY]);
+        return [{ x: round(x0), y: round(y0), space: "plan" }, { x: round(x1), y: round(y0), space: "plan" }, { x: round(x1), y: round(y1), space: "plan" }, { x: round(x0), y: round(y1), space: "plan" }];
+      };
+      // La première volée monte dans l'ordre lu ; la seconde revient. Entre les deux, le palier
+      // occupe une contremarche : les indices portent l'altitude de chaque marche.
+      const up = stair.treads.map((tread, index) => ({ index: index + 1, kind: "straight" as const, polygon: half(tread.polygon, "low"), treadElevationZ: 0 }));
+      const back = [...stair.treads].reverse().map((tread, index) => ({ index: count + 2 + index, kind: "straight" as const, polygon: half(tread.polygon, "high"), treadElevationZ: 0 }));
+      const flightWidth = round(Math.min(well - (ladder.axis === "h" ? box.minX : box.minY), (ladder.axis === "h" ? box.maxX : box.maxY) - well));
+      stairs.push({
+        id: `cad-${stair.id}-${stairs.length}`, levelId, name: "Escalier à deux volées", position: { ...stair.centre, space: "plan" },
+        dimensions: { width: round(stair.bounds.maxX - stair.bounds.minX), height: round(stair.bounds.maxY - stair.bounds.minY) },
+        footprint: stair.footprint, width: flightWidth, widthStatus: "measured", tread: stair.tread, treadStatus: "measured",
+        flights: [], landings: [], steps: [...up, ...back], stepCount: count * 2, riserCount: count * 2 + 2, ascent: stair.ascent,
+        incomplete: true,
+        warnings: [...stair.warnings, `Escalier à deux volées de ${count} marches reconnu à ses nez de marche et à son jour central : le palier n'est pas dessiné, et le dessin ne dit ni la volée de départ ni le sens de montée — à confirmer.`],
+        confidence: 0.6, provenance: { source: "imported", provider: "cad-stairs" },
+      } as unknown as ProjectStair);
+      continue;
+    }
     stairs.push({
       id: `cad-${stair.id}-${stairs.length}`, levelId, name: "Escalier", position: { ...stair.centre, space: "plan" },
       dimensions: { width: round(stair.bounds.maxX - stair.bounds.minX), height: round(stair.bounds.maxY - stair.bounds.minY) },
@@ -75,6 +108,30 @@ function straightStairs(segments: StairSegment[], levelId: string): ProjectStair
     } as unknown as ProjectStair);
   }
   return stairs;
+}
+
+/** Le JOUR d'un escalier à deux volées : un trait parallèle au sens de montée, dans le tiers central
+ *  de l'emmarchement, sur au moins 60 % de la longueur de la volée. Rend sa position sur l'axe de la
+ *  largeur, ou `null`. */
+function wellOf(ladder: Ladder, box: { minX: number; minY: number; maxX: number; maxY: number }, segments: StairSegment[]): number | null {
+  const horizontal = ladder.axis === "h";
+  const lo = horizontal ? box.minX : box.minY, hi = horizontal ? box.maxX : box.maxY;
+  const from = horizontal ? box.minY : box.minX, to = horizontal ? box.maxY : box.maxX;
+  // Deux volées d'au moins 70 cm chacune.
+  if (hi - lo < MIN_DOUBLE_FLIGHT_WIDTH_M || to - from <= 0) return null;
+  const candidates: number[] = [];
+  for (const segment of segments) {
+    const across = horizontal ? [segment.ax, segment.bx] : [segment.ay, segment.by];
+    const along = horizontal ? [segment.ay, segment.by] : [segment.ax, segment.bx];
+    if (Math.abs(across[0] - across[1]) > 0.01) continue;
+    const position = (across[0] + across[1]) / 2;
+    if (position < lo + (hi - lo) * 0.3 || position > hi - (hi - lo) * 0.3) continue;
+    const covered = Math.min(Math.max(...along), to) - Math.max(Math.min(...along), from);
+    if (covered >= (to - from) * 0.6) candidates.push(position);
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((first, second) => first - second);
+  return candidates[Math.floor(candidates.length / 2)];
 }
 
 interface Radial { angle: number; inner: number; outer: number }
