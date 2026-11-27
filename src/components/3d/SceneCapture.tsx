@@ -14,7 +14,7 @@ import { sceneRenderCamera, sceneRenderAspect, cameraView, snapshotCamera } from
 import { useStore } from "@react-three/fiber";
 
 export interface CapturedFrame { cameraView?: ReturnType<typeof cameraView>; selectionMask?: import("@/lib/render/selection-mask-types").SelectionMask; dataUrl: string; width: number; height: number; geometryGuides?: GeometryGuides; metadata?: {mode:string;calculationMs:number;warning?:string}; }
-export interface SceneCaptureHandle { exportServer(signal: AbortSignal, cameraSnapshot?: Camera): Promise<Awaited<ReturnType<typeof import("@/lib/3d/server-render-export").exportServerScene>>>; snapshotCamera():Camera; preflightPath(settings:PathSettings,signal:AbortSignal):Promise<GpuPreflight>; captureMockup(entityId:string,longEdge:number,signal:AbortSignal):Promise<CapturedFrame>; inspectPath(signal:AbortSignal,longEdge?:number):Promise<unknown>; capturePath(canvas:HTMLCanvasElement,settings:import("@/lib/3d/pathtracing/policy").PathSettings,signal:AbortSignal,progress:(p:import("@/lib/3d/pathtracing/policy").PathProgress)=>void,sky:{color:string;intensity:number},cameraSnapshot?:Camera): Promise<Awaited<ReturnType<typeof import("@/lib/3d/pathtracing/export").exportPathTracing>>>; capturePanorama(position: { x: number; y: number; z: number }, signal: AbortSignal): string; captureFrame(named?: Record<string, keyof typeof GUIDE_CLASSES>, longEdge?: number, quality?: "studio" | "presentation", guides?: boolean, signal?: AbortSignal, selectionId?: string, cameraSnapshot?:Camera): Promise<CapturedFrame | null>; }
+export interface SceneCaptureHandle { exportServer(signal: AbortSignal, cameraSnapshot?: Camera): Promise<Awaited<ReturnType<typeof import("@/lib/3d/server-render-export").exportServerScene>>>; snapshotCamera():Camera; preflightPath(settings:PathSettings,signal:AbortSignal):Promise<GpuPreflight>; captureMockup(entityId:string,longEdge:number,signal:AbortSignal):Promise<CapturedFrame>; inspectPath(signal:AbortSignal,longEdge?:number):Promise<unknown>; capturePath(canvas:HTMLCanvasElement,settings:import("@/lib/3d/pathtracing/policy").PathSettings,signal:AbortSignal,progress:(p:import("@/lib/3d/pathtracing/policy").PathProgress)=>void,sky:{color:string;intensity:number},cameraSnapshot?:Camera): Promise<Awaited<ReturnType<typeof import("@/lib/3d/pathtracing/export").exportPathTracing>>>; capturePanorama(position: { x: number; y: number; z: number }, signal: AbortSignal): string; captureFrame(named?: Record<string, keyof typeof GUIDE_CLASSES>, longEdge?: number, quality?: "studio" | "presentation", guides?: boolean, signal?: AbortSignal, selectionId?: string, cameraSnapshot?:Camera): Promise<CapturedFrame | null>; recordTour(settings: import("@/lib/3d/tour-video").TourVideoSettings, signal: AbortSignal, progress: (done: number) => void): Promise<import("@/lib/3d/tour-video").TourVideoResult>; }
 
 // Capture de référence pour le rendu photoréaliste (étape "ImageRenderProvider", point 6) :
 // gl.domElement.toDataURL() ne lit QUE les pixels déjà composités dans le framebuffer WebGL —
@@ -78,6 +78,20 @@ export const SceneCapture = forwardRef<SceneCaptureHandle, { wholeScene?: boolea
       return captureProductMockup(gl,scene,camera,entityId,longEdge);
     },
     capturePanorama(position, signal) { const { gl, scene } = store.getState(); return capturePanorama(gl, scene, position, signal); },
+    // LA VIDÉO DE VISITE : la boucle de rendu de l'application est suspendue le temps du tournage,
+    // pour que chaque image soit celle du parcours et non celle de la vue de travail.
+    async recordTour(settings, signal, progress) {
+      const deadline = Date.now() + 15_000;
+      while (useProgress.getState().active && Date.now() < deadline) await abortable(new Promise(resolve => setTimeout(resolve, 50)), signal);
+      checkAbort(signal);
+      if (useProgress.getState().active) throw new Error("Les matériaux sont encore en chargement");
+      const state = store.getState();
+      const previousLoop = state.frameloop;
+      const { recordTourVideo } = await import("@/lib/3d/tour-video");
+      state.setFrameloop("never");
+      try { return await recordTourVideo(state.gl, state.scene, snapshotCamera(state.camera), settings, signal, progress); }
+      finally { state.setFrameloop(previousLoop); state.invalidate(); }
+    },
     async captureFrame(named, longEdge = 2048, quality = "studio", guides = true, signal = new AbortController().signal, selectionId?: string, cameraSnapshot?:Camera) {
       const clickedCamera=cameraSnapshot??snapshotCamera(store.getState().camera);
       checkAbort(signal);

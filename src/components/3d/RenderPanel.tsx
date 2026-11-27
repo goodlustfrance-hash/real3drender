@@ -24,6 +24,7 @@ import { OperationProgress } from "@/components/ui/OperationProgress";
 import { PIPELINE_STEPS } from "@/lib/ui/operation-progress";
 import { ServerRenderCard } from "./ServerRenderCard";
 import { FaithfulRenderCard } from "./FaithfulRenderCard";
+import { TourVideoCard, type TourVideoControl } from "./TourVideoCard";
 import type { ComponentProps } from "react";
 
 export type RenderPanelStatus = "idle" | "loading" | "done" | "review" | "failed";
@@ -47,11 +48,13 @@ const AMBIANCE_GROUPS: Array<AmbianceChoice["group"]> = ["Intérieur", "Extérie
 // le panneau Lumière (mêmes catalogues, mêmes callbacks remontant au même SceneEdits) — les
 // afficher aussi dans le Render Studio évite d'avoir à quitter l'écran de rendu pour les changer,
 // mais il n'existe toujours qu'un seul état.
-export function RenderPanel({ serverRender, framingControl, mockup, selectionRetouch, localRender, onCancel, basePrompt, architectureValidation, evidenceJobId, comparison, projectId, status, quality, onQualityChange, onGenerate, onEditRender, versions, activeRenderId, onSelectVersion, image, error, disabledReason, views, activeViewId, activeViewName, onSelectView, onRecenter, onSaveView, onClose, onCreateVideo, onUseForVideo, activeSeasonId, onPickSeason, activeAmbianceId, onPickAmbiance, stagingId, onStagingChange, mode, ai, onAiChange, resultSource }: {
+export function RenderPanel({ serverRender, framingControl, mockup, selectionRetouch, localRender, tourVideo, onCancel, basePrompt, architectureValidation, evidenceJobId, comparison, projectId, status, quality, onQualityChange, onGenerate, onEditRender, versions, activeRenderId, onSelectVersion, image, error, disabledReason, views, activeViewId, activeViewName, onSelectView, onRecenter, onSaveView, onClose, onCreateVideo, onUseForVideo, activeSeasonId, onPickSeason, activeAmbianceId, onPickAmbiance, stagingId, onStagingChange, mode, ai, onAiChange, resultSource }: {
   framingControl?: { whole: boolean; available: boolean; onChange: (value: boolean) => void; onPreview: () => void; preview: string | null; busy: boolean; error: string | null };
   mockup?: {enabled:boolean;onExport:()=>void};
   selectionRetouch?: { label: string | null; enabled: boolean; onChange: (enabled: boolean) => void };
   localRender?: ComponentProps<typeof FaithfulRenderCard>;
+  /** La vidéo de visite filmée depuis la maquette, sans fournisseur IA. */
+  tourVideo?: TourVideoControl;
   serverRender?: ComponentProps<typeof ServerRenderCard>;
   basePrompt: string;
   architectureValidation?: import("@/lib/render/shadow-validation").ArchitectureValidation | null;
@@ -188,6 +191,7 @@ export function RenderPanel({ serverRender, framingControl, mockup, selectionRet
     {method === "cloud" && disabledReason && <p className="entity-panel-empty">{ui(disabledReason)}</p>}
     {method === "server" && serverRender && <ServerRenderCard {...serverRender} />}
     {method === "local" && localRender && <FaithfulRenderCard {...localRender} onPhotorealistic={() => setMethod("cloud")} />}
+    {method === "local" && tourVideo && <TourVideoCard {...tourVideo} />}
     {method === "cloud" && !disabledReason && <>
       <details className={styles.settingsGroup}>
         <summary><span>01</span>{t("Point de vue", "Viewpoint")}<small>{ui(activeViewName)}</small></summary>
