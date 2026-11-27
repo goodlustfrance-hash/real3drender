@@ -15,7 +15,8 @@
 //      (des murs de 30 cm pris pour 20) vaut pour tous ses niveaux : celle qu'un niveau a pu
 //      corriger sur ses portes est reportée aux autres.
 //
-// Le niveau de RÉFÉRENCE est celui qui s'est calé sur le plus de portes ; à défaut, celui du sol.
+// Le niveau de RÉFÉRENCE est celui dont l'utilisateur a CONFIRMÉ l'échelle ; à défaut, celui qui
+// s'est calé sur le plus de portes ; à défaut, celui du sol. Un niveau confirmé n'est jamais changé.
 // Ce module est pur : il rend, pour chaque niveau à changer, le facteur à appliquer à son
 // estimation sur les murs. Tout reste « estimé, à confirmer ».
 
@@ -27,8 +28,9 @@ export interface EstimatedLevelScale {
   /** Numéro du niveau : −1, 0, 1… */
   level: number;
   name: string;
-  basis: "walls" | "doors" | "harmonised";
-  /** Facteur déjà appliqué à l'estimation sur les murs quand ce niveau a été lu. */
+  basis: "walls" | "doors" | "harmonised" | "confirmed";
+  /** Facteur déjà appliqué à l'estimation sur les murs quand ce niveau a été lu — pour un niveau
+   *  CONFIRMÉ, ce que vaut son échelle par rapport à cette estimation. */
   factor: number;
   /** Portes nettes sur lesquelles ce niveau s'est calé (0 s'il ne l'a pas fait). */
   doorCount: number;
@@ -68,10 +70,15 @@ export function harmonisedScaleFactors(levels: EstimatedLevelScale[]): Map<strin
   const result = new Map<string, { factor: number; note: string }>();
   if (levels.length < 2) return result;
   const ordered = [...levels].sort((first, second) => first.level - second.level);
+  const nearestGround = (candidates: EstimatedLevelScale[]) => candidates.reduce((best, level) => (Math.abs(level.level) < Math.abs(best.level) ? level : best));
+  const confirmed = ordered.filter((level) => level.basis === "confirmed");
+  if (confirmed.length === ordered.length) return result;
   const calibrated = ordered.filter((level) => level.basis === "doors" && level.doorCount > 0);
-  const anchor = calibrated.length > 0
-    ? calibrated.reduce((best, level) => (level.doorCount > best.doorCount || (level.doorCount === best.doorCount && Math.abs(level.level) < Math.abs(best.level)) ? level : best))
-    : ordered.reduce((best, level) => (Math.abs(level.level) < Math.abs(best.level) ? level : best));
+  const anchor = confirmed.length > 0 ? nearestGround(confirmed)
+    : calibrated.length > 0
+      ? calibrated.reduce((best, level) => (level.doorCount > best.doorCount || (level.doorCount === best.doorCount && Math.abs(level.level) < Math.abs(best.level)) ? level : best))
+      : nearestGround(ordered);
+  const trusted = anchor.basis === "confirmed" || anchor.basis === "doors";
   const target = new Map<string, number>([[anchor.key, anchor.factor]]);
   const note = new Map<string, string>();
   // De proche en proche depuis la référence : un escalier relie deux niveaux VOISINS.
@@ -79,17 +86,19 @@ export function harmonisedScaleFactors(levels: EstimatedLevelScale[]): Map<strin
   for (const step of [1, -1]) for (let index = start + step; index >= 0 && index < ordered.length; index += step) {
     const level = ordered[index], previous = ordered[index - step];
     const previousFactor = target.get(previous.key)!;
+    // Un niveau confirmé garde son échelle, et devient la référence de ceux qui le suivent.
+    if (level.basis === "confirmed") { target.set(level.key, level.factor); continue; }
     // Les dimensions de `previous` sont ramenées aux murs par SON facteur de lecture, puis portées à sa cible.
     const ratio = sharedStairRatio(previous, level);
     if (ratio !== null) { target.set(level.key, previousFactor * ratio); note.set(level.key, `escalier commun avec ${previous.name}`); continue; }
     // Sans escalier commun : un niveau calé sur SES portes garde son calage ; sinon, celui de la référence.
     if (level.basis === "doors" && level.doorCount > 0) { target.set(level.key, level.factor); continue; }
     target.set(level.key, target.get(anchor.key)!);
-    if (anchor.basis === "doors") note.set(level.key, `même bâtiment que ${anchor.name}, calé sur ses portes`);
+    if (trusted) note.set(level.key, `même bâtiment que ${anchor.name}, ${anchor.basis === "confirmed" ? "dont l'échelle est confirmée" : "calé sur ses portes"}`);
   }
   for (const level of ordered) {
     const factor = target.get(level.key);
-    if (level === anchor || factor === undefined || Math.abs(factor / level.factor - 1) < 0.02) continue;
+    if (level === anchor || level.basis === "confirmed" || factor === undefined || Math.abs(factor / level.factor - 1) < 0.02) continue;
     result.set(level.key, { factor: Math.round(factor * 1000) / 1000, note: note.get(level.key) ?? `accord avec ${anchor.name}` });
   }
   return result;

@@ -226,7 +226,10 @@ function imageScale(page: RasterPage, scaleDenominator?: number): { perPoint: nu
  *  l'estimation sur les murs seuls. */
 type ImageScale = { perPoint: number; denominator: number; measured: CoteScale | null; estimated?: WallScaleEstimate; basis?: "walls" | "doors" | "harmonised"; factor?: number; doors?: { median: number; count: number }; note?: string;
   /** Rapport entre l'échelle du plan rendu et celle où le dessin a été LU, quand elles diffèrent. */
-  readingFactor?: number };
+  readingFactor?: number;
+  /** Échelle CONFIRMÉE par l'utilisateur : ce qu'elle vaut par rapport à l'estimation sur les murs.
+   *  C'est la référence sur laquelle s'accordent les autres niveaux du bâtiment. */
+  confirmedFactor?: number };
 
 /** UNE PORTE EST PLUS STANDARD QU'UN MUR. Un mur courant fait de 15 à 40 cm selon le bâtiment :
  *  l'échelle qu'on en tire peut être fausse de moitié (mesuré : 34 % sur un restaurant aux murs de
@@ -450,6 +453,7 @@ export async function readRasterImagePlan(input: {
   const readAtWalls = wallsScale !== null && coarse && confirmedFactor >= 0.6 && confirmedFactor <= 2 && Math.abs(confirmedFactor - 1) > 0.05;
   let mass = read(readAtWalls ? wallsScale : measuredScale);
   if (readAtWalls) { mass = scaledMass(mass, confirmedFactor); measuredScale = { ...measuredScale, readingFactor: confirmedFactor }; }
+  if (wallsScale) measuredScale = { ...measuredScale, confirmedFactor };
   if (measuredScale.estimated) {
     const doors = doorCalibration(mass);
     const imposed = input.estimate && Number.isFinite(input.estimate.factor) && input.estimate.factor > 0 ? input.estimate : null;
@@ -602,6 +606,15 @@ export function planFromRasterMass(
         ...(measuredScale.doors ? { doorLeafCount: measuredScale.doors.count } : {}),
         action: "Indiquer la vraie longueur de la plus grande dimension du bâtiment : les dimensions lues sont provisoires tant qu'elle n'est pas confirmée.",
       },
+    });
+  }
+  // UNE ÉCHELLE CONFIRMÉE LE DIT AUSSI : ce n'est plus un point à résoudre, mais c'est la référence
+  // sur laquelle les autres niveaux du bâtiment, encore estimés, viennent s'accorder.
+  if (!measuredScale.estimated && measuredScale.confirmedFactor !== undefined) {
+    checked.detectedElements.push({
+      id: `${input.levelId}-scale-confirmed`, type: "other", name: `Échelle confirmée : 1/${measuredScale.denominator}.`,
+      position: { x: (page.width * perPoint) / 2, y: (page.height * perPoint) / 2 }, confidence: 1,
+      metadata: { status: "confirmed", kind: "page-scale", page: 1, statedDenominator: measuredScale.denominator, scaleBasis: "confirmed", scaleFactor: Math.round(measuredScale.confirmedFactor * 1000) / 1000 },
     });
   }
   return {

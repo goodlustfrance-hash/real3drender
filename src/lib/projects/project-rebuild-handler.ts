@@ -311,20 +311,22 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       const imageEstimates = new Map<string, { factor: number; note: string }>();
       if (deps.readRasterImage) {
         const estimated: EstimatedLevelScale[] = [];
-        const candidates = floors.filter((document) => typeof document.level === "number" && !document.scaleDenominator && !document.sourceDocumentId
+        const candidates = floors.filter((document) => typeof document.level === "number" && !document.sourceDocumentId
           && NORMALIZABLE_RASTER_TYPES.has(document.mimeType) && !deps.isCad?.({ filename: document.filename, mimeType: document.mimeType }) && !svgImportAdapter.supports(document));
-        if (candidates.length >= 2) {
+        if (candidates.length >= 2 && candidates.some((document) => !document.scaleDenominator)) {
           for (const document of candidates) {
             progress("levels", document.filename);
             const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.id });
             if (!bytes) continue;
-            const plan = await deps.readRasterImage({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, levelId: `level-${String(document.level)}` }).catch(() => null);
-            const scale = plan?.detectedElements.find((element) => element.metadata?.kind === "page-scale" && element.metadata?.estimated === 1)?.metadata;
+            const plan = await deps.readRasterImage({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, levelId: `level-${String(document.level)}`, ...(document.scaleDenominator ? { scaleDenominator: document.scaleDenominator } : {}) }).catch(() => null);
+            // Une échelle estimée, ou confirmée par l'utilisateur : les deux se comparent à l'estimation
+            // sur les murs. Une échelle mesurée sur des cotes n'a rien à accorder.
+            const scale = plan?.detectedElements.find((element) => element.metadata?.kind === "page-scale" && (element.metadata?.estimated === 1 || element.metadata?.status === "confirmed"))?.metadata;
             if (!plan || !scale) continue;
             imageReads.set(document.id, plan);
             estimated.push({
               key: document.id, level: document.level as number, name: levelDisplayName(document.level as number),
-              basis: scale.scaleBasis === "doors" ? "doors" : "walls", factor: typeof scale.scaleFactor === "number" && scale.scaleFactor > 0 ? scale.scaleFactor : 1,
+              basis: scale.status === "confirmed" ? "confirmed" : scale.scaleBasis === "doors" ? "doors" : "walls", factor: typeof scale.scaleFactor === "number" && scale.scaleFactor > 0 ? scale.scaleFactor : 1,
               doorCount: typeof scale.doorLeafCount === "number" ? scale.doorLeafCount : 0,
               stairs: plan.stairs.map((stair) => ({ kind: stair.steps?.some((step) => step.kind === "winder") ? "fan" as const : "straight" as const, stepCount: stair.stepCount ?? 0, ...(stair.tread ? { tread: stair.tread } : {}), ...(stair.width ? { width: stair.width } : {}), ...(stair.dimensions ? { boxWidth: stair.dimensions.width, boxHeight: stair.dimensions.height } : {}) })),
             });

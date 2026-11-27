@@ -740,3 +740,20 @@ test("l'épaisseur du trait de dessin est la plus répandue des épaisseurs fine
   assert.equal(dominantStrokePixels(walls, 400, 400, 8), null);
   assert.equal(dominantStrokePixels(new Uint8Array(400 * 400), 400, 400, 8), null);
 });
+
+test("un niveau dont l'échelle est confirmée devient la référence, et n'est jamais changé", () => {
+  // L'utilisateur a confirmé le rez-de-chaussée : son échelle vaut 1,6 fois l'estimation sur les murs.
+  const confirmed: EstimatedLevelScale = { ...HARMONY_GROUND, basis: "confirmed", factor: 1.6, doorCount: 0, stairs: HARMONY_GROUND.stairs.map((stair) => ({ ...stair, tread: stair.tread! * (1.6 / 1.51), width: stair.width! * (1.6 / 1.51), boxWidth: stair.boxWidth! * (1.6 / 1.51), boxHeight: stair.boxHeight! * (1.6 / 1.51) })) };
+  const factors = harmonisedScaleFactors([HARMONY_BASEMENT, confirmed, HARMONY_MEZZANINE]);
+  assert.equal(factors.has("rdc"), false);
+  assert.ok(Math.abs(factors.get("ss")!.factor - 1.6 * 1.01) < 0.05);
+  assert.ok(Math.abs(factors.get("mezz")!.factor - 1.6 * 1.1) < 0.06);
+  // Sans escalier commun, les autres niveaux prennent son facteur ; un autre niveau confirmé garde le sien.
+  const bare = (level: EstimatedLevelScale): EstimatedLevelScale => ({ ...level, stairs: [] });
+  const alone = harmonisedScaleFactors([bare(HARMONY_BASEMENT), bare(confirmed), { ...bare(HARMONY_MEZZANINE), basis: "confirmed", factor: 1.2 }]);
+  assert.equal(alone.get("ss")!.factor, 1.6);
+  assert.match(alone.get("ss")!.note, /dont l'échelle est confirmée/);
+  assert.equal(alone.has("mezz"), false);
+  // Tous confirmés : rien à accorder.
+  assert.equal(harmonisedScaleFactors([bare(confirmed), { ...bare(HARMONY_MEZZANINE), basis: "confirmed", factor: 1.2 }]).size, 0);
+});
