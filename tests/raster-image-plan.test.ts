@@ -12,7 +12,7 @@ import { createRebuildProjectHandler, type ProjectRebuildDeps } from "../src/lib
 import { guessDocumentRole, type ProjectDocument } from "../src/lib/projects/project-document.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { decodeEvidence } from "../src/lib/plan-import/raster-wall-mass.ts";
-import { readRasterImagePlan, typeRasterOpenings, rasterRoomsFromWalls } from "../src/lib/plan-import/pdf-vector-plan.ts";
+import { readRasterImagePlan, readVectorPlanPage, typeRasterOpenings, rasterRoomsFromWalls } from "../src/lib/plan-import/pdf-vector-plan.ts";
 import type { OpeningEvidenceKind } from "../src/lib/plan-import/raster-wall-mass.ts";
 
 // Ticket « FIDÉLITÉ AU PLAN SOURCE ». Un plan image se lit sur ses traits : ces plans synthétiques
@@ -800,4 +800,55 @@ test("plan en négatif (traits clairs sur fond sombre) : remis en positif, même
   const reading = readWallMass(image.pixels, image.width, image.height, metresPerPixel);
   const shift = (point: { x: number; y: number }) => ({ x: point.x - MARGIN_M, y: point.y - MARGIN_M });
   assertFaithful(reading.walls.map((wall) => ({ ...wall, start: shift(wall.start), end: shift(wall.end) })), RECTANGLE, "négatif");
+});
+
+/** Un PDF d'UNE page A4 paysage qui n'est qu'une image posée pleine page — un scan, sans texte. */
+async function scannedPdf(png: Buffer): Promise<ArrayBuffer> {
+  const jpeg = await sharp(png).flatten({ background: "#ffffff" }).jpeg({ quality: 90 }).toBuffer();
+  const meta = await sharp(jpeg).metadata();
+  const W = 841.89, H = 595.28, k = Math.min(W / meta.width!, H / meta.height!), w = meta.width! * k, h = meta.height! * k;
+  const content = Buffer.from(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${((W - w) / 2).toFixed(2)} ${((H - h) / 2).toFixed(2)} cm /Im0 Do Q`);
+  const objects = [
+    Buffer.from("<< /Type /Catalog /Pages 2 0 R >>"),
+    Buffer.from("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+    Buffer.from(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`),
+    Buffer.concat([Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${meta.width} /Height ${meta.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`), jpeg, Buffer.from("\nendstream")]),
+    Buffer.concat([Buffer.from(`<< /Length ${content.length} >>\nstream\n`), content, Buffer.from("\nendstream")]),
+  ];
+  const parts = [Buffer.from("%PDF-1.4\n")];
+  const offsets: number[] = [];
+  let size = parts[0].length;
+  objects.forEach((body, index) => { offsets.push(size); const chunk = Buffer.concat([Buffer.from(`${index + 1} 0 obj\n`), body, Buffer.from("\nendobj\n")]); parts.push(chunk); size += chunk.length; });
+  const xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${size}\n%%EOF\n`;
+  const pdf = Buffer.concat([...parts, Buffer.from(xref)]);
+  return pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + pdf.byteLength) as ArrayBuffer;
+}
+
+const OCR_READY = existsSync(`${process.env.OCR_DATA_DIR ?? `${process.cwd()}/data/ocr`}/fra.traineddata`);
+
+test("PDF scanné sans échelle : refusé comme PDF, lu comme une image, avec une échelle exprimée sur la page PDF", { skip: OCR_READY ? false : "données OCR absentes" }, async () => {
+  const pdf = await scannedPdf(await render(RECTANGLE.map((wall) => wallShape(wall, "#111")).join(""), 10, 6));
+  // La lecture PDF seule refuse : aucun cartouche, aucune échelle.
+  await assert.rejects(() => readVectorPlanPage({ bytes: pdf.slice(0), pageNumber: 1, levelId: "level-0" }), (error: unknown) => (error as { code?: string }).code === "NO_SCALE");
+  // Avec le repli, la page est lue comme l'image qu'elle est.
+  const reading = await readVectorPlanPage({ bytes: pdf.slice(0), pageNumber: 1, levelId: "level-0", imageFallback: true });
+  assert.equal(reading.page.number, 1);
+  const long = reading.plan.walls.filter((wall) => Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) >= 3);
+  assert.ok(long.length >= 4, `${long.length} grands murs lus`);
+  const finding = reading.plan.detectedElements.find((element) => element.metadata?.kind === "page-scale")?.metadata;
+  assert.equal(finding?.status, "requires_user_resolution");
+  assert.equal(finding?.page, 1);
+  // Le dénominateur annoncé est celui de la PAGE PDF : la largeur lue, rapportée aux points de la page.
+  const xs = reading.plan.walls.flatMap((wall) => [wall.start.x, wall.end.x]);
+  const widthMetres = Math.max(...xs) - Math.min(...xs);
+  // Le dessin (10 m entre axes, sur 14 m d'image) occupe 10/14 de la largeur de la page A4 paysage.
+  const widthPoints = 841.89 * (10 / (10 + 2 * MARGIN_M));
+  const denominator = widthMetres / widthPoints / (0.0254 / 72);
+  assert.ok(Math.abs(denominator / (finding!.statedDenominator as number) - 1) < 0.04, `1/${Math.round(denominator)} mesuré, 1/${finding!.statedDenominator} annoncé`);
+  assert.match(reading.scaleLabel, new RegExp(`1/${finding!.statedDenominator}\\b`));
+  // L'utilisateur confirme une échelle de PAGE PDF : c'est elle que le plan porte ensuite.
+  const confirmed = await readVectorPlanPage({ bytes: pdf.slice(0), pageNumber: 1, levelId: "level-0", imageFallback: true, scaleDenominator: 60 });
+  const confirmedXs = confirmed.plan.walls.flatMap((wall) => [wall.start.x, wall.end.x]);
+  assert.ok(Math.abs((Math.max(...confirmedXs) - Math.min(...confirmedXs)) - widthPoints * 60 * (0.0254 / 72)) < 0.4);
+  assert.ok(!confirmed.plan.detectedElements.some((element) => element.metadata?.status === "requires_user_resolution"));
 });

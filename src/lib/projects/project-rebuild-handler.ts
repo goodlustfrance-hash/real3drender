@@ -353,7 +353,10 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           const origin = document.sourceDocumentId ? project.documents.find((entry) => entry.id === document.sourceDocumentId) ?? document : document;
           const cad = deps.readCad && deps.isCad?.({ filename: origin.filename, mimeType: origin.mimeType });
           const svg = svgImportAdapter.supports(origin);
-          const pageNumber = pageNumberOf(document.viewId);
+          // UN PDF DÉPOSÉ SANS DÉCOUPAGE EN PAGES SE LIT SUR SA PREMIÈRE PAGE — celle que l'analyse par
+          // IA regarde déjà (voir PlanSource.pdfFirstPageOnly). Sans numéro de page, il n'était lu
+          // par aucune lecture locale et partait d'office vers l'appel payant.
+          const pageNumber = pageNumberOf(document.viewId) ?? (!document.viewId && document.mimeType === "application/pdf" ? 1 : null);
           const masonryPageNumbers = document.type === 'floor_plan' ? project.documents.filter(other =>
             (other.sourceDocumentId ?? other.id) === (document.sourceDocumentId ?? document.id)
             && (other.pageType === 'menuiserie_aluminium' || other.pageType === 'menuiserie_schedule')

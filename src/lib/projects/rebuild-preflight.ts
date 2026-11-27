@@ -115,7 +115,8 @@ export async function inspectRebuildAiUsage(deps: RebuildPreflightDeps): Promise
       }
       continue;
     }
-    const pageNumber = pageNumberOf(document.viewId);
+    // Même règle que la reconstruction : un PDF sans découpage en pages se lit sur sa première page.
+    const pageNumber = pageNumberOf(document.viewId) ?? (!document.viewId && document.mimeType === "application/pdf" ? 1 : null);
     if (!deps.readPdfVector || pageNumber === null || document.mimeType !== "application/pdf") {
       needsAi.push({ documentId: document.id, label: labelOf(document), filename: document.filename, role: "plan", reason: "Ce plan n'est pas une page PDF mesurable : seule une analyse d'image peut le lire." });
       continue;

@@ -112,7 +112,8 @@ export const rebuildProject = createRebuildProjectHandler({
   readRasterImage: async (input) => (await readRasterImagePlan(input)).plan,
   rasterEvidence: (input) => readRasterImageEvidence(input),
   enrichPlan: ({ file, plan, userId }) => service.enrich({ file, plan, ...(userId ? { userId } : {}) }),
-  readPdfVector: async (input) => (await readVectorPlanPage(input)).plan,
+  // Une page qui ne se lit pas comme un PDF (pas d'échelle, scan sans traits) est lue comme une image.
+  readPdfVector: async (input) => (await readVectorPlanPage({ ...input, imageFallback: true })).plan,
   // Compréhension visuelle des pages scannées : candidats sémantiques mesurés par le CV. Sans
   // fournisseur configuré, understandRasterPage renvoie null et le pipeline reste CV seul.
   understandPage: (input) => understandRasterPage(input),
@@ -145,7 +146,7 @@ export const rebuildPreflight = createRebuildPreflightHandler({
   getFile: projectDocumentFileStore.get,
   // La lecture vectorielle LÈVE quand la page n'est pas mesurable : c'est ce message — « Aucune
   // échelle lisible », « Échelle non confirmée » — qui devient la raison affichée à l'utilisateur.
-  readPdfVector: (input) => readVectorPlanPage(input),
+  readPdfVector: (input) => readVectorPlanPage({ ...input, imageFallback: true }),
   readPageMarks: readPageEnrichment,
   isCad: isCADFile,
   readRasterImage: (input) => readRasterImagePlan(input),

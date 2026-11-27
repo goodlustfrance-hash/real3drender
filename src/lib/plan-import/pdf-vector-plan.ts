@@ -35,6 +35,7 @@ import { stripJoineryRuns } from "./raster-vectorize.ts";
 import { classifyPlanPrimitives, type PrimitiveClassification } from "./primitive-classification.ts";
 import { roomsFromWalls } from "./rooms-from-walls.ts";
 import { diagnoseDocumentedSpaces, looksLikeSpaceLabel, recoverPartitions } from "./partition-recovery.ts";
+import { renderPdfPage } from "../projects/pdf-pages.ts";
 import { repairOcrRoomName } from "./ocr-room-names.ts";
 import { imageFurniture } from "./raster-round-tables.ts";
 import type { RasterUnderstanding } from "./raster-understanding.ts";
@@ -154,7 +155,62 @@ export async function readVectorPlanPage(input: {
    *  paie jamais pour une compréhension qu'il n'utilise pas. `null`/absent : chemin CV seul,
    *  inchangé — le fallback économique du pipeline hybride. */
   understand?: () => Promise<RasterUnderstanding | null>;
+  /** Quand la page ne se lit pas comme un PDF (pas d'échelle au cartouche, scan sans traits
+   *  mesurables), la lire COMME UNE IMAGE plutôt que la refuser (voir readPdfPageAsImage). */
+  imageFallback?: boolean;
+  /** Pour la lecture comme image seulement : facteur d'accord entre niveaux (voir readRasterImagePlan). */
+  estimate?: { factor: number; note: string };
 }): Promise<VectorPlanReading> {
+  if (!input.imageFallback) return readPdfPage(input);
+  try {
+    return await readPdfPage(input);
+  } catch (error) {
+    if (!(error instanceof VectorPlanError)) throw error;
+    // Le refus d'origine reste la raison rendue si l'image ne se lit pas non plus.
+    return readPdfPageAsImage(input).catch(() => { throw error; });
+  }
+}
+
+/** UNE PAGE PDF LUE COMME UNE IMAGE. Un plan scanné sans cartouche, un PDF qui n'est qu'une photo
+ *  collée sur une page, une planche vectorielle sans échelle écrite : la lecture PDF les refusait
+ *  (« aucune échelle lisible ») alors que la MÊME image, envoyée en PNG, était lue. La page est
+ *  rendue en image et suit exactement le chemin d'un plan image : échelle estimée sur ses murs et
+ *  ses portes, annoncée « à confirmer », et corrigée d'une seule dimension.
+ *
+ *  LES ÉCHELLES RESTENT CELLES DU PDF. Une image n'a pas de taille physique et se mesure sur une
+ *  page virtuelle ; une page PDF en a une. Les dénominateurs échangés avec l'appelant — celui que
+ *  l'utilisateur confirme, celui que le constat affiche — sont ceux de la page PDF réelle, pour que
+ *  la confirmation serve ensuite à la lecture PDF elle-même. */
+async function readPdfPageAsImage(input: { bytes: ArrayBuffer; pageNumber: number; levelId: string; scaleDenominator?: number; estimate?: { factor: number; note: string } }): Promise<VectorPlanReading> {
+  const probe = await renderPdfPage(input.bytes, input.pageNumber, PDF_PROBE_SCALE);
+  const longEdgePoints = Math.max(probe.width, probe.height) / PDF_PROBE_SCALE;
+  const renderScale = Math.min(5, Math.max(1, PDF_IMAGE_LONG_EDGE_PX / longEdgePoints));
+  const rendered = await renderPdfPage(input.bytes, input.pageNumber, renderScale);
+  const loaded = await loadPlanImage(rendered.bytes);
+  // Points de la page virtuelle par point de la page PDF : l'image a pu être agrandie, et redressée
+  // (une rotation élargit son cadre sans changer son échelle).
+  const tilt = (Math.abs(loaded.deskewDegrees) * Math.PI) / 180;
+  const pixelsPerPdfPoint = renderScale * (loaded.width / (rendered.width * Math.cos(tilt) + rendered.height * Math.sin(tilt)));
+  const virtualPerPdfPoint = pixelsPerPdfPoint / loaded.scale;
+  const reading = await readRasterImagePlan({
+    bytes: rendered.bytes, levelId: input.levelId, loaded,
+    ...(input.scaleDenominator ? { scaleDenominator: input.scaleDenominator / virtualPerPdfPoint } : {}),
+    ...(input.estimate ? { estimate: input.estimate } : {}),
+  });
+  let pdfDenominator = input.scaleDenominator ?? null;
+  for (const element of reading.plan.detectedElements) {
+    if (element.metadata?.kind !== "page-scale" || typeof element.metadata.statedDenominator !== "number") continue;
+    const stated = input.scaleDenominator ?? Math.max(1, Math.round(element.metadata.statedDenominator * virtualPerPdfPoint));
+    pdfDenominator = stated;
+    element.metadata = { ...element.metadata, page: input.pageNumber, statedDenominator: stated };
+    if (element.metadata.status === "confirmed") element.name = `Échelle confirmée : 1/${stated}.`;
+  }
+  // Le libellé d'échelle parle lui aussi de la page PDF, pas de la page virtuelle de l'image.
+  const scaleLabel = pdfDenominator === null ? reading.scaleLabel : reading.scaleLabel.replace(/1\/[\d.]+/, `1/${pdfDenominator}`);
+  return { ...reading, scaleLabel, page: { ...reading.page, number: input.pageNumber } };
+}
+
+async function readPdfPage(input: Parameters<typeof readVectorPlanPage>[0]): Promise<VectorPlanReading> {
   const page = await extractPdfVectorPage(input.bytes, input.pageNumber);
   const classified = classifySource(page.segments.length, page.images);
   // UNE PAGE RASTER N'EST PLUS UN REFUS (ticket « MOTEUR GÉNÉRIQUE PDF → 3D »). Son encre devient
@@ -314,6 +370,9 @@ const wordBoxesOf = (page: RasterPage, pixelsPerPoint: number) => [...page.texts
 
 /** Une marche lue comme un mur est un trait : jamais plus épaisse qu'une cloison fine. */
 const STAIR_TREAD_MAX_THICKNESS_M = 0.12;
+/** Rendu d'une page PDF lue comme une image : un premier rendu minuscule en donne la taille, le
+ *  second vise ce grand côté — assez pour des traits nets, sans dépasser ce que la lecture traite. */
+const PDF_PROBE_SCALE = 0.25, PDF_IMAGE_LONG_EDGE_PX = 3200;
 const NO_IMAGE_SCALE ="Échelle non mesurable : l'image ne porte pas assez de cotes lisibles qui s'accordent. Indiquez l'échelle pour la lire.";
 
 /** Les PREUVES d'une image seules — pour juger une géométrie venue d'ailleurs (un modèle de vision)
@@ -429,8 +488,10 @@ export async function readRasterImagePlan(input: {
    *  pour tout le bâtiment (voir image-scale-harmony.ts). Sans lui, le niveau se cale seul sur ses
    *  portes s'il en montre assez. N'a aucun effet sur une échelle mesurée ou imposée. */
   estimate?: { factor: number; note: string };
+  /** L'image de travail déjà préparée par l'appelant, pour ne pas la décoder deux fois. */
+  loaded?: PlanImage;
 }): Promise<ImagePlanReading> {
-  const loaded = await loadPlanImage(input.bytes);
+  const loaded = input.loaded ?? await loadPlanImage(input.bytes);
   const page = await extractImageRasterPage(input.bytes, loaded);
   try {
     return readImageOnce(input, loaded, page);
