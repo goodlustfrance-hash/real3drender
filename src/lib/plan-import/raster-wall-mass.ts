@@ -20,6 +20,7 @@
 //
 // Tous les seuils sont en MÈTRES : ils valent pour tout plan dont l'échelle est connue.
 import type { Coordinate } from "../../types";
+import { obliqueStrokes } from "./raster-oblique-strokes.ts";
 
 /** Sous cette luminance, un pixel est de l'encre. Mesuré sur un plan réel : filigrane 210-219,
  *  trame de terrasse 170-190, hachures d'isolant 140-150, traits 0-60. */
@@ -99,6 +100,9 @@ const LONG_STROKE_M = 2.2;
 const BARE_PASSAGE_WALL_M = 1.5;
 /** Pas de la grille de preuves transmise au contrôle de fidélité. */
 export const EVIDENCE_CELL_M = 0.05;
+/** Longueur minimale d'un trait oblique rendu : une marche d'escalier étroit. */
+const OBLIQUE_STROKE_MIN_M = 0.5;
+const OBLIQUE_STROKE_MAX_THICKNESS_M = 0.09;
 
 export interface MassWall { start: Coordinate; end: Coordinate; thickness: number }
 export type OpeningEvidenceKind = "swing" | "double-swing" | "glazing" | "gap" | "swing-ambiguous";
@@ -122,6 +126,9 @@ export interface WallMassReading {
   metresPerPixel: number;
   walls: MassWall[];
   openings: MassOpening[];
+  /** Les traits fins OBLIQUES du dessin, en mètres (voir raster-oblique-strokes.ts) : ce ne sont pas
+   *  des murs. La lecture des escaliers y cherche les marches d'un escalier tournant. */
+  obliqueStrokes?: Array<{ start: Coordinate; end: Coordinate }>;
   evidence: RasterEvidence;
   dropped: { isolated: number; joinery: number };
 }
@@ -1222,12 +1229,128 @@ export interface WallMassOptions {
   /** Boîtes des textes lus (en pixels). Un repère « 83x204 » écrit dans le secteur d'une porte
    *  n'est pas un trait du dessin : il est ignoré par la lecture des symboles, jamais par les murs. */
   textBoxes?: Array<{ x0: number; y0: number; x1: number; y1: number }>;
+  /** Boîtes des MOTS lus avec assurance (en pixels) : une bande qui tient dans l'une d'elles est ce
+   *  mot écrit, pas un mur (voir writtenBands). */
+  wordBoxes?: TextBox[];
   onStage?: (stage: "stitched" | "connected" | "doorways", walls: MassWall[]) => void;
+}
+
+/** UNE LIGNE DE TEXTE N'EST PAS UN MUR. Une mention répétée le long d'un espace (« COULOIR VOISINS —
+ *  COULOIR VOISINS — … »), une note en petites capitales, deviennent après fermeture des bandes
+ *  de l'épaisseur d'une cloison, une par mot, bien alignées : elles étaient recousues en un mur,
+ *  avec une « baie » à chaque espace entre deux mots (mesuré sur un rez-de-chaussée : cinq faux
+ *  murs, dont un de 9 m en travers d'un couloir).
+ *
+ *  LA PREUVE EST L'OCR, pas une forme. Trois cas, du plus sûr au plus déduit :
+ *   1. une bande qui tient tout entière dans la boîte d'un mot LU (trois lettres au moins, lues
+ *      avec assurance) est ce mot ;
+ *   2. une bande de la taille d'un mot, posée sur la ligne d'un mot lu et juste à côté de lui, est
+ *      le mot voisin que l'OCR n'a pas lu ;
+ *   3. de proche en proche, les bandes de la taille d'un mot sur le même axe sont la suite de la
+ *      ligne.
+ *  Les cas 2 et 3 ne valent que pour une bande FLOTTANTE : un mot ne touche aucun mur, un trumeau
+ *  ou un about de cloison en touche un. Un mur qui traverse la boîte d'un mot, plus long ou plus
+ *  épais qu'elle, n'est jamais concerné.
+ *
+ *  ET LE TEXTE QUE L'OCR N'A PAS LU (trop petit, tourné, collé à un trait) ? Il garde une forme
+ *  que rien de construit n'a : TROIS bandes au moins de la taille d'un mot, alignées, flottantes,
+ *  de même hauteur, et dont l'encre s'interrompt — la matière d'un mur, pleine, hachurée ou
+ *  cernée, se suit d'un bout à l'autre le long de son axe ; celle d'un mot casse entre deux
+ *  lettres. Une file de trumeaux pleins, elle, n'est pas concernée. */
+const WORD_BAND_MAX_ELONGATION = 15;
+/** Entre deux mots d'une même ligne : une espace, un tiret, quelques lettres non lues. */
+const WORD_LINE_REACH = 10;
+/** Hauteur maximale d'un texte courant, à l'échelle du plan (3 mm au 1/100). */
+const MAX_TEXT_HEIGHT_M = 0.3;
+const MIN_UNREAD_LINE_WORDS = 3;
+
+/** Part de la longueur de la bande que couvre son plus long fil d'encre continu, le long de l'axe. */
+function inkContinuity(band: Band, ink: Uint8Array, width: number, height: number): number {
+  const length = lengthOf(band);
+  if (length < 3) return 1;
+  const u = unitOf(band), n = normalOf(band), half = Math.max(0, Math.floor(band.t / 2));
+  const inked = (along: number, offset: number) => {
+    const x = Math.round(band.a.x + u.x * along + n.x * offset), y = Math.round(band.a.y + u.y * along + n.y * offset);
+    return x >= 0 && y >= 0 && x < width && y < height && ink[y * width + x] === 1;
+  };
+  let longest = 0;
+  for (let offset = -half; offset <= half && longest < length * 0.9; offset += 1) {
+    let run = 0;
+    // Un trait fin dérive d'un pixel sur un plan à peine penché : le fil se suit sur trois rangs.
+    for (let along = 0; along <= length; along += 1) {
+      run = inked(along, offset) || inked(along, offset - 1) || inked(along, offset + 1) ? run + 1 : 0;
+      if (run > longest) longest = run;
+    }
+  }
+  return longest / length;
+}
+
+function writtenBands(bands: Band[], words: TextBox[], ink: Uint8Array, width: number, height: number, metresPerPixel: number): Set<Band> {
+  const written = new Set<Band>();
+  const horizontalOf = (band: Band) => Math.abs(band.b.x - band.a.x) >= Math.abs(band.b.y - band.a.y);
+  const wordSized = (band: Band) => lengthOf(band) <= band.t * WORD_BAND_MAX_ELONGATION;
+  // Une bande FLOTTE quand aucune bande d'une autre direction ne la touche.
+  const floating = (band: Band) => !bands.some((other) => {
+    if (other === band || collinear(band, other)) return false;
+    const reach = (band.t + other.t) / 2 + 2;
+    return [band.a, band.b].some((point) => { const { distance, along } = pointToBand(point, other); return distance <= reach && along >= -reach && along <= lengthOf(other) + reach; })
+      || [other.a, other.b].some((point) => { const { distance, along } = pointToBand(point, band); return distance <= reach && along >= -reach && along <= lengthOf(band) + reach; });
+  });
+  for (const band of bands) {
+    const length = lengthOf(band), mid = { x: (band.a.x + band.b.x) / 2, y: (band.a.y + band.b.y) / 2 };
+    const horizontal = horizontalOf(band);
+    for (const box of words) {
+      const boxHorizontal = box.x1 - box.x0 >= box.y1 - box.y0;
+      const long = horizontal ? box.x1 - box.x0 : box.y1 - box.y0, short = horizontal ? box.y1 - box.y0 : box.x1 - box.x0;
+      // 1. Dans la boîte du mot.
+      if (mid.x >= box.x0 - 2 && mid.x <= box.x1 + 2 && mid.y >= box.y0 - 2 && mid.y <= box.y1 + 2 && length <= long + band.t * 2 && band.t <= short + 3) { written.add(band); break; }
+      // 2. Sur la ligne du mot, juste à côté.
+      if (boxHorizontal !== horizontal || !wordSized(band) || band.t > short + 3 || band.t < short * 0.35) continue;
+      const across = horizontal ? mid.y - (box.y0 + box.y1) / 2 : mid.x - (box.x0 + box.x1) / 2;
+      if (Math.abs(across) > short / 2 + 1) continue;
+      const from = horizontal ? Math.min(band.a.x, band.b.x) : Math.min(band.a.y, band.b.y), to = from + length;
+      const boxFrom = horizontal ? box.x0 : box.y0, boxTo = horizontal ? box.x1 : box.y1;
+      const gap = from > boxTo ? from - boxTo : to < boxFrom ? boxFrom - to : 0;
+      if (gap <= short * 1.5 && floating(band)) { written.add(band); break; }
+    }
+  }
+  // LE TEXTE NON LU : les files d'au moins trois « mots » flottants à l'encre interrompue.
+  const maxText = MAX_TEXT_HEIGHT_M / metresPerPixel;
+  const wordLike = bands.filter((band) => !written.has(band) && band.t <= maxText && wordSized(band) && inkContinuity(band, ink, width, height) < 0.9 && floating(band));
+  const seen = new Set<Band>();
+  for (const start of wordLike) {
+    if (seen.has(start)) continue;
+    const line = [start];
+    seen.add(start);
+    for (let index = 0; index < line.length; index += 1) for (const other of wordLike) {
+      if (seen.has(other) || Math.min(other.t, line[index].t) / Math.max(other.t, line[index].t) < 0.65 || !collinear(line[index], other)) continue;
+      const [from, to] = interval(line[index], other), reach = lengthOf(line[index]);
+      const gap = from > reach ? from - reach : to < 0 ? -to : 0;
+      if (gap <= Math.max(other.t, line[index].t) * WORD_LINE_REACH) { line.push(other); seen.add(other); }
+    }
+    if (line.length >= MIN_UNREAD_LINE_WORDS) for (const band of line) written.add(band);
+  }
+  // 3. Le reste de la ligne, de proche en proche.
+  for (let grown = written.size > 0; grown;) {
+    grown = false;
+    for (const band of bands) {
+      if (written.has(band) || !wordSized(band)) continue;
+      for (const neighbour of written) {
+        if (Math.min(band.t, neighbour.t) / Math.max(band.t, neighbour.t) < 0.65 || !collinear(band, neighbour)) continue;
+        const [from, to] = interval(neighbour, band), reach = lengthOf(neighbour);
+        const gap = from > reach ? from - reach : to < 0 ? -to : 0;
+        if (gap <= Math.max(band.t, neighbour.t) * WORD_LINE_REACH && floating(band)) { written.add(band); grown = true; break; }
+      }
+    }
+  }
+  return written;
 }
 
 export function readWallMass(pixels: ArrayLike<number>, width: number, height: number, metresPerPixel: number, options: WallMassOptions = {}): WallMassReading {
   const separateMasonry = options.masonryPixels?.length === width * height * 4;
-  const { raw, filled, ink: masonryInk, bestAlong } = massOf(separateMasonry ? options.masonryPixels! : pixels, width, height, metresPerPixel, options.channels ?? 4, options.textBoxes ?? []);
+  const { raw: everyBand, filled, ink: masonryInk, bestAlong } = massOf(separateMasonry ? options.masonryPixels! : pixels, width, height, metresPerPixel, options.channels ?? 4, options.textBoxes ?? []);
+  const written = writtenBands(everyBand, options.wordBoxes ?? [], masonryInk, width, height, metresPerPixel);
+  const raw = written.size === 0 ? everyBand : everyBand.filter((band) => !written.has(band));
   const drawn = separateMasonry ? inkMask(pixels, width, height, options.channels ?? 4) : masonryInk;
   if (separateMasonry) {
     // Pale orange door swings belong to the symbol layer, never to the grey masonry fill.
@@ -1349,6 +1472,11 @@ export function readWallMass(pixels: ArrayLike<number>, width: number, height: n
       }),
     },
     dropped: { isolated: stitched.bands.length - kept.length, joinery: stitched.joinery },
+    // Les traits fins obliques : au plus l'épaisseur d'un trait de dessin — une image agrandie pour
+    // la lecture épaissit ses traits, d'où les 9 cm à l'échelle, bornés en pixels —, au moins la
+    // largeur d'un petit escalier.
+    obliqueStrokes: obliqueStrokes(drawn, width, height, { maxThickness: Math.max(3, Math.min(10, Math.round(OBLIQUE_STROKE_MAX_THICKNESS_M / metresPerPixel))), minLength: OBLIQUE_STROKE_MIN_M / metresPerPixel })
+      .map((stroke) => ({ start: metres({ x: stroke.ax, y: stroke.ay }), end: metres({ x: stroke.bx, y: stroke.by }) })),
   };
 }
 

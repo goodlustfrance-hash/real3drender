@@ -170,8 +170,28 @@ function fanStairs(segments: StairSegment[], levelId: string, excluded: Array<{ 
   const stairs: StairEntry[] = [];
   const used: Coordinate[] = [];
   for (const vote of centres) {
-    const centre = { x: vote.x / vote.count, y: vote.y / vote.count };
+    let centre = { x: vote.x / vote.count, y: vote.y / vote.count };
     if (used.some((other) => Math.hypot(other.x - centre.x, other.y - centre.y) < 1)) continue;
+    // LE CENTRE EST AJUSTÉ SUR LES MARCHES. Le vote le donne à une case près (10 cm) ; or dix
+    // centimètres d'erreur font varier d'autant le rayon lu d'une marche à l'autre, et un éventail
+    // régulier paraissait ne plus l'être. Le point le plus proche de TOUTES les droites des marches
+    // (moindres carrés) est son vrai centre.
+    for (let pass = 0; pass < 3; pass += 1) {
+      let sxx = 0, sxy = 0, syy = 0, bx = 0, by = 0, count = 0;
+      for (const tread of treads) {
+        const nx = -(tread.by - tread.ay) / tread.length, ny = (tread.bx - tread.ax) / tread.length;
+        const off = (centre.x - tread.ax) * nx + (centre.y - tread.ay) * ny;
+        const reachTo = Math.min(Math.hypot(tread.ax - centre.x, tread.ay - centre.y), Math.hypot(tread.bx - centre.x, tread.by - centre.y));
+        if (Math.abs(off) > CENTRE_BIN_M * 1.5 || reachTo > reach) continue;
+        const along = tread.ax * nx + tread.ay * ny;
+        sxx += nx * nx; sxy += nx * ny; syy += ny * ny; bx += nx * along; by += ny * along; count += 1;
+      }
+      const determinant = sxx * syy - sxy * sxy;
+      if (count < MIN_FAN_TREADS || Math.abs(determinant) < 1e-6) break;
+      const refined = { x: (bx * syy - by * sxy) / determinant, y: (by * sxx - bx * sxy) / determinant };
+      if (Math.hypot(refined.x - centre.x, refined.y - centre.y) > CENTRE_BIN_M * 3) break;
+      centre = refined;
+    }
     // Les marches de CET éventail : les traits dont la droite passe par le centre, qui s'en éloignent.
     const radials: Radial[] = [];
     for (const tread of treads) {
@@ -186,17 +206,30 @@ function fanStairs(segments: StairSegment[], levelId: string, excluded: Array<{ 
       radials.push({ angle: Math.atan2(far.y - centre.y, far.x - centre.x), inner, outer });
     }
     if (radials.length < MIN_FAN_TREADS + 1) continue;
-    // Mêmes rayons pour toutes les marches (médianes), à dix centimètres près.
+    // Mêmes rayons pour toutes les marches (médianes), à dix centimètres près — ou à un dixième du
+    // rayon pour un grand escalier : ses limons ne sont pas toujours tracés du centre exact où
+    // convergent ses marches (mesuré : 20 cm de dérive sur un escalier de 2 m de rayon).
     const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
     const inner = median(radials.map((radial) => radial.inner)), outer = median(radials.map((radial) => radial.outer));
-    const regular = radials.filter((radial) => Math.abs(radial.inner - inner) <= 0.1 && Math.abs(radial.outer - outer) <= 0.1).sort((first, second) => first.angle - second.angle);
+    const tolerance = Math.max(0.1, outer * 0.1);
+    const regular = radials.filter((radial) => Math.abs(radial.inner - inner) <= tolerance && Math.abs(radial.outer - outer) <= tolerance).sort((first, second) => first.angle - second.angle);
     // Doublons (le même rayon tracé deux fois) retirés.
-    const angles = regular.map((radial) => radial.angle).filter((angle, index, all) => index === 0 || angle - all[index - 1] > MIN_FAN_STEP / 2);
-    if (angles.length < MIN_FAN_TREADS + 1) continue;
+    const drawnAngles = regular.map((radial) => radial.angle).filter((angle, index, all) => index === 0 || angle - all[index - 1] > MIN_FAN_STEP / 2);
+    if (drawnAngles.length < MIN_FAN_TREADS + 1) continue;
+    const drawnGaps = drawnAngles.map((angle, index) => (index + 1 < drawnAngles.length ? drawnAngles[index + 1] - angle : drawnAngles[0] + Math.PI * 2 - angle));
+    const step = median(drawnGaps.filter((gap) => gap <= MAX_FAN_STEP));
+    if (!(step >= MIN_FAN_STEP && step <= MAX_FAN_STEP)) continue;
+    // UNE MARCHE MASQUÉE. Une flèche de montée, un texte, la main courante recouvrent parfois un
+    // trait de marche, et l'éventail se coupait en deux moitiés dont une seule était rendue. Un
+    // écart d'exactement DEUX pas entre deux marches dessinées est une marche manquante : elle est
+    // restituée à mi-chemin. Deux manquantes de suite ne le sont pas.
+    const angles: number[] = [];
+    drawnAngles.forEach((angle, index) => {
+      angles.push(angle);
+      if (index + 1 < drawnAngles.length && Math.abs(drawnGaps[index] - step * 2) <= step * 0.3) angles.push(angle + drawnGaps[index] / 2);
+    });
     // La plus longue suite de rayons à pas régulier, en tenant compte du passage par ±π.
     const gaps = angles.map((angle, index) => (index + 1 < angles.length ? angles[index + 1] - angle : angles[0] + Math.PI * 2 - angle));
-    const step = median(gaps.filter((gap) => gap <= MAX_FAN_STEP));
-    if (!(step >= MIN_FAN_STEP && step <= MAX_FAN_STEP)) continue;
     const fits = (gap: number) => Math.abs(gap - step) <= step * 0.4;
     let best: number[] = [];
     const count = angles.length;

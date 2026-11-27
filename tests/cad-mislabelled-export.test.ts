@@ -431,6 +431,7 @@ test("le mobilier lu devient des meubles du catalogue, aux dimensions mesurées"
 import { ASSUMED_WALL_THICKNESS_M, estimateScaleFromWallThickness } from "../src/lib/plan-import/raster-scale-estimate.ts";
 import { unresolvedScaleFindings } from "../src/lib/projects/plan-plausibility.ts";
 import { repairOcrRoomName } from "../src/lib/plan-import/ocr-room-names.ts";
+import { looksLikeSpaceLabel } from "../src/lib/plan-import/partition-recovery.ts";
 
 /** Une image RGBA blanche sur laquelle on peint des rectangles noirs. */
 function canvas(width: number, height: number) {
@@ -489,6 +490,12 @@ test("un nom de pièce abîmé par l'OCR est réparé, un mot inconnu est laiss�
   for (const name of ["PILIER", "BOUCHE VMC", "Entre axes", "POTEAU"]) assert.equal(repairOcrRoomName(name), name);
 });
 
+test("un morceau de note n'est pas un nom de pièce", () => {
+  // Relevé sur un plan : « !! CUISINE A DETERMINER PAR UN CUISINISTE !! », dont l'OCR n'a gardé que deux mots.
+  for (const fragment of ["PAR UN", "A DETERMINER", "DE LA", "Salle de", "ET CUISINE", "Pour le"]) assert.ok(!looksLikeSpaceLabel(fragment), fragment);
+  for (const name of ["Salle de bains", "Le Bar", "La Terrasse", "Chambre 1", "Hall d'entrée", "Séjour et cuisine", "En suite", "WC Hommes"]) assert.ok(looksLikeSpaceLabel(name), name);
+});
+
 test("une échelle estimée est annoncée comme telle, avec la dimension qui permet de la corriger", () => {
   const findings = unresolvedScaleFindings([{ id: "s", type: "other", name: "Échelle estimée", position: { x: 1, y: 1 }, confidence: 1, metadata: { status: "requires_user_resolution", kind: "page-scale", page: 1, estimated: 1, statedDenominator: 63, minimumDenominator: 1, estimatedExtentM: 18.45, documentId: "doc-1" } }]);
   assert.equal(findings.length, 1);
@@ -519,4 +526,121 @@ test("deux volées côte à côte, séparées par leur jour, ne sont pas une vol
   // Chaque marche tient dans SA moitié de l'emmarchement.
   assert.ok(double.steps!.slice(0, 6).every((step) => Math.max(...step.polygon.map((point) => point.x)) <= 1.051));
   assert.ok(double.steps!.slice(6).every((step) => Math.min(...step.polygon.map((point) => point.x)) >= 1.049));
+});
+
+// --- Images : textes pris pour des murs, traits obliques, escaliers tournants ---------------------
+import { readWallMass } from "../src/lib/plan-import/raster-wall-mass.ts";
+import { obliqueStrokes } from "../src/lib/plan-import/raster-oblique-strokes.ts";
+
+/** Une pièce de 8 m (murs pleins de 20 cm) à 2 cm par pixel, où poser du texte ou des trumeaux. */
+const WRITTEN_MPP = 0.02;
+function writtenRoom() {
+  const drawing = canvas(600, 600);
+  drawing.fill(100, 100, 500, 110); drawing.fill(100, 490, 500, 500); drawing.fill(100, 100, 110, 500); drawing.fill(490, 100, 500, 500);
+  /** Un « mot » : des lettres de 3 px séparées de 2 px, hautes de 6 px (12 cm). Rend sa boîte. */
+  const word = (x: number, y: number, letters: number) => { for (let index = 0; index < letters; index += 1) drawing.fill(x + index * 5, y, x + index * 5 + 3, y + 6); return { x0: x, y0: y, x1: x + letters * 5 - 2, y1: y + 6 }; };
+  return { ...drawing, word };
+}
+/** Les murs lus À L'INTÉRIEUR de la pièce (ses quatre murs ne comptent pas). */
+const wallsInside = (reading: { walls: Array<{ start: { x: number; y: number }; end: { x: number; y: number } }> }) =>
+  reading.walls.filter((wall) => [wall.start, wall.end].every((point) => point.x > 2.4 && point.x < 9.6 && point.y > 2.4 && point.y < 9.6));
+
+test("une ligne de texte que l'OCR n'a pas lue n'est pas un mur ; une file de trumeaux pleins en reste un", () => {
+  // Cinq mots alignés, flottant dans la pièce : après fermeture, cinq bandes de l'épaisseur d'une cloison.
+  const text = writtenRoom();
+  for (let index = 0; index < 5; index += 1) text.word(160 + index * 35, 150, 5);
+  assert.equal(wallsInside(readWallMass(text.pixels, 600, 600, WRITTEN_MPP)).length, 0);
+  // Les mêmes emplacements en matière PLEINE : c'est un mur percé, il est lu.
+  const piers = writtenRoom();
+  for (let index = 0; index < 5; index += 1) piers.fill(160 + index * 35, 150, 160 + index * 35 + 23, 156);
+  const read = wallsInside(readWallMass(piers.pixels, 600, 600, WRITTEN_MPP));
+  assert.equal(read.length, 1);
+  assert.ok(Math.abs(read[0].end.x - read[0].start.x) > 3);
+});
+
+test("un mot LU par l'OCR emporte sa ligne : la bande qu'il forme et sa voisine ne sont pas des murs", () => {
+  const drawing = writtenRoom();
+  const first = drawing.word(160, 150, 8);
+  drawing.word(210, 150, 8);
+  // Deux mots seulement : sans preuve, la lecture garde un mur de 1,80 m…
+  assert.equal(wallsInside(readWallMass(drawing.pixels, 600, 600, WRITTEN_MPP)).length, 1);
+  // … avec la boîte d'UN mot lu, les deux bandes de la ligne sont du texte.
+  assert.equal(wallsInside(readWallMass(drawing.pixels, 600, 600, WRITTEN_MPP, { wordBoxes: [first] })).length, 0);
+  // Un mot lu ailleurs sur la feuille ne change rien à un vrai mur.
+  const walled = writtenRoom();
+  walled.fill(110, 300, 300, 310);
+  const label = walled.word(350, 200, 8);
+  assert.equal(wallsInside(readWallMass(walled.pixels, 600, 600, WRITTEN_MPP, { wordBoxes: [label] })).length, wallsInside(readWallMass(walled.pixels, 600, 600, WRITTEN_MPP)).length);
+});
+
+/** Un masque d'encre où tracer des traits de 2 px. */
+function inkSheet(width: number, height: number) {
+  const ink = new Uint8Array(width * height);
+  const dot = (x: number, y: number) => { for (const [dx, dy] of [[0, 0], [1, 0], [0, 1]]) { const px = Math.round(x) + dx, py = Math.round(y) + dy; if (px >= 0 && py >= 0 && px < width && py < height) ink[py * width + px] = 1; } };
+  const line = (x0: number, y0: number, x1: number, y1: number) => { const steps = Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2); for (let step = 0; step <= steps; step += 1) dot(x0 + ((x1 - x0) * step) / steps, y0 + ((y1 - y0) * step) / steps); };
+  return { ink, line, dot };
+}
+
+test("les traits fins obliques d'une image sont suivis ; horizontaux, verticaux et arcs ne sont pas rendus", () => {
+  const sheet = inkSheet(400, 300);
+  sheet.line(50, 40, 250, 140);   // oblique, 224 px
+  sheet.line(60, 250, 300, 250);  // horizontal
+  sheet.line(350, 30, 350, 270);  // vertical
+  for (let degrees = 0; degrees <= 90; degrees += 0.2) sheet.dot(120 + 60 * Math.cos((degrees * Math.PI) / 180), 160 + 60 * Math.sin((degrees * Math.PI) / 180)); // quart de cercle
+  const strokes = obliqueStrokes(sheet.ink, 400, 300, { maxThickness: 4, minLength: 60 });
+  assert.equal(strokes.length, 1);
+  const [stroke] = strokes;
+  assert.ok(Math.abs(Math.hypot(stroke.bx - stroke.ax, stroke.by - stroke.ay) - 224) < 6);
+  assert.ok(Math.abs((stroke.by - stroke.ay) / (stroke.bx - stroke.ax) - 0.5) < 0.02);
+});
+
+test("une marche dessinée par deux traits qui se rejoignent est UN trait, sur toute sa longueur", () => {
+  // Nez et contremarche : écartés de 6 px au départ, confondus à mi-longueur, puis un seul trait.
+  const sheet = inkSheet(300, 300);
+  sheet.line(60, 37, 130, 100); sheet.line(60, 43, 130, 100); sheet.line(130, 100, 230, 186);
+  const strokes = obliqueStrokes(sheet.ink, 300, 300, { maxThickness: 4, minLength: 80 });
+  assert.equal(strokes.length, 1);
+  assert.ok(Math.hypot(strokes[0].bx - strokes[0].ax, strokes[0].by - strokes[0].ay) > 185);
+});
+
+test("un escalier tournant dessiné sur une image est lu à ses marches rayonnantes", () => {
+  // Dix-sept marches tous les 10°, entre deux limons de 70 px et 190 px de rayon, à 1 cm par pixel.
+  const sheet = inkSheet(700, 500);
+  const centre = { x: 350, y: 60 };
+  for (let index = 0; index <= 16; index += 1) { const angle = ((10 + index * 10) * Math.PI) / 180; sheet.line(centre.x + 70 * Math.cos(angle), centre.y + 70 * Math.sin(angle), centre.x + 190 * Math.cos(angle), centre.y + 190 * Math.sin(angle)); }
+  for (let degrees = 8; degrees <= 172; degrees += 0.2) for (const radius of [70, 190]) sheet.dot(centre.x + radius * Math.cos((degrees * Math.PI) / 180), centre.y + radius * Math.sin((degrees * Math.PI) / 180));
+  const strokes = obliqueStrokes(sheet.ink, 700, 500, { maxThickness: 4, minLength: 50 });
+  // La marche verticale n'est pas un trait oblique : seize rayons sur dix-sept, et l'escalier la restitue.
+  assert.equal(strokes.length, 16);
+  const [stair] = cadStairs(strokes.map((stroke) => ({ ax: stroke.ax * 0.01, ay: stroke.ay * 0.01, bx: stroke.bx * 0.01, by: stroke.by * 0.01 })), "level-0");
+  assert.equal(stair.name, "Escalier tournant");
+  assert.equal(stair.stepCount, 16);
+  assert.ok(Math.abs((stair.width ?? 0) - 1.2) < 0.06);
+});
+
+/** Les marches d'un éventail en mètres : `count` rayons tous les `step` degrés, de `inner(i)` à `outer(i)`. */
+const fanTreads = (count: number, step: number, inner: (index: number) => number, outer: (index: number) => number, skip: number[] = []) =>
+  Array.from({ length: count }, (_, index) => index).filter((index) => !skip.includes(index)).map((index) => {
+    const angle = ((15 + index * step) * Math.PI) / 180;
+    return { ax: 5 + inner(index) * Math.cos(angle), ay: 5 + inner(index) * Math.sin(angle), bx: 5 + outer(index) * Math.cos(angle), by: 5 + outer(index) * Math.sin(angle) };
+  });
+
+test("un grand escalier tournant dont les limons ne sont pas centrés sur ses marches reste un escalier", () => {
+  // Rayon extérieur de 2 m qui dérive de 20 cm d'un bout à l'autre : relevé sur un plan réel.
+  const [stair] = cadStairs(fanTreads(18, 9, (index) => 0.9 - index * 0.012, (index) => 2.05 - index * 0.012), "level-0");
+  assert.equal(stair?.name, "Escalier tournant");
+  assert.equal(stair.stepCount, 17);
+  // Des rayons de longueurs toutes différentes (de 1 m à 2 m, sans ordre) ne sont pas des marches.
+  assert.equal(cadStairs(fanTreads(18, 9, () => 0.3, (index) => 1 + ((index * 7) % 10) * 0.12), "level-0").length, 0);
+});
+
+test("une marche masquée est restituée, deux de suite coupent l'escalier", () => {
+  const whole = cadStairs(fanTreads(20, 9, () => 0.8, () => 2), "level-0")[0];
+  assert.equal(whole.stepCount, 19);
+  // La huitième marche est cachée par une flèche de montée : l'escalier garde ses dix-neuf marches.
+  const hidden = cadStairs(fanTreads(20, 9, () => 0.8, () => 2, [7]), "level-0")[0];
+  assert.equal(hidden.stepCount, 19);
+  // Deux marches manquantes de suite ne sont pas inventées : seule la plus longue suite est rendue.
+  const broken = cadStairs(fanTreads(20, 9, () => 0.8, () => 2, [7, 8]), "level-0")[0];
+  assert.equal(broken.stepCount, 10);
 });

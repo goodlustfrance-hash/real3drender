@@ -513,8 +513,20 @@ export function looksLikeSpaceLabel(text: string): boolean {
   // phrase que l'extraction de texte a coupé (« isolante », « ème » relevés sur celle-ci), et deux
   // morceaux de phrase posés dans deux pièces inventaient une contradiction qui n'existe pas.
   if (trimmed === trimmed.toLowerCase()) return false;
+  // UN NOM NE COMMENCE NI NE FINIT PAR UN MOT DE LIAISON. « PAR UN », « DE LA », « A DETERMINER »
+  // sont des morceaux d'une note (« cuisine à déterminer par un cuisiniste ») dont la lecture n'a
+  // gardé que deux mots : pris pour un nom, ils baptisaient la pièce « PAR UN ». Ce n'est pas une
+  // liste de pièces : ce sont les articles et prépositions de la langue, qui n'ouvrent ni ne
+  // ferment jamais un nom (« Salle de bains » en contient un, au milieu).
+  const words = trimmed.toLowerCase().split(/\s+/);
+  if (OPENING_LINKS.has(words[0]) || (words.length > 1 && CLOSING_LINKS.has(words[words.length - 1]))) return false;
   return /[A-Za-zÀ-ÖØ-öø-ÿ]{3,}/.test(trimmed);
 }
+
+/** Prépositions, conjonctions et articles indéfinis : aucun nom ne commence par eux. L'article
+ *  défini, lui, ouvre de vrais noms (« Le Bar », « La Terrasse ») : il n'est refusé qu'en fin. */
+const OPENING_LINKS = new Set(["par", "pour", "de", "du", "des", "d", "à", "a", "au", "aux", "et", "ou", "avec", "sans", "un", "une", "of", "and", "to", "by", "with", "for", "y", "con", "und", "per"]);
+const CLOSING_LINKS = new Set([...OPENING_LINKS, "en", "sur", "le", "la", "les", "l", "the", "el", "los", "las", "der", "die", "das", "il"]);
 
 /** Les deux points tombent-ils dans DEUX espaces clos différents ? C'est la question que pose
  *  vraiment une séparation : « ce trait sépare-t-il ces deux pièces ? ». On la pose au moteur

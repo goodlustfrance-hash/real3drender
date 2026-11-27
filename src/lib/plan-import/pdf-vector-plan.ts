@@ -236,6 +236,15 @@ function estimatedImageScale(image: PlanImage): ImageScale | null {
 /** Les boîtes des mots lus, ramenées aux pixels de l'image de travail. */
 const textBoxesOf = (page: RasterPage, pixelsPerPoint: number) => page.texts.map(({ bounds }) => ({ x0: bounds.x0 * pixelsPerPoint, y0: bounds.y0 * pixelsPerPoint, x1: bounds.x1 * pixelsPerPoint, y1: bounds.y1 * pixelsPerPoint }));
 
+/** Les boîtes des MOTS lus avec assurance (trois lettres au moins), dans les deux sens d'écriture :
+ *  ce qu'elles recouvrent est du texte, pas de la maçonnerie. */
+const WORD_CONFIDENCE = 0.6;
+const wordBoxesOf = (page: RasterPage, pixelsPerPoint: number) => [...page.texts, ...(page.verticalWords ?? [])]
+  .filter((word) => word.confidence >= WORD_CONFIDENCE && /\p{L}{3,}/u.test(word.text))
+  .map(({ bounds }) => ({ x0: bounds.x0 * pixelsPerPoint, y0: bounds.y0 * pixelsPerPoint, x1: bounds.x1 * pixelsPerPoint, y1: bounds.y1 * pixelsPerPoint }));
+
+/** Une marche lue comme un mur est un trait : jamais plus épaisse qu'une cloison fine. */
+const STAIR_TREAD_MAX_THICKNESS_M = 0.12;
 const NO_IMAGE_SCALE ="Échelle non mesurable : l'image ne porte pas assez de cotes lisibles qui s'accordent. Indiquez l'échelle pour la lire.";
 
 /** Les PREUVES d'une image seules — pour juger une géométrie venue d'ailleurs (un modèle de vision)
@@ -248,7 +257,7 @@ export async function readRasterImageEvidence(input: { bytes: ArrayBuffer; scale
   if (!scale) return null;
   const metresPerPixel = scale.perPoint / image.scale;
   const pixels = drawingPixels(image.pixels, image.width, image.height, image.scale, page.drawingBounds);
-  return { evidence: readWallMass(pixels, image.width, image.height, metresPerPixel, { textBoxes: textBoxesOf(page, image.scale) }).evidence, metresPerPixel };
+  return { evidence: readWallMass(pixels, image.width, image.height, metresPerPixel, { textBoxes: textBoxesOf(page, image.scale), wordBoxes: wordBoxesOf(page, image.scale) }).evidence, metresPerPixel };
 }
 
 const OPENING_EVIDENCE_NOTE: Record<OpeningEvidenceKind, string> = {
@@ -355,7 +364,7 @@ export async function readRasterImagePlan(input: {
   const perPoint = measuredScale.perPoint;
   const metresPerPixel = perPoint / image.scale;
   const pixels = drawingPixels(image.pixels, image.width, image.height, image.scale, page.drawingBounds);
-  const mass = readWallMass(pixels, image.width, image.height, metresPerPixel, { textBoxes: textBoxesOf(page, image.scale) });
+  const mass = readWallMass(pixels, image.width, image.height, metresPerPixel, { textBoxes: textBoxesOf(page, image.scale), wordBoxes: wordBoxesOf(page, image.scale) });
   return planFromRasterMass({ levelId: input.levelId }, page, measuredScale, mass);
 }
 
@@ -378,7 +387,11 @@ export function planFromRasterMass(
   const stairInk = page.segments.map((segment) => ({ ax: segment.ax * perPoint, ay: segment.ay * perPoint, bx: segment.bx * perPoint, by: segment.by * perPoint }));
   const stairTexts = geometryTexts.map((entry) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint }));
   const writtenStairs = extractStairs(stairInk, stairTexts, input.levelId);
-  const drawnStairs = writtenStairs.length === 0 ? cadStairs(stairInk, input.levelId) : [];
+  // LES MARCHES OBLIQUES. Les traits vectorisés d'une image sont horizontaux ou verticaux : les
+  // marches rayonnantes d'un escalier tournant n'y sont pas. Ce sont les traits fins obliques, lus
+  // à part dans les pixels, qui les portent.
+  const obliqueInk = (mass.obliqueStrokes ?? []).map((stroke) => ({ ax: stroke.start.x, ay: stroke.start.y, bx: stroke.end.x, by: stroke.end.y }));
+  const drawnStairs = writtenStairs.length === 0 ? cadStairs([...stairInk, ...obliqueInk], input.levelId) : [];
   const stairBoxes = drawnStairs.flatMap((stair) => {
     const points = stair.footprint ?? [];
     if (points.length === 0) return [];
@@ -389,7 +402,7 @@ export function planFromRasterMass(
   // l'emprise de l'escalier — les murs de la cage, eux, sont sur son pourtour.
   const isTread = (wall: { start: { x: number; y: number }; end: { x: number; y: number }; thickness: number }) => stairBoxes.some((box) => {
     const midX = (wall.start.x + wall.end.x) / 2, midY = (wall.start.y + wall.end.y) / 2;
-    return wall.thickness <= 0.12 && Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) <= box.reach
+    return wall.thickness <= STAIR_TREAD_MAX_THICKNESS_M && Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) <= box.reach
       && midX > box.minX + 0.1 && midX < box.maxX - 0.1 && midY > box.minY + 0.1 && midY < box.maxY - 0.1;
   });
   const massWalls: Array<ExtractedWall | null> = mass.walls.map((wall, index) => (isTread(wall) ? null : {

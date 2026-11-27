@@ -11,7 +11,10 @@ import { detectDrawingBounds, drawingPixels, type DrawingBounds } from './raster
 import { readRasterColourJoinery, type RasterColourJoinery } from './raster-colour-joinery.ts';
 
 export interface RasterText { text:string; x:number; y:number; confidence:number; bounds:{x0:number;y0:number;x1:number;y1:number} }
-export interface RasterPage extends PdfVectorPage { sourceKind:'raster'; texts:RasterText[]; raster:{scale:number;pixelWidth:number;pixelHeight:number;deskewDegrees?:number}; waterZones?:RasterWaterZone[]; drawingBounds?:DrawingBounds }
+/** `verticalWords` : les mots lus sur l'image TOURNÉE d'un quart de tour (texte écrit de bas en
+ *  haut), en points de la page. Ils ne nomment rien et ne mesurent rien : ils servent seulement à
+ *  reconnaître qu'un trait épais est une ligne de texte, pas un mur (voir raster-wall-mass.ts). */
+export interface RasterPage extends PdfVectorPage { sourceKind:'raster'; texts:RasterText[]; verticalWords?:Array<{text:string;confidence:number;bounds:{x0:number;y0:number;x1:number;y1:number}}>; raster:{scale:number;pixelWidth:number;pixelHeight:number;deskewDegrees?:number}; waterZones?:RasterWaterZone[]; drawingBounds?:DrawingBounds }
 
 /** Read coloured symbols from the original pixels, independently of the cached monochrome
  * vectors. The existing OCR cache and masonry extraction remain unchanged. */
@@ -249,7 +252,7 @@ export async function loadPlanImage(bytes:ArrayBuffer):Promise<PlanImage> {
 /** Un plan IMAGE (PNG, JPEG, WEBP) devient la même RasterPage qu'une page PDF scannée : mêmes
  *  traits, même OCR positionné, mêmes zones d'eau — donc le même pipeline canonique ensuite. */
 export async function extractImageRasterPage(bytes:ArrayBuffer,loaded?:PlanImage):Promise<RasterPage> {
- const key=createHash('sha256').update(new Uint8Array(bytes)).update(':image-raster-v3').digest('hex');
+ const key=createHash('sha256').update(new Uint8Array(bytes)).update(':image-raster-v4').digest('hex');
  const dir=process.env.PDF_PRIMITIVES_CACHE_DIR??join(process.cwd(),'data','pdf-primitives'),file=join(dir,`${key}.json`);
  try{return JSON.parse(await readFile(file,'utf8')) as RasterPage;}catch{}
  const {default:sharp}=await import('sharp');
@@ -261,6 +264,7 @@ export async function extractImageRasterPage(bytes:ArrayBuffer,loaded?:PlanImage
  const {createWorker,PSM}=await import('tesseract.js');
  const worker=await createWorker('fra',1,{langPath:ocrDataDir(),cachePath:ocrDataDir(),gzip:false});
  const texts:RasterText[]=[];
+ const verticalWords:NonNullable<RasterPage['verticalWords']>=[];
  try {
   await worker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT});
   const {data}=await worker.recognize(ocrImage,{},{blocks:true,text:true});
@@ -268,11 +272,22 @@ export async function extractImageRasterPage(bytes:ArrayBuffer,loaded?:PlanImage
    if(word.confidence<45||!word.text.trim())continue;const b=word.bbox;
    texts.push({text:word.text.trim(),x:b.x0/ocrScale,y:b.y1/ocrScale,confidence:word.confidence/100,bounds:{x0:b.x0/ocrScale,y0:b.y0/ocrScale,x1:b.x1/ocrScale,y1:b.y1/ocrScale}});
   }
+  // LE TEXTE ÉCRIT DE BAS EN HAUT. Une mention le long d'un couloir, d'une limite, d'une façade se
+  // lit en tournant la feuille d'un quart de tour : l'image est relue ainsi. Dans l'image tournée
+  // (x', y'), un point de l'image d'origine (x, y) est en x' = H − y, y' = x.
+  const ocrHeight=Math.round(height*ocrFactor);
+  const turned=await sharp(ocrImage).rotate(90).png().toBuffer();
+  const {data:side}=await worker.recognize(turned,{},{blocks:true,text:true});
+  for(const block of side.blocks??[])for(const paragraph of block.paragraphs)for(const line of paragraph.lines)for(const word of line.words){
+   const text=word.text.trim();
+   if(word.confidence<60||!/\p{L}{3,}/u.test(text))continue;const b=word.bbox;
+   verticalWords.push({text,confidence:word.confidence/100,bounds:{x0:b.y0/ocrScale,y0:(ocrHeight-b.x1)/ocrScale,x1:b.y1/ocrScale,y1:(ocrHeight-b.x0)/ocrScale}});
+  }
  } finally {await worker.terminate();}
  const drawingBounds=detectDrawingBounds(pixels,width,height,scale,texts);
  const geometryPixels=drawingPixels(pixels,width,height,scale,drawingBounds);
  const vectorized=vectorizeRasterPlan(geometryPixels,width,height,scale,texts);
- const page:RasterPage={width:width/scale,height:height/scale,segments:vectorized.segments,images:1,texts,sourceKind:'raster',raster:{scale,pixelWidth:width,pixelHeight:height,deskewDegrees:image.deskewDegrees+vectorized.deskewDegrees},waterZones:detectWaterZones(geometryPixels,vectorized.textured,width,height,scale),drawingBounds};
+ const page:RasterPage={width:width/scale,height:height/scale,segments:vectorized.segments,images:1,texts,verticalWords,sourceKind:'raster',raster:{scale,pixelWidth:width,pixelHeight:height,deskewDegrees:image.deskewDegrees+vectorized.deskewDegrees},waterZones:detectWaterZones(geometryPixels,vectorized.textured,width,height,scale),drawingBounds};
  await mkdir(dir,{recursive:true});await writeFile(file,JSON.stringify(page));return page;
 }
 
