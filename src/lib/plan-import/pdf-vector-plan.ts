@@ -36,6 +36,7 @@ import { classifyPlanPrimitives, type PrimitiveClassification } from "./primitiv
 import { roomsFromWalls } from "./rooms-from-walls.ts";
 import { diagnoseDocumentedSpaces, looksLikeSpaceLabel, recoverPartitions } from "./partition-recovery.ts";
 import { repairOcrRoomName } from "./ocr-room-names.ts";
+import { imageFurniture } from "./raster-round-tables.ts";
 import type { RasterUnderstanding } from "./raster-understanding.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
@@ -280,6 +281,8 @@ function scaledMass(mass: WallMassReading, factor: number): WallMassReading {
     walls: mass.walls.map((wall) => ({ ...wall, start: at(wall.start), end: at(wall.end), thickness: round(wall.thickness * factor) })),
     openings: mass.openings.map((opening) => ({ ...opening, position: at(opening.position), width: round(opening.width * factor) })),
     ...(mass.obliqueStrokes ? { obliqueStrokes: mass.obliqueStrokes.map((stroke) => ({ start: at(stroke.start), end: at(stroke.end) })) } : {}),
+    ...(mass.roundTables ? { roundTables: mass.roundTables.map((table) => ({ position: at(table.position), diameter: round(table.diameter * factor) })) } : {}),
+    ...(mass.seatCells ? { seatCells: mass.seatCells.map((cell) => ({ position: at(cell.position), size: round(cell.size * factor) })) } : {}),
     evidence: { ...mass.evidence, cellM: mass.evidence.cellM * factor, openings: mass.evidence.openings.map((opening) => ({ ...opening, position: at(opening.position), width: round(opening.width * factor) })) },
   };
 }
@@ -566,6 +569,14 @@ export function planFromRasterMass(
   plan.doors = typed.doors;
   plan.windows = typed.windows;
   plan.openings = typed.openings;
+
+  // LE MOBILIER DESSINÉ : les tables rondes et leurs sièges, comme depuis un DWG — dans l'emprise
+  // des murs seulement (un symbole du cartouche ou de la légende n'est pas un meuble).
+  {
+    const inside = (point: { x: number; y: number }) => point.x >= Math.min(...xs) && point.x <= Math.max(...xs) && point.y >= Math.min(...ys) && point.y <= Math.max(...ys);
+    const furniture = imageFurniture((mass.roundTables ?? []).filter((table) => inside(table.position)), mass.seatCells ?? []);
+    if (furniture.length > 0) plan.drawnFurniture = furniture.map((item, index) => ({ id: `${input.levelId}-drawn-${item.kind}-${index}`, ...item }));
+  }
 
   // LE NOM D'UNE PIÈCE EST CELUI QUI EST ÉCRIT DEDANS. Deux noms dans le même espace clos (un séjour
   // ouvert sur sa cuisine) restent tous deux, rien n'est choisi à la place du dessin.

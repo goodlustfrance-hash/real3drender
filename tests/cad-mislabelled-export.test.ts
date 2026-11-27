@@ -766,3 +766,54 @@ test("le constat d'échelle estimée dit sur quoi elle repose", () => {
   // Une échelle CONFIRMÉE n'est pas un point à résoudre.
   assert.equal(unresolvedScaleFindings([{ id: "c", type: "other", name: "Échelle confirmée : 1/96.", position: { x: 1, y: 1 }, confidence: 1, metadata: { status: "confirmed", kind: "page-scale", page: 1, statedDenominator: 96, scaleBasis: "confirmed", scaleFactor: 1.5 } }]).length, 0);
 });
+
+// --- Images : tables rondes et sièges dessinés ----------------------------------------------------
+import { enclosedShapes, imageFurniture } from "../src/lib/plan-import/raster-round-tables.ts";
+
+test("une table ronde dessinée sur une image est lue à son plateau ; un débattement de porte ou un symbole ne l'est pas", () => {
+  const sheet = inkSheet(600, 400);
+  const circle = (cx: number, cy: number, radius: number, from = 0, to = 360) => { for (let degrees = from; degrees <= to; degrees += 0.25) sheet.dot(cx + radius * Math.cos((degrees * Math.PI) / 180), cy + radius * Math.sin((degrees * Math.PI) / 180)); };
+  circle(100, 100, 40);                                   // une table simple
+  circle(260, 100, 50); circle(260, 100, 16);             // plateau et pied : UNE table, au plateau
+  circle(420, 100, 40); circle(420, 100, 26); circle(420, 100, 12); // trois cercles : un symbole
+  // Le débattement d'une porte : deux côtés et un quart de cercle.
+  sheet.line(60, 250, 140, 250); sheet.line(60, 250, 60, 330); circle(60, 250, 80, 0, 90);
+  // Un ovale (une vasque), un carré (une trémie) : fermés, pas ronds.
+  for (let degrees = 0; degrees <= 360; degrees += 0.25) sheet.dot(300 + 50 * Math.cos((degrees * Math.PI) / 180), 300 + 28 * Math.sin((degrees * Math.PI) / 180));
+  sheet.line(400, 260, 480, 260); sheet.line(480, 260, 480, 340); sheet.line(480, 340, 400, 340); sheet.line(400, 340, 400, 260);
+  const { tables } = enclosedShapes(sheet.ink, 600, 400, 40, 200);
+  assert.equal(tables.length, 2);
+  const plateau = tables.find((table) => table.x > 200)!, simple = tables.find((table) => table.x < 200)!;
+  assert.ok(Math.abs(plateau.x - 260) < 2 && Math.abs(plateau.y - 100) < 2 && Math.abs(plateau.diameter - 100) < 4, JSON.stringify(plateau));
+  assert.ok(Math.abs(simple.x - 100) < 2 && Math.abs(simple.diameter - 80) < 4, JSON.stringify(simple));
+});
+
+test("les assises posées contre une table sont ses sièges, tournés vers elle ; une assise isolée n'en est pas un", () => {
+  // À l'échelle du plan : une table de 1,20 m, quatre assises de 40 cm autour, une cinquième à 3 m.
+  const table = { position: { x: 5, y: 5 }, diameter: 1.2 };
+  const around = [[5, 4.1], [5.9, 5], [5, 5.9], [4.1, 5]].map(([x, y]) => ({ position: { x, y }, size: 0.4 }));
+  const furniture = imageFurniture([table, { position: { x: 12, y: 5 }, diameter: 0.3 }, { position: { x: 15, y: 5 }, diameter: 3 }], [...around, { position: { x: 8, y: 5 }, size: 0.4 }, { position: { x: 5.8, y: 5.8 }, size: 0.9 }]);
+  // Une « table » de 30 cm ou de 3 m n'en est pas une ; l'assise isolée et la cellule de 90 cm non plus.
+  assert.equal(furniture.filter((item) => item.kind === "round-table").length, 1);
+  const chairs = furniture.filter((item) => item.kind === "chair");
+  assert.equal(chairs.length, 4);
+  assert.ok(chairs.every((chair) => Math.abs(chair.width - 0.5) < 1e-9));
+  // Chaque siège regarde la table : même convention que pour un plan CAD.
+  for (const chair of chairs) assert.ok(Math.abs(chair.rotationZ - (Math.atan2(5 - chair.position.y, 5 - chair.position.x) - Math.PI / 2)) < 1e-3);
+});
+
+test("sur une image, un siège dessiné contre une table ronde est rendu avec elle", () => {
+  // Une table Ø 60 px et deux assises fermées de 20 px contre elle, une troisième au loin.
+  const sheet = inkSheet(400, 300);
+  for (let degrees = 0; degrees <= 360; degrees += 0.25) sheet.dot(150 + 30 * Math.cos((degrees * Math.PI) / 180), 150 + 30 * Math.sin((degrees * Math.PI) / 180));
+  const box = (x: number, y: number, side: number) => { sheet.line(x, y, x + side, y); sheet.line(x + side, y, x + side, y + side); sheet.line(x + side, y + side, x, y + side); sheet.line(x, y + side, x, y); };
+  box(186, 140, 20); box(94, 140, 20); box(320, 40, 20);
+  const shapes = enclosedShapes(sheet.ink, 400, 300, 30, 200, { min: 10, max: 40 });
+  assert.equal(shapes.tables.length, 1);
+  assert.equal(shapes.seats.length, 3);
+  // À 1 cm par pixel : table de 60 cm, assises de 20 cm (trop petites) → à 2 cm par pixel, tout y est.
+  const metres = (value: number) => value * 0.02;
+  const furniture = imageFurniture(shapes.tables.map((table) => ({ position: { x: metres(table.x), y: metres(table.y) }, diameter: metres(table.diameter) })), shapes.seats.map((seat) => ({ position: { x: metres(seat.x), y: metres(seat.y) }, size: metres(seat.size) })));
+  assert.equal(furniture.filter((item) => item.kind === "round-table").length, 1);
+  assert.equal(furniture.filter((item) => item.kind === "chair").length, 2);
+});

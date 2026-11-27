@@ -21,6 +21,7 @@
 // Tous les seuils sont en MÈTRES : ils valent pour tout plan dont l'échelle est connue.
 import type { Coordinate } from "../../types";
 import { obliqueStrokes } from "./raster-oblique-strokes.ts";
+import { enclosedShapes } from "./raster-round-tables.ts";
 
 /** Sous cette luminance, un pixel est de l'encre. Mesuré sur un plan réel : filigrane 210-219,
  *  trame de terrasse 170-190, hachures d'isolant 140-150, traits 0-60. */
@@ -103,6 +104,10 @@ export const EVIDENCE_CELL_M = 0.05;
 /** Longueur minimale d'un trait oblique rendu : une marche d'escalier étroit. */
 const OBLIQUE_STROKE_MIN_M = 0.5;
 const OBLIQUE_STROKE_MAX_THICKNESS_M = 0.09;
+/** Diamètres d'une table ronde, à l'échelle de LECTURE (voir pdf-vector-plan.ts) : large, car cette
+ *  échelle peut être fausse de moitié ; les diamètres rendus sont filtrés à l'échelle du plan. */
+const ROUND_TABLE_MIN_M = 0.3, ROUND_TABLE_MAX_M = 2.4;
+const SEAT_CELL_MIN_M = 0.15, SEAT_CELL_MAX_M = 0.8;
 
 export interface MassWall { start: Coordinate; end: Coordinate; thickness: number }
 export type OpeningEvidenceKind = "swing" | "double-swing" | "glazing" | "gap" | "swing-ambiguous";
@@ -126,6 +131,10 @@ export interface WallMassReading {
   metresPerPixel: number;
   walls: MassWall[];
   openings: MassOpening[];
+  /** Les tables rondes dessinées, en mètres, et les petites cellules fermées de la taille d'une
+   *  assise — des sièges quand elles touchent une table (voir raster-round-tables.ts). */
+  roundTables?: Array<{ position: Coordinate; diameter: number }>;
+  seatCells?: Array<{ position: Coordinate; size: number }>;
   /** Les traits fins OBLIQUES du dessin, en mètres (voir raster-oblique-strokes.ts) : ce ne sont pas
    *  des murs. La lecture des escaliers y cherche les marches d'un escalier tournant. */
   obliqueStrokes?: Array<{ start: Coordinate; end: Coordinate }>;
@@ -134,6 +143,16 @@ export interface WallMassReading {
 }
 
 // --- Masques ------------------------------------------------------------------------------------
+
+/** L'encre NOIRE seule : sans les couleurs franches des cotes et des annotations. */
+export function darkInkMask(pixels: ArrayLike<number>, width: number, height: number, channels = 4): Uint8Array {
+  const mask = new Uint8Array(width * height);
+  for (let i = 0; i < width * height; i += 1) {
+    const k = i * channels, r = pixels[k], g = pixels[k + 1], b = pixels[k + 2];
+    mask[i] = 0.299 * r + 0.587 * g + 0.114 * b < WALL_INK_LUMINANCE && Math.max(r, g, b) - Math.min(r, g, b) <= SATURATED_SPREAD ? 1 : 0;
+  }
+  return mask;
+}
 
 export function inkMask(pixels: ArrayLike<number>, width: number, height: number, channels = 4): Uint8Array {
   const mask = new Uint8Array(width * height);
@@ -1460,6 +1479,7 @@ export function readWallMass(pixels: ArrayLike<number>, width: number, height: n
       }
     }
   }
+  const furnitureShapes = enclosedShapes(darkInkMask(pixels, width, height, options.channels ?? 4), width, height, ROUND_TABLE_MIN_M / metresPerPixel, ROUND_TABLE_MAX_M / metresPerPixel, { min: SEAT_CELL_MIN_M / metresPerPixel, max: SEAT_CELL_MAX_M / metresPerPixel });
   return {
     metresPerPixel,
     walls,
@@ -1472,6 +1492,8 @@ export function readWallMass(pixels: ArrayLike<number>, width: number, height: n
       }),
     },
     dropped: { isolated: stitched.bands.length - kept.length, joinery: stitched.joinery },
+    roundTables: furnitureShapes.tables.map((disc) => ({ position: metres({ x: disc.x, y: disc.y }), diameter: Math.round(disc.diameter * metresPerPixel * 1000) / 1000 })),
+    seatCells: furnitureShapes.seats.map((cell) => ({ position: metres({ x: cell.x, y: cell.y }), size: Math.round(cell.size * metresPerPixel * 1000) / 1000 })),
     // Les traits fins obliques : au plus l'épaisseur d'un trait de dessin — une image agrandie pour
     // la lecture épaissit ses traits, d'où les 9 cm à l'échelle, bornés en pixels —, au moins la
     // largeur d'un petit escalier.
