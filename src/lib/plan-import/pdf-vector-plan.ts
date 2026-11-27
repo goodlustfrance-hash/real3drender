@@ -14,8 +14,8 @@
 // jamais en « forçant » une échelle pour faire entrer le dessin — c'est explicitement interdit par
 // le ticket, et c'est ce qui produirait un bâtiment faux mais crédible.
 import { cadStairs } from "../cad/cad-stairs.ts";
-import { ASSUMED_WALL_THICKNESS_M, estimateScaleFromWallThickness, type WallScaleEstimate } from "./raster-scale-estimate.ts";
-import type { PlausibilityFinding, ProjectPlan, SitePool, Wall } from "../../types";
+import { ASSUMED_WALL_THICKNESS_M, dominantStrokePixels, estimateScaleFromWallThickness, type WallScaleEstimate } from "./raster-scale-estimate.ts";
+import type { PlausibilityFinding, ProjectPlan, SitePool, Stair, Wall } from "../../types";
 import { applyDimensionedJoinery } from './dimensioned-joinery.ts';
 import { readPlanRoofTrace } from './roof-traces.ts';
 import { applyDocumentedRecesses } from './documented-recesses.ts';
@@ -28,7 +28,7 @@ import { extractImageRasterPage, extractPdfRasterPage, extractPdfColourJoinery, 
 import { applyRasterColourJoinery, type RasterColourJoinery } from './raster-colour-joinery.ts';
 import { readPdfFilledMasonry } from './pdf-filled-masonry.ts';
 import { withRasterOpeningPreview } from './raster-opening-preview.ts';
-import { readWallMass, type OpeningEvidenceKind, type RasterEvidence, type WallMassReading } from "./raster-wall-mass.ts";
+import { inkMask, readWallMass, type OpeningEvidenceKind, type RasterEvidence, type WallMassReading } from "./raster-wall-mass.ts";
 import { assessSourceFidelity, withSourceFidelity } from "./source-fidelity.ts";
 import { drawingPixels, drawingTexts } from "./raster-sheet-layout.ts";
 import { stripJoineryRuns } from "./raster-vectorize.ts";
@@ -221,7 +221,70 @@ function imageScale(page: RasterPage, scaleDenominator?: number): { perPoint: nu
   return measured ? { perPoint: measured.metresPerPoint, denominator: measured.denominator, measured } : null;
 }
 
-type ImageScale = { perPoint: number; denominator: number; measured: CoteScale | null; estimated?: WallScaleEstimate };
+/** `basis` : sur quoi repose une échelle ESTIMÉE — l'épaisseur des murs, la largeur des portes, ou
+ *  l'accord avec les autres niveaux du bâtiment. `factor` : ce qu'elle vaut par rapport à
+ *  l'estimation sur les murs seuls. */
+type ImageScale = { perPoint: number; denominator: number; measured: CoteScale | null; estimated?: WallScaleEstimate; basis?: "walls" | "doors" | "harmonised"; factor?: number; doors?: { median: number; count: number }; note?: string;
+  /** Rapport entre l'échelle du plan rendu et celle où le dessin a été LU, quand elles diffèrent. */
+  readingFactor?: number };
+
+/** UNE PORTE EST PLUS STANDARD QU'UN MUR. Un mur courant fait de 15 à 40 cm selon le bâtiment :
+ *  l'échelle qu'on en tire peut être fausse de moitié (mesuré : 34 % sur un restaurant aux murs de
+ *  30 cm). Un vantail de porte fait 73, 83 ou 93 cm, presque partout : dès que le dessin montre au
+ *  moins trois portes nettes — vide entre deux jambages, battant et arc dessinés —, leur largeur
+ *  médiane cale l'échelle à une dizaine de pour cent près. Elle reste ESTIMÉE et à confirmer. */
+export const ASSUMED_DOOR_LEAF_M = 0.85;
+/** Trait de dessin qui, à l'échelle du plan, aurait l'épaisseur d'une cloison fine. */
+const COARSE_PEN_M = 0.045;
+const MIN_CALIBRATION_DOORS = 3;
+export function doorCalibration(mass: Pick<WallMassReading, "openings">): { factor: number; median: number; count: number } | null {
+  const widths = mass.openings.filter((opening) => opening.evidence === "swing").map((opening) => opening.width).sort((first, second) => first - second);
+  if (widths.length < MIN_CALIBRATION_DOORS) return null;
+  const median = widths[widths.length >> 1];
+  const factor = ASSUMED_DOOR_LEAF_M / median;
+  return factor >= 0.6 && factor <= 2 ? { factor, median, count: widths.length } : null;
+}
+
+/** Un escalier dont toutes les longueurs EN PLAN sont multipliées par `factor`. Les hauteurs
+ *  (contremarches, hauteur franchie) ne dépendent pas de l'échelle du plan : elles sont gardées. */
+export function scaledStair(stair: Stair, factor: number): Stair {
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+  const at = <T extends { x: number; y: number }>(point: T): T => ({ ...point, x: round(point.x * factor), y: round(point.y * factor) });
+  return {
+    ...stair,
+    position: at(stair.position),
+    ...(stair.dimensions ? { dimensions: { ...stair.dimensions, width: round(stair.dimensions.width * factor), height: round(stair.dimensions.height * factor) } } : {}),
+    ...(stair.footprint ? { footprint: stair.footprint.map(at) } : {}),
+    ...(stair.width !== undefined ? { width: round(stair.width * factor) } : {}),
+    ...(stair.tread !== undefined ? { tread: round(stair.tread * factor) } : {}),
+    ...(stair.flights ? { flights: stair.flights.map((flight) => ({ ...flight, width: round(flight.width * factor), tread: round(flight.tread * factor) })) } : {}),
+    ...(stair.landings ? { landings: stair.landings.map((landing) => ({ ...landing, polygon: landing.polygon.map(at) })) } : {}),
+    ...(stair.steps ? { steps: stair.steps.map((step) => ({ ...step, polygon: step.polygon.map(at) })) } : {}),
+    ...(stair.ascent ? { ascent: { from: at(stair.ascent.from), to: at(stair.ascent.to) } } : {}),
+    // Le giron cité dans l'avertissement suit le giron.
+    ...(stair.warnings ? { warnings: stair.warnings.map((warning) => warning.replace(/giron (\d+) cm/g, (_match: string, centimetres: string) => `giron ${Math.round(Number(centimetres) * factor)} cm`)) } : {}),
+  };
+}
+
+/** Une lecture de masses dont toutes les longueurs sont multipliées par `factor` : mêmes murs,
+ *  mêmes baies, mêmes preuves, à une autre échelle. Rien n'est relu. */
+function scaledMass(mass: WallMassReading, factor: number): WallMassReading {
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+  const at = <T extends { x: number; y: number }>(point: T): T => ({ ...point, x: round(point.x * factor), y: round(point.y * factor) });
+  return {
+    ...mass,
+    metresPerPixel: mass.metresPerPixel * factor,
+    walls: mass.walls.map((wall) => ({ ...wall, start: at(wall.start), end: at(wall.end), thickness: round(wall.thickness * factor) })),
+    openings: mass.openings.map((opening) => ({ ...opening, position: at(opening.position), width: round(opening.width * factor) })),
+    ...(mass.obliqueStrokes ? { obliqueStrokes: mass.obliqueStrokes.map((stroke) => ({ start: at(stroke.start), end: at(stroke.end) })) } : {}),
+    evidence: { ...mass.evidence, cellM: mass.evidence.cellM * factor, openings: mass.evidence.openings.map((opening) => ({ ...opening, position: at(opening.position), width: round(opening.width * factor) })) },
+  };
+}
+
+const rescaled = (scale: ImageScale, factor: number, extra: Partial<ImageScale>): ImageScale => {
+  const perPoint = scale.perPoint * factor;
+  return { ...scale, ...extra, perPoint, denominator: Math.max(1, Math.round(perPoint / metresPerPoint(1))), factor: (scale.factor ?? 1) * factor };
+};
 
 /** À DÉFAUT DE COTES, l'échelle est ESTIMÉE sur l'épaisseur des murs pleins de l'image (voir
  *  raster-scale-estimate.ts). Elle permet de lire toute la géométrie du dessin plutôt que de la
@@ -356,16 +419,53 @@ export async function readRasterImagePlan(input: {
   levelId: string;
   /** Échelle imposée par l'utilisateur, en dénominateur sur la page virtuelle. Jamais devinée. */
   scaleDenominator?: number;
+  /** Pour une échelle ESTIMÉE seulement : le facteur à appliquer à l'estimation sur les murs, décidé
+   *  pour tout le bâtiment (voir image-scale-harmony.ts). Sans lui, le niveau se cale seul sur ses
+   *  portes s'il en montre assez. N'a aucun effet sur une échelle mesurée ou imposée. */
+  estimate?: { factor: number; note: string };
 }): Promise<ImagePlanReading> {
   const image = await loadPlanImage(input.bytes);
   const page = await extractImageRasterPage(input.bytes, image);
-  const measuredScale: ImageScale | null = imageScale(page, input.scaleDenominator) ?? estimatedImageScale(image);
-  if (!measuredScale) throw new VectorPlanError("NO_SCALE", NO_IMAGE_SCALE, "raster");
-  const perPoint = measuredScale.perPoint;
-  const metresPerPixel = perPoint / image.scale;
+  const firstScale: ImageScale | null = imageScale(page, input.scaleDenominator) ?? estimatedImageScale(image);
+  if (!firstScale) throw new VectorPlanError("NO_SCALE", NO_IMAGE_SCALE, "raster");
   const pixels = drawingPixels(image.pixels, image.width, image.height, image.scale, page.drawingBounds);
-  const mass = readWallMass(pixels, image.width, image.height, metresPerPixel, { textBoxes: textBoxesOf(page, image.scale), wordBoxes: wordBoxesOf(page, image.scale) });
+  const read = (scale: ImageScale) => readWallMass(pixels, image.width, image.height, scale.perPoint / image.scale, { textBoxes: textBoxesOf(page, image.scale), wordBoxes: wordBoxesOf(page, image.scale) });
+  // LA LECTURE ET LA MESURE SONT DEUX CHOSES. L'échelle estimée sur les murs fait du mur courant
+  // un mur de 20 cm : c'est une échelle fausse en absolu, mais c'est la bonne pour LIRE — tous les
+  // seuils (épaisseur d'un mur, d'un trait, largeur d'une baie) y sont proportionnés au dessin
+  // lui-même. Relire à l'échelle recalée dégradait tout sur une image peu définie : ses traits,
+  // épais de quelques pixels, y prenaient l'épaisseur d'une cloison (mesuré : 234 « murs » au lieu
+  // de 83, et plus aucun escalier). Le dessin est donc lu une fois, à l'échelle des murs ; seules
+  // ses DIMENSIONS sont ensuite recalées, sur ses portes ou sur le reste du bâtiment.
+  let measuredScale: ImageScale = firstScale.estimated ? { ...firstScale, basis: "walls", factor: 1 } : firstScale;
+  // L'ÉCHELLE CONFIRMÉE PAR L'UTILISATEUR SUR UNE IMAGE PEU DÉFINIE. C'est la vraie échelle, et
+  // c'est elle que le plan porte. Mais si le trait du dessin y prend l'épaisseur d'une cloison
+  // (4,5 cm et plus), l'image n'a pas la définition qu'il faut pour être lue à cette échelle :
+  // confirmer l'échelle dégradait alors la lecture qu'on venait d'obtenir. Le dessin est lu à
+  // l'échelle de ses murs, comme avant la confirmation, et seules ses dimensions suivent l'échelle.
+  const wallsScale = input.scaleDenominator ? estimatedImageScale(image) : null;
+  const confirmedFactor = wallsScale ? firstScale.perPoint / wallsScale.perPoint : 1;
+  const pen = wallsScale?.estimated ? dominantStrokePixels(inkMask(pixels, image.width, image.height, 4), image.width, image.height, wallsScale.estimated.wallPixels * 0.66) : null;
+  const coarse = pen !== null && pen * (firstScale.perPoint / image.scale) >= COARSE_PEN_M;
+  const readAtWalls = wallsScale !== null && coarse && confirmedFactor >= 0.6 && confirmedFactor <= 2 && Math.abs(confirmedFactor - 1) > 0.05;
+  let mass = read(readAtWalls ? wallsScale : measuredScale);
+  if (readAtWalls) { mass = scaledMass(mass, confirmedFactor); measuredScale = { ...measuredScale, readingFactor: confirmedFactor }; }
+  if (measuredScale.estimated) {
+    const doors = doorCalibration(mass);
+    const imposed = input.estimate && Number.isFinite(input.estimate.factor) && input.estimate.factor > 0 ? input.estimate : null;
+    const factor = imposed ? imposed.factor : doors ? doors.factor : 1;
+    const extra: Partial<ImageScale> = imposed ? { basis: "harmonised", note: imposed.note, ...(doors ? { doors } : {}) } : doors ? { basis: "doors", doors } : {};
+    measuredScale = { ...rescaled(measuredScale, factor, extra), readingFactor: factor };
+    if (Math.abs(factor - 1) > 1e-6) mass = scaledMass(mass, factor);
+  }
   return planFromRasterMass({ levelId: input.levelId }, page, measuredScale, mass);
+}
+
+/** Sur quoi repose une échelle estimée, dit en clair. */
+function estimateBasisLabel(scale: ImageScale): string {
+  if (scale.basis === "doors" && scale.doors) return `sur la largeur des portes (${scale.doors.count} portes, supposées de ${Math.round(ASSUMED_DOOR_LEAF_M * 100)} cm)`;
+  if (scale.basis === "harmonised") return `en accord avec les autres niveaux du bâtiment${scale.note ? ` (${scale.note})` : ""}`;
+  return `sur l'épaisseur des murs (supposés de ${Math.round(ASSUMED_WALL_THICKNESS_M * 100)} cm)`;
 }
 
 /** Same metric conversion for image and PDF rasters; symbol pixels and masonry evidence stay
@@ -391,7 +491,19 @@ export function planFromRasterMass(
   // marches rayonnantes d'un escalier tournant n'y sont pas. Ce sont les traits fins obliques, lus
   // à part dans les pixels, qui les portent.
   const obliqueInk = (mass.obliqueStrokes ?? []).map((stroke) => ({ ax: stroke.start.x, ay: stroke.start.y, bx: stroke.end.x, by: stroke.end.y }));
-  const drawnStairs = writtenStairs.length === 0 ? cadStairs([...stairInk, ...obliqueInk], input.levelId) : [];
+  let drawnStairs = writtenStairs.length === 0 ? cadStairs([...stairInk, ...obliqueInk], input.levelId) : [];
+  // À L'ÉCHELLE DE LECTURE AUSSI. Les tolérances de la lecture des escaliers sont en mètres, réglées
+  // pour la précision d'un dessin ; le bruit d'une image, lui, est en pixels. Quand les dimensions
+  // ont été recalées (voir readRasterImagePlan), l'escalier est cherché aussi à l'échelle où le
+  // dessin a été lu, puis mis aux dimensions du plan : sans cela, un recalage de 50 % faisait
+  // disparaître les deux escaliers d'un rez-de-chaussée.
+  const readingFactor = measuredScale.readingFactor ?? 1;
+  if (writtenStairs.length === 0 && Math.abs(readingFactor - 1) > 0.02) {
+    const shrink = (segment: { ax: number; ay: number; bx: number; by: number }) => ({ ax: segment.ax / readingFactor, ay: segment.ay / readingFactor, bx: segment.bx / readingFactor, by: segment.by / readingFactor });
+    const atReading = cadStairs([...stairInk, ...obliqueInk].map(shrink), input.levelId).map((stair) => scaledStair(stair, readingFactor));
+    const apart = (first: { position: { x: number; y: number } }, second: { position: { x: number; y: number } }) => Math.hypot(first.position.x - second.position.x, first.position.y - second.position.y) > 1.5;
+    drawnStairs = [...atReading, ...drawnStairs.filter((stair) => atReading.every((other) => apart(stair, other))).map((stair) => ({ ...stair, id: `${stair.id}-direct` }))];
+  }
   const stairBoxes = drawnStairs.flatMap((stair) => {
     const points = stair.footprint ?? [];
     if (points.length === 0) return [];
@@ -481,18 +593,20 @@ export function planFromRasterMass(
     const extent = Math.round(Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 100) / 100;
     checked.detectedElements.push({
       id: `${input.levelId}-scale-estimated`, type: "other",
-      name: `Échelle estimée sur l'épaisseur des murs (supposés de ${Math.round(ASSUMED_WALL_THICKNESS_M * 100)} cm) : la plus grande dimension du bâtiment sortirait à ${extent.toFixed(2)} m.`,
+      name: `Échelle estimée ${estimateBasisLabel(measuredScale)} : la plus grande dimension du bâtiment sortirait à ${extent.toFixed(2)} m.`,
       position: { x: (page.width * perPoint) / 2, y: (page.height * perPoint) / 2 }, confidence: 1,
       metadata: {
         status: "requires_user_resolution", kind: "page-scale", page: 1, estimated: 1,
         statedDenominator: measuredScale.denominator, minimumDenominator: 1, estimatedExtentM: extent,
+        scaleBasis: measuredScale.basis ?? "walls", scaleFactor: Math.round((measuredScale.factor ?? 1) * 1000) / 1000,
+        ...(measuredScale.doors ? { doorLeafCount: measuredScale.doors.count } : {}),
         action: "Indiquer la vraie longueur de la plus grande dimension du bâtiment : les dimensions lues sont provisoires tant qu'elle n'est pas confirmée.",
       },
     });
   }
   return {
     sourceKind: "raster", plan: checked, geometry, scale,
-    scaleLabel: measuredScale.measured ? `mesurée sur ${measuredScale.measured.cotes.length} cotes imprimées` : measuredScale.estimated ? `estimée sur l'épaisseur des murs (1/${measuredScale.denominator}), à confirmer` : `1/${measuredScale.denominator}`,
+    scaleLabel: measuredScale.measured ? `mesurée sur ${measuredScale.measured.cotes.length} cotes imprimées` : measuredScale.estimated ? `estimée ${estimateBasisLabel(measuredScale)} (1/${measuredScale.denominator}), à confirmer` : `1/${measuredScale.denominator}`,
     findings, page: { width: page.width, height: page.height, number: 1 },
     raster: page, evidence: mass.evidence, metresPerPixel, measuredScale: measuredScale.measured,
   };

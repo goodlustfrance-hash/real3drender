@@ -428,7 +428,7 @@ test("le mobilier lu devient des meubles du catalogue, aux dimensions mesurées"
 });
 
 // --- Image de plan sans cotes : échelle estimée sur l'épaisseur des murs --------------------------
-import { ASSUMED_WALL_THICKNESS_M, estimateScaleFromWallThickness } from "../src/lib/plan-import/raster-scale-estimate.ts";
+import { ASSUMED_WALL_THICKNESS_M, dominantStrokePixels, estimateScaleFromWallThickness } from "../src/lib/plan-import/raster-scale-estimate.ts";
 import { unresolvedScaleFindings } from "../src/lib/projects/plan-plausibility.ts";
 import { repairOcrRoomName } from "../src/lib/plan-import/ocr-room-names.ts";
 import { looksLikeSpaceLabel } from "../src/lib/plan-import/partition-recovery.ts";
@@ -643,4 +643,100 @@ test("une marche masquée est restituée, deux de suite coupent l'escalier", () 
   // Deux marches manquantes de suite ne sont pas inventées : seule la plus longue suite est rendue.
   const broken = cadStairs(fanTreads(20, 9, () => 0.8, () => 2, [7, 8]), "level-0")[0];
   assert.equal(broken.stepCount, 10);
+});
+
+// --- Images sans cotes : échelle calée sur les portes, niveaux accordés entre eux -----------------
+import { ASSUMED_DOOR_LEAF_M, doorCalibration, scaledStair } from "../src/lib/plan-import/pdf-vector-plan.ts";
+import { harmonisedScaleFactors, sharedStairRatio, type EstimatedLevelScale } from "../src/lib/projects/image-scale-harmony.ts";
+
+test("l'échelle estimée d'une image se cale sur ses portes dès qu'elle en montre trois nettes", () => {
+  const opening = (width: number, evidence: "swing" | "gap" | "glazing" | "swing-ambiguous" | "double-swing") => ({ hostIndex: 0, position: { x: 0, y: 0 }, width, evidence });
+  // Des portes de 60 cm à l'échelle des murs : le mur courant ne fait pas 20 cm, tout est 1,4 fois plus grand.
+  const calibration = doorCalibration({ openings: [opening(0.58, "swing"), opening(0.6, "swing"), opening(0.63, "swing"), opening(2.4, "glazing"), opening(1.4, "double-swing")] });
+  assert.ok(calibration);
+  assert.equal(calibration.count, 3);
+  assert.ok(Math.abs(calibration.factor - ASSUMED_DOOR_LEAF_M / 0.6) < 1e-9);
+  // Deux portes ne suffisent pas ; un passage nu, un battant douteux ou un vitrage ne sont pas des portes nettes.
+  assert.equal(doorCalibration({ openings: [opening(0.6, "swing"), opening(0.6, "swing"), opening(0.6, "gap"), opening(0.6, "swing-ambiguous")] }), null);
+  // Des « portes » de 20 cm ou de 2 m ne calent rien : la lecture s'est trompée, pas l'échelle.
+  assert.equal(doorCalibration({ openings: [opening(0.2, "swing"), opening(0.2, "swing"), opening(0.2, "swing")] }), null);
+  assert.equal(doorCalibration({ openings: [opening(2, "swing"), opening(2, "swing"), opening(2, "swing")] }), null);
+});
+
+test("un escalier remis à l'échelle garde ses hauteurs, et son avertissement suit son giron", () => {
+  const [stair] = cadStairs(fanTreads(20, 9, () => 0.8, () => 2), "level-0");
+  const scaled = scaledStair({ ...stair, riserHeight: 0.17, totalRise: 3.4 }, 1.5);
+  assert.ok(Math.abs((scaled.width ?? 0) - (stair.width ?? 0) * 1.5) < 0.002);
+  assert.ok(Math.abs((scaled.tread ?? 0) - (stair.tread ?? 0) * 1.5) < 0.002);
+  assert.ok(Math.abs(scaled.position.x - stair.position.x * 1.5) < 0.002);
+  assert.ok(Math.abs(scaled.steps![3].polygon[1].y - stair.steps![3].polygon[1].y * 1.5) < 0.002);
+  assert.equal(scaled.stepCount, stair.stepCount);
+  assert.equal(scaled.riserHeight, 0.17);
+  assert.equal(scaled.totalRise, 3.4);
+  const giron = (text: string) => Number(/giron (\d+) cm/.exec(text)![1]);
+  assert.ok(Math.abs(giron(scaled.warnings![0]) - Math.round(giron(stair.warnings![0]) * 1.5)) <= 1);
+});
+
+// Les trois niveaux d'un dossier réel, tels que lus : le rez-de-chaussée calé sur neuf portes (×1,51),
+// le sous-sol et la mezzanine restés à l'estimation sur les murs.
+const HARMONY_GROUND: EstimatedLevelScale = { key: "rdc", level: 0, name: "RDC", basis: "doors", factor: 1.51, doorCount: 9, stairs: [
+  { kind: "straight", stepCount: 14, tread: 0.339, width: 1.349, boxWidth: 2.384, boxHeight: 3.049 },
+  { kind: "fan", stepCount: 17, tread: 0.316, width: 1.649, boxWidth: 5.605, boxHeight: 2.635 },
+] };
+const HARMONY_BASEMENT: EstimatedLevelScale = { key: "ss", level: -1, name: "Sous-sol 1", basis: "walls", factor: 1, doorCount: 0, stairs: [{ kind: "straight", stepCount: 10, tread: 0.22, width: 0.905, boxWidth: 1.082, boxHeight: 1.909 }] };
+const HARMONY_MEZZANINE: EstimatedLevelScale = { key: "mezz", level: 1, name: "Étage 1", basis: "walls", factor: 1, doorCount: 0, stairs: [{ kind: "fan", stepCount: 18, tread: 0.2, width: 0.921, boxWidth: 3.437, boxHeight: 1.582 }] };
+
+test("les niveaux d'un bâtiment s'accordent sur l'escalier qui les relie", () => {
+  const factors = harmonisedScaleFactors([HARMONY_MEZZANINE, HARMONY_GROUND, HARMONY_BASEMENT]);
+  // La référence — le niveau calé sur ses portes — ne change pas.
+  assert.equal(factors.has("rdc"), false);
+  // Le sous-sol : même escalier droit, même giron et même emmarchement à 3 % près → ×1,51 environ.
+  const basement = factors.get("ss")!;
+  assert.ok(Math.abs(basement.factor - 1.53) < 0.04, `sous-sol ×${basement.factor}`);
+  assert.match(basement.note, /escalier commun avec RDC/);
+  // La mezzanine : son escalier tournant y est dessiné 10 % plus petit → ×1,66 environ.
+  const mezzanine = factors.get("mezz")!;
+  assert.ok(Math.abs(mezzanine.factor - 1.66) < 0.06, `mezzanine ×${mezzanine.factor}`);
+  // Après accord, le même escalier a les mêmes dimensions sur les deux niveaux.
+  assert.ok(Math.abs((0.22 * basement.factor) / 0.339 - 1) < 0.05);
+  // L'emprise n'entre pas dans le calcul : un sous-sol partiel ne fausse rien.
+  assert.ok(Math.abs(sharedStairRatio(HARMONY_GROUND, HARMONY_BASEMENT)! - 1.01) < 0.03);
+});
+
+test("sans escalier commun, le calage sur les portes d'un niveau vaut pour tout le bâtiment", () => {
+  const bare = (level: EstimatedLevelScale): EstimatedLevelScale => ({ ...level, stairs: [] });
+  const factors = harmonisedScaleFactors([HARMONY_GROUND, bare(HARMONY_BASEMENT), bare(HARMONY_MEZZANINE)]);
+  assert.equal(factors.get("ss")!.factor, 1.51);
+  assert.equal(factors.get("mezz")!.factor, 1.51);
+  assert.match(factors.get("ss")!.note, /même bâtiment que RDC/);
+  // Un niveau calé sur SES propres portes, sans escalier commun, garde son calage.
+  const own: EstimatedLevelScale = { ...bare(HARMONY_MEZZANINE), basis: "doors", factor: 1.4, doorCount: 4 };
+  assert.equal(harmonisedScaleFactors([HARMONY_GROUND, own]).has("mezz"), false);
+  // Aucune porte nulle part et aucun escalier : rien à accorder.
+  assert.equal(harmonisedScaleFactors([{ ...bare(HARMONY_GROUND), basis: "walls", factor: 1, doorCount: 0 }, bare(HARMONY_BASEMENT)]).size, 0);
+  // Un seul niveau : rien à accorder non plus.
+  assert.equal(harmonisedScaleFactors([HARMONY_GROUND]).size, 0);
+});
+
+test("deux mesures contradictoires du même escalier ne prouvent rien", () => {
+  // Giron et emmarchement en désaccord de 60 % : ce n'est pas le même escalier, ou il est mal lu.
+  const odd: EstimatedLevelScale = { ...HARMONY_BASEMENT, stairs: [{ kind: "straight", stepCount: 10, tread: 0.22, width: 0.5 }] };
+  assert.equal(sharedStairRatio(HARMONY_GROUND, odd), null);
+  // Un escalier droit et un escalier tournant ne se comparent pas ; trois marches non plus.
+  assert.equal(sharedStairRatio(HARMONY_BASEMENT, HARMONY_MEZZANINE), null);
+  assert.equal(sharedStairRatio(HARMONY_GROUND, { ...HARMONY_BASEMENT, stairs: [{ kind: "straight", stepCount: 3, tread: 0.22, width: 0.9 }] }), null);
+});
+
+test("l'épaisseur du trait de dessin est la plus répandue des épaisseurs fines", () => {
+  // Des murs de 12 px, et beaucoup de traits de 3 px (mobilier, cotes) : le trait fait 3 px.
+  const mask = new Uint8Array(400 * 400);
+  const fill = (x0: number, y0: number, x1: number, y1: number) => { for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) mask[y * 400 + x] = 1; };
+  fill(50, 50, 350, 62); fill(50, 338, 350, 350); fill(50, 50, 62, 350); fill(338, 50, 350, 350);
+  for (let index = 0; index < 8; index += 1) fill(90, 90 + index * 28, 310, 93 + index * 28);
+  assert.equal(dominantStrokePixels(mask, 400, 400, 8), 3);
+  // Sans trait fin (des murs seuls), ou sur une feuille vide : rien à dire.
+  const walls = new Uint8Array(400 * 400);
+  for (let y = 50; y < 62; y += 1) for (let x = 50; x < 350; x += 1) walls[y * 400 + x] = 1;
+  assert.equal(dominantStrokePixels(walls, 400, 400, 8), null);
+  assert.equal(dominantStrokePixels(new Uint8Array(400 * 400), 400, 400, 8), null);
 });

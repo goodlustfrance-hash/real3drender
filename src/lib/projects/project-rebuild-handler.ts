@@ -43,6 +43,7 @@ import type { RebuildDocumentFailure } from "./rebuild-job.ts";
 import { currentUserId } from "../auth/request-context.ts";
 import { countCutOpenings } from "../3d/opening-cut-count.ts";
 import { NORMALIZABLE_RASTER_TYPES } from "../plan-import/raster-normalization.ts";
+import { harmonisedScaleFactors, type EstimatedLevelScale } from "./image-scale-harmony.ts";
 import { svgImportAdapter } from "../plan-import/svg-import-adapter.ts";
 import { resolveTracedRoofs, type FlatRoofLine } from '../architecture/traced-roofs.ts';
 import type { RasterEvidence } from "../plan-import/raster-wall-mass.ts";
@@ -131,7 +132,7 @@ export interface ProjectRebuildDeps {
   /** LECTURE D'UN PLAN IMAGE sur son dessin (ticket « FIDÉLITÉ AU PLAN SOURCE ») : murs, baies et
    *  noms de pièces mesurés localement. Elle LÈVE quand l'image n'est pas mesurable. Facultative :
    *  sans elle, une image part à l'analyse IA comme avant — mais jugée sur ses preuves. */
-  readRasterImage?: (input: { bytes: ArrayBuffer; levelId: string; scaleDenominator?: number }) => Promise<ProjectPlan>;
+  readRasterImage?: (input: { bytes: ArrayBuffer; levelId: string; scaleDenominator?: number; estimate?: { factor: number; note: string } }) => Promise<ProjectPlan>;
   /** Les PREUVES d'une image (masse de murs, baies dessinées), pour juger une géométrie proposée
    *  par l'analyse IA. `null` : échelle non mesurable, rien n'est vérifiable. */
   rasterEvidence?: (input: { bytes: ArrayBuffer; scaleDenominator?: number }) => Promise<{ evidence: RasterEvidence } | null>;
@@ -302,6 +303,36 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         failures.set(document.id, failure);
         console.log(JSON.stringify({ type: "rebuild_level_failed", projectId: id, ...failure, filename: undefined }));
       };
+      // LES IMAGES SANS COTES D'UN MÊME BÂTIMENT SONT LUES ENSEMBLE AVANT D'ÊTRE ASSEMBLÉES. Chacune
+      // reçoit une échelle estimée ; c'est ici, où le dossier entier est connu, qu'elles sont
+      // accordées entre elles (voir image-scale-harmony.ts). La lecture faite est gardée : un
+      // niveau dont l'échelle ne change pas n'est pas relu.
+      const imageReads = new Map<string, ProjectPlan>();
+      const imageEstimates = new Map<string, { factor: number; note: string }>();
+      if (deps.readRasterImage) {
+        const estimated: EstimatedLevelScale[] = [];
+        const candidates = floors.filter((document) => typeof document.level === "number" && !document.scaleDenominator && !document.sourceDocumentId
+          && NORMALIZABLE_RASTER_TYPES.has(document.mimeType) && !deps.isCad?.({ filename: document.filename, mimeType: document.mimeType }) && !svgImportAdapter.supports(document));
+        if (candidates.length >= 2) {
+          for (const document of candidates) {
+            progress("levels", document.filename);
+            const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.id });
+            if (!bytes) continue;
+            const plan = await deps.readRasterImage({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, levelId: `level-${String(document.level)}` }).catch(() => null);
+            const scale = plan?.detectedElements.find((element) => element.metadata?.kind === "page-scale" && element.metadata?.estimated === 1)?.metadata;
+            if (!plan || !scale) continue;
+            imageReads.set(document.id, plan);
+            estimated.push({
+              key: document.id, level: document.level as number, name: levelDisplayName(document.level as number),
+              basis: scale.scaleBasis === "doors" ? "doors" : "walls", factor: typeof scale.scaleFactor === "number" && scale.scaleFactor > 0 ? scale.scaleFactor : 1,
+              doorCount: typeof scale.doorLeafCount === "number" ? scale.doorLeafCount : 0,
+              stairs: plan.stairs.map((stair) => ({ kind: stair.steps?.some((step) => step.kind === "winder") ? "fan" as const : "straight" as const, stepCount: stair.stepCount ?? 0, ...(stair.tread ? { tread: stair.tread } : {}), ...(stair.width ? { width: stair.width } : {}), ...(stair.dimensions ? { boxWidth: stair.dimensions.width, boxHeight: stair.dimensions.height } : {}) })),
+            });
+          }
+          for (const [key, estimate] of harmonisedScaleFactors(estimated)) imageEstimates.set(key, estimate);
+          if (imageEstimates.size > 0) console.log(JSON.stringify({ type: "image_scales_harmonised", projectId: id, levels: [...imageEstimates].map(([documentId, estimate]) => ({ documentId, factor: estimate.factor })) }));
+        }
+      }
       for (const document of floors) {
         // L'étape annoncée est celle EN COURS, et elle nomme le plan qu'on est en train de lire :
         // c'est la phase la plus longue de la reconstruction, et la seule qui puisse durer une
@@ -350,8 +381,10 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           const imageBytes = () => new Uint8Array(bytes).buffer as ArrayBuffer;
           const imageFile = () => new File([new Uint8Array(bytes)], document.filename, { type: document.mimeType });
           let imageRefusal: unknown = null;
+          const estimate = imageEstimates.get(document.id);
+          const alreadyRead = estimate ? undefined : imageReads.get(document.id);
           const imagePlan = image && deps.readRasterImage
-            ? await deps.readRasterImage({ bytes: imageBytes(), levelId: `level-${String(document.level)}`, ...(document.scaleDenominator ? { scaleDenominator: document.scaleDenominator } : {}) })
+            ? await (alreadyRead ? Promise.resolve(alreadyRead) : deps.readRasterImage({ bytes: imageBytes(), levelId: `level-${String(document.level)}`, ...(document.scaleDenominator ? { scaleDenominator: document.scaleDenominator } : {}), ...(estimate ? { estimate } : {}) }))
               .then((read) => ({ ...read, source: { filename: document.filename, mimeType: document.mimeType, page: 1, pdfFirstPageOnly: false } }))
               .catch((error: unknown) => { imageRefusal = error; return null; })
             : null;

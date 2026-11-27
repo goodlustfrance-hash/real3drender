@@ -151,3 +151,40 @@ function outlinedWallScale(dark: Uint8Array, width: number, height: number, limi
   if (!(extent >= MIN_EXTENT_M && extent <= MAX_EXTENT_M)) return null;
   return { metresPerPixel, wallPixels: best };
 }
+
+/** L'ÉPAISSEUR DU TRAIT DE DESSIN, en pixels : celle des cotes, du mobilier, des battants — la plus
+ *  répandue des épaisseurs fines d'un masque d'encre. Elle dit si une image est assez définie pour
+ *  qu'à une échelle donnée un trait ne passe pas pour une cloison. `mask` : 1 = encre, tel que le
+ *  lecteur de murs le voit (voir inkMask) — un trait anticrénelé y est plus large que son cœur noir. */
+export function dominantStrokePixels(mask: Uint8Array, width: number, height: number, maxThickness: number): number | null {
+  const size = width * height;
+  if (size === 0 || mask.length < size) return null;
+  const limit = Math.max(2, Math.round(maxThickness));
+  const across = new Uint16Array(size);
+  for (let row = 0; row < height; row += 1) {
+    let start = -1;
+    for (let col = 0; col <= width; col += 1) {
+      const on = col < width && mask[row * width + col] === 1;
+      if (on && start === -1) start = col;
+      if (!on && start !== -1) { const run = Math.min(65535, col - start); for (let fill = start; fill < col; fill += 1) across[row * width + fill] = run; start = -1; }
+    }
+  }
+  const lengths = new Float64Array(limit + 1);
+  for (let col = 0; col < width; col += 1) {
+    let start = -1;
+    for (let row = 0; row <= height; row += 1) {
+      const on = row < height && mask[row * width + col] === 1;
+      if (on && start === -1) start = row;
+      if (!on && start !== -1) {
+        const run = row - start;
+        // Chaque pixel pèse l'inverse de son épaisseur : on compte des LONGUEURS de trait.
+        for (let fill = start; fill < row; fill += 1) { const thickness = Math.min(run, across[fill * width + col]); if (thickness <= limit) lengths[thickness] += 1 / thickness; }
+        start = -1;
+      }
+    }
+  }
+  let pen = 0, most = 0;
+  for (let thickness = 1; thickness <= limit; thickness += 1) if (lengths[thickness] > most) { most = lengths[thickness]; pen = thickness; }
+  return pen > 0 && most >= 50 ? pen : null;
+}
+
