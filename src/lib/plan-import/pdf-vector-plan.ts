@@ -39,6 +39,7 @@ import { renderPdfPage } from "../projects/pdf-pages.ts";
 import { repairOcrRoomName } from "./ocr-room-names.ts";
 import { imageFurniture } from "./raster-round-tables.ts";
 import type { RasterUnderstanding } from "./raster-understanding.ts";
+import { strokesOutsideEnvelope } from "./outside-envelope.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
   buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale, largestEnclosedRoom, enclosedRoomsFromWalls, VECTOR_CLOSURE,
@@ -1180,6 +1181,21 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
       });
     }
     waterSite = pools.length > 0 ? pools : null;
+  }
+
+  // RIVES DE TERRASSE ET PLAGE DE PISCINE : des traits fins dessinés hors de l'enveloppe bâtie ne
+  // sont pas des cloisons (voir outside-envelope.ts). Écartés AVANT le contrôle de l'échelle et
+  // l'emprise : c'est l'emprise du bâtiment, pas celle du jardin, qui se compare aux cotes hors-tout
+  // et sur laquelle le plan de masse se recale. Une page raster a sa propre lecture des extérieurs.
+  if (sourceKind !== "raster") {
+    const outside = new Set(strokesOutsideEnvelope(geometry.walls, exactOrFloodedRooms(geometry.walls, input.levelId)).map((wall) => wall.id));
+    if (outside.size > 0 && outside.size < geometry.walls.length) {
+      geometry.walls = geometry.walls.filter((wall) => !outside.has(wall.id));
+      const xs = geometry.walls.flatMap((wall) => [wall.start.x, wall.end.x]);
+      const ys = geometry.walls.flatMap((wall) => [wall.start.y, wall.end.y]);
+      const centimetres = (value: number) => Math.round(value * 100) / 100;
+      geometry.extent = { width: centimetres(Math.max(...xs) - Math.min(...xs)), height: centimetres(Math.max(...ys) - Math.min(...ys)) };
+    }
   }
 
   const scale = verifyScale({

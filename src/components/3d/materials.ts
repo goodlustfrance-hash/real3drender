@@ -5,16 +5,19 @@ import { isLocalModelRef } from "@/lib/3d/furniture";
 export type SceneMaterialKind = "wall" | "roof" | "wall-cut" | "wall-selected" | "room" | "room-selected" | "opening-door" | "opening-window" | "opening-generic" | "opening-selected" | "furniture" | "furniture-selected" | "furniture-placeholder" | "stair" | "stair-selected" | "invalid";
 
 const HIGHLIGHT = "#c8834f";
-export const DEFAULT_WALL_COLOR = "#969d9c";
+// ENDUIT CLAIR PAR DÉFAUT. Un bâtiment qui vient d'être lu s'affichait en gris de maquette : un
+// volume juste, mais qui ne ressemblait à rien de construit — « il n'y a rien sur ce rendu ». Tant
+// que personne n'a choisi de matière, les murs prennent la teinte d'un enduit minéral clair : c'est
+// une présentation, pas une affirmation sur le dossier, et tout choix de matière la remplace.
+export const DEFAULT_WALL_COLOR = "#e3dccd";
 
 const openingMaterial = (color: string) => new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.2, depthWrite: false });
 
 const factories: Record<SceneMaterialKind, () => THREE.Material> = {
-  // Gris minéral de présentation : les volumes et ouvertures se détachent du fond clair.
   // Les matériaux choisis et les finitions documentées gardent leur priorité.
   // (Standard et non Lambert : l'export path tracing n'accepte que des matériaux PBR standard.)
   wall: () => new THREE.MeshStandardMaterial({ color: DEFAULT_WALL_COLOR, roughness: 0.88 }),
-  roof: () => new THREE.MeshStandardMaterial({ color: "#697579", roughness: 0.9 }),
+  roof: () => new THREE.MeshStandardMaterial({ color: "#5d6266", roughness: 0.9 }),
   // La TÊTE d'un mur coupé par la vue de travail : l'aplat sombre d'un plan d'architecte.
   "wall-cut": () => new THREE.MeshBasicMaterial({ color: "#3d4249" }),
   "wall-selected": () => new THREE.MeshStandardMaterial({ color: HIGHLIGHT, roughness: 0.82, emissive: new THREE.Color(HIGHLIGHT), emissiveIntensity: 0.28 }),
