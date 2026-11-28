@@ -29,3 +29,14 @@ test("sans pièce close ni maçonnerie, rien ne peut être dit dehors", () => {
   assert.deepEqual(strokesOutsideEnvelope(thin, []), []);
   assert.deepEqual(strokesOutsideEnvelope(thin, rooms), []);
 });
+
+// UNE IMAGE SURCHARGÉE NE SE CONSTRUIT PAS (chiffres mesurés sur des captures d'un plan coté).
+test("une lecture d'image avec une porte pour quatre murs, ou quatre-vingts pièces, n'est pas un niveau", async () => {
+  const { isCrowdedImageReading } = await import("../src/lib/plan-import/pdf-vector-plan.ts");
+  assert.equal(isCrowdedImageReading({ walls: 852, doors: 390, rooms: 176 }), true);
+  assert.equal(isCrowdedImageReading({ walls: 313, doors: 75, rooms: 88 }), true);
+  // Un appartement, une villa, un grand plateau d'hôtel restent lus.
+  assert.equal(isCrowdedImageReading({ walls: 10, doors: 6, rooms: 7 }), false);
+  assert.equal(isCrowdedImageReading({ walls: 203, doors: 14, rooms: 15 }), false);
+  assert.equal(isCrowdedImageReading({ walls: 420, doors: 60, rooms: 55 }), false);
+});

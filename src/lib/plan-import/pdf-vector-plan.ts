@@ -28,7 +28,7 @@ import { extractImageRasterPage, extractPdfRasterPage, extractPdfColourJoinery, 
 import { applyRasterColourJoinery, type RasterColourJoinery } from './raster-colour-joinery.ts';
 import { readPdfFilledMasonry } from './pdf-filled-masonry.ts';
 import { withRasterOpeningPreview } from './raster-opening-preview.ts';
-import { inkMask, readWallMass, WALL_INK_LUMINANCE, type OpeningEvidenceKind, type RasterEvidence, type WallMassReading } from "./raster-wall-mass.ts";
+import { CrowdedDrawingError, inkMask, readWallMass, WALL_INK_LUMINANCE, type OpeningEvidenceKind, type RasterEvidence, type WallMassReading } from "./raster-wall-mass.ts";
 import { assessSourceFidelity, withSourceFidelity } from "./source-fidelity.ts";
 import { drawingPixels, drawingTexts } from "./raster-sheet-layout.ts";
 import { stripJoineryRuns } from "./raster-vectorize.ts";
@@ -135,6 +135,11 @@ export function classifySource(segments: number, images: number): PageSourceKind
   if (segments < MIN_VECTOR_SEGMENTS) return "raster";
   return images > MAX_IMAGES_FOR_VECTOR ? "hybrid" : "pdf_vector";
 }
+
+/** Une lecture d'image qui n'est pas celle d'un niveau de bâtiment (voir planFromRasterMass). */
+export const CROWDED_IMAGE = { doors: 40, doorsPerWall: 0.2, rooms: 80 } as const;
+export const isCrowdedImageReading = (counts: { walls: number; doors: number; rooms: number }): boolean =>
+  (counts.doors >= CROWDED_IMAGE.doors && counts.doors >= counts.walls * CROWDED_IMAGE.doorsPerWall) || counts.rooms >= CROWDED_IMAGE.rooms;
 
 /** Lit la géométrie XY d'UNE page de plan. `levelId` vient du niveau déjà décidé par la
  *  classification des pages — ce module ne décide d'aucun niveau. */
@@ -571,7 +576,14 @@ function readImageOnce(input: { levelId: string; scaleDenominator?: number; esti
   const firstScale: ImageScale | null = imageScale(page, input.scaleDenominator) ?? estimatedImageScale(image);
   if (!firstScale) throw new VectorPlanError("NO_SCALE", NO_IMAGE_SCALE, "raster");
   const pixels = drawingPixels(image.pixels, image.width, image.height, image.scale, page.drawingBounds);
-  const read = (scale: ImageScale) => readWallMass(pixels, image.width, image.height, scale.perPoint / image.scale, { textBoxes: textBoxesOf(page, image.scale), wordBoxes: wordBoxesOf(page, image.scale) });
+  const read = (scale: ImageScale) => {
+    try {
+      return readWallMass(pixels, image.width, image.height, scale.perPoint / image.scale, { textBoxes: textBoxesOf(page, image.scale), wordBoxes: wordBoxesOf(page, image.scale) });
+    } catch (error) {
+      if (error instanceof CrowdedDrawingError) throw new VectorPlanError("IMPLAUSIBLE", `Cette image est trop chargée ou trop petite pour être mesurée : ${error.bands} traits y ressemblent à des murs — ses cotes et ses textes en font partie. Déposez le PDF ou le DWG d'origine, ou une image nette du plan seul, sans ses cotes.`, "raster");
+      throw error;
+    }
+  };
   // LA LECTURE ET LA MESURE SONT DEUX CHOSES. L'échelle estimée sur les murs fait du mur courant
   // un mur de 20 cm : c'est une échelle fausse en absolu, mais c'est la bonne pour LIRE — tous les
   // seuils (épaisseur d'un mur, d'un trait, largeur d'une baie) y sont proportionnés au dessin
@@ -756,6 +768,16 @@ export function planFromRasterMass(
   if (drawnLabels.length > 0) plan.documentedSpaces = diagnoseDocumentedSpaces(drawnLabels, plan.rooms, [], extent);
   plan.provenance = { source: "imported", provider: "image-raster" };
 
+  // UNE IMAGE SURCHARGÉE NE SE CONSTRUIT PAS. MESURÉ sur la capture d'écran (1 176 × 743 px) d'un
+  // plan d'exécution entièrement coté : 852 « murs », 390 « portes », 176 « pièces » et un bâtiment
+  // de 78 m pour 33 m réels — les lignes de cote, les axes et les chiffres avaient été lus comme de
+  // la maçonnerie et des battants, et la lecture se jugeait pourtant « fidèle » puisqu'elle
+  // recouvrait bien l'encre. Aucun niveau ne porte une porte pour quatre murs, ni quatre-vingts
+  // pièces : ce résultat n'est pas un bâtiment, et le bâtir ferait croire le contraire. La lecture
+  // est refusée, avec ce qu'il faut déposer à la place.
+  if (isCrowdedImageReading({ walls: plan.walls.length, doors: plan.doors.length, rooms: plan.rooms.length })) {
+    throw new VectorPlanError("IMPLAUSIBLE", `Cette image est trop chargée ou trop petite pour être mesurée : ${plan.doors.length} portes et ${plan.rooms.length} pièces trouvées pour ${plan.walls.length} murs — les cotes et les textes ont été pris pour des murs. Déposez le PDF ou le DWG d'origine, ou une image nette du plan seul, sans ses cotes.`, "raster");
+  }
   const findings = geometryFindings(plan, { levelId: input.levelId, habitable: true });
   // Missing joinery is an incompleteness question, not proof that measured walls are invalid.
   // Return the blocking finding intact so the review can add/confirm openings locally.

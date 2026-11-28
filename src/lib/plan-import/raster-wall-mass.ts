@@ -362,6 +362,13 @@ const sub = (p: Coordinate, q: Coordinate) => ({ x: p.x - q.x, y: p.y - q.y });
 const add = (p: Coordinate, q: Coordinate) => ({ x: p.x + q.x, y: p.y + q.y });
 const scale = (p: Coordinate, k: number) => ({ x: p.x * k, y: p.y * k });
 const dot = (p: Coordinate, q: Coordinate) => p.x * q.x + p.y * q.y;
+export const MAX_WALL_BANDS = 1000;
+/** L'image porte trop de traits pour que ses murs y soient mesurés (voir readWallMass). */
+export class CrowdedDrawingError extends Error {
+  readonly bands: number;
+  constructor(bands: number) { super("CROWDED_DRAWING"); this.name = "CrowdedDrawingError"; this.bands = bands; }
+}
+
 const lengthOf = (band: Band) => Math.hypot(band.b.x - band.a.x, band.b.y - band.a.y);
 const unitOf = (band: Band) => { const length = lengthOf(band) || 1; return { x: (band.b.x - band.a.x) / length, y: (band.b.y - band.a.y) / length }; };
 const normalOf = (band: Band) => { const u = unitOf(band); return { x: -u.y, y: u.x }; };
@@ -1420,6 +1427,11 @@ export function readWallMass(pixels: ArrayLike<number>, width: number, height: n
   }
   const onStage = options.onStage;
   const swing = swingReader(symbolInk(ink, bestAlong, width, height, metresPerPixel), bestAlong, width, height, metresPerPixel);
+  // TROP DE TRAITS POUR ÊTRE DES MURS. Mesuré : un plan d'appartement ou de villa donne 30 à 270
+  // bandes ; la capture d'écran d'un plan d'exécution entièrement coté en donne 1 200 à 3 500 — ses
+  // lignes de cote et ses chiffres. Les raccorder coûtait six minutes pour aboutir à 852 « murs » :
+  // la lecture s'arrête ici, et dit pourquoi.
+  if (raw.length > MAX_WALL_BANDS) throw new CrowdedDrawingError(raw.length);
   const stitched = stitch(raw, ink, swing, width, height, metresPerPixel, separateMasonry ? 10 : MAX_OPENING_WIDTH_M, separateMasonry ? 4 : 1);
   const report = (stage: "stitched" | "connected" | "doorways", bands: Band[]) => onStage?.(stage, bands.map((band) => ({ start: { x: band.a.x * metresPerPixel, y: band.a.y * metresPerPixel }, end: { x: band.b.x * metresPerPixel, y: band.b.y * metresPerPixel }, thickness: band.t * metresPerPixel })));
   report("stitched", stitched.bands);
