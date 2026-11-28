@@ -37,7 +37,7 @@ export function RebuildLauncher({ projectId, disabled = false, disabledReason, c
   const ui = useTranslations();
 
   const rebuild = useRebuildJob({ projectId, ...(onRebuilt ? { onRebuilt } : {}) });
-  const { phase, job, preflight, error, result, startedAt } = rebuild;
+  const { phase, job, preflight, error, result, startedAt, checkProgress, checkStartedAt } = rebuild;
   const busy = phase !== "idle";
   const blocked = disabled || !projectId;
 
@@ -75,11 +75,29 @@ export function RebuildLauncher({ projectId, disabled = false, disabledReason, c
     compact={variant === "panel"}
   />;
 
+  // LA VÉRIFICATION SE VOIT. Elle relit réellement chaque plan du dossier et peut durer plusieurs
+  // minutes : l'écran dit quel document est en cours et combien il en reste — un pourcentage RÉEL,
+  // celui des documents effectivement lus, et le chronomètre du temps écoulé.
+  const reading = checkProgress && checkProgress.total > 0 && checkProgress.label
+    ? `${ui("Lecture de")} « ${checkProgress.label} » — ${ui("document")} ${Math.min(checkProgress.done + 1, checkProgress.total)} ${ui("sur")} ${checkProgress.total}. `
+    : `${ui("Ouverture du dossier.")} `;
+  const checkingBlock = phase === "checking" && <OperationProgress
+    label="Vérification du dossier"
+    steps={[]}
+    // Tant qu'aucun document n'est fini, la barre reste animée : un « 0 % » immobile ferait croire
+    // que rien ne se passe pendant la lecture du premier plan.
+    percent={checkProgress && checkProgress.total > 0 && checkProgress.done > 0 ? (checkProgress.done / checkProgress.total) * 100 : null}
+    startedAt={checkStartedAt}
+    note={`${reading}${ui("Chaque plan est relu pour vous dire ce que la création du bâtiment va faire. Aucun appel payant pendant cette vérification.")}`}
+    compact={variant === "panel"}
+  />;
+
   const label = phase === "checking" ? "Vérification du dossier…" : phase === "running" ? busyLabel : ctaLabel;
 
   if (variant === "panel") {
     return <div className="panel-group rebuild-launcher" data-section="rebuild">
       <p className="side-label">{ui("Reconstruction")}</p>
+      {checkingBlock}
       {confirmBlock}
       {progressBlock}
       {error && <p className="upload-error" role="alert">{ui(error)}</p>}
@@ -94,6 +112,7 @@ export function RebuildLauncher({ projectId, disabled = false, disabledReason, c
   }
 
   return <div className="rebuild-launcher">
+    {checkingBlock}
     {confirmBlock}
     {progressBlock}
     <div className="documents-footer">

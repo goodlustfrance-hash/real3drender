@@ -62,7 +62,7 @@ export interface RebuildPreflightDeps {
   getFile: (documentId: string) => Promise<ArrayBuffer | null>;
   /** La MÊME lecture vectorielle que la reconstruction. Elle LÈVE quand la page n'est pas
    *  mesurable : c'est son message qui devient la raison affichée. */
-  readPdfVector?: (input: { bytes: ArrayBuffer; pageNumber: number; levelId: string; scaleDenominator?: number }) => Promise<unknown>;
+  readPdfVector?: (input: { bytes: ArrayBuffer; pageNumber: number; levelId: string; scaleDenominator?: number; masonryPageNumbers?: number[] }) => Promise<unknown>;
   /** La MÊME lecture de texte que la reconstruction : cotes d'altitude, repères, hauteurs. */
   readPageMarks?: (input: { bytes: ArrayBuffer; pageNumber: number; documentId: string; documentName: string; pageType?: PdfPageType }) => Promise<PageEnrichmentRead>;
   isCad?: (input: { filename: string; mimeType: string }) => boolean;
@@ -71,6 +71,22 @@ export interface RebuildPreflightDeps {
   /** Un fournisseur de lecture de coupes/façades est-il configuré ? Sans lui, une page illisible
    *  n'est envoyée à personne : elle reste non exploitée, et ne coûte donc rien. */
   documentReadingConfigured: boolean;
+  /** OÙ EN EST LA VÉRIFICATION, document par document. Appelé AVANT chaque lecture, avec le nombre de
+   *  documents déjà lus et le nom de celui qui commence : c'est ce que l'écran montre pendant
+   *  l'attente — jamais un pourcentage inventé. */
+  onProgress?: (progress: RebuildPreflightProgress) => void;
+}
+
+/** Pause rendue au serveur entre deux documents, pour qu'il réponde aux suivis en attente. */
+export const PROGRESS_YIELD_MS = 25;
+
+export interface RebuildPreflightProgress {
+  /** Documents déjà lus. */
+  done: number;
+  /** Documents que la vérification lit en tout. */
+  total: number;
+  /** Le document en cours de lecture, tel que l'utilisateur le reconnaît. */
+  label: string;
 }
 
 /** La raison RÉELLE du refus. VectorPlanError porte le code dans `message` et la phrase lisible
@@ -96,8 +112,22 @@ export async function inspectRebuildAiUsage(deps: RebuildPreflightDeps): Promise
 
   const floors = orderedFloorDocuments(deps.documents);
   const levelKeys = floors.map((document) => levelKeyOf(document.level as Exclude<ProjectDocument["level"], null>));
+  // Ce que la vérification va lire, compté d'avance : les plans de niveau, puis le texte des coupes
+  // et des façades. Entre deux documents, la main est rendue au serveur — une lecture de plan
+  // occupe le processeur plusieurs secondes, et le suivi de la vérification doit pouvoir répondre.
+  const verticalPages = deps.readPageMarks && floors.length > 0 ? deps.documents.filter((document) => (document.type === "section" || document.type === "elevation") && document.mimeType === "application/pdf" && pageNumberOf(document.viewId) !== null) : [];
+  const total = floors.length + verticalPages.length;
+  let done = 0;
+  const starting = async (document: ProjectDocument) => {
+    deps.onProgress?.({ done, total, label: labelOf(document) });
+    done += 1;
+    // Le temps de répondre aux suivis en attente, AVANT la lecture qui va occuper le processeur :
+    // l'écran affiche alors le document qui commence, pas celui qui vient de finir.
+    if (deps.onProgress) await new Promise<void>((resolve) => setTimeout(resolve, PROGRESS_YIELD_MS));
+  };
 
   for (const document of floors) {
+    await starting(document);
     const origin = document.sourceDocumentId ? deps.documents.find(entry => entry.id === document.sourceDocumentId) ?? document : document;
     if (svgImportAdapter.supports(origin) || deps.isCad?.({ filename: origin.filename, mimeType: origin.mimeType })) { local += 1; continue; }
     // UN PLAN IMAGE se lit sur son dessin, localement (ticket « FIDÉLITÉ AU PLAN SOURCE ») : l'appel
@@ -127,7 +157,15 @@ export async function inspectRebuildAiUsage(deps: RebuildPreflightDeps): Promise
     try {
       // Même échelle que la reconstruction : sans cela, l'annonce refuserait une planche que la
       // reconstruction lit très bien depuis que l'utilisateur en a tranché l'échelle.
-      await deps.readPdfVector({ bytes, pageNumber, levelId: `level-${String(document.level)}`, ...(document.scaleDenominator ? { scaleDenominator: document.scaleDenominator } : {}) });
+      // Et mêmes pages compagnes (repérage menuiserie du même PDF et du même niveau) : la page est
+      // lue EXACTEMENT comme la reconstruction la lira — qui retrouve alors cette lecture au lieu de
+      // la refaire (voir page-reading-memo.ts).
+      const masonryPageNumbers = document.type === "floor_plan" ? deps.documents.filter((other) =>
+        (other.sourceDocumentId ?? other.id) === (document.sourceDocumentId ?? document.id)
+        && (other.pageType === "menuiserie_aluminium" || other.pageType === "menuiserie_schedule")
+        && (other.level === null || other.level === document.level))
+        .flatMap((other) => { const page = pageNumberOf(other.viewId); return page === null ? [] : [page]; }) : [];
+      await deps.readPdfVector({ bytes, pageNumber, levelId: `level-${String(document.level)}`, ...(document.scaleDenominator ? { scaleDenominator: document.scaleDenominator } : {}), ...(masonryPageNumbers.length ? { masonryPageNumbers } : {}) });
       local += 1;
     } catch (error) {
       needsAi.push({ documentId: document.id, label: labelOf(document), filename: document.filename, role: "plan", reason: reasonOf(error) });
@@ -147,6 +185,7 @@ export async function inspectRebuildAiUsage(deps: RebuildPreflightDeps): Promise
       if (document.mimeType !== "application/pdf") continue;
       const page = pageNumberOf(document.viewId);
       if (page === null) continue;
+      await starting(document);
       const bytes = await deps.getFile(document.sourceDocumentId ?? document.id);
       if (!bytes) continue;
       const read = await deps.readPageMarks({ bytes, pageNumber: page, documentId: document.id, documentName: document.filename, ...(document.pageType ? { pageType: document.pageType } : {}) }).catch(() => null);

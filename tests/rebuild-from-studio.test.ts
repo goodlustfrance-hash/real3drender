@@ -247,3 +247,98 @@ test("un double clic sur « Continuer » ne lance qu'une reconstruction, et gard
   // après coup une dépense que le premier avait refusée.
   assert.deepEqual(seen, [false]);
 });
+
+// --- LA VÉRIFICATION DU DOSSIER SE VOIT, ET NE DÉPEND PLUS D'UNE SEULE REQUÊTE --------------------
+// (ticket « LE CHARGEMENT NE MONTRE RIEN, ET ÉCHOUE » : sur ce dossier, la vérification relit chaque
+// plan — plus de deux minutes — dans UNE requête que le serveur en amont coupait.)
+
+import { createPreflightChecks } from "../src/lib/projects/rebuild-preflight-checks.ts";
+import { createRebuildPreflightHandler, createRebuildPreflightStartHandler, type RebuildPreflightAnswer } from "../src/lib/projects/rebuild-preflight-handler.ts";
+
+test("la vérification dit quel document elle lit, avant chaque lecture, dans l'ordre du dossier", async () => {
+  const seen: Array<{ done: number; total: number; label: string }> = [];
+  const reads: string[] = [];
+  await inspectRebuildAiUsage({
+    documents: DOSSIER,
+    getFile: async () => new ArrayBuffer(8),
+    readPdfVector: async (input: { pageNumber: number }) => { reads.push(`plan p${input.pageNumber} après ${seen.length} annonce(s)`); return readPdfVector(input); },
+    readPageMarks: async () => facadeMarks,
+    documentReadingConfigured: true,
+    onProgress: (progress) => seen.push(progress),
+  });
+  assert.deepEqual(seen, [
+    { done: 0, total: 4, label: "PLAN_RDC.pdf" },
+    { done: 1, total: 4, label: "R+1 - etage.pdf" },
+    { done: 2, total: 4, label: "p.5 — Plan de maçonnerie — terrasse" },
+    { done: 3, total: 4, label: "Facade Sud.pdf" },
+  ], "les trois plans, puis le texte de la façade — le nom de la PAGE quand elle vient d'une liasse");
+  assert.deepEqual(reads, ["plan p2 après 1 annonce(s)", "plan p3 après 2 annonce(s)", "plan p6 après 3 annonce(s)"], "chaque lecture est annoncée AVANT de commencer");
+});
+
+test("la vérification démarre en tâche de fond : le clic rend la main, le suivi montre le document en cours, puis le bilan", async () => {
+  const checks = createPreflightChecks<RebuildPreflightAnswer>();
+  // La lecture du premier plan est retenue : c'est l'instant où l'utilisateur regarde l'écran.
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let reads = 0;
+  const deps = {
+    requireUser: async () => ({ userId: "owner", email: "owner@local" }) as never,
+    getProject: async (id: string) => (id === "p1" ? { id: "p1", documents: DOSSIER } : null),
+    getFile: async () => Buffer.alloc(8),
+    readPdfVector: async (input: { pageNumber: number }) => { reads += 1; if (reads === 1) await held; return readPdfVector(input); },
+    readPageMarks: async () => facadeMarks,
+    documentReadingConfigured: () => true,
+    checks,
+  };
+  const start = createRebuildPreflightStartHandler(deps), follow = createRebuildPreflightHandler(deps);
+  const context = { params: Promise.resolve({ id: "p1" }) };
+
+  const started = await start(new Request("http://local", { method: "POST" }), context);
+  assert.equal(started.status, 202, "le clic ne porte plus la lecture du dossier");
+  const first = (await started.json()) as { check: { id: string; status: string }; started: boolean };
+  assert.equal(first.started, true);
+  assert.equal(first.check.status, "processing");
+
+  // Un double clic désigne la MÊME vérification : le dossier n'est pas lu deux fois.
+  const again = (await (await start(new Request("http://local", { method: "POST" }), context)).json()) as { check: { id: string }; started: boolean };
+  assert.deepEqual([again.check.id, again.started], [first.check.id, false]);
+
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const during = (await (await follow(new Request(`http://local?check=${first.check.id}`), context)).json()) as { check: { status: string; done: number; total: number; label: string | null; result?: unknown } };
+  assert.deepEqual([during.check.status, during.check.done, during.check.total, during.check.label], ["processing", 0, 4, "PLAN_RDC.pdf"], "le suivi répond tout de suite, avec le document en cours");
+  assert.equal(during.check.result, undefined);
+
+  release();
+  let done = during;
+  for (let turn = 0; turn < 50 && done.check.status === "processing"; turn += 1) { await new Promise((resolve) => setTimeout(resolve, 10)); done = (await (await follow(new Request(`http://local?check=${first.check.id}`), context)).json()) as typeof during; }
+  assert.equal(done.check.status, "completed");
+  assert.deepEqual([done.check.done, done.check.total], [4, 4]);
+  const result = done.check.result as RebuildPreflightAnswer;
+  assert.equal(result.ready, true);
+  assert.deepEqual(result.needsAi.map((need) => need.label), ["p.5 — Plan de maçonnerie — terrasse"], "le même bilan que la vérification directe");
+  assert.equal(reads, 3, "une seule lecture de chaque plan");
+
+  // Une vérification inconnue (serveur redémarré) ou d'un autre projet n'est pas attendue indéfiniment.
+  assert.equal((await follow(new Request("http://local?check=inconnue"), context)).status, 404);
+  assert.equal((await follow(new Request(`http://local?check=${first.check.id}`), { params: Promise.resolve({ id: "autre" }) })).status, 404);
+  assert.equal((await start(new Request("http://local", { method: "POST" }), { params: Promise.resolve({ id: "absent" }) })).status, 404);
+});
+
+test("une vérification qui échoue le dit, sans rester « en cours » ; terminée, elle est oubliée après son délai", async () => {
+  let clock = 1_000_000;
+  const checks = createPreflightChecks<{ ok: true }>({ now: () => clock, ttlMs: 60_000 });
+  const failing = checks.start({ userId: "u", projectId: "p", run: async () => { throw new Error("lecture impossible"); } });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const failed = checks.get({ userId: "u", projectId: "p", id: failing.check.id });
+  assert.deepEqual([failed?.status, failed?.error], ["failed", "Vérification du dossier impossible."]);
+  // Après un échec, un nouveau clic relance une VRAIE vérification.
+  const retry = checks.start({ userId: "u", projectId: "p", run: async (onProgress) => { onProgress({ done: 0, total: 1, label: "Plan" }); return { ok: true }; } });
+  assert.equal(retry.started, true);
+  assert.notEqual(retry.check.id, failing.check.id);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual([retry.check.status, retry.check.done, retry.check.total, retry.check.label], ["completed", 1, 1, null]);
+  assert.equal(checks.get({ userId: "autre", projectId: "p", id: retry.check.id }), null, "jamais lisible par un autre compte");
+  clock += 61_000;
+  checks.start({ userId: "u", projectId: "q", run: async () => ({ ok: true }) });
+  assert.equal(checks.get({ userId: "u", projectId: "p", id: retry.check.id }), null, "oubliée après son délai");
+});

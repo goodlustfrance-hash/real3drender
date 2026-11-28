@@ -11,12 +11,14 @@ import { detectCADViews } from "../cad/cad-views.ts";
 import { buildingFromCadDocument, cadLevelPlan, levelDocumentOf } from "../cad/cad-building.ts";
 import { rasterizeCanonicalDocument } from "../cad/cad-raster.ts";
 import type { DocumentReadingInput } from "../architecture/section-reading-provider.ts";
-import { readRasterImageEvidence, readRasterImagePlan, readVectorPlanPage } from "../plan-import/pdf-vector-plan.ts";
+import { readRasterImageEvidence, readRasterImagePlan, readVectorPlanPage, VectorPlanError } from "../plan-import/pdf-vector-plan.ts";
 import { understandRasterPage } from "../plan-import/raster-understanding.ts";
 import { readSitePlanPage } from "../plan-import/pdf-site-reader.ts";
 import { readPageEnrichment } from "../architecture/dossier-marks-reader.ts";
 import { readPdfPages } from "./pdf-page-reading.ts";
-import { createRebuildPreflightHandler } from "./rebuild-preflight-handler.ts";
+import { createRebuildPreflightHandler, createRebuildPreflightStartHandler, type RebuildPreflightAnswer } from "./rebuild-preflight-handler.ts";
+import { createPreflightChecks, type PreflightChecks } from "./rebuild-preflight-checks.ts";
+import { createPageReadingMemo, keptImagePlanReader, keptPdfPageReader, type PageReadingMemo } from "./page-reading-memo.ts";
 
 // Reconstruction multi-étages : le pipeline d'analyse existant est appelé UNE FOIS PAR PLAN DE
 // NIVEAU, puis les résultats sont recollés en un seul bâtiment (voir multi-level-plan.ts).
@@ -97,6 +99,15 @@ const rasterizeCad = async (input: { bytes: ArrayBuffer; filename: string; mimeT
   return png === null ? null : { bytes: png, mimeType: "image/png" };
 };
 
+// LES LECTURES LOCALES D'UNE PAGE, GARDÉES LE TEMPS D'ALLER DE LA VÉRIFICATION À LA RECONSTRUCTION
+// (voir page-reading-memo.ts) : la même page, avec les mêmes options, n'est lue qu'une fois. Seul
+// un refus qui est un CONSTAT sur la page (VectorPlanError) est gardé ; une panne ne l'est jamais.
+const readingRegistry = globalThis as { __real3dPageReadings?: PageReadingMemo };
+const pageReadings = (readingRegistry.__real3dPageReadings ??= createPageReadingMemo({ keepRefusal: (error) => error instanceof VectorPlanError }));
+
+const readPdfVectorPage = keptPdfPageReader(pageReadings, (input: Parameters<typeof readVectorPlanPage>[0]) => readVectorPlanPage({ ...input, imageFallback: true }));
+const readRasterImage = keptImagePlanReader(pageReadings, readRasterImagePlan);
+
 // LE CÂBLAGE VIT ICI, PAS DANS LA ROUTE (ticket « CRÉER MON BÂTIMENT 3D NE FAIT RIEN »). La même
 // reconstruction est appelée par DEUX chemins : la route synchrone historique, et le job de fond qui
 // rend la main tout de suite. Importer un fichier de route depuis un autre fichier de route faisait
@@ -109,11 +120,11 @@ export const rebuildProject = createRebuildProjectHandler({
   analyze: (file, page, userId) => service.analyze({ file, ...(page ? { page } : {}), ...(userId ? { userId } : {}) }),
   // Un plan IMAGE : géométrie lue sur le dessin, IA limitée à nommer et classer (ticket « FIDÉLITÉ
   // AU PLAN SOURCE »). Les preuves de l'image jugent aussi une géométrie proposée par l'analyse.
-  readRasterImage: async (input) => (await readRasterImagePlan(input)).plan,
+  readRasterImage: async (input) => (await readRasterImage(input)).plan,
   rasterEvidence: (input) => readRasterImageEvidence(input),
   enrichPlan: ({ file, plan, userId }) => service.enrich({ file, plan, ...(userId ? { userId } : {}) }),
   // Une page qui ne se lit pas comme un PDF (pas d'échelle, scan sans traits) est lue comme une image.
-  readPdfVector: async (input) => (await readVectorPlanPage({ ...input, imageFallback: true })).plan,
+  readPdfVector: async (input) => (await readPdfVectorPage(input)).plan,
   // Compréhension visuelle des pages scannées : candidats sémantiques mesurés par le CV. Sans
   // fournisseur configuré, understandRasterPage renvoie null et le pipeline reste CV seul.
   understandPage: (input) => understandRasterPage(input),
@@ -140,17 +151,29 @@ export const rebuildProject = createRebuildProjectHandler({
 // CE QUE LE CLIC VA COÛTER, AVANT LE CLIC (ticket « STUDIO : RELANCER LA RECONSTRUCTION DU
 // DOSSIER », point 5). Mêmes lectures locales que la reconstruction, câblées ici pour la même
 // raison qu'elle : un fichier de route ne doit pas en importer un autre.
-export const rebuildPreflight = createRebuildPreflightHandler({
+// LES VÉRIFICATIONS EN COURS vivent dans le processus serveur, une seule fois : le registre est
+// accroché à `globalThis` pour que les deux verbes de la route (démarrer, suivre) le partagent même
+// si le bundler instancie ce module plus d'une fois.
+const preflightRegistry = globalThis as { __real3dPreflightChecks?: PreflightChecks<RebuildPreflightAnswer> };
+const preflightChecks = (preflightRegistry.__real3dPreflightChecks ??= createPreflightChecks<RebuildPreflightAnswer>({ onFailure: (error) => console.error("[preflight] échec", error) }));
+
+const preflightDeps: Parameters<typeof createRebuildPreflightStartHandler>[0] = {
   requireUser,
   getProject: (id, userId) => projectStore.getForUser(id, userId),
   getFile: projectDocumentFileStore.get,
   // La lecture vectorielle LÈVE quand la page n'est pas mesurable : c'est ce message — « Aucune
   // échelle lisible », « Échelle non confirmée » — qui devient la raison affichée à l'utilisateur.
-  readPdfVector: (input) => readVectorPlanPage({ ...input, imageFallback: true }),
+  readPdfVector: (input) => readPdfVectorPage(input),
   readPageMarks: readPageEnrichment,
   isCad: isCADFile,
-  readRasterImage: (input) => readRasterImagePlan(input),
+  readRasterImage: (input) => readRasterImage(input),
   documentReadingConfigured: (userId) => getDocumentReadingProvider(userId) !== null,
   // Diagnostic sans secret : la MÊME résolution que l'analyse lancée par le job, pour ce propriétaire.
   analysisProvider: (userId) => describePlanAnalysisKeySource(userId),
-});
+  checks: preflightChecks,
+};
+
+/** Suivi d'une vérification démarrée (`?check=…`), ou vérification directe sans ce paramètre. */
+export const rebuildPreflight = createRebuildPreflightHandler(preflightDeps);
+/** Démarre la vérification en tâche de fond et rend la main tout de suite. */
+export const rebuildPreflightStart = createRebuildPreflightStartHandler(preflightDeps);

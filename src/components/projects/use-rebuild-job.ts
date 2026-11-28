@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { RebuildJobView } from "@/lib/projects/rebuild-job-handler";
 import type { RebuildPreflight } from "@/lib/projects/rebuild-preflight";
+import type { RebuildPreflightCheckView } from "@/lib/projects/rebuild-preflight-handler";
 
 // LE SUIVI D'UNE RECONSTRUCTION, UNE SEULE FOIS (ticket « STUDIO : RELANCER LA RECONSTRUCTION DU
 // DOSSIER », point 2 : « Ne crée aucun nouveau pipeline »).
@@ -19,6 +20,17 @@ import type { RebuildPreflight } from "@/lib/projects/rebuild-preflight";
 
 export type RebuildPhase = "idle" | "checking" | "confirm" | "running";
 
+/** Où en est la vérification du dossier : documents lus, à lire, et celui qui est en cours. */
+export interface RebuildCheckProgress { done: number; total: number; label: string | null }
+
+/** UN SUIVI NE SE PERD PAS POUR UNE REQUÊTE MANQUÉE. Pendant qu'il lit un plan, le serveur peut mettre
+ *  plusieurs secondes à répondre, ou une requête peut tomber : le traitement, lui, continue. Le
+ *  suivi réessaie donc — ce nombre de fois d'affilée, soit une trentaine de secondes — avant de
+ *  dire qu'il a perdu le fil. */
+const MAX_MISSED_POLLS = 12;
+const CHECK_POLL_MS = 1500;
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 export function useRebuildJob({ projectId, onRebuilt }: { projectId: string | null; onRebuilt?: (projectId: string) => void }) {
   const [phase, setPhase] = useState<RebuildPhase>("idle");
   const [job, setJob] = useState<RebuildJobView | null>(null);
@@ -26,16 +38,29 @@ export function useRebuildJob({ projectId, onRebuilt }: { projectId: string | nu
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [checkProgress, setCheckProgress] = useState<RebuildCheckProgress | null>(null);
+  const [checkStartedAt, setCheckStartedAt] = useState<number | null>(null);
+  // Le composant peut quitter l'écran pendant une vérification : son suivi s'arrête avec lui.
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   // La clé d'idempotence est produite AU MOMENT DE LA VÉRIFICATION, pas à l'envoi : un double clic
   // sur « Continuer » désigne alors le même travail, jamais une seconde reconstruction (point 2).
   const requestId = useRef<string | null>(null);
   const router = useRouter();
 
   const follow = useCallback(async (id: string, jobId: string) => {
+    let misses = 0;
     for (;;) {
-      const response = await fetch(`/api/projects/${id}/rebuild/jobs/${jobId}`);
-      if (!response.ok) { setError("Suivi de la reconstruction impossible : rechargez la page pour voir où elle en est."); return; }
-      const payload = await response.json() as { job: RebuildJobView };
+      const response = await fetch(`/api/projects/${id}/rebuild/jobs/${jobId}`, { cache: "no-store" }).catch(() => null);
+      // Requête tombée ou serveur occupé à lire un plan : le job continue, le suivi réessaie.
+      const payload = response?.ok ? await response.json().catch(() => null) as { job?: RebuildJobView } | null : null;
+      if (!payload?.job) {
+        misses += 1;
+        if ((response && response.status < 500) || misses >= MAX_MISSED_POLLS) { setError("Suivi de la reconstruction impossible : rechargez la page pour voir où elle en est."); return; }
+        await wait(2000);
+        continue;
+      }
+      misses = 0;
       setJob(payload.job);
       if (payload.job.status === "completed") {
         const done = payload.job.result;
@@ -59,18 +84,42 @@ export function useRebuildJob({ projectId, onRebuilt }: { projectId: string | nu
   }, [onRebuilt, router]);
 
   /** Lit le dossier pour savoir ce que la reconstruction fera — sans rien lancer et sans aucun
-   *  appel payant. C'est ce que la confirmation affiche ensuite. */
+   *  appel payant. C'est ce que la confirmation affiche ensuite.
+   *
+   *  La lecture est RÉELLE (chaque plan est relu comme la reconstruction le relira) et peut durer
+   *  plusieurs minutes sur un dossier de quinze pages : elle tourne côté serveur, et ce suivi dit à
+   *  l'écran quel document est en cours — jamais un bouton grisé sans explication. */
   const check = useCallback(async () => {
     if (!projectId) return;
-    setError(null); setResult(null); setPreflight(null); setPhase("checking");
+    setError(null); setResult(null); setPreflight(null); setCheckProgress(null); setCheckStartedAt(Date.now()); setPhase("checking");
+    const base = `/api/projects/${projectId}/rebuild/preflight`;
     try {
-      const response = await fetch(`/api/projects/${projectId}/rebuild/preflight`, { cache: "no-store" });
-      const payload = await response.json().catch(() => null) as (RebuildPreflight & { error?: string }) | null;
-      if (!response.ok || !payload) { setError(payload?.error ?? "Vérification du dossier impossible."); setPhase("idle"); return; }
+      const started = await fetch(base, { method: "POST", cache: "no-store" });
+      const first = await started.json().catch(() => null) as { check?: RebuildPreflightCheckView; error?: string } | null;
+      if (!started.ok || !first?.check) { setError(first?.error ?? "Vérification du dossier impossible."); setPhase("idle"); return; }
+      let view = first.check;
+      let misses = 0;
+      while (view.status === "processing") {
+        if (!mounted.current) return;
+        setCheckProgress({ done: view.done, total: view.total, label: view.label });
+        await wait(CHECK_POLL_MS);
+        const response = await fetch(`${base}?check=${encodeURIComponent(view.id)}`, { cache: "no-store" }).catch(() => null);
+        if (response?.status === 404) { setError("La vérification a été interrompue : relancez-la."); setPhase("idle"); return; }
+        const payload = response?.ok ? await response.json().catch(() => null) as { check?: RebuildPreflightCheckView } | null : null;
+        if (!payload?.check) {
+          misses += 1;
+          if (misses >= MAX_MISSED_POLLS) { setError("Vérification du dossier impossible : vérifiez votre connexion."); setPhase("idle"); return; }
+          continue;
+        }
+        misses = 0;
+        view = payload.check;
+      }
+      if (view.status === "failed" || !view.result) { setError(view.error ?? "Vérification du dossier impossible."); setPhase("idle"); return; }
       requestId.current = crypto.randomUUID();
-      setPreflight(payload);
+      setPreflight(view.result);
       setPhase("confirm");
     } catch { setError("Vérification du dossier impossible : vérifiez votre connexion."); setPhase("idle"); }
+    finally { setCheckProgress(null); setCheckStartedAt(null); }
   }, [projectId]);
 
   const cancel = useCallback(() => { setPhase("idle"); setPreflight(null); }, []);
@@ -110,5 +159,5 @@ export function useRebuildJob({ projectId, onRebuilt }: { projectId: string | nu
     return () => { cancelled = true; };
   }, [projectId, follow]);
 
-  return { phase, job, preflight, error, result, startedAt, check, confirm, cancel };
+  return { phase, job, preflight, error, result, startedAt, checkProgress, checkStartedAt, check, confirm, cancel };
 }
