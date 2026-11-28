@@ -20,6 +20,11 @@ const DEFAULTS: Record<CadRoof["kind"], THREE.Material> = {
   terrace: new THREE.MeshStandardMaterial({ color: "#c9bfae", roughness: 0.85 }),
 };
 const CLOSURE_MATERIAL = new THREE.MeshStandardMaterial({ color: DEFAULT_WALL_COLOR, roughness: .9, side: THREE.DoubleSide });
+/** UNE TOITURE PLANTÉE SE VOIT. Le plan d'étage écrit « JARDIN » sur le toit qu'il végétalise : rendu
+ *  en dalle minérale comme les autres, le jardin de toiture disparaissait de la maquette. Couleur de
+ *  substrat planté par défaut — un matériau choisi par l'utilisateur passe toujours devant. */
+const PLANTED_MATERIAL = new THREE.MeshStandardMaterial({ color: "#8fa86a", roughness: 0.96 });
+const isPlantedRoof = (roof: CadRoof) => roof.kind === "terrace" && /jardin|v[ée]g[ée]talis/i.test(roof.label ?? "");
 
 function shapeOf(roof: CadRoof, unit: PlanUnit): THREE.Shape | null {
   if (roof.outline.length < 3) return null;
@@ -59,7 +64,7 @@ function RoofPiece({ roof, unit, selected, onSelect, materialId, override, closu
   useEffect(() => () => { slab?.dispose(); panes?.dispose(); closures?.dispose(); }, [slab, panes, closures]);
   const definition = materialId ? findMaterialDefinition(materialId) : undefined;
   const closureDefinition = closureMaterialId ? findMaterialDefinition(closureMaterialId) : undefined;
-  const material = definition ? surfaceMaterial(definition, override) : selected ? sceneMaterial("room-selected") : DEFAULTS[roof.kind];
+  const material = definition ? surfaceMaterial(definition, override) : selected ? sceneMaterial("room-selected") : isPlantedRoof(roof) ? PLANTED_MATERIAL : DEFAULTS[roof.kind];
   const pick = (event: ThreeEvent<MouseEvent>) => { event.stopPropagation(); onSelect?.({ entityId: roof.id, entityType: "surface", levelId: roof.levelId, surfaceKind: roof.kind === "terrace" ? "roof-terrace" : "roof" }); };
   const userData = { entityId: roof.id, entityType: "surface", surfaceKind: roof.kind, levelId: roof.levelId, reconstructionNote: roof.reason };
   return <group name={roof.id} userData={userData}>

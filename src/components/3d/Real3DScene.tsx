@@ -109,7 +109,7 @@ import { DimensionsOverlay } from "@/components/3d/DimensionsOverlay";
 import { VideoCreatePanel } from "@/components/video/VideoCreatePanel";
 import { ImaginePanel, type ImaginePanelStatus } from "@/components/3d/ImaginePanel";
 import { TYPE_LABEL, type SceneEditMode } from "@/lib/3d/entity-panel-view";
-import { planFraming } from "@/lib/3d/geometry";
+import { framingPoints, planFraming } from "@/lib/3d/geometry";
 import { ALL_LEVELS, initialLevelVisibility, retainSelection } from "@/lib/3d/level-visibility";
 import { resolveSelection, sameSelection } from "@/lib/3d/selection";
 import { applyFurnitureEdits, applyOpeningEdits, applySceneEditOperation, applyWallEdits } from "@/lib/3d/scene-edits";
@@ -122,7 +122,7 @@ import { buildSceneRegistry, invalidateEntity } from "@/lib/3d/scene-registry";
 import { AMBIANCE_PRESETS, findAmbianceChoice, type AmbianceChoice } from "@/lib/3d/ambiance-presets";
 import { environmentCatalog, findEnvironmentPreset } from "@/lib/3d/environment-catalog";
 import { findLightingPreset, lightingCatalog, temperatureToLightColor } from "@/lib/3d/lighting-catalog";
-import { availableCameraTemplates, resolveActiveCameraPreset } from "@/lib/3d/camera-catalog";
+import { availableCameraTemplates, findCameraPresetTemplate, fitCameraPreset, isOverviewTemplate, resolveActiveCameraPreset } from "@/lib/3d/camera-catalog";
 import { materialCatalog } from "@/lib/3d/material-catalog";
 import { ArchitecturalDaylight } from "./ArchitecturalDaylight";
 import { PresentationStage } from "./PresentationStage";
@@ -490,6 +490,16 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
     const visibleLevels = model.levels.filter(l => walls.some(w => !w.levelId || w.levelId === l.id));
     return planFraming(walls, visibleLevels, model.unit, FIELD_OF_VIEW, undefined, extraExtent, viewportAspect);
   }, [reviewedPlan, plan, activeLevelId, extraExtent, viewportAspect]);
+  // CE QUE LES VUES PRÉDÉFINIES DOIVENT TENIR DANS LE CADRE (voir fitCameraPreset) : le bâtiment seul
+  // pour une façade, tout le projet pour une vue de dessus.
+  const presetSubjects = useMemo(() => {
+    const model = reviewedPlan ?? plan;
+    if (!model) return null;
+    const visibleWalls = model.walls.filter(w => activeLevelId === ALL_LEVELS || !w.levelId || w.levelId === activeLevelId);
+    const walls = visibleWalls.length ? visibleWalls : model.walls;
+    const visibleLevels = model.levels.filter(l => walls.some(w => !w.levelId || w.levelId === l.id));
+    return { building: framingPoints(walls, visibleLevels, model.unit), scene: framingPoints(walls, visibleLevels, model.unit, extraExtent) };
+  }, [reviewedPlan, plan, activeLevelId, extraExtent]);
   // committedWalls/committedOpenings reflètent UNIQUEMENT l'état RÉELLEMENT commité
   // (history.present, jamais une prévisualisation) : c'est sur cette base, et elle seule, que
   // editContext valide toute édition et que commit() écrit réellement — voir displayEdits
@@ -593,7 +603,15 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
   // Les vues "piscine"/"jardin" visent des objets extérieurs dont la position est exprimée dans
   // l'unité du plan : le convertisseur est passé ici, seul endroit qui connaisse cette unité.
   const planUnit = plan?.unit ?? "m";
-  const activeCameraPreset = useMemo(() => resolveActiveCameraPreset(displayEdits, framing, FIELD_OF_VIEW, (value) => toMeters(value, planUnit)), [displayEdits, framing, planUnit]);
+  const activeCameraPreset = useMemo(() => {
+    const preset = resolveActiveCameraPreset(displayEdits, framing, FIELD_OF_VIEW, (value) => toMeters(value, planUnit));
+    // Une vue PRÉDÉFINIE est resserrée sur son sujet ; une vue enregistrée par l'utilisateur, une vue
+    // intérieure ou une vue visant un objet du jardin restent exactement ce qu'elles sont.
+    const viewId = displayEdits.activeCameraViewId;
+    const template = viewId && !displayEdits.cameraViews.some((view) => view.id === viewId) ? findCameraPresetTemplate(viewId) : undefined;
+    if (!preset || !template || template.focus || template.eyeHeightMeters !== undefined || !presetSubjects || !viewportAspect) return preset;
+    return fitCameraPreset(preset, (template.subject ?? "building") === "building" ? presetSubjects.building : presetSubjects.scene, viewportAspect, isOverviewTemplate(template));
+  }, [displayEdits, framing, planUnit, presetSubjects, viewportAspect]);
   // Vues réellement proposables pour CETTE scène (étape "PASSE CIBLÉE STUDIO 3D", point 4) : une
   // "Vue piscine" n'apparaît que si la scène contient réellement un bassin ou une terrasse.
   const cameraTemplates = useMemo(() => availableCameraTemplates(displayEdits.exterior), [displayEdits.exterior]);

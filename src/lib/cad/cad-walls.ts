@@ -48,6 +48,8 @@ const MIN_FINE_ENCLOSURE_M = 2.5;
 const MIN_STRIP_THICKNESS_M = 0.05;
 const MAX_STRIP_THICKNESS_M = 0.5;
 const MIN_STRIP_LENGTH_M = 1.5;
+/** Épaisseur du support d'une porte dessinée entre deux murs, sans mur dans son axe (huisserie). */
+const DOOR_SUPPORT_THICKNESS_M = 0.08;
 /** Portée à laquelle un élément poché en trait fin « touche » un mur coupé. */
 const POCHE_ATTACH_M = 0.08;
 /** Portée à laquelle une paroi dessinée en aplat « rejoint » un mur lu. */
@@ -606,9 +608,15 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
   for (let i = 0; i < spans.length; i += 1) for (let j = spans.length - 1; j > i; j -= 1) {
     const a = spans[i], b = spans[j];
     const u = { x: a.b.x - a.a.x, y: a.b.y - a.a.y }, v = { x: b.b.x - b.a.x, y: b.b.y - b.a.y };
-    if (Math.hypot(a.b.x - b.b.x, a.b.y - b.b.y) > m(0.05) || u.x * v.x + u.y * v.y >= 0) continue;
-    if (Math.abs(u.x * v.y - u.y * v.x) > Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y) * 0.03) continue;
-    spans[i] = { a: a.a, b: b.a, ids: [...a.ids, ...b.ids] };
+    if (u.x * v.x + u.y * v.y >= 0 || Math.abs(u.x * v.y - u.y * v.x) > Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y) * 0.03) continue;
+    const tips = Math.hypot(a.b.x - b.b.x, a.b.y - b.b.y) <= m(0.05);
+    // DEUX VANTAUX SUR UN MÊME PIVOT : une grande porte d'entrée et son vantail semi-fixe tournent
+    // autour d'un poteau central, leurs bouts fermés sur les deux jambages. Aucune charnière n'est
+    // sur la maçonnerie — la baie va d'un jambage à l'autre (mesuré : une entrée de 2,92 m, vantaux
+    // de 1,92 m et 1,00 m, restée sans porte).
+    const pivot = !tips && Math.hypot(a.a.x - b.a.x, a.a.y - b.a.y) <= m(0.05);
+    if (!tips && !pivot) continue;
+    spans[i] = tips ? { a: a.a, b: b.a, ids: [...a.ids, ...b.ids] } : { a: a.b, b: b.b, ids: [...a.ids, ...b.ids] };
     spans.splice(j, 1);
   }
   for (const span of spans) {
@@ -623,7 +631,22 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
       if (lo > frame.t1 + m(0.15) + 1e-6 || hi < frame.t0 - m(0.15) - 1e-6) return [];
       return [{ wall, frame, lo, hi, extension: Math.max(0, frame.t0 - lo) + Math.max(0, hi - frame.t1) }];
     }).sort((a, b) => a.extension - b.extension);
-    if (!candidates.length) continue;
+    if (!candidates.length) {
+      // UNE PORTE ENTRE DEUX MURS PORTE SON PROPRE SUPPORT. Au bout d'un dégagement, à l'entrée d'une
+      // salle d'eau, la porte occupe toute la largeur entre deux murs parallèles : aucun mur n'est
+      // dessiné dans son axe, seulement ses deux jambages — déjà vérifiés ancrés sur la maçonnerie.
+      // Sans support, elle restait un symbole non rattaché et la pièce qu'elle ferme restait ouverte
+      // (mesuré : sept portes de salles d'eau et de WC sur deux niveaux).
+      if (length < m(MIN_OPENING_M) || length > m(MAX_PIER_LENGTH_M)) continue;
+      const ux = dx / length, uy = dy / length;
+      const support: CadWall = { id: `cad-wall-${nextWallId++}`, start: { ...span.a }, end: { ...span.b }, thickness: m(DOOR_SUPPORT_THICKNESS_M), low: false, glazed: false, layers: [] };
+      walls.push(support);
+      wallFrames.set(support.id, { ux, uy, centre: -span.a.x * uy + span.a.y * ux, t0: span.a.x * ux + span.a.y * uy, t1: span.b.x * ux + span.b.y * uy, thickness: support.thickness });
+      const margin = Math.min(m(0.03), length * 0.04);
+      const t0 = span.a.x * ux + span.a.y * uy;
+      addOpening("door", support, { t0: t0 + margin, t1: t0 + length - margin, ux, uy, wallT0: t0, wallLength: length }, `arc et vantail radial entre deux jambages, sans mur dans son axe : la porte porte son support ; sources ${span.ids.join(", ")}`);
+      continue;
+    }
     const { wall, frame } = candidates[0];
     let { lo, hi } = candidates[0];
     const existing = openings.filter(o => o.hostWallId === wall.id).map(o => ({ o, centre: frame.t0 + o.positionOnWall * (frame.t1 - frame.t0) }));

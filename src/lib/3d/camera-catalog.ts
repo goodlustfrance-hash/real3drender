@@ -1,4 +1,5 @@
 import type { CameraPreset, ExteriorObject, SceneEdits, SceneFraming, WorldCoordinate } from "./types";
+import { pointsFitDistance } from "./geometry.ts";
 
 // Gabarits des presets prédéfinis (étape "Lighting / Environment / Camera", point 2) : une simple
 // distance/hauteur RELATIVE au cadrage réel du plan (SceneFraming), jamais une coordonnée absolue
@@ -140,6 +141,29 @@ export function resolveCameraPreset(template: CameraPresetTemplate, framing: Sce
   const lookAt: WorldCoordinate = template.eyeHeightMeters !== undefined ? { x: target.x, y: template.eyeHeightMeters, z: target.z } : target;
   return { id: template.id, name: template.name, position, target: lookAt, fov: template.fovOverride ?? defaultFov };
 }
+
+/** Marge laissée autour du sujet quand une vue prédéfinie est resserrée sur lui. */
+const PRESET_FIT_MARGIN = 1.1;
+
+/** UNE VUE PRÉDÉFINIE SERRE SON SUJET. Les gabarits reculent à la distance d'une sphère englobante :
+ *  juste pour une maison ramassée, beaucoup trop loin pour un projet long et bas — une villa de
+ *  90 m vue de dessus n'occupait qu'un tiers de l'écran. La caméra garde sa cible, sa direction et
+ *  son champ ; elle AVANCE seulement jusqu'où chaque point du sujet tient encore dans le cadre, au
+ *  format réel de la vue. Elle ne recule que si on le lui demande (`recede`) — pour une vue
+ *  d'ENSEMBLE dans un cadre étroit, téléphone tenu droit, où le sujet serait coupé des deux côtés.
+ *  Une vue volontairement rapprochée reste rapprochée. */
+export function fitCameraPreset(preset: CameraPreset, points: Array<{ x: number; y: number; z: number }>, aspect: number, recede = false): CameraPreset {
+  const dx = preset.position.x - preset.target.x, dy = preset.position.y - preset.target.y, dz = preset.position.z - preset.target.z;
+  const current = Math.hypot(dx, dy, dz);
+  if (points.length === 0 || !(current > 0) || !Number.isFinite(aspect) || aspect <= 0) return preset;
+  const fitted = pointsFitDistance(points, preset.target, [dx / current, dy / current, dz / current], preset.fov, aspect) * PRESET_FIT_MARGIN;
+  if (!(fitted > 0) || (fitted >= current && !recede)) return preset;
+  const scale = fitted / current;
+  return { ...preset, position: { x: preset.target.x + dx * scale, y: preset.target.y + dy * scale, z: preset.target.z + dz * scale } };
+}
+
+/** Une vue d'ENSEMBLE montre son sujet en entier : dessus, axonométrie, vue large, façades. */
+export const isOverviewTemplate = (template: CameraPresetTemplate): boolean => !template.focus && template.eyeHeightMeters === undefined && (template.id === "top" || template.distanceFactor >= 0.9);
 
 /** Résout la vue caméra actuellement sélectionnée (built-in OU enregistrée par l'utilisateur) en un
  *  CameraPreset concret prêt à être appliqué à la scène. `null` dans tous les cas de repli sûr :

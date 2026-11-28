@@ -15,8 +15,10 @@ import { cadRoofCandidates, overlapShare, placeCadRoofs, slopeArrowInk } from ".
 import { withoutWallsInWater } from "../src/lib/cad/cad-building.ts";
 import { withFullHeightGlazing, withWrittenJoinery, writtenCeilingHeight, writtenJoineryMarks } from "../src/lib/cad/cad-written-marks.ts";
 import { isDrawnRoomName } from "../src/lib/building/reconstruct.ts";
-import { planFraming } from "../src/lib/3d/geometry.ts";
+import { framingPoints, planFraming } from "../src/lib/3d/geometry.ts";
+import { findCameraPresetTemplate, fitCameraPreset, isOverviewTemplate, resolveCameraPreset } from "../src/lib/3d/camera-catalog.ts";
 import { readCadSite } from "../src/lib/cad/cad-site.ts";
+import { cadDoorSymbols } from "../src/lib/cad/cad-opening-symbols.ts";
 import { registerLevel } from "../src/lib/projects/level-registration.ts";
 import { sectionLinesOf } from "../src/lib/projects/multi-level-plan.ts";
 import type { Coordinate, ProjectPlan, Wall } from "../src/types/index.ts";
@@ -165,6 +167,54 @@ test("un mur vitré est vitré sur toute sa hauteur ; une baie cotée ou percée
   const bay = (id: string, hostWallId: string, extra: object = {}) => ({ id, type: "window" as const, hostWallId, position: { x: 3, y: 0 }, positionStatus: "known" as const, positionOnWall: 0.5, width: 5.8, confidence: 0.8, ...extra });
   const read = withFullHeightGlazing({ ...base, windows: [bay("façade", "vitrage"), bay("cotée", "vitrage", { elevationZ: 1.1, height: 1.5, heightStatus: "known" }), bay("fenêtre", "maçonnerie")] } as ProjectPlan);
   assert.deepEqual(read.windows.map((opening) => [opening.id, opening.elevationZ, opening.height, opening.heightStatus]), [["façade", 0, 4, "preview-default"], ["cotée", 1.1, 1.5, "known"], ["fenêtre", undefined, undefined, undefined]]);
+});
+
+/** Un quart de cercle en polyligne de 13 points, de (cx + r, cy) à (cx, cy + r), ou son miroir. */
+const swing = (id: string, cx: number, cy: number, radius: number, mirror = false) => ({ id, layer: "Portes", closed: false, points: Array.from({ length: 13 }, (_, index) => { const angle = (index * Math.PI) / 24; return { x: cx + (mirror ? -1 : 1) * radius * Math.cos(angle), y: cy + radius * Math.sin(angle) }; }) });
+
+test("un vantail dessiné avec son épaisseur est un vantail : par ses deux faces, ou en rectangle plus court que le rayon", () => {
+  // Deux faces à 5 cm de part et d'autre du rayon (vantail de 10 cm), ouvert à 90°.
+  const thick = createCanonicalDocument({ sourceFormat: "dwg", producedBy: "test", units: "m", polylines: [swing("arc", 0, 0, 1)], lines: [line("Portes", 0.13, -0.05, 0, -0.05, 1), line("Portes", 0.13, 0.05, 0, 0.05, 1), line("Portes", 0.13, -0.05, 1, 0.05, 1)] });
+  const [byFaces, ...extra] = cadDoorSymbols(thick, 1);
+  assert.equal(extra.length, 0);
+  assert.deepEqual([byFaces.hinge.x, byFaces.hinge.y].map((value) => Math.round(value * 100) / 100), [0, 0]);
+  assert.ok(Math.abs(byFaces.closed.x - 1) < 1e-6 && Math.abs(byFaces.closed.y) < 1e-6, "fermé sur l'autre bout de l'arc");
+  // Un rectangle fermé de 84 cm sur un rayon de 94 : il démarre après la paumelle, s'arrête avant le bout.
+  const short = createCanonicalDocument({ sourceFormat: "dwg", producedBy: "test", units: "m", polylines: [swing("arc", 0, 0, 0.944), { id: "vantail", layer: "Portes", closed: true, points: [{ x: 0, y: 0.05 }, { x: 0, y: 0.894 }, { x: 0.02, y: 0.894 }, { x: 0.02, y: 0.05 }] }] });
+  assert.equal(cadDoorSymbols(short, 1).length, 1);
+  // Un trait qui ne longe pas le rayon — une marche, un seuil en biais — n'est pas un vantail.
+  const stray = createCanonicalDocument({ sourceFormat: "dwg", producedBy: "test", units: "m", polylines: [swing("arc", 0, 0, 1)], lines: [line("Portes", 0.13, 0.3, 0, 0.3, 1), line("Portes", 0.13, 0, 0.2, 0.6, 0.9)] });
+  assert.equal(cadDoorSymbols(stray, 1).length, 0);
+});
+
+test("deux vantaux sur un même pivot font une seule porte, d'un jambage à l'autre", () => {
+  // Une entrée de 2,92 m dans une façade : pivot à x = 5, grand vantail de 1,92 m vers l'est, petit de 1,00 m vers l'ouest.
+  const walls = [...wallStrokes(0.3, 0, 0, 4, 0), ...wallStrokes(0.3, 6.92, 0, 12, 0)];
+  const leaf = (x: number, y: number) => [line("Portes", 0.13, x - 0.03, 0, x - 0.03, y), line("Portes", 0.13, x + 0.03, 0, x + 0.03, y)];
+  const document = createCanonicalDocument({ sourceFormat: "dwg", producedBy: "test", units: "m", lines: [...walls, ...leaf(5, 1.92), ...leaf(5, 1)], polylines: [swing("grand", 5, 0, 1.92), swing("petit", 5, 0, 1, true)] });
+  assert.equal(cadDoorSymbols(document, 1).length, 2, "deux vantaux reconnus, charnières sur le même pivot");
+  const { openings, walls: read } = extractCadWalls(document, layerFilterOf(document));
+  const doors = openings.filter((opening) => opening.kind === "door");
+  assert.equal(doors.length, 1, "une seule porte");
+  assert.ok(Math.abs(doors[0].width - 2.92) < 0.05, `baie de ${doors[0].width.toFixed(2)} m pour 2,92 m entre jambages`);
+  assert.ok(Math.abs(doors[0].position.x - 5.46) < 0.05, "centrée entre les deux jambages");
+  assert.equal(read.length, 1, "le mur est continu, percé de sa porte");
+});
+
+test("une porte au bout d'un dégagement, sans mur dans son axe, porte son propre support et ferme la pièce", () => {
+  // Deux murs parallèles à 90 cm l'un de l'autre ; la porte ferme le passage, de l'un à l'autre.
+  const walls = [...wallStrokes(0.3, 0, 0, 10, 0), ...wallStrokes(0.3, 0, 1.1, 10, 1.1)];
+  const leaf = [line("Portes", 0.13, 5, 0.12, 5.9, 0.12), line("Portes", 0.13, 5, 0.16, 5.9, 0.16)];
+  const document = createCanonicalDocument({ sourceFormat: "dwg", producedBy: "test", units: "m", lines: [...walls, ...leaf], polylines: [swing("arc", 5, 0.1, 0.9)] });
+  const { walls: read, openings, unresolvedSymbols } = extractCadWalls(document, layerFilterOf(document));
+  assert.equal(unresolvedSymbols.length, 0, "la porte n'est plus un symbole sans rattachement");
+  const doors = openings.filter((opening) => opening.kind === "door");
+  assert.equal(doors.length, 1);
+  const support = read.find((entry) => entry.id === doors[0].hostWallId)!;
+  assert.ok(Math.abs(support.start.x - 5) < 0.01 && Math.abs(support.end.x - 5) < 0.01, "son support est dans son axe, d'un mur à l'autre");
+  assert.ok(Math.abs(lengthOf(support) - 0.9) < 0.01 && doors[0].width <= lengthOf(support), "il tient exactement entre les deux murs");
+  assert.match(doors[0].evidence, /entre deux jambages/);
+  assert.equal(read.filter((entry) => lengthOf(entry) > 9).length, 2, "les deux murs du dégagement restent entiers");
 });
 
 // --- 3. LES TOITS -----------------------------------------------------------------------------------
@@ -321,7 +371,7 @@ test("le cadrage serre ce que le projet contient, au format de la vue — plus l
   const tall = planFraming(walls, levels, "m", 45, undefined, site, 0.6)!;
   assert.ok(distance(wide) < distance(sphere) * 0.8, `vue large : ${distance(wide).toFixed(0)} m contre ${distance(sphere).toFixed(0)} m`);
   assert.ok(distance(tall) > distance(wide), "une vue étroite recule davantage");
-  assert.ok(distance(tall) <= distance(sphere) + 1e-9, "jamais plus loin que la sphère englobante");
+  assert.ok(distance(tall) > distance(sphere), "un téléphone tenu droit recule au-delà de la sphère : sinon le projet est coupé des deux côtés");
   assert.ok(distance(wide) > wide.radius, "la caméra reste hors du projet");
   assert.deepEqual(wide.target, sphere.target, "la cible ne bouge pas");
   // Chaque point du projet tient dans le champ : aucun coin du bâtiment ni de la piscine n'est coupé.
@@ -334,4 +384,46 @@ test("le cadrage serre ce que le projet contient, au format de la vue — plus l
     const across = Math.abs(v.x * right.x + v.z * right.z);
     assert.ok(depth > 0 && across <= depth * tan * 1.7 + 1e-6, `(${point.x}, ${point.z}) hors champ`);
   }
+});
+
+test("une vue prédéfinie avance jusqu'à serrer son sujet, au format de la vue, sans jamais reculer", () => {
+  // La même villa longue et basse : 60 × 12 m, et sa piscine au bout du jardin.
+  const walls = [wall("a", 0, 0, 60, 0), wall("b", 60, 0, 60, 12), wall("c", 60, 12, 0, 12), wall("d", 0, 12, 0, 0)];
+  const levels = [{ id: "level-0", name: "RDC", index: 0, elevationZ: 0, height: 3, unit: "m" as const }];
+  const site = { minX: 0, maxX: 60, minZ: 0, maxZ: 60, top: 0, points: [{ x: 25, z: 30 }, { x: 35, z: 30 }, { x: 35, z: 60 }, { x: 25, z: 60 }] };
+  const framing = planFraming(walls, levels, "m", 45, undefined, site)!;
+  const scene = framingPoints(walls, levels, "m", site), building = framingPoints(walls, levels, "m");
+  assert.equal(building.length, 16, "chaque extrémité de mur, au pied et en tête");
+  assert.equal(scene.length, 20, "plus les points du site, au sol");
+  const distance = (preset: { position: { x: number; y: number; z: number }; target: { x: number; y: number; z: number } }) => Math.hypot(preset.position.x - preset.target.x, preset.position.y - preset.target.y, preset.position.z - preset.target.z);
+  for (const [id, points] of [["top", scene], ["axonometric", scene], ["facade-front", building]] as const) {
+    const preset = resolveCameraPreset(findCameraPresetTemplate(id)!, framing, 45);
+    const fitted = fitCameraPreset(preset, points, 1.7);
+    assert.ok(distance(fitted) < distance(preset) * 0.9, `${id} : ${distance(fitted).toFixed(0)} m contre ${distance(preset).toFixed(0)} m`);
+    assert.deepEqual(fitted.target, preset.target);
+    assert.equal(fitted.fov, preset.fov);
+    // Même direction de visée : la caméra a seulement avancé.
+    const scale = distance(fitted) / distance(preset);
+    assert.ok(Math.abs((fitted.position.y - fitted.target.y) - (preset.position.y - preset.target.y) * scale) < 1e-6);
+    // Et chaque point du sujet tient encore dans le champ.
+    const d = distance(fitted), [ux, uy, uz] = [fitted.position.x - fitted.target.x, fitted.position.y - fitted.target.y, fitted.position.z - fitted.target.z].map((value) => value / d);
+    const horizontal = Math.hypot(ux, uz), right = horizontal > 1e-9 ? { x: uz / horizontal, z: -ux / horizontal } : { x: 1, z: 0 };
+    const tan = Math.tan((fitted.fov * Math.PI) / 360);
+    for (const point of points) {
+      const v = { x: point.x - fitted.position.x, y: point.y - fitted.position.y, z: point.z - fitted.position.z };
+      const depth = -(v.x * ux + v.y * uy + v.z * uz);
+      assert.ok(depth > 0 && Math.abs(v.x * right.x + v.z * right.z) <= depth * tan * 1.7 + 1e-6, `${id} : (${point.x}, ${point.z}) hors champ`);
+    }
+  }
+  // Dans un cadre étroit, une vue d'ensemble RECULE pour tenir son sujet ; une vue rapprochée, jamais.
+  const facade = resolveCameraPreset(findCameraPresetTemplate("facade-front")!, framing, 45);
+  assert.equal(isOverviewTemplate(findCameraPresetTemplate("facade-front")!), true);
+  assert.equal(isOverviewTemplate(findCameraPresetTemplate("close")!), false);
+  assert.equal(isOverviewTemplate(findCameraPresetTemplate("interior-eye")!), false);
+  assert.ok(distance(fitCameraPreset(facade, building, 0.46, true)) > distance(facade), "téléphone tenu droit : la façade tient en entier");
+  assert.equal(distance(fitCameraPreset(facade, building, 0.46)), distance(facade), "sans y être invitée, la caméra ne recule pas");
+  // Une vue déjà plus proche que son sujet — volontairement serrée — n'est pas reculée.
+  const close = resolveCameraPreset(findCameraPresetTemplate("close")!, framing, 45);
+  const kept = fitCameraPreset({ ...close, position: { x: close.target.x + 1, y: close.target.y + 1, z: close.target.z + 1 } }, building, 1.7);
+  assert.deepEqual(kept.position, { x: close.target.x + 1, y: close.target.y + 1, z: close.target.z + 1 });
 });
