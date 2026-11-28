@@ -922,3 +922,10 @@ test("un mur longé par un carrelage reste une preuve de mur : la pièce carrel�
   const plan = { unit: "m", walls: reading.walls.map((entry, index) => ({ id: `w${index}`, ...entry })), doors: [], windows: [], openings: [], rooms: [] } as unknown as Parameters<typeof fidelityGrids>[0];
   assert.equal(assessSourceFidelity(plan, reading.evidence, { registration: "identity" }).status, "faithful");
 });
+
+test("les surfaces d'un PDF vectoriel (coin, largeur, hauteur) ne sont pas des cotes non plus", () => {
+  const item = (text: string, x: number, y: number, width: number) => ({ text, x, y, width, height: 9 });
+  const kept = lengthTexts([item("20,4", 100, 200, 20), item("m²", 123, 200, 12), item("12,60", 300, 200, 26), item("7,45", 500, 200, 20), item("m²", 500, 240, 12)]);
+  assert.ok(!kept.includes("20,4"));
+  assert.ok(kept.includes("12,60") && kept.includes("7,45"));
+});

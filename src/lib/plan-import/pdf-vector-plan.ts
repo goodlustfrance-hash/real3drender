@@ -23,7 +23,7 @@ import { recoverDocumentedWallFragments } from './documented-wall-fragments.ts';
 import { geometryFindings, reliabilityOf } from "../projects/plan-plausibility.ts";
 // La hauteur sous plafond se lit là où le dossier la lit déjà : un seul lecteur, une seule règle.
 import { plateCeilingHeight, readSillMarks, type PlateCeilingHeight, type SillMark } from "../architecture/document-marks.ts";
-import { extractPdfVectorPage, type PdfVectorPage } from "./pdf-vector-extract.ts";
+import { extractPdfPageTexts, extractPdfVectorPage, type PdfVectorPage } from "./pdf-vector-extract.ts";
 import { extractImageRasterPage, extractPdfRasterPage, extractPdfColourJoinery, loadPlanImage, type PlanImage, type RasterPage } from "./pdf-raster-extract.ts";
 import { applyRasterColourJoinery, type RasterColourJoinery } from './raster-colour-joinery.ts';
 import { readPdfFilledMasonry } from './pdf-filled-masonry.ts';
@@ -162,14 +162,32 @@ export async function readVectorPlanPage(input: {
   estimate?: { factor: number; note: string };
 }): Promise<VectorPlanReading> {
   if (!input.imageFallback) return readPdfPage(input);
+  let reading: VectorPlanReading;
   try {
-    return await readPdfPage(input);
+    reading = await readPdfPage(input);
   } catch (error) {
     if (!(error instanceof VectorPlanError)) throw error;
     // Le refus d'origine reste la raison rendue si l'image ne se lit pas non plus.
     return readPdfPageAsImage(input).catch(() => { throw error; });
   }
+  // UNE LECTURE PAUVRE EST CONFRONTÉE À CELLE DE L'IMAGE. Une page pauvre en traits vectoriels (un
+  // plan dont les murs sont des aplats, un export « image » dans un PDF) est mesurée sur son encre
+  // rendue. Quand il n'en sort ni porte, ni fenêtre, ou une seule pièce, ce n'est pas un plan
+  // utilisable (mesuré : un appartement de sept pièces rendu en une seule, ses meubles pris pour
+  // des murs). La même page est alors lue comme une image, À L'ÉCHELLE DU PDF ; cette seconde
+  // lecture n'est retenue que si elle est jugée fidèle au dessin ET plus complète.
+  if (reading.sourceKind !== "raster" || !poorReading(reading.plan)) return reading;
+  const perPoint = reading.plan.pdfEvidence?.metresPerPoint;
+  const denominator = input.scaleDenominator ?? (perPoint ? Math.round(perPoint / metresPerPoint(1)) : undefined);
+  const asImage = await readPdfPageAsImage({ ...input, ...(denominator ? { scaleDenominator: denominator } : {}) }).catch(() => null);
+  if (!asImage) return reading;
+  const openings = (plan: ProjectPlan) => plan.doors.length + plan.windows.length;
+  const better = asImage.plan.sourceFidelity?.status === "faithful" && asImage.plan.rooms.length > reading.plan.rooms.length && openings(asImage.plan) > openings(reading.plan);
+  return better ? asImage : reading;
 }
+
+/** Une lecture dont on ne peut rien faire : des murs, mais ni porte ni fenêtre, ou une seule pièce. */
+const poorReading = (plan: ProjectPlan): boolean => plan.doors.length + plan.windows.length === 0 || plan.rooms.length <= 1;
 
 /** UNE PAGE PDF LUE COMME UNE IMAGE. Un plan scanné sans cartouche, un PDF qui n'est qu'une photo
  *  collée sur une page, une planche vectorielle sans échelle écrite : la lecture PDF les refusait
@@ -192,22 +210,47 @@ async function readPdfPageAsImage(input: { bytes: ArrayBuffer; pageNumber: numbe
   const tilt = (Math.abs(loaded.deskewDegrees) * Math.PI) / 180;
   const pixelsPerPdfPoint = renderScale * (loaded.width / (rendered.width * Math.cos(tilt) + rendered.height * Math.sin(tilt)));
   const virtualPerPdfPoint = pixelsPerPdfPoint / loaded.scale;
-  const reading = await readRasterImagePlan({
+  // L'ÉCHELLE ÉCRITE SUR LA PAGE VAUT TOUJOURS MIEUX QU'UNE ESTIMATION. Une page refusée pour une
+  // autre raison que son échelle (des murs en aplats qui ne « ferment aucune pièce ») porte souvent
+  // un cartouche lisible : c'est lui qui donne l'échelle, dans la couche de texte du PDF ou, pour un
+  // scan, dans le texte lu sur l'image. Si le dessin la contredit (murs absurdes), la page retombe
+  // sur l'estimation plutôt que d'être refusée.
+  const declared = input.scaleDenominator ?? await declaredPdfScale(input.bytes, input.pageNumber, rendered.bytes, loaded);
+  const read = (denominator: number | null) => readRasterImagePlan({
     bytes: rendered.bytes, levelId: input.levelId, loaded,
-    ...(input.scaleDenominator ? { scaleDenominator: input.scaleDenominator / virtualPerPdfPoint } : {}),
-    ...(input.estimate ? { estimate: input.estimate } : {}),
+    ...(denominator ? { scaleDenominator: denominator / virtualPerPdfPoint } : {}),
+    ...(input.estimate && !denominator ? { estimate: input.estimate } : {}),
   });
-  let pdfDenominator = input.scaleDenominator ?? null;
+  let used = declared;
+  let reading: ImagePlanReading;
+  try {
+    reading = await read(declared);
+  } catch (error) {
+    if (!declared || input.scaleDenominator) throw error;
+    used = null;
+    reading = await read(null);
+  }
+  const fromCartouche = used !== null && !input.scaleDenominator;
+  let pdfDenominator = used;
   for (const element of reading.plan.detectedElements) {
     if (element.metadata?.kind !== "page-scale" || typeof element.metadata.statedDenominator !== "number") continue;
-    const stated = input.scaleDenominator ?? Math.max(1, Math.round(element.metadata.statedDenominator * virtualPerPdfPoint));
+    const stated = used ?? Math.max(1, Math.round(element.metadata.statedDenominator * virtualPerPdfPoint));
     pdfDenominator = stated;
     element.metadata = { ...element.metadata, page: input.pageNumber, statedDenominator: stated };
-    if (element.metadata.status === "confirmed") element.name = `Échelle confirmée : 1/${stated}.`;
+    if (element.metadata.status === "confirmed") element.name = fromCartouche ? `Échelle du cartouche : 1/${stated}.` : `Échelle confirmée : 1/${stated}.`;
   }
   // Le libellé d'échelle parle lui aussi de la page PDF, pas de la page virtuelle de l'image.
   const scaleLabel = pdfDenominator === null ? reading.scaleLabel : reading.scaleLabel.replace(/1\/[\d.]+/, `1/${pdfDenominator}`);
   return { ...reading, scaleLabel, page: { ...reading.page, number: input.pageNumber } };
+}
+
+/** L'échelle écrite sur une page PDF : dans sa couche de texte, sinon dans le texte lu sur son image. */
+async function declaredPdfScale(bytes: ArrayBuffer, pageNumber: number, imageBytes: ArrayBuffer, loaded: PlanImage): Promise<number | null> {
+  const layer = await extractPdfPageTexts(bytes, pageNumber).catch(() => []);
+  const written = parseScaleLabel(layer.map((entry) => entry.text).join(" "));
+  if (written) return written;
+  const read = await extractImageRasterPage(imageBytes, loaded).catch(() => null);
+  return read ? parseScaleLabel(read.texts.map((entry) => entry.text).join(" ")) ?? null : null;
 }
 
 async function readPdfPage(input: Parameters<typeof readVectorPlanPage>[0]): Promise<VectorPlanReading> {
@@ -565,15 +608,23 @@ function readImageOnce(input: { levelId: string; scaleDenominator?: number; esti
  *  avait tout d'une cote hors-tout : la vérification d'échelle lui comparait l'emprise du bâtiment
  *  et refusait la lecture. Un nombre suivi, sur sa ligne, d'une unité de surface n'est pas rendu. */
 const AREA_UNIT = /^m\s*[²2°º?]\.?$|^m[²2]$|^sqm$|^sq\.?$/i;
-export function lengthTexts(texts: Array<{ text: string; bounds: { x0: number; y0: number; x1: number; y1: number } }>): string[] {
+export function lengthTexts(texts: Array<{ text: string; x?: number; y?: number; width?: number; height?: number; bounds?: { x0: number; y0: number; x1: number; y1: number } }>): string[] {
+  // Un mot d'OCR porte sa boîte ; un texte de PDF vectoriel, son coin, sa largeur et sa hauteur.
+  const boxOf = (entry: (typeof texts)[number]) => {
+    if (entry.bounds) return entry.bounds;
+    const height = Math.max(1, entry.height ?? 8), x0 = entry.x ?? 0, y1 = entry.y ?? 0;
+    return { x0, y0: y1 - height, x1: x0 + (entry.width ?? entry.text.length * height * 0.5), y1 };
+  };
   return texts.filter((entry) => {
     const text = entry.text.trim();
     // Écrite d'un seul tenant (« 20,4m² ») : ce n'est pas un nombre nu, la vérification l'ignore déjà.
     if (!/^\d{1,3}[.,]\d{1,2}$/.test(text)) return true;
-    const height = Math.max(1, entry.bounds.y1 - entry.bounds.y0);
-    return !texts.some((other) => other !== entry && AREA_UNIT.test(other.text.trim())
-      && other.bounds.x0 >= entry.bounds.x1 - 1 && other.bounds.x0 - entry.bounds.x1 <= height * 1.5
-      && Math.min(other.bounds.y1, entry.bounds.y1) - Math.max(other.bounds.y0, entry.bounds.y0) >= height * 0.4);
+    const box = boxOf(entry), height = Math.max(1, box.y1 - box.y0);
+    return !texts.some((other) => {
+      if (other === entry || !AREA_UNIT.test(other.text.trim())) return false;
+      const unit = boxOf(other);
+      return unit.x0 >= box.x1 - 1 && unit.x0 - box.x1 <= height * 1.5 && Math.min(unit.y1, box.y1) - Math.max(unit.y0, box.y0) >= height * 0.4;
+    });
   }).map((entry) => entry.text);
 }
 
@@ -1135,7 +1186,8 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     metresPerPoint: perPoint,
     extent: geometry.extent,
     thicknesses: geometry.walls.map((wall) => wall.thickness),
-    texts: page.texts.map((entry) => entry.text),
+    // Les SURFACES écrites dans les pièces ne sont pas des cotes hors-tout (voir lengthTexts).
+    texts: lengthTexts(page.texts),
     // L'ÉCHELLE MESURÉE sur les cotes de CETTE page, quand elle en porte assez (voir
     // scaleFromPrintedCotes). Elle ne remplace pas le cartouche : elle le confronte.
     measured: sourceKind === "raster" ? null : scaleFromPrintedCotes(page.texts, page.segments),

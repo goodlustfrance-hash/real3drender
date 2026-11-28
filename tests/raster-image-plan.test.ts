@@ -852,3 +852,57 @@ test("PDF scanné sans échelle : refusé comme PDF, lu comme une image, avec un
   assert.ok(Math.abs((Math.max(...confirmedXs) - Math.min(...confirmedXs)) - widthPoints * 60 * (0.0254 / 72)) < 0.4);
   assert.ok(!confirmed.plan.detectedElements.some((element) => element.metadata?.status === "requires_user_resolution"));
 });
+
+/** Un PDF VECTORIEL d'une page A3 paysage au 1/50 : un logement de 8 m × 6 m aux murs en aplats,
+ *  une cloison avec sa porte, une porte d'entrée, une fenêtre, deux noms de pièces et l'échelle. */
+function vectorApartmentPdf(): ArrayBuffer {
+  const W = 1190.55, H = 841.89, K = 72 / 0.0254 / 50, M = 200;
+  const X = (m: number) => (M + m * K).toFixed(2), Y = (m: number) => (H - M - m * K).toFixed(2);
+  let c = "0 g 0 G 0.5 w\n";
+  const fill = (x0: number, y0: number, x1: number, y1: number) => { c += `${X(Math.min(x0, x1))} ${Y(Math.max(y0, y1))} ${(Math.abs(x1 - x0) * K).toFixed(2)} ${(Math.abs(y1 - y0) * K).toFixed(2)} re f\n`; };
+  const line = (x0: number, y0: number, x1: number, y1: number) => { c += `${X(x0)} ${Y(y0)} m ${X(x1)} ${Y(y1)} l S\n`; };
+  const door = (hx: number, hy: number, dx: number, dy: number, sx: number, sy: number, w: number) => {
+    const ax = hx + sx * w, ay = hy + sy * w, bx = hx + dx * w, by = hy + dy * w, k = 0.5523;
+    line(hx, hy, ax, ay);
+    c += `${X(ax)} ${Y(ay)} m ${X(ax + (bx - hx) * k)} ${Y(ay + (by - hy) * k)} ${X(bx + (ax - hx) * k)} ${Y(by + (ay - hy) * k)} ${X(bx)} ${Y(by)} c S\n`;
+  };
+  const E = 0.25;
+  fill(0, 0, 3, E); fill(4.4, 0, 8, E);                      // haut, avec une fenêtre de 1,40 m
+  for (const offset of [0, E / 2, E]) line(3, offset, 4.4, offset);
+  fill(0, 6 - E, 5, 6); fill(5.93, 6 - E, 8, 6);             // bas, avec la porte d'entrée
+  fill(0, E, E, 6 - E); fill(8 - E, E, 8, 6 - E);
+  fill(4.46, E, 4.54, 2.5); fill(4.46, 3.33, 4.54, 6 - E);   // cloison, avec sa porte
+  door(4.54, 2.5, 0, 1, 1, 0, 0.83); door(5, 6 - E, 1, 0, 0, -1, 0.93);
+  c += `BT /F1 12 Tf ${X(1.6)} ${Y(3)} Td (S\\351jour) Tj ET\nBT /F1 12 Tf ${X(5.8)} ${Y(4.2)} Td (Chambre) Tj ET\nBT /F1 12 Tf 900 60 Td (Echelle : 1/50) Tj ET\n`;
+  const content = Buffer.from(c, "latin1");
+  const objects = [
+    Buffer.from("<< /Type /Catalog /Pages 2 0 R >>"), Buffer.from("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+    Buffer.from(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>`),
+    Buffer.from("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"),
+    Buffer.concat([Buffer.from(`<< /Length ${content.length} >>\nstream\n`), content, Buffer.from("\nendstream")]),
+  ];
+  const parts = [Buffer.from("%PDF-1.4\n")];
+  const offsets: number[] = [];
+  let size = parts[0].length;
+  objects.forEach((body, index) => { offsets.push(size); const chunk = Buffer.concat([Buffer.from(`${index + 1} 0 obj\n`), body, Buffer.from("\nendobj\n")]); parts.push(chunk); size += chunk.length; });
+  const xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${size}\n%%EOF\n`;
+  const pdf = Buffer.concat([...parts, Buffer.from(xref)]);
+  return pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + pdf.byteLength) as ArrayBuffer;
+}
+
+test("PDF aux murs en aplats : une lecture sans porte ni pièce est confrontée à celle de l'image, à l'échelle du cartouche", { skip: OCR_READY ? false : "données OCR absentes" }, async () => {
+  const pdf = vectorApartmentPdf();
+  const reading = await readVectorPlanPage({ bytes: pdf.slice(0), pageNumber: 1, levelId: "level-0", imageFallback: true });
+  // Deux pièces séparées par leur cloison, des portes, et l'échelle du cartouche — pas une estimation.
+  assert.ok(reading.plan.rooms.length >= 2, `${reading.plan.rooms.length} pièce(s)`);
+  assert.ok(reading.plan.doors.length >= 2, `${reading.plan.doors.length} porte(s)`);
+  assert.ok(!reading.plan.detectedElements.some((element) => element.metadata?.status === "requires_user_resolution"));
+  assert.match(reading.scaleLabel, /1\/50\b/);
+  // À l'échelle du cartouche, l'emprise entre axes des murs extérieurs est exacte : 7,75 m × 5,75 m.
+  const xs = reading.plan.walls.flatMap((wall) => [wall.start.x, wall.end.x]), ys = reading.plan.walls.flatMap((wall) => [wall.start.y, wall.end.y]);
+  assert.ok(Math.abs(Math.max(...xs) - Math.min(...xs) - 7.75) < 0.15, `largeur ${(Math.max(...xs) - Math.min(...xs)).toFixed(2)}`);
+  assert.ok(Math.abs(Math.max(...ys) - Math.min(...ys) - 5.75) < 0.15, `profondeur ${(Math.max(...ys) - Math.min(...ys)).toFixed(2)}`);
+  // La lecture retenue n'est jamais plus pauvre que la lecture PDF seule.
+  const alone = await readVectorPlanPage({ bytes: pdf.slice(0), pageNumber: 1, levelId: "level-0" }).catch(() => null);
+  if (alone) assert.ok(reading.plan.rooms.length >= alone.plan.rooms.length && reading.plan.doors.length >= alone.plan.doors.length);
+});
