@@ -9,8 +9,8 @@ import { getDocumentReadingProvider } from "../architecture/section-reading-prov
 import { isCADFile, readCADDocument } from "../cad/cad-registry.ts";
 import { canonicalToProjectPlan } from "../cad/canonical-to-plan.ts";
 import { detectCADViews } from "../cad/cad-views.ts";
-import { buildingFromCadDocument, cadLevelPlan, levelDocumentOf } from "../cad/cad-building.ts";
-import { rasterizeCanonicalDocument } from "../cad/cad-raster.ts";
+import { buildingFromCadDocument, cadLevelPlan } from "../cad/cad-building.ts";
+import { rasterizeCadView, type CadViewInput } from "../cad/cad-view-raster.ts";
 import type { DocumentReadingInput } from "../architecture/section-reading-provider.ts";
 import { readRasterImagePlan, readVectorPlanPage, VectorPlanError } from "../plan-import/pdf-vector-plan.ts";
 import { createReadingPool, startNodeWorker, type ReadingPool } from "../reading-worker/pool.ts";
@@ -61,19 +61,7 @@ const readElevation = (input: DocumentReadingInput) => {
 // Un DXF/DWG déposé dans un dossier multi-plans suit EXACTEMENT le même parcours que les autres
 // documents (classification, empilement, coupes) — seule sa lecture change : géométrie exacte lue
 // localement plutôt qu'analyse d'image par un modèle.
-// Quand le document est une VUE d'une planche multi-dessins, seule cette vue est convertie : c'est
-// ce qui empêche un DWG portant RDC + étage + façade de devenir un seul plan mélangé.
-const canonicalFor = async (input: { bytes: ArrayBuffer; filename: string; mimeType: string; viewId?: string }) => {
-  const document = await readCADDocument(input);
-  if (!input.viewId) return document;
-  const view = detectCADViews(document).find((candidate) => candidate.id === input.viewId);
-  // Vue introuvable (fichier remplacé depuis la sélection) : on préfère la planche entière à un
-  // échec silencieux, et l'avertissement de conversion dira ce qui a été lu.
-  // Une vue retenue est redressée selon l'orientation des murs du DOCUMENT — la même pour tous les
-  // niveaux d'une planche — puis ramenée près de l'origine avant l'empilement.
-  return view ? levelDocumentOf(document, view) : document;
-};
-
+// La vue d'une planche multi-dessins : voir cad-view-raster.ts.
 const readCad = async (input: { bytes: ArrayBuffer; filename: string; mimeType: string; viewId?: string }) => {
   if (input.viewId) {
     // UNE VUE CONFIRMÉE D'UNE PLANCHE : la même conversion que la lecture du fichier entier — murs
@@ -94,11 +82,7 @@ const readCad = async (input: { bytes: ArrayBuffer; filename: string; mimeType: 
   return buildingFromCadDocument(document, { filename: input.filename, mimeType: input.mimeType }).plan;
 };
 
-const rasterizeCad = async (input: { bytes: ArrayBuffer; filename: string; mimeType: string; viewId?: string }) => {
-  const document = await canonicalFor(input);
-  const png = await rasterizeCanonicalDocument(document);
-  return png === null ? null : { bytes: png, mimeType: "image/png" };
-};
+const rasterizeCad = (input: CadViewInput) => rasterizeCadView(input);
 
 // LES LECTURES LOCALES D'UNE PAGE, GARDÉES LE TEMPS D'ALLER DE LA VÉRIFICATION À LA RECONSTRUCTION
 // (voir page-reading-memo.ts) : la même page, avec les mêmes options, n'est lue qu'une fois. Seul

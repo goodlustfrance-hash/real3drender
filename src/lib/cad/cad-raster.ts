@@ -9,10 +9,18 @@
 // La géométrie de bâtiment est tracée en noir, les annotations (cotes, hachures, mobilier, axes) en
 // gris — elles restent visibles, parce qu'une cotation est justement ce qui donne les hauteurs
 // d'une coupe.
-import type { CanonicalCADDocument } from "./canonical-cad.ts";
+import { CAD_UNIT_TO_METERS, type CanonicalCADDocument } from "./canonical-cad.ts";
+import { plainCadText } from "./cad-text.ts";
 import { layerFilterOf } from "./cad-layers.ts";
 
-export interface CadRasterOptions { width?: number; height?: number; padding?: number }
+export interface CadRasterOptions {
+  width?: number; height?: number; padding?: number;
+  /** POUR UN LECTEUR QUI NE VOIT QUE L'IMAGE (l'analyse IA du dossier) : les textes du dessin (noms
+   *  de pièces, niveaux, cotes écrites) sont reportés à leur place, et une ÉCHELLE GRAPHIQUE est
+   *  tracée à partir des unités réelles du fichier. Sans elle, l'image d'un DWG n'a aucune taille :
+   *  le lecteur devrait deviner les mètres, et il doit pouvoir les mesurer. */
+  annotate?: boolean;
+}
 
 interface Stroke { points: Array<{ x: number; y: number }>; building: boolean }
 
@@ -82,6 +90,28 @@ export async function rasterizeCanonicalDocument(document: CanonicalCADDocument,
       });
     }
     context.stroke();
+  }
+  if (options.annotate) {
+    context.fillStyle = "#1b3a8a";
+    context.textBaseline = "alphabetic";
+    for (const text of document.texts) {
+      const value = plainCadText(text.value).trim();
+      const x = offsetX + (text.position.x - minX) * scale, y = height - offsetY - (text.position.y - minY) * scale;
+      if (!value || value.length > 60 || x < 0 || x > width || y < 0 || y > height) continue;
+      context.font = `${Math.round(Math.max(11, Math.min(30, text.height * scale)))}px sans-serif`;
+      context.fillText(value, x, y);
+    }
+    const metresPerUnit = document.units === "unknown" ? null : CAD_UNIT_TO_METERS[document.units];
+    if (metresPerUnit) {
+      // La plus grande longueur ronde qui tient dans un quart de l'image.
+      const pixelsPerMetre = scale / metresPerUnit;
+      const bar = [100, 50, 20, 10, 5, 2, 1].find((metres) => metres * pixelsPerMetre <= width / 4) ?? 1;
+      const x0 = padding, y0 = height - Math.max(14, padding / 2), x1 = x0 + bar * pixelsPerMetre;
+      context.strokeStyle = "#c2185b"; context.fillStyle = "#c2185b"; context.lineWidth = 3;
+      context.beginPath(); context.moveTo(x0, y0); context.lineTo(x1, y0); context.moveTo(x0, y0 - 8); context.lineTo(x0, y0 + 8); context.moveTo(x1, y0 - 8); context.lineTo(x1, y0 + 8); context.stroke();
+      context.font = "22px sans-serif";
+      context.fillText(`ÉCHELLE GRAPHIQUE : ce trait mesure ${bar} m`, x1 + 14, y0 + 7);
+    }
   }
   const png = Uint8Array.from(canvas.toBuffer("image/png"));
   return png.buffer as ArrayBuffer;

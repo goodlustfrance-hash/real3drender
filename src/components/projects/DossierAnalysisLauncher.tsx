@@ -12,7 +12,7 @@ type Progress = { id: string; status: 'queued' | 'processing' | 'completed' | 'f
 type Quote = DossierSelection & { config: DossierConfiguration | null; revision: string; remaining: number; job: Progress | null };
 const errors: Record<string, [string, string]> = {
   NOT_CONFIGURED: ['Connectez un fournisseur de vision dans Paramètres → Clés API, ou demandez son activation à l’administrateur.', 'Connect a vision provider in Settings → API keys, or ask your administrator to activate it.'],
-  NO_FLOOR_PLAN: ['Le dossier doit contenir un PDF classé comme plan de niveau.', 'The dossier needs a PDF classified as a floor plan.'],
+  NO_FLOOR_PLAN: ['Le dossier doit contenir un plan de niveau (PDF, DWG, DXF ou image).', 'The dossier needs a floor plan (PDF, DWG, DXF or image).'],
   LEVEL_REQUIRED: ['Attribuez un niveau au plan dans les documents : RDC, étage…', 'Assign a floor to each plan in the documents.'],
   DUPLICATE_LEVEL: ['Plusieurs plans représentent le même niveau. Gardez un plan principal par niveau dans le dossier.', 'Several plans represent the same floor. Keep one main plan per floor.'],
   TOO_MANY_LEVELS: ['Ce mode accepte jusqu’à huit pages. Le dossier comporte trop de niveaux.', 'This mode supports up to eight pages. This dossier has too many floors.'],
@@ -130,7 +130,7 @@ export function DossierAnalysisLauncher({ projectId, disabled = false }: { proje
       </div>}
       {job?.status === 'failed' && <div role="alert" className={styles.notice}><p>{explain(job.errorCode ?? '')}</p><small>{t('Référence', 'Reference')} : {job.id} · {job.errorCode}</small></div>}
       {!running && !job && quote && <>
-        <details className={styles.pages}><summary>{quote.pages.length} {t('pages sélectionnées', 'selected pages')}{quote.omitted > 0 ? ` · ${quote.omitted} ${t('non envoyées', 'not sent')}` : ''}</summary><ol>{quote.pages.map(page => <li key={page.documentId}><b>p. {page.page}</b> {page.label}</li>)}</ol></details>
+        <details className={styles.pages}><summary>{quote.pages.length} {t('pages sélectionnées', 'selected pages')}{quote.omitted > 0 ? ` · ${quote.omitted} ${t('non envoyées', 'not sent')}` : ''}</summary><ol>{quote.pages.map(page => <li key={page.documentId}><b>{page.kind === 'cad' ? t('Plan CAO', 'CAD drawing') : page.kind === 'image' ? 'Image' : `p. ${page.page}`}</b> {page.label}</li>)}</ol></details>
         {blocked ? <p className={styles.notice}>{explain(blocked)}</p> : <>
           <div className={styles.price}><strong>{config?.model}</strong><p>{cost}</p><small>{t('1 analyse sur votre quota mensuel dès l’appel IA, même en cas d’échec. Les crédits réservés sont restitués si aucun modèle n’est livré.', '1 monthly analysis is used when the AI call starts, even if it fails. Reserved credits are returned if no model is delivered.')}</small></div>
           <p>{t('Une nouvelle proposition sera créée. L’aménagement extérieur n’est pas repris dans ce mode. La géométrie reste à vérifier avec le PDF.', 'A new proposal will be created. Site landscaping is not included in this mode. Geometry must still be checked against the PDF.')}</p>

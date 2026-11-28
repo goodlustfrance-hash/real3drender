@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { selectDossierPages, validateDossierProposal } from '../src/lib/projects/dossier-analysis.ts';
+import { selectDossierPages, validateDossierProposal, prepareDossierImages } from '../src/lib/projects/dossier-analysis.ts';
 import { createDossierAnalysisHandler, type DossierDeps, type DossierJobPayload } from '../src/lib/projects/dossier-analysis-handler.ts';
 import { dossierProposalSaver, recoverDossierJobs } from '../src/lib/projects/dossier-analysis-store.ts';
 import { createFileJobStore } from '../src/lib/jobs/job-store.ts';
@@ -198,4 +198,21 @@ test('startup recovery refunds interrupted calls and preserves already delivered
     assert.equal(jobs.filter(job=>job.status==='failed').length,1);
     assert.equal(f.counters.release,1); assert.equal(f.counters.commit,1); assert.equal(f.counters.analyze,0);
   } finally { await f.close(); }
+});
+
+test('a DWG sheet and an image plan are dossier pages too: each CAD view is drawn, an image is sent as is', async () => {
+  const dwg = { ...origin, id: 'dwg', filename: 'villa.dwg', mimeType: 'application/acad' };
+  const view = (viewId: string, type: ProjectDocument['type'], level: ProjectDocument['level']) => ({ ...doc(1, type, { level }), id: `view-${viewId}`, sourceDocumentId: 'dwg', filename: 'villa.dwg', mimeType: 'application/acad', viewId, viewName: viewId });
+  const image = { ...doc(1, 'floor_plan', { level: 2 }), id: 'png', sourceDocumentId: undefined, filename: 'attique.png', mimeType: 'image/png', viewId: undefined };
+  const selection = selectDossierPages([dwg, view('rdc', 'floor_plan', 0), view('etage', 'floor_plan', 1), view('coupe', 'section', null), image]);
+  assert.equal(selection.reason, undefined);
+  assert.deepEqual(selection.pages.map(page => [page.kind, page.viewId ?? null, page.level]), [['cad', 'rdc', 0], ['cad', 'etage', 1], ['image', null, 2], ['cad', 'coupe', null]]);
+  assert.equal(selectDossierPages([{ ...dwg, excludedViewIds: ['rdc'] }, view('rdc', 'floor_plan', 0)]).reason, 'NO_FLOOR_PLAN');
+  const drawn: string[] = [];
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const images = await prepareDossierImages({ pages: selection.pages.filter(page => page.kind === 'cad').slice(0, 1), files: new Map([['dwg', Buffer.from('AC1027')]]), userId: 'owner',
+    rasterizeCad: async (input, options) => { drawn.push(`${input.filename}:${input.viewId}:${options?.annotate}`); return { bytes: new Uint8Array(png).buffer as ArrayBuffer, mimeType: 'image/png' }; } });
+  assert.deepEqual(drawn, ['villa.dwg:rdc:true']);
+  assert.equal(images.length, 1);
+  await assert.rejects(prepareDossierImages({ pages: selection.pages.slice(0, 1), files: new Map([['dwg', Buffer.from('AC1027')]]), userId: 'owner', rasterizeCad: async () => null }), /DOSSIER_FILE_MISSING/);
 });

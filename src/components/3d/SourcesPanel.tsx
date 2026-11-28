@@ -72,6 +72,12 @@ export function SourcesPanel({ projectId, onClose }: { projectId: string | null;
       onRebuilt={onRebuilt}
     />}
 
+    {/* AJOUTER OU RETIRER DES PLANS : le dossier s'édite sur son propre écran (dépôt, classement,
+        niveaux), puis la reconstruction ramène ici. */}
+    {projectId && <a className="panel-action" href={`/projets/${projectId}?dossier=1`} data-testid="edit-dossier">
+      <Icon name="plan" size={15} /> {ui("Ajouter ou retirer des plans")}
+    </a>}
+
     {data && data.inconsistencies.length > 0 && <div className="panel-group" data-section="inconsistencies">
       <p className="side-label">{ui("Incohérence détectée (")}{data.inconsistencies.length})</p>
       {data.inconsistencies.map((entry) => <div key={entry.id} className="source-issue" data-inconsistency={entry.id}>

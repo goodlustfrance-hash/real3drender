@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/Badge";
 import { PlanAnalysisPanel } from "@/components/projects/PlanAnalysisPanel";
 import { ProjectDocumentsPanel } from "@/components/projects/ProjectDocumentsPanel";
 import { ProjectStudio } from "@/components/projects/ProjectStudio";
+import { ProjectDossierEditor } from "@/components/projects/ProjectDossierEditor";
 import { PhotoStudio } from "@/components/projects/PhotoStudio";
 import { getSession } from "@/lib/auth/session";
 import { professionMode } from "@/lib/auth/profession-access";
@@ -27,7 +28,7 @@ import { resolveToolAction } from "@/lib/workspace/tool-catalog";
 // à la nouvelle règle "masquer plutôt que Bientôt", et ils n'étaient ni renommables ni supprimables
 // — voir la note dans /projets/page.tsx). Cette route ne sert donc plus qu'un vrai projet : SSR à
 // la demande (cookies() via getSession()), plus de branche statique à générer au build.
-export default async function ProjectDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ outil?: string; produit?: string }> }) {
+export default async function ProjectDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ outil?: string; produit?: string; dossier?: string }> }) {
   const ui = await getTranslations();
 
 	const { id } = await params;
@@ -91,6 +92,21 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
 	// (Phase 3), plus une page contenant une scène — AppShell (sidebar 245px, topbar générique) est
 	// volontairement absent ici, remplacé par le chrome dédié de ProjectStudio/Real3DScene. Tant
 	// qu'aucun plan n'existe encore, le parcours d'import/analyse reste inchangé ci-dessous.
+	// « ?dossier=1 » : le dossier d'un projet DÉJÀ analysé, pour y ajouter ou en retirer des plans
+	// puis reconstruire (voir ProjectDossierEditor). Sans ce paramètre, le Studio comme toujours.
+	const editDossier = Boolean(saved.plan) && query.dossier === "1";
+	if (editDossier) return <AppShell>
+		<div className="detail-hero">
+			<div>
+				<p className="eyebrow">{ui("Projet / ")}{ui(sourceTypeLabel(saved.sourceType))}</p>
+				<h1>{saved.name}</h1>
+				<p>{ui("Ajoutez un plan, une façade ou une coupe, retirez un document déposé par erreur, corrigez un niveau, puis reconstruisez le bâtiment.")}</p>
+			</div>
+			<Link className="button button-secondary" href={`/projets/${saved.id}`}>{ui("← Retour au Studio")}</Link>
+		</div>
+		<ProjectDossierEditor projectId={saved.id} title={ui("Documents de ce projet")} />
+	</AppShell>;
+
 	if (saved.plan) return <ProjectStudio plan={saved.plan} projectId={saved.id} projectName={saved.name} initialEdits={saved.edits} initialAction={initialAction} initialAssetId={initialAssetId} />;
 
 	// Projet SANS plan encore reconstruit : c'est l'écran où arrive un architecte qui vient de créer

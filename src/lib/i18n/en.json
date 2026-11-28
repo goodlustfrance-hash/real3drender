@@ -6035,5 +6035,10 @@
   "L’enregistrement vidéo a échoué.": "Video recording failed.",
   "Réglages de vidéo invalides": "Invalid video settings",
   "Survol intérieur": "Interior flyover",
-  "La caméra passe juste au-dessus des murs et parcourt les pièces, toiture ôtée. La vidéo boucle sans raccord.": "The camera glides just above the walls and travels over the rooms, roof removed. The video loops seamlessly."
+  "La caméra passe juste au-dessus des murs et parcourt les pièces, toiture ôtée. La vidéo boucle sans raccord.": "The camera glides just above the walls and travels over the rooms, roof removed. The video loops seamlessly.",
+  "Ajouter ou retirer des plans": "Add or remove drawings",
+  "← Retour au Studio": "← Back to the Studio",
+  "Ajoutez un plan, une façade ou une coupe, retirez un document déposé par erreur, corrigez un niveau, puis reconstruisez le bâtiment.": "Add a plan, an elevation or a section, remove a document uploaded by mistake, fix a level, then rebuild the building.",
+  "Reconstruire le bâtiment 3D ↗": "Rebuild the 3D building ↗",
+  "Reconstruction…": "Rebuilding…"
 }
