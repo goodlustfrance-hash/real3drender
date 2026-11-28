@@ -1,3 +1,4 @@
+import { placeMarkedJoinery } from "../architecture/marked-joinery.ts";
 import { createHash } from "node:crypto";
 import { applyFacadeFinishes, type FacadeFinishNote } from "../architecture/facade-finish-reader.ts";
 import type { DocumentaryReference } from "../architecture/documented-presentation.ts";
@@ -731,12 +732,16 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         for (const entry of result.unmatchedMarks) orphanMarks.push({ levelId, ...entry });
         // La fiche complète l'ouverture MESURÉE ; elle ne la déplace pas et ne la redimensionne pas.
         const enriched = applyJoinery(source.plan, [{ levelId, items, matches: result.matches, ceilings: [], voidDeclared: page.voids.length > 0, documentId: page.documentId }]);
-        sources[index] = { ...source, plan: enriched };
+        // Une fiche dont le trou n'a pas été mesuré, mais dont le repère est écrit sur le plan : la
+        // menuiserie est posée au droit de son repère (voir marked-joinery.ts).
+        const marked = placeMarkedJoinery(enriched, { levelId, marks: page.marks, items, documentId: page.documentId, page: page.page });
+        sources[index] = { ...source, plan: marked.plan };
+        const placedByMark = new Set(marked.placed);
         // Une fiche devenue TRAVÉE DE FAÇADE n'est pas une fiche « non rattachée » : elle a bien été
         // appliquée, à une baie qui ne perce aucun mur parce qu'il n'y en a pas. L'annoncer comme un
         // échec ferait chercher un problème là où la lecture a réussi.
         const spans = new Set((enriched.facadeSpans ?? []).map((span) => span.reference));
-        for (const entry of result.unmatchedItems) if (!spans.has(entry.reference)) unmatchedJoinery.push({ levelId, ...entry });
+        for (const entry of result.unmatchedItems) if (!spans.has(entry.reference) && !placedByMark.has(entry.reference)) unmatchedJoinery.push({ levelId, ...entry });
         for (const span of enriched.facadeSpans ?? []) facadeSpansByLevel.push({ levelId, reference: span.reference, width: Math.round(Math.hypot(span.end.x - span.start.x, span.end.y - span.start.y) * 1000) / 1000, printedWidth: span.printedWidth, height: span.height, sillHeight: span.sillHeight });
       });
 
