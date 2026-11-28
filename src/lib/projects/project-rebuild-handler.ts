@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { applyFacadeFinishes, type FacadeFinishNote } from "../architecture/facade-finish-reader.ts";
+import type { DocumentaryReference } from "../architecture/documented-presentation.ts";
 import { preserveArchitecturalLayers } from '../architecture/persistence.ts';
 import { preserveRebuiltSite, SiteRebuildRegistrationError } from '../architecture/rebuild-site.ts';
 import { elementsFromDocumentaryMentions } from "../architecture/element-parser.ts";
@@ -179,6 +182,8 @@ export interface ProjectRebuildDeps {
   /** LE PLAN DE MASSE (ticket « PLAN DE MASSE / AMÉNAGEMENT ») : piscine, terrasses, cheminements,
    *  plantations. Lu APRÈS l'assemblage, parce qu'il se recale sur le bâtiment déjà reconstruit — et
    *  il ne crée jamais un mur. Facultatif : sans lui, le bâtiment est exactement celui d'avant. */
+  /** Les matières ÉCRITES sur une page de façade (voir architecture/facade-finish-reader.ts). */
+  readFacadeFinishes?: (input: { bytes: ArrayBuffer; pageNumber: number; source: DocumentaryReference }) => Promise<FacadeFinishNote[]>;
   readSitePlan?: (input: { bytes: ArrayBuffer; pageNumber: number; documentId: string; documentName: string; buildingWalls: Array<{ ax: number; ay: number; bx: number; by: number }> }) => Promise<{ ok: true; site: SitePlan } | { ok: false; reason: string }>;
   /** Les pages d'une liasse PDF, lues comme à l'import. Fournie, la reconstruction RATTACHE les
    *  pages utiles qui manquent au dossier avant de lire quoi que ce soit (voir
@@ -971,6 +976,21 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         levelId: assembled.levels[index].id, offset: assembled.alignment[index].offset, plan: source.plan,
       })));
       finalPlan.canonicalArchitecture = { version: 1, elements: elementsFromDocumentaryMentions(architecturalEvidence) };
+      // LES MATIÈRES ÉCRITES SUR LES FAÇADES. Lues en dernier, sur le bâtiment fini : elles ne
+      // changent aucun mur, elles disent de quoi il est fait. Une page illisible n'empêche rien.
+      if (deps.readFacadeFinishes) {
+        const notes: FacadeFinishNote[] = [];
+        for (const document of project.documents) {
+          const page = pageNumberOf(document.viewId);
+          if (document.type !== "elevation" || document.mimeType !== "application/pdf" || page === null) continue;
+          const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.sourceDocumentId ?? document.id });
+          if (!bytes) continue;
+          const source = { documentId: document.id, page, label: document.viewName ?? document.filename, sha256: createHash("sha256").update(bytes).digest("hex") };
+          notes.push(...await deps.readFacadeFinishes({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber: page, source }).catch(() => []));
+        }
+        const finishes = applyFacadeFinishes(finalPlan, notes);
+        if (finishes.length > 0) finalPlan.surfaceFinishes = [...(finalPlan.surfaceFinishes ?? []).filter((finish) => !finish.id.startsWith("facade-finish:")), ...finishes];
+      }
       finalPlan.architecturalCompleteness = buildArchitecturalCompleteness(finalPlan, architecturalEvidence);
       finalPlan = preserveArchitecturalLayers(project.plan??null, preserveRebuiltSite(project.plan??null, finalPlan));
       site = finalPlan.site ?? site;

@@ -4,6 +4,9 @@
 import { readRasterImageEvidence, readRasterImagePlan, readVectorPlanPage, VectorPlanError } from "../plan-import/pdf-vector-plan.ts";
 import { readSitePlanPage } from "../plan-import/pdf-site-reader.ts";
 import { readPageEnrichment } from "../architecture/dossier-marks-reader.ts";
+import { extractPdfVectorPage } from "../plan-import/pdf-vector-extract.ts";
+import { readFacadeFinishNotes } from "../architecture/facade-finish-reader.ts";
+import type { DocumentaryReference } from "../architecture/documented-presentation.ts";
 import type { WorkerFailure } from "./pool.ts";
 
 type Understand = NonNullable<Parameters<typeof readVectorPlanPage>[0]["understand"]>;
@@ -17,6 +20,9 @@ export const READING_OPERATIONS = {
   "image-evidence": (input: Parameters<typeof readRasterImageEvidence>[0]) => readRasterImageEvidence(input),
   "page-marks": (input: Parameters<typeof readPageEnrichment>[0]) => readPageEnrichment(input),
   "site-plan": (input: Parameters<typeof readSitePlanPage>[0]) => readSitePlanPage(input),
+  // Les matières écrites sur une façade : mentions, flèches, cotes d'altitude (facade-finish-reader.ts).
+  "facade-finishes": async (input: { bytes: ArrayBuffer; pageNumber: number; source: DocumentaryReference }) =>
+    readFacadeFinishNotes(await extractPdfVectorPage(input.bytes, input.pageNumber), input.source),
 } as const;
 
 export type ReadingOperation = keyof typeof READING_OPERATIONS;
