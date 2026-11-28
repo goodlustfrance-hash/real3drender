@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { applyFacadeFinishes, type FacadeFinishNote } from "../architecture/facade-finish-reader.ts";
 import type { DocumentaryReference, FacadeElement, SurfaceFinish } from "../architecture/documented-presentation.ts";
 import { elementsFromPlanWorks } from "../architecture/plan-works-elements.ts";
+import { placeFacadeScreens, type FacadeScreenReading } from "../architecture/facade-screens.ts";
+import { openRoofOverTerraces } from "../plan-import/terrace-works.ts";
 import { preserveArchitecturalLayers } from '../architecture/persistence.ts';
 import { preserveRebuiltSite, SiteRebuildRegistrationError } from '../architecture/rebuild-site.ts';
 import { elementsFromDocumentaryMentions } from "../architecture/element-parser.ts";
@@ -186,6 +188,8 @@ export interface ProjectRebuildDeps {
    *  il ne crée jamais un mur. Facultatif : sans lui, le bâtiment est exactement celui d'avant. */
   /** Les matières ÉCRITES sur une page de façade (voir architecture/facade-finish-reader.ts). */
   readFacadeFinishes?: (input: { bytes: ArrayBuffer; pageNumber: number; source: DocumentaryReference }) => Promise<FacadeFinishNote[]>;
+  /** Lamelles et brise-soleil dessinés sur une page de façade (voir architecture/facade-screens.ts). */
+  readFacadeScreens?: (input: { bytes: ArrayBuffer; pageNumber: number; source: DocumentaryReference }) => Promise<FacadeScreenReading>;
   readSitePlan?: (input: { bytes: ArrayBuffer; pageNumber: number; documentId: string; documentName: string; buildingWalls: Array<{ ax: number; ay: number; bx: number; by: number }> }) => Promise<{ ok: true; site: SitePlan } | { ok: false; reason: string }>;
   /** Les pages d'une liasse PDF, lues comme à l'import. Fournie, la reconstruction RATTACHE les
    *  pages utiles qui manquent au dossier avant de lire quoi que ce soit (voir
@@ -984,7 +988,11 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       finalPlan.canonicalArchitecture = { version: 1, elements: elementsFromDocumentaryMentions(architecturalEvidence) };
       // LES MATIÈRES ÉCRITES SUR LES FAÇADES. Lues en dernier, sur le bâtiment fini : elles ne
       // changent aucun mur, elles disent de quoi il est fait. Une page illisible n'empêche rien.
+      // LA TOITURE NE COUVRE PAS UNE TERRASSE DU DESSOUS (voir terrace-works.ts) : à faire ici, une
+      // fois les niveaux empilés dans le même repère, et avant d'habiller les murs.
+      finalPlan = openRoofOverTerraces(finalPlan);
       let glassGuardrails = false;
+      const screenReadings: FacadeScreenReading[] = [];
       if (deps.readFacadeFinishes) {
         const notes: FacadeFinishNote[] = [];
         for (const document of project.documents) {
@@ -994,6 +1002,8 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           if (!bytes) continue;
           const source = { documentId: document.id, page, label: document.viewName ?? document.filename, sha256: createHash("sha256").update(bytes).digest("hex") };
           notes.push(...await deps.readFacadeFinishes({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber: page, source }).catch(() => []));
+          const screens = deps.readFacadeScreens ? await deps.readFacadeScreens({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber: page, source }).catch(() => null) : null;
+          if (screens && screens.screens.length > 0) screenReadings.push(screens);
         }
         const finishes = applyFacadeFinishes(finalPlan, notes);
         if (finishes.length > 0) finalPlan.surfaceFinishes = [...(finalPlan.surfaceFinishes ?? []).filter((finish) => !finish.id.startsWith("facade-finish:")), ...finishes];
@@ -1018,9 +1028,11 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
             source: { documentId: page.documentId, page: page.page, label: document?.viewName ?? document?.filename ?? "plan", sha256: createHash("sha256").update(bytes).digest("hex") } });
           elements.push(...built.elements); workFinishes.push(...built.finishes);
         }
+        // LAMELLES ET BRISE-SOLEIL : chaque façade est recalée sur le plan, ou ne pose rien.
+        for (const reading of screenReadings) { const placed = placeFacadeScreens(finalPlan, reading); elements.push(...placed.elements); workFinishes.push(...placed.finishes); }
         if (elements.length > 0) {
-          finalPlan.facadeElements = [...(finalPlan.facadeElements ?? []).filter((element) => !element.id.startsWith("works:")), ...elements];
-          finalPlan.surfaceFinishes = [...(finalPlan.surfaceFinishes ?? []).filter((finish) => !finish.id.startsWith("finish:works:")), ...workFinishes];
+          finalPlan.facadeElements = [...(finalPlan.facadeElements ?? []).filter((element) => !element.id.startsWith("works:") && !element.id.startsWith("screens:")), ...elements];
+          finalPlan.surfaceFinishes = [...(finalPlan.surfaceFinishes ?? []).filter((finish) => !finish.id.startsWith("finish:works:") && !finish.id.startsWith("finish:screens:")), ...workFinishes];
         }
       }
       finalPlan.architecturalCompleteness = buildArchitecturalCompleteness(finalPlan, architecturalEvidence);

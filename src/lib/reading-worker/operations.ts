@@ -6,6 +6,7 @@ import { readSitePlanPage } from "../plan-import/pdf-site-reader.ts";
 import { readPageEnrichment } from "../architecture/dossier-marks-reader.ts";
 import { extractPdfVectorPage } from "../plan-import/pdf-vector-extract.ts";
 import { readFacadeFinishNotes } from "../architecture/facade-finish-reader.ts";
+import { readFacadeScreens } from "../architecture/facade-screens.ts";
 import type { DocumentaryReference } from "../architecture/documented-presentation.ts";
 import type { WorkerFailure } from "./pool.ts";
 
@@ -23,6 +24,9 @@ export const READING_OPERATIONS = {
   // Les matières écrites sur une façade : mentions, flèches, cotes d'altitude (facade-finish-reader.ts).
   "facade-finishes": async (input: { bytes: ArrayBuffer; pageNumber: number; source: DocumentaryReference }) =>
     readFacadeFinishNotes(await extractPdfVectorPage(input.bytes, input.pageNumber), input.source),
+  // Lamelles et brise-soleil d'une façade, avec ses arêtes pour la recaler sur le plan (facade-screens.ts).
+  "facade-screens": async (input: { bytes: ArrayBuffer; pageNumber: number; source: DocumentaryReference }) =>
+    readFacadeScreens(await extractPdfVectorPage(input.bytes, input.pageNumber), input.source),
 } as const;
 
 export type ReadingOperation = keyof typeof READING_OPERATIONS;

@@ -6040,5 +6040,6 @@
   "← Retour au Studio": "← Back to the Studio",
   "Ajoutez un plan, une façade ou une coupe, retirez un document déposé par erreur, corrigez un niveau, puis reconstruisez le bâtiment.": "Add a plan, an elevation or a section, remove a document uploaded by mistake, fix a level, then rebuild the building.",
   "Reconstruire le bâtiment 3D ↗": "Rebuild the 3D building ↗",
-  "Reconstruction…": "Rebuilding…"
+  "Reconstruction…": "Rebuilding…",
+  "ArchiCAD, Revit, SketchUp, Vectorworks, Blender : exportez en IFC (maquette complète) ou en DWG / PDF (plans).": "ArchiCAD, Revit, SketchUp, Vectorworks, Blender: export to IFC (full model) or DWG / PDF (drawings)."
 }

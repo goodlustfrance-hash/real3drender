@@ -104,6 +104,7 @@ const readImageEvidence = offSite("image-evidence", READING_OPERATIONS["image-ev
 const readPageMarks = offSite("page-marks", READING_OPERATIONS["page-marks"]);
 const readSitePlan = offSite("site-plan", READING_OPERATIONS["site-plan"]);
 const readFacadeFinishes = offSite("facade-finishes", READING_OPERATIONS["facade-finishes"]);
+const readFacadeScreens = offSite("facade-screens", READING_OPERATIONS["facade-screens"]);
 
 const readPdfVectorPage = keptPdfPageReader(pageReadings, (input: PdfPageInput & { understand?: Parameters<typeof readVectorPlanPage>[0]["understand"] }) => {
   // La compréhension visuelle ne voyage pas : le lecteur la DEMANDE, et c'est ici — où vivent la
@@ -143,6 +144,7 @@ export const rebuildProject = createRebuildProjectHandler({
   readSitePlan,
   // Les matières écrites sur les façades : couleur, bois, pierre — lues localement, sans appel payant.
   readFacadeFinishes,
+  readFacadeScreens,
   // Les pages d'une liasse, lues comme à l'import : c'est ce qui permet de RATTACHER une page utile
   // absente du dossier plutôt que de demander de réimporter le PDF (ticket « PAGES MENUISERIE
   // DÉTECTÉES MAIS ABSENTES DU PROJET »).

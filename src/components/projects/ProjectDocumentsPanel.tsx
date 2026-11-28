@@ -1,5 +1,6 @@
 "use client";
 import { useTranslations } from "@/components/i18n/LanguageProvider";
+import { nativeFormatGuidance } from "@/lib/projects/native-format-guidance";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
@@ -144,6 +145,7 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
   const [readiness, setReadiness] = useState<Readiness>({ ready: false, pending: [] });
   const [busy, setBusy] = useState<"idle" | "upload">("idle");
   const [error, setError] = useState<string | null>(null);
+  const [nativeNotice, setNativeNotice] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   // Planches multi-vues détectées, en attente de validation, et les choix en cours.
   const [pending, setPending] = useState<PendingViews[]>([]);
@@ -256,7 +258,12 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
     return () => { cancelled = true; };
   }, [projectId, apply, considerViews]);
 
-  const upload = useCallback(async (files: File[]) => {
+  const upload = useCallback(async (dropped: File[]) => {
+    // UN FICHIER NATIF (ArchiCAD, Revit, SketchUp, Blender…) n'est pas envoyé pour être refusé : on
+    // dit tout de suite quel export faire, et les autres fichiers de la sélection continuent.
+    const guidance = dropped.map((file) => nativeFormatGuidance(file.name)).filter((entry) => entry !== null);
+    const files = dropped.filter((file) => nativeFormatGuidance(file.name) === null);
+    if (guidance.length > 0) setNativeNotice(guidance.map((entry) => entry.message).join(" ")); else setNativeNotice(null);
     if (files.length === 0) return;
     setBusy("upload"); setError(null); setStartedAt(Date.now()); setUploadProgress({ done: 0, total: files.length });
     // Le projet est créé MAINTENANT, au premier fichier réellement déposé — et une seule fois :
@@ -408,11 +415,14 @@ export function ProjectDocumentsPanel({ projectId, onRebuilt, ensureProjectId, c
       onDragLeave={() => setDragging(false)}
       onDrop={(event) => { event.preventDefault(); setDragging(false); void upload(Array.from(event.dataTransfer.files)); }}
     >
-      <input ref={inputRef} type="file" multiple accept={accept} hidden
+      {/* Les fichiers natifs restent sélectionnables : c'est en les choisissant qu'on apprend quel export faire. */}
+      <input ref={inputRef} type="file" multiple accept={`${accept},.pln,.pla,.rvt,.rfa,.skp,.blend,.vwx,.3dm,.dgn`} hidden
         onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; void upload(files); }} />
       <Icon name="plan" size={30} />
       <strong>{ui("Déposez tous les documents de votre projet")}</strong>
       <span>{ui(formatsLabel)} {ui(" — plusieurs à la fois, en une seule sélection. ")}{MAX_DOCUMENT_MB} {ui(" Mo par document.")}</span>
+      <span>{ui("ArchiCAD, Revit, SketchUp, Vectorworks, Blender : exportez en IFC (maquette complète) ou en DWG / PDF (plans).")}</span>
+      {nativeNotice && <span role="alert" data-testid="native-format-notice" className="upload-error">{nativeNotice}</span>}
       <Button type="button" variant="secondary" onClick={() => inputRef.current?.click()}>{ui(busy === "upload" ? "Dépôt en cours…" : "Choisir des fichiers")}</Button>
     </label>
 

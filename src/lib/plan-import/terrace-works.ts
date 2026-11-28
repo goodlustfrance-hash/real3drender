@@ -38,6 +38,8 @@ interface WorkStroke { ax: number; ay: number; bx: number; by: number }
 export const WORKS = {
   sideReachM: 0.3,
   voidInsetM: 0.4,
+  /** Part d'un espace de toiture posée sur une terrasse (ou sur rien) à partir de laquelle il est un vide. */
+  openShare: 0.6,
   /** Rayon du dessin d'un bassin autour de son nom, et tailles plausibles de son emprise. */
   tubRadiusM: 1.9, tubMinM: 1.2, tubMaxM: 3.6,
   /** Fenêtre de recherche des poutres autour de la pointe de la flèche. */
@@ -50,6 +52,7 @@ const plain = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").
 export const isTerraceName = (name: string) => /^(terrasse|balcon|loggia|toit[- ]terrasse|solarium|jacuzzi|spa|jardin)\b/.test(plain(name));
 export const isVoidName = (name: string) => /^(vide|tremie|double[- ]hauteur)\b/.test(plain(name));
 const TUB = /^(jacuzzi|spa|bain a remous)\b/;
+const ANNOTATION = /^(evacuation|des eaux|eaux pluviales|descente|pente|niveau|coupe|axe|pergola|lamelles?|garde)\b/;
 
 const inside = (point: Coordinate, polygon: Coordinate[]): boolean => {
   let within = false;
@@ -65,7 +68,8 @@ const inside = (point: Coordinate, polygon: Coordinate[]): boolean => {
 export function nameRoomsFromLabels<R extends WorkRoom>(rooms: R[], labels: Array<{ text: string; point: Coordinate }>): R[] {
   return rooms.map((room) => {
     if (!room.polygon || room.polygon.length < 3) return room;
-    const names = [...new Set(labels.filter((label) => inside(label.point, room.polygon!)).map((label) => label.text.replace(/\s+/g, " ").trim()).filter(Boolean))];
+    // Une annotation technique écrite dans un espace n'est pas son nom (« Evacuation des eaux pluviales »).
+    const names = [...new Set(labels.filter((label) => inside(label.point, room.polygon!)).map((label) => label.text.replace(/\s+/g, " ").trim()).filter((text) => text && !ANNOTATION.test(plain(text))))];
     // UN VIDE L'EMPORTE : « Vide sur RDC » écrit dans le même espace qu'« Escalier léger » dit que
     // cet espace n'a pas de plancher — l'escalier y monte, il ne le referme pas.
     const voids = names.filter(isVoidName);
@@ -122,6 +126,42 @@ export function withoutVoidOutlines<W extends WorkWall>(walls: W[], rooms: WorkR
     const below = (room: WorkRoom | undefined) => !room || isVoidName(room.name);
     return !(sides.every(below) && sides.some((room) => room && isVoidName(room.name)));
   });
+}
+
+/** 2 ter. LA TOITURE NE COUVRE PAS UNE TERRASSE DU NIVEAU DU DESSOUS. Un plan de toiture redessine
+ *  ce qu'il surplombe — le bassin, les jardinières, les rives — sans toujours écrire « Vide sur
+ *  terrasse » partout. Mesuré : un bandeau d'acrotère et une dalle masquaient le jacuzzi de la
+ *  terrasse de l'étage. Un espace du niveau de toiture posé au-dessus d'une terrasse NOMMÉE du
+ *  niveau inférieur est donc un vide, et son contour n'est pas un acrotère. À faire une fois les
+ *  niveaux empilés : les deux plans doivent être dans le même repère. */
+export function openRoofOverTerraces<P extends { levels: Array<{ id: string; elevationZ: number; role?: string }>; rooms: Array<WorkRoom & { levelId?: string; position?: Coordinate }>; walls: Array<WorkWall & { levelId?: string }> }>(plan: P): P {
+  const ordered = [...plan.levels].sort((a, b) => a.elevationZ - b.elevationZ);
+  let rooms = plan.rooms, walls = plan.walls;
+  for (const [index, level] of ordered.entries()) {
+    if (index === 0 || (level.role !== "roof" && level.role !== "roof_terrace")) continue;
+    const below = ordered[index - 1]!;
+    const lower = rooms.filter((room) => room.levelId === below.id && (room.polygon?.length ?? 0) >= 3);
+    const terraces = lower.filter((room) => isTerraceName(room.name)), closed = lower.filter((room) => !isTerraceName(room.name));
+    if (terraces.length === 0) continue;
+    rooms = rooms.map((room) => {
+      if (room.levelId !== level.id || isVoidName(room.name) || (room.polygon?.length ?? 0) < 3) return room;
+      // Sur quoi cet espace de toiture est-il posé ? Il est sondé sur une grille : une vraie toiture
+      // couvre des pièces closes ; un vide surplombe une terrasse, ou rien.
+      const xs = room.polygon!.map((point) => point.x), ys = room.polygon!.map((point) => point.y);
+      let over = 0, open = 0;
+      for (let i = 1; i < 8; i++) for (let j = 1; j < 8; j++) {
+        const point = { x: Math.min(...xs) + ((Math.max(...xs) - Math.min(...xs)) * i) / 8, y: Math.min(...ys) + ((Math.max(...ys) - Math.min(...ys)) * j) / 8 };
+        if (!inside(point, room.polygon!)) continue;
+        over += 1;
+        if (terraces.some((terrace) => inside(point, terrace.polygon!)) || !closed.some((other) => inside(point, other.polygon!))) open += 1;
+      }
+      return over > 0 && open / over >= WORKS.openShare ? { ...room, name: "Vide sur terrasse", reconstructionStatus: "documented" } : room;
+    });
+    const own = walls.filter((wall) => wall.levelId === level.id);
+    const kept = new Set(withoutVoidOutlines(own, rooms.filter((room) => room.levelId === level.id)).map((wall) => wall.id));
+    walls = walls.filter((wall) => wall.levelId !== level.id || kept.has(wall.id));
+  }
+  return rooms === plan.rooms && walls === plan.walls ? plan : { ...plan, rooms, walls };
 }
 
 /** Les « Vide sur … » d'une planche, y compris écrits sur deux lignes (« Vide sur » / « Terrasse »). */

@@ -118,7 +118,7 @@ export function leaderTip(note: PageText, segments: PageSegment[], pt = 1): Coor
   const lengthOf = (segment: PageSegment) => Math.hypot(segment.bx - segment.ax, segment.by - segment.ay);
   // La tablette : un trait horizontal qui TOUCHE le texte par un bout, et à sa mesure — une ligne
   // de cote qui traverse la page passe aussi sous le texte, mais ne s'arrête pas à lui.
-  const shelf = segments.filter((segment) => Math.abs(segment.ay - segment.by) < 0.8 * pt && lengthOf(segment) > 12 * pt && lengthOf(segment) <= width * 3 + 30 * pt
+  const shelf = segments.filter((segment) => Math.abs(segment.ay - segment.by) < 0.8 * pt && lengthOf(segment) > 12 * pt && lengthOf(segment) <= Math.max(width * 3 + 30 * pt, 320 * pt)
     && segment.ay >= y0 && segment.ay <= y1 && [segment.ax, segment.bx].some((x) => x >= x0 && x <= x1))
     .sort((a, b) => lengthOf(b) - lengthOf(a))[0];
   if (!shelf) return null;
