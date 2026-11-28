@@ -6046,5 +6046,6 @@
   "Sélection des pages du dossier et calcul du tarif. Aucun appel payant à cette étape.": "Selecting the dossier pages and computing the price. No paid call at this step.",
   "Préparation des pages": "Preparing pages",
   "Lecture croisée par l'IA": "AI cross-referencing",
-  "Vérification de la 3D": "Checking the 3D model"
+  "Vérification de la 3D": "Checking the 3D model",
+  "Document en cours :": "Current document:"
 }

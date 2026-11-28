@@ -71,7 +71,9 @@ export function RebuildLauncher({ projectId, disabled = false, disabledReason, c
     startedAt={startedAt}
     // Vrai, et vérifié : le job vit côté serveur, et le bâtiment actuel reste affiché jusqu'à ce
     // que le nouveau soit enregistré.
-    note="Le traitement continue côté serveur : vous pouvez revenir sur cette page, la reconstruction reprend son suivi. Le bâtiment actuel reste en place jusqu'à la fin."
+    // Et le document en cours, quand le serveur le dit : dix minutes sur « Lecture des plans de
+    // niveau » sans savoir LEQUEL ne disaient rien — ni que ça avance, ni quelle planche est lourde.
+    note={`${job?.detail ? `${ui("Document en cours :")} « ${job.detail} ». ` : ""}${ui("Le traitement continue côté serveur : vous pouvez revenir sur cette page, la reconstruction reprend son suivi. Le bâtiment actuel reste en place jusqu'à la fin.")}`}
     compact={variant === "panel"}
   />;
 

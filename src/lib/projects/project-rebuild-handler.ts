@@ -326,7 +326,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
           && NORMALIZABLE_RASTER_TYPES.has(document.mimeType) && !deps.isCad?.({ filename: document.filename, mimeType: document.mimeType }) && !svgImportAdapter.supports(document));
         if (candidates.length >= 2 && candidates.some((document) => !document.scaleDenominator)) {
           for (const document of candidates) {
-            progress("levels", document.filename);
+            progress("levels", document.viewName ?? document.filename);
             const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.id });
             if (!bytes) continue;
             const plan = await deps.readRasterImage({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, levelId: `level-${String(document.level)}`, ...(document.scaleDenominator ? { scaleDenominator: document.scaleDenominator } : {}) }).catch(() => null);
@@ -351,7 +351,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         // c'est la phase la plus longue de la reconstruction, et la seule qui puisse durer une
         // minute sur un dossier réel. Annoncer « Préparation du dossier » pendant tout ce temps
         // était vrai à la seconde près et faux le reste du temps.
-        progress("levels", document.filename);
+        progress("levels", document.viewName ?? document.filename);
         // Une VUE extraite d'une planche n'a pas de fichier à elle : elle pointe vers le fichier
         // d'origine et n'en lit que sa partie (voir cad-views.ts). Aucune duplication d'octets.
         const bytes = await deps.getFile({ userId: user.userId, projectId: id, documentId: document.sourceDocumentId ?? document.id });
