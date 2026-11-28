@@ -14,6 +14,7 @@
 //
 // Le chemin retenu est toujours dit dans les avertissements : un mur « déduit d'un trait » ne doit
 // jamais être confondu avec un mur lu dans un fichier BIM.
+import { withWrittenMarks } from "./cad-written-marks.ts";
 import type { BimSource, Coordinate, DetectedElement, Opening, ProjectPlan, Provenance, Room, Stair } from "../../types";
 import { getProjectPlanValidationErrors, hasSelfIntersection, normalizeProjectPlan, polygonArea as polygonArea2D } from "../plan-analysis.ts";
 import { roomsFromWalls } from "../plan-import/rooms-from-walls.ts";
@@ -49,7 +50,7 @@ export interface CanonicalConversionResult {
   plan: ProjectPlan; warnings: string[];
   /** Le passage du repère du document au repère du plan (mètres), et les traits vus libres des
    *  calques de murs, déjà en mètres : ce que le plan d'étage dessine au-dessus du niveau inférieur. */
-  geometry?: { offset: { x: number; y: number }; scale: number; seenInk: Array<{ a: Coordinate; b: Coordinate }> };
+  geometry?: { offset: { x: number; y: number }; scale: number; seenInk: Array<{ a: Coordinate; b: Coordinate }>; /** Les traits COUPÉS dont les murs sont tirés (mètres, repère du plan). */ cutInk?: Array<{ a: Coordinate; b: Coordinate }> };
 }
 
 function arcSegments(arc: CanonicalCADDocument["arcs"][number]): LineSegment2D[] {
@@ -388,7 +389,7 @@ export function canonicalToProjectPlan(input: CanonicalCADDocument, source: { fi
     // filtre des calques qui l'écarte du bâtiment — et attaché au plan, hors de ses murs.
     const drawnFurniture = plan ? cadFurniture(translateCanonicalDocument(input, offset), filtered.filter, scale) : [];
     if (drawnFurniture.length > 0) warnings.push(`${drawnFurniture.length} meuble(s) dessiné(s) reconnu(s) sur le plan (${drawnFurniture.filter((item) => item.kind === "round-table" || item.kind === "table").length} table(s), ${drawnFurniture.filter((item) => item.kind === "chair" || item.kind === "armchair").length} siège(s), ${drawnFurniture.filter((item) => item.kind === "sofa").length} canapé(s), ${drawnFurniture.filter((item) => item.kind === "bed").length} lit(s)) : proposés dans la maquette, à confirmer.`);
-    if (plan) return { plan: { ...withSourceDrawing(withSourceFidelity(plan, fidelity, `à confirmer : ${fidelity.reasons.join(" ; ")}`)), ...(drawnFurniture.length > 0 ? { drawnFurniture } : {}) }, warnings, geometry: { offset, scale, seenInk: extraction.seenInk.map((segment) => ({ a: metres(segment.a), b: metres(segment.b) })) } };
+    if (plan) return { plan: { ...withWrittenMarks(withSourceDrawing(withSourceFidelity(plan, fidelity, `à confirmer : ${fidelity.reasons.join(" ; ")}`)), warnings), ...(drawnFurniture.length > 0 ? { drawnFurniture } : {}) }, warnings, geometry: { offset, scale, seenInk: extraction.seenInk.map((segment) => ({ a: metres(segment.a), b: metres(segment.b) })), cutInk: extraction.faces.map((face) => ({ a: metres(face.a), b: metres(face.b) })) } };
     // La RAISON du refus est dite : sans elle, un repli silencieux sur des traits sans épaisseur ne
     // laissait aucune piste pour comprendre pourquoi un niveau sortait dégradé.
     warnings.push(`La reconstruction par appariement n'a pas produit un plan valide (${getProjectPlanValidationErrors(raw).slice(0, 3).join(" ; ") || "raison non précisée"}) : repli sur la conversion trait par trait.`);

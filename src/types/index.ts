@@ -301,6 +301,12 @@ export interface CadRoof {
   areaM2: number;
   /** `refused` : vu sur le dessin mais pas retenu comme toit, avec la raison — jamais supprimé en silence. */
   status: "kept" | "refused";
+  /** La cote de niveau écrite dans l'emprise (« +3.45 Brut »), en mètres au-dessus du ±0,00 : le
+   *  DESSUS de la dalle. Absente quand le plan ne cote pas ce toit. */
+  levelMark?: number;
+  /** Un VIDE écrit sur le plan d'étage (« VIDE SUR PATIO ») : à ciel ouvert sur le niveau couvert.
+   *  Toujours `refused` — et aucune couverture, dessinée ou déduite, ne vient le fermer. */
+  open?: boolean;
   reason: string;
   confidence: number;
 }

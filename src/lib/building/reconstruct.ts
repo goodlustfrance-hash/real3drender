@@ -12,6 +12,7 @@
 //
 // Fonction PURE et IDEMPOTENTE : reconstruire un plan déjà reconstruit rend le même plan. C'est ce
 // qui garantit qu'enregistrer puis recharger conserve exactement la reconstruction.
+import { plainCadText } from "../cad/cad-text.ts";
 import { labelledZones } from "./labelled-zones.ts";
 import type { Door, Opening, ProjectPlan, Room, Wall, Window } from "../../types";
 import { toMeters } from "../3d/coordinates.ts";
@@ -66,14 +67,8 @@ export function hasCurrentReconstruction(plan: ProjectPlan): boolean {
   return plan.building?.version === BUILDING_RECONSTRUCTION_VERSION;
 }
 
-/** Un texte CAD débarrassé de son formatage MTEXT (« {\\C30;\\LRDC} » est « RDC »). */
-const plainDrawnLabel = (value: string): string => value
-  .replace(/\\[LlOoKk]/g, "")
-  .replace(/\\[A-Za-z][^;\\]*;/g, " ")
-  .replace(/\\P|\\~|\^J/g, " ")
-  .replace(/[{}]/g, " ")
-  .replace(/\s+/g, " ")
-  .trim();
+/** Un texte CAD débarrassé de son formatage MTEXT (voir cad-text.ts). */
+const plainDrawnLabel = plainCadText;
 
 /** « WC HOMMES » → « WC Hommes » : un sigle court reste en capitales, un mot prend sa majuscule. */
 const titleCase = (name: string): string => name.split(" ").map((word) => (word.length <= 3 && word === word.toUpperCase() ? word : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())).join(" ");
@@ -81,10 +76,28 @@ const titleCase = (name: string): string => name.split(" ").map((word) => (word.
 /** Libellés qui désignent un accès ou un objet, jamais un espace. */
 const NOT_A_SPACE = /^(entr[ée]es?|sorties?|acc[eè]s|issues?|desk|comptoir|ascenseur)\b/i;
 
-/** Un libellé court, fait de mots : au plus trois, sans ponctuation de note ni chiffre en tête. */
-const isRoomName = (text: string): boolean => text.length >= 2 && text.length <= 30
+/** UNE COTE N'EST PAS UN NOM DE PIÈCE. Un plan d'exécution pose DANS ses pièces les repères de ses
+ *  menuiseries et de ses hauteurs : « Alg 00 » (allège), « H 3,20 », « L 5,00 », « HSP 4,20 »
+ *  (hauteur sous plafond), « Niv +3.45 ». Pris pour des noms, ils baptisaient une chambre
+ *  « Chambre 3 / Alg 00 » et une cuisine « Cuisine / HSP 4,20 » (mesuré sur un export ArchiCAD).
+ *  Deux signes, tous deux propres à une mesure : un nombre décimal, ou une abréviation de cote
+ *  suivie d'un nombre. « Chambre 2 » ou « WC 1 » ne portent ni l'un ni l'autre. */
+const DIMENSION_MARK = /\d\s*[.,]\s*\d|\d\s*[x×]\s*\d|^(alg|all|all[èe]ge|hsp|hsfp|ht|haut|hauteur|larg|largeur|[ée]p|niv|ngf|h|l)\.?\s*[:=]?\s*[-+±]?\d/i;
+/** Le vocabulaire des NOTES d'un dessin, qui désignent un ouvrage ou une consigne, jamais un espace. */
+const DRAWING_NOTE = /^(pente|coupe|vide|tr[ée]mie|d[ée]bordement|garde[- ]?corps|poteaux?|meubles?|chemin[ée]e?s?|voir|vers|d[ée]tail|axe|joint)\b|(?:^|\s)[àa]\s+(pr[ée]voir|d[ée]finir|d[ée]terminer|confirmer)(?:\s|$)/i;
+
+/** LE TITRE D'UN DESSIN N'EST PAS UNE PIÈCE. « REZ DE CHAUSSEE », « PLAN ETAGE », « PLAN SOUS SOL »
+ *  sont écrits en grand sous chaque plan : pris pour un nom d'espace, ils écrasaient tous les vrais
+ *  noms sous la règle de taille (le titre mesure 70 cm, « Salon » 20). */
+const DRAWING_TITLE = /^(plan\b.*|rez[- ]de[- ]chauss[ée]e|rdc|r\s?\+\s?\d|[ée]tage(\s+\d+)?|\d+\s?(er|e|[èe]me)\s+[ée]tage|sous[- ]sol(\s+\d+)?|niveau\s*[-+]?\d+)$/i;
+
+/** Un libellé court, fait de mots : au plus trois, sans ponctuation de note ni chiffre en tête, qui
+ *  n'est ni une cote ni une note de dessin. Un mot tout en minuscules désigne un appareil ou un
+ *  meuble (« baignoire », « lave-linge »), pas une pièce : un nom de pièce porte sa majuscule. */
+export const isDrawnRoomName = (text: string): boolean => text.length >= 2 && text.length <= 30
   && /\p{L}{2,}/u.test(text) && !/[!:+=@/\\]|\d\s*m\s*[2²]/i.test(text) && !/^\d/.test(text)
-  && text.split(/\s+/).length <= 3;
+  && text.split(/\s+/).length <= 3
+  && !DIMENSION_MARK.test(text) && !DRAWING_NOTE.test(text) && !DRAWING_TITLE.test(text) && text !== text.toLowerCase();
 
 export function reconstructBuilding(input: ProjectPlan, options: { excludedSurfaceIds?: ReadonlySet<string> } = {}): ProjectPlan {
   const stages: StageReport[] = [];
@@ -184,7 +197,7 @@ export function reconstructBuilding(input: ProjectPlan, options: { excludedSurfa
     // porter une étiquette incomplète : elle est ignorée, jamais une cause d'échec de reconstruction.
     .filter((label) => typeof label?.text === "string" && Number.isFinite(label.position?.x) && Number.isFinite(label.position?.y))
     .map((label) => ({ text: plainDrawnLabel(label.text).replace(/[\s-]+$/, ""), point: label.position, height: label.height }))
-    .filter((label) => isRoomName(label.text));
+    .filter((label) => isDrawnRoomName(label.text));
   const labelsOfLevel = (levelId: string): SpaceLabel[] => [
     ...spaceLabels.filter((space) => !space.levelId || space.levelId === levelId).map((space) => ({ text: space.label, point: space.point })),
     ...drawnLabelsOfLevel(levelId),
@@ -227,8 +240,18 @@ export function reconstructBuilding(input: ProjectPlan, options: { excludedSurfa
       // en grand, « Techniques » ou « Mini bar » en petit : quand cette hiérarchie existe, seuls les
       // grands noms délimitent un espace ouvert — sinon une étiquette de local technique s'attribuait
       // 190 m² de salle. Sans hiérarchie, tous les noms comptent.
-      const heights = candidates.map((label) => label.height).filter((height) => height > 0);
+      //
+      // CETTE HIÉRARCHIE EST CELLE DES NOMS ÉCRITS DANS LE BÂTIMENT. « PISCINE » ou « PLAGE » écrits
+      // en grand dans le jardin ne disent rien de l'importance du salon : comptés, ils réduisaient
+      // tous les noms intérieurs au rang d'étiquettes mineures, et le séjour restait sans nom.
+      const metreOfPlan = toMeters(1, plan.unit);
+      const indoors = candidates.filter((label) => {
+        const col = Math.floor((label.point.x * metreOfPlan - footprints.grid.minX) / footprints.grid.cell), row = Math.floor((label.point.y * metreOfPlan - footprints.grid.minY) / footprints.grid.cell);
+        return col >= 0 && row >= 0 && col < footprints.grid.cols && row < footprints.grid.rows && footprint.mask[row * footprints.grid.cols + col] === 1;
+      });
+      const heights = indoors.map((label) => label.height).filter((height) => height > 0);
       const tallest = Math.max(0, ...heights), smallest = Math.min(Infinity, ...heights);
+      // Un nom écrit HORS de l'emprise (encadré, trait de rappel) reste proposé, au même seuil.
       const open = tallest >= smallest * 1.5 ? candidates.filter((label) => label.height >= tallest * 0.75) : candidates;
       const zones = labelledZones({ grid: footprints.grid, footprint: footprint.mask, walls: levelWalls, rooms: titled, labels: open.map((label) => ({ text: titleCase(label.text.replace(/\s+/g, " ").trim()), point: label.point })), levelId: level.id, metre: toMeters(1, plan.unit), paths: (plan.sourceDrawings ?? []).filter((drawing) => drawing.levelId === level.id).flatMap((drawing) => drawing.paths) });
       rooms.push(...zones);

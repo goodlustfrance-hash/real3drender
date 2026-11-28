@@ -23,6 +23,7 @@
 //     dessins sans ambiguïté départage ceux où deux titres sont à égale distance ;
 //   - les copies d'un même dessin portent le même rôle : un titre mal rattaché sur une copie est
 //     corrigé par le vote de ses copies.
+import { plainCadText } from "./cad-text.ts";
 import { CAD_UNIT_TO_METERS, canonicalBounds, type CADBounds, type CADPoint, type CADSpace, type CanonicalCADDocument } from "./canonical-cad.ts";
 import { layerFilterOf } from "./cad-layers.ts";
 
@@ -94,20 +95,7 @@ const TITLE_RULES: TitleRule[] = [
   { pattern: /\bplan\b|\bfloor\b|\bniveau\b|\bplanta\b|\bplano\b|\bpianta\b|grundriss|平面/i, role: "floor_plan", level: null, confidence: 0.5 },
 ];
 
-/** Nettoie un texte CAD de son formatage MTEXT (« \pxqc;SALON\P3,2 x 4,1 ») : ces codes ne sont pas
- *  du contenu, et laissés tels quels ils empêchent toute reconnaissance de titre. */
-export function plainCadText(value: string): string {
-  return value
-    // Bascules de soulignement, surlignement et barré : des codes SANS point-virgule, collés au mot
-    // qu'ils décorent (« \\LRDC » est « RDC » souligné). Retirés d'abord — laissés, ils collaient un
-    // « L » au titre et « RDC » n'était plus reconnu comme un niveau.
-    .replace(/\\[LlOoKk]/g, "")
-    .replace(/\\[A-Za-z][^;\\]*;/g, " ")
-    .replace(/\\P|\\~/g, " ")
-    .replace(/[{}]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+export { plainCadText } from "./cad-text.ts";
 
 const MAX_TITLE_LENGTH = 90;
 

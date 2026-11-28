@@ -48,6 +48,10 @@ const MIN_FINE_ENCLOSURE_M = 2.5;
 const MIN_STRIP_THICKNESS_M = 0.05;
 const MAX_STRIP_THICKNESS_M = 0.5;
 const MIN_STRIP_LENGTH_M = 1.5;
+/** Portée à laquelle un élément poché en trait fin « touche » un mur coupé. */
+const POCHE_ATTACH_M = 0.08;
+/** Portée à laquelle une paroi dessinée en aplat « rejoint » un mur lu. */
+const STRIP_ATTACH_M = 0.35;
 
 export interface CadWall { id: string; start: CADPoint; end: CADPoint; thickness: number; low: boolean; glazed: boolean; layers: string[]; solidSourceId?: string }
 export interface CadOpening { id: string; kind: "door" | "window" | "opening"; hostWallId: string; position: CADPoint; width: number; positionOnWall: number; evidence: string }
@@ -158,6 +162,58 @@ function freeProjectedInk(ink: RawSegment[], seen: (segment: RawSegment) => bool
     return false;
   };
   return new Set(ink.filter((segment) => seen(segment) && !(touches(segment.a) && touches(segment.b))));
+}
+
+/** Part du contour d'un aplat qui doit suivre des traits vus pour qu'il soit lui-même un élément vu. */
+const SEEN_OUTLINE_SHARE = 0.5;
+/** Part du contour bordée de traits coupés au-delà de laquelle l'aplat reste un mur coupé. */
+const CUT_OUTLINE_SHARE = 0.1;
+
+/** L'ÉPAISSEUR DE TRAIT DU CONTOUR D'UN APLAT. Rend, pour un contour donné, l'épaisseur du trait vu
+ *  qui le borde — ou `undefined` quand il est bordé de traits coupés, ou d'aucun trait (un mur
+ *  dessiné par son seul aplat reste un mur coupé, comme avant). Chaque arête est sondée en cinq
+ *  points : un trait la borde quand il passe à `reach` de ces points. */
+function seenOutlineWeight(strokes: RawSegment[], seen: (segment: RawSegment) => boolean, reach: number, cell: number): (points: CADPoint[]) => number | undefined {
+  const grid = new Map<string, RawSegment[]>();
+  for (const stroke of strokes) {
+    if (stroke.weight === undefined) continue;
+    const x0 = Math.floor((Math.min(stroke.a.x, stroke.b.x) - reach) / cell), x1 = Math.floor((Math.max(stroke.a.x, stroke.b.x) + reach) / cell);
+    const y0 = Math.floor((Math.min(stroke.a.y, stroke.b.y) - reach) / cell), y1 = Math.floor((Math.max(stroke.a.y, stroke.b.y) + reach) / cell);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 10_000) continue;
+    for (let x = x0; x <= x1; x += 1) for (let y = y0; y <= y1; y += 1) {
+      const key = `${x}|${y}`;
+      const bucket = grid.get(key);
+      if (bucket) bucket.push(stroke); else grid.set(key, [stroke]);
+    }
+  }
+  const along = (point: CADPoint, ux: number, uy: number): { seen: number | undefined; cut: boolean } => {
+    let seenWeight: number | undefined, cut = false;
+    for (const stroke of grid.get(`${Math.floor(point.x / cell)}|${Math.floor(point.y / cell)}`) ?? []) {
+      const dx = stroke.b.x - stroke.a.x, dy = stroke.b.y - stroke.a.y, length = Math.hypot(dx, dy);
+      // Le trait LONGE l'arête : un trait qui la croise (retour de mur, jambage) ne la borde pas.
+      if (length === 0 || Math.abs(dx * uy - dy * ux) > length * 0.05) continue;
+      const t = Math.max(0, Math.min(1, ((point.x - stroke.a.x) * dx + (point.y - stroke.a.y) * dy) / (length * length)));
+      if (Math.hypot(point.x - stroke.a.x - t * dx, point.y - stroke.a.y - t * dy) > reach) continue;
+      if (seen(stroke)) seenWeight = Math.max(seenWeight ?? 0, stroke.weight as number); else cut = true;
+    }
+    return { seen: seenWeight, cut };
+  };
+  return (points) => {
+    let perimeter = 0, seenLength = 0, cutLength = 0, weight: number | undefined;
+    for (let index = 0; index < points.length; index += 1) {
+      const a = points[index], b = points[(index + 1) % points.length];
+      const length = Math.hypot(b.x - a.x, b.y - a.y);
+      if (length === 0) continue;
+      perimeter += length;
+      const ux = (b.x - a.x) / length, uy = (b.y - a.y) / length;
+      for (const share of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+        const probe = along({ x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share }, ux, uy);
+        if (probe.cut) cutLength += length / 5;
+        else if (probe.seen !== undefined) { seenLength += length / 5; weight = Math.max(weight ?? 0, probe.seen); }
+      }
+    }
+    return perimeter > 0 && seenLength >= perimeter * SEEN_OUTLINE_SHARE && cutLength <= perimeter * CUT_OUTLINE_SHARE ? weight : undefined;
+  };
 }
 
 /** Regroupe des traits par orientation, et les exprime dans le repère de leur groupe. */
@@ -292,11 +348,46 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
     const thin = Math.min(la, lb), long = Math.max(la, lb);
     return thin >= m(MIN_STRIP_THICKNESS_M) && thin <= m(MAX_STRIP_THICKNESS_M) && long >= m(MIN_STRIP_LENGTH_M) && long >= thin * 4;
   };
-  const pocheInk: RawSegment[] = (document.fills ?? []).filter((fill) => fill.sourceEntityType === "HATCH" && fill.solid === true && fill.points.length >= 3
-    && (filter.role(fill.layer) === "wall" || filter.role(fill.layer) === "low_wall" || (filter.role(fill.layer) === "other" && wallStrip(fill.points))))
-    .flatMap((fill) => fill.points.map((point, index) => ({ id: fill.id, a: point, b: fill.points[(index + 1) % fill.points.length], layer: fill.layer, block: fill.block })));
-  const wallInk = [...segmentsOfDocument(document, wallRole, true), ...pocheInk];
-  const seenFromAbove = projectedWallWeight(wallInk, metre);
+  const solidFills = (document.fills ?? []).filter((fill) => fill.sourceEntityType === "HATCH" && fill.solid === true && fill.points.length >= 3);
+  const wallFills = solidFills.filter((fill) => filter.role(fill.layer) === "wall" || filter.role(fill.layer) === "low_wall");
+  const outlineOf = (fill: (typeof solidFills)[number], weight?: number): RawSegment[] => fill.points.map((point, index) => ({ id: fill.id, a: point, b: fill.points[(index + 1) % fill.points.length], layer: fill.layer, block: fill.block, ...(weight === undefined ? {} : { weight }) }));
+  const strokeInk = segmentsOfDocument(document, wallRole, true);
+  const stripFills = solidFills.filter((fill) => filter.role(fill.layer) === "other" && wallStrip(fill.points));
+  const pocheFills = [...wallFills, ...stripFills];
+  const seenFromAbove = projectedWallWeight([...strokeInk, ...pocheFills.flatMap((fill) => outlineOf(fill))], metre);
+  // UN APLAT SUIT LE TRAIT QUI LE BORDE. Un mur poché est un mur coupé — sauf quand le dessin dit
+  // lui-même le contraire : ses deux faces sont tracées en trait FIN, celui des éléments vus sous le
+  // plan de coupe. ArchiCAD remplit ainsi ses murets et ses bacs comme ses murs ; lu comme coupé,
+  // l'aplat ancrait ses propres traits fins et tout redevenait un mur de pleine hauteur (mesuré : les
+  // quatre jardinières à palmier d'une piscine, 4 × 4 m, reliées en deux murs de 33 m percés de
+  // « baies » de 6 m — sept pièces dans le bassin).
+  //
+  // RACCORDÉ À LA CONSTRUCTION, il reste un ouvrage du bâtiment — mais BAS : le trait fin dit qu'il
+  // passe sous le plan de coupe. Muret de cour, cloison basse de sanitaires, garde-corps maçonné
+  // (mesuré : l'enceinte d'une cour de service montait à la pleine hauteur du rez-de-chaussée).
+  // Seul l'élément ISOLÉ — bac, jardinière — sort des murs : il est un élément vu du site.
+  const seenPoche = seenFromAbove ? seenOutlineWeight(strokeInk, seenFromAbove, m(0.015), m(1)) : () => undefined;
+  const pocheWeights = pocheFills.map((fill) => seenPoche(fill.points));
+  /** Les murs pochés en trait fin RACCORDÉS à la construction : des murets (voir plus bas). */
+  const lowFills: Array<(typeof pocheFills)[number]> = [];
+  if (seenFromAbove && pocheWeights.some((weight) => weight !== undefined)) {
+    const reach = m(POCHE_ATTACH_M);
+    // L'appui est un trait réellement COUPÉ (trait fort) : un aplat sans trait, une dalle de
+    // passerelle ou une margelle ne font pas d'une jardinière voisine un mur.
+    const anchors: RawSegment[] = strokeInk.filter((segment) => segment.weight !== undefined && !seenFromAbove(segment));
+    const near = (point: CADPoint) => anchors.some((segment) => {
+      const dx = segment.b.x - segment.a.x, dy = segment.b.y - segment.a.y, l2 = dx * dx + dy * dy;
+      const t = l2 ? Math.max(0, Math.min(1, ((point.x - segment.a.x) * dx + (point.y - segment.a.y) * dy) / l2)) : 0;
+      return Math.hypot(point.x - segment.a.x - t * dx, point.y - segment.a.y - t * dy) <= reach;
+    });
+    for (let pass = 0; pass < 6; pass += 1) {
+      const joined = pocheFills.map((fill, index) => (pocheWeights[index] !== undefined && fill.points.some(near) ? index : -1)).filter((index) => index >= 0);
+      if (joined.length === 0) break;
+      for (const index of joined) { pocheWeights[index] = undefined; lowFills.push(pocheFills[index]); anchors.push(...outlineOf(pocheFills[index])); }
+    }
+  }
+  const pocheInk: RawSegment[] = pocheFills.flatMap((fill, index) => outlineOf(fill, pocheWeights[index]));
+  const wallInk = [...strokeInk, ...pocheInk];
   const freeInk = seenFromAbove ? freeProjectedInk(wallInk, seenFromAbove, metre) : new Set<RawSegment>();
   const segments = wallInk.filter(segment => longEnough(segment) && !swingIds.has(segment.id) && !freeInk.has(segment));
   const evidence = segmentsOfDocument(document, (layer) => filter.role(layer) === "opening" || filter.role(layer) === "other", true);
@@ -424,6 +515,23 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
       walls.push(cadWall);
       wallFrames.set(cadWall.id, { ux: group.ux, uy: group.uy, centre: wall.centre, t0: wall.t0, t1: wall.t1, thickness: wall.thickness });
       for (const gap of gaps) addOpening(gap.kind, cadWall, { t0: gap.lo, t1: gap.hi, ux: group.ux, uy: group.uy, wallT0: wall.t0, wallLength: wall.t1 - wall.t0 }, gap.evidence);
+    }
+  }
+
+  // LES MURETS : un mur dont le corps est un aplat tracé en trait fin et raccordé à la construction.
+  if (lowFills.length > 0) {
+    const within = (point: CADPoint, polygon: CADPoint[]) => {
+      let hit = false;
+      for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
+        const a = polygon[index], b = polygon[previous];
+        if ((a.y > point.y) !== (b.y > point.y) && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) hit = !hit;
+      }
+      return hit;
+    };
+    for (const wall of walls) {
+      if (wall.low) continue;
+      const samples = [0.25, 0.5, 0.75].map((t) => ({ x: wall.start.x + (wall.end.x - wall.start.x) * t, y: wall.start.y + (wall.end.y - wall.start.y) * t }));
+      if (samples.every((point) => lowFills.some((fill) => within(point, fill.points)))) wall.low = true;
     }
   }
 
@@ -682,6 +790,36 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
         addOpening("window", cadWall, { t0: band.t0 + margin, t1: band.t1 - margin, ux, uy, wallT0: band.t0, wallLength: band.t1 - band.t0 }, "paroi fine en double trait hors calque de murs (vitrage ou cloison légère) ; nature à confirmer");
         glazedWalls += 1;
       }
+    }
+  }
+
+  // 5. UNE CLOISON S'APPUIE SUR LA CONSTRUCTION. Un aplat mince hors calque de murs (voir wallStrip)
+  //    n'est une paroi que s'il rejoint un mur lu — maçonnerie, façade vitrée, ou une autre paroi
+  //    déjà rattachée. Isolé, c'est un platelage, une marche, une tablette : les dalles d'une
+  //    passerelle au milieu d'un bassin devenaient quatorze murs de 2,5 m dans l'eau (mesuré).
+  if (filter.prefersNamedLayers && stripFills.length > 0) {
+    const stripLayers = new Set(stripFills.map((fill) => fill.layer));
+    const fromStrip = (wall: CadWall) => !wall.glazed && !wall.solidSourceId && wall.layers.length > 0 && wall.layers.every((layer) => stripLayers.has(layer) && filter.role(layer) === "other");
+    const gapBetween = (first: CadWall, second: CadWall) => {
+      const toBody = (point: CADPoint, wall: CadWall) => {
+        const dx = wall.end.x - wall.start.x, dy = wall.end.y - wall.start.y, l2 = dx * dx + dy * dy;
+        const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - wall.start.x) * dx + (point.y - wall.start.y) * dy) / l2));
+        return Math.hypot(point.x - (wall.start.x + dx * t), point.y - (wall.start.y + dy * t)) - wall.thickness / 2;
+      };
+      return Math.min(toBody(first.start, second), toBody(first.end, second), toBody(second.start, first), toBody(second.end, first));
+    };
+    const attached = walls.filter((wall) => !fromStrip(wall));
+    let pending = walls.filter(fromStrip);
+    for (let pass = 0; pass < 6 && pending.length > 0; pass += 1) {
+      const joined = pending.filter((wall) => attached.some((support) => gapBetween(wall, support) <= m(STRIP_ATTACH_M)));
+      if (joined.length === 0) break;
+      attached.push(...joined);
+      pending = pending.filter((wall) => !joined.includes(wall));
+    }
+    if (pending.length > 0) {
+      const dropped = new Set(pending.map((wall) => wall.id));
+      for (let index = openings.length - 1; index >= 0; index -= 1) if (dropped.has(openings[index].hostWallId)) openings.splice(index, 1);
+      for (let index = walls.length - 1; index >= 0; index -= 1) if (dropped.has(walls[index].id)) { wallFrames.delete(walls[index].id); walls.splice(index, 1); }
     }
   }
 

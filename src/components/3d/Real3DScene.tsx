@@ -192,6 +192,10 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
     return [...catalogProp, ...dynamicRefs.filter((asset) => !propIds.has(asset.id))];
   }, [catalogProp, dynamicRefs]);
   const viewportRef = useRef<HTMLDivElement>(null);
+  // LE FORMAT DE LA VUE sert au cadrage automatique (voir planFraming) : un projet large tient plus
+  // près dans une fenêtre large. Il n'est relu que sur un vrai changement de format (rotation du
+  // téléphone, passage en plein écran) — ouvrir un panneau ne doit jamais faire sauter la caméra.
+  const [viewportAspect, setViewportAspect] = useState<number | null>(null);
   // Au téléphone, on arrive sur la SCÈNE : les détails attendent qu'on les demande. Tant que
   // l'utilisateur n'a rien choisi, l'ouverture suit la largeur d'écran (abonnement, donc aucun
   // décalage d'hydratation) ; dès qu'il ouvre ou replie, c'est son choix qui compte.
@@ -421,6 +425,22 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
     );
   }, [plan, history.present]);
 
+  const hasPlan = !!plan;
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const read = () => {
+      const { width, height } = element.getBoundingClientRect();
+      if (width < 1 || height < 1) return;
+      const measured = Math.max(0.5, Math.min(2.5, width / height));
+      setViewportAspect((previous) => (previous !== null && Math.abs(previous - measured) < 0.4 ? previous : Math.round(measured * 20) / 20));
+    };
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hasPlan]);
+
   const extraExtent = useMemo(() => {
     if (!plan) return null;
     const xs: number[] = [], zs: number[] = [];
@@ -459,7 +479,7 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
       top = Math.max(top, roof.baseElevationZ + roof.ridgeHeight + roof.thickness);
     }
     if (xs.length === 0) return null;
-    return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), top };
+    return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), top, points: xs.map((x, index) => ({ x, z: zs[index] })) };
   }, [plan, history.present.exterior, history.present.roof, documentedRoof]);
 
   const framing = useMemo(() => {
@@ -468,8 +488,8 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
     const visibleWalls = model.walls.filter(w => activeLevelId === ALL_LEVELS || !w.levelId || w.levelId === activeLevelId);
     const walls = visibleWalls.length ? visibleWalls : model.walls;
     const visibleLevels = model.levels.filter(l => walls.some(w => !w.levelId || w.levelId === l.id));
-    return planFraming(walls, visibleLevels, model.unit, FIELD_OF_VIEW, undefined, extraExtent);
-  }, [reviewedPlan, plan, activeLevelId, extraExtent]);
+    return planFraming(walls, visibleLevels, model.unit, FIELD_OF_VIEW, undefined, extraExtent, viewportAspect);
+  }, [reviewedPlan, plan, activeLevelId, extraExtent, viewportAspect]);
   // committedWalls/committedOpenings reflètent UNIQUEMENT l'état RÉELLEMENT commité
   // (history.present, jamais une prévisualisation) : c'est sur cette base, et elle seule, que
   // editContext valide toute édition et que commit() écrit réellement — voir displayEdits

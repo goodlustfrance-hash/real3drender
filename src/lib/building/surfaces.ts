@@ -288,6 +288,15 @@ export function buildCovers(plan: ProjectPlan, footprints: Footprints | null): {
       const above = footprints.byLevel.get(other.id);
       if (above) for (let index = 0; index < covered.length; index += 1) if (above.mask[index]) covered[index] = 1;
     }
+    // UN VIDE ÉCRIT SUR LE PLAN D'ÉTAGE (« VIDE SUR PATIO ») reste à ciel ouvert : la couverture
+    // déduite ne le referme pas.
+    const openVoids = (plan.cadRoofs ?? []).filter((entry) => entry.open && entry.levelId === level.id && entry.outline.length >= 3);
+    if (openVoids.length > 0) {
+      const metre = toMeters(1, plan.unit);
+      const open = new Uint8Array(source.length);
+      for (const entry of openVoids) stampPolygon(grid, open, [entry.outline.map((point) => ({ x: point.x * metre, y: point.y * metre }))]);
+      for (let index = 0; index < covered.length; index += 1) if (open[index]) covered[index] = 1;
+    }
     let exposed: Uint8Array = new Uint8Array(source.length);
     for (let index = 0; index < exposed.length; index += 1) exposed[index] = source[index] && !covered[index] ? 1 : 0;
     // Une lisière de quelques centimètres entre deux étages n'est pas un toit à couvrir.

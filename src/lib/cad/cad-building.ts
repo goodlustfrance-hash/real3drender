@@ -22,6 +22,7 @@ import { assembleMultiLevelPlan, levelDisplayName, type LevelSource } from "../p
 import type { ProjectDocumentLevel } from "../projects/project-document.ts";
 import { canonicalBounds, canonicalSummary, translateCanonicalDocument, type CADPoint, type CanonicalCADDocument } from "./canonical-cad.ts";
 import { layerFilterOf } from "./cad-layers.ts";
+import { createGrid, dilate, erode, gridIndex, stampPolygon } from "../building/grid.ts";
 import { cadFurniture } from "./cad-furniture.ts";
 import { canonicalToProjectPlan } from "./canonical-to-plan.ts";
 import { detectCADViews, extractCADView, plainCadText, type CADView } from "./cad-views.ts";
@@ -250,6 +251,70 @@ export function siteDocumentOf(document: CanonicalCADDocument, view: CADView, ot
   };
 }
 
+/** Part de la longueur d'un mur prise dans l'eau au-delà de laquelle il n'est pas un mur. */
+const WATER_SHARE = 0.5;
+/** Rayon de fermeture d'un bassin : une échancrure de moins de 3 m dans son contour (le dessin
+ *  d'une passerelle, d'une île, d'un pas japonais) est de l'eau autour d'un ouvrage. */
+const WATER_CLOSE_M = 1.5;
+
+/** RIEN N'EST EXTRUDÉ DANS L'EAU. Un « mur » dont plus de la moitié de la longueur est dans un
+ *  bassin que le plan nomme — passerelle, pas japonais, plongeoir, marche — n'est pas un mur du
+ *  bâtiment : extrudé, il dressait une paroi de pleine hauteur au milieu de l'eau (mesuré : les
+ *  dalles d'une passerelle partant de la galerie, treize « murs » dans un bassin). Le contour du
+ *  bassin contourne souvent l'ouvrage : il est d'abord refermé sur ses échancrures étroites. Le mur
+ *  est retiré avec ses baies et gardé comme élément vu, à interpréter. Un mur qui LONGE un bassin,
+ *  ou l'angle d'un bâtiment qu'un bassin enveloppe, n'est pas touché. */
+export function withoutWallsInWater(plan: ProjectPlan, warnings: string[] = []): ProjectPlan {
+  const metre = plan.unit === "mm" ? 0.001 : plan.unit === "cm" ? 0.01 : 1;
+  const pools = (plan.site?.pools ?? []).map((pool) => pool.polygon.map((point) => ({ x: point.x * metre, y: point.y * metre }))).filter((polygon) => polygon.length >= 3);
+  if (pools.length === 0 || plan.walls.length === 0) return plan;
+  const all = pools.flat();
+  const grid = createGrid({ minX: Math.min(...all.map((point) => point.x)), minY: Math.min(...all.map((point) => point.y)), maxX: Math.max(...all.map((point) => point.x)), maxY: Math.max(...all.map((point) => point.y)) }, 0.1, WATER_CLOSE_M + 0.5);
+  const water = new Uint8Array(grid.cols * grid.rows);
+  for (const polygon of pools) {
+    const own = new Uint8Array(water.length);
+    stampPolygon(grid, own, [polygon]);
+    const closed = erode(grid, dilate(grid, own, WATER_CLOSE_M), WATER_CLOSE_M);
+    for (let index = 0; index < water.length; index += 1) if (closed[index] || own[index]) water[index] = 1;
+  }
+  const wetAt = (x: number, y: number) => {
+    const col = Math.floor((x * metre - grid.minX) / grid.cell), row = Math.floor((y * metre - grid.minY) / grid.cell);
+    return col >= 0 && row >= 0 && col < grid.cols && row < grid.rows && water[gridIndex(grid, col, row)] === 1;
+  };
+  const wet = plan.walls.filter((wall) => {
+    let inWater = 0;
+    for (let step = 0; step < 9; step += 1) { const t = (step + 0.5) / 9; if (wetAt(wall.start.x + (wall.end.x - wall.start.x) * t, wall.start.y + (wall.end.y - wall.start.y) * t)) inWater += 1; }
+    return inWater / 9 > WATER_SHARE;
+  });
+  if (wet.length === 0) return plan;
+  const ids = new Set(wet.map((wall) => wall.id));
+  const keep = (opening: { hostWallId?: string }) => !opening.hostWallId || !ids.has(opening.hostWallId);
+  warnings.push(`${wet.length} tracé(s) dans l'eau d'un bassin (passerelle, pas japonais, marche) : non extrudé(s) en mur(s).`);
+  return {
+    ...plan,
+    walls: plan.walls.filter((wall) => !ids.has(wall.id)),
+    doors: plan.doors.filter(keep), windows: plan.windows.filter(keep), openings: plan.openings.filter(keep),
+    detectedElements: [...plan.detectedElements, ...wet.map((wall) => ({
+      id: `${wall.id}:in-water`, type: "other" as const, name: "Ouvrage dans un bassin (passerelle, pas japonais, marche) : non extrudé",
+      position: { x: (wall.start.x + wall.end.x) / 2, y: (wall.start.y + wall.end.y) / 2 }, confidence: wall.confidence, provenance: wall.provenance,
+    }))],
+  };
+}
+
+/** Les traits de menuiserie d'un niveau (calques de portes et de fenêtres), dans le repère du plan. */
+function joineryInk(document: CanonicalCADDocument, toPlan: (point: CADPoint) => Coordinate): Array<{ a: Coordinate; b: Coordinate }> {
+  const filter = layerFilterOf(document);
+  const ink: Array<{ a: Coordinate; b: Coordinate }> = [];
+  const add = (start: CADPoint, end: CADPoint) => { const a = toPlan(start), b = toPlan(end); if (Math.hypot(b.x - a.x, b.y - a.y) >= 0.3) ink.push({ a, b }); };
+  for (const line of document.lines) if (filter.role(line.layer) === "opening") add(line.start, line.end);
+  for (const polyline of document.polylines) {
+    if (filter.role(polyline.layer) !== "opening") continue;
+    for (let index = 0; index + 1 < polyline.points.length; index += 1) add(polyline.points[index], polyline.points[index + 1]);
+    if (polyline.closed && polyline.points.length > 2) add(polyline.points[polyline.points.length - 1], polyline.points[0]);
+  }
+  return ink;
+}
+
 /** UN NIVEAU D'UNE PLANCHE CAD, converti avec tout ce que son dessin dit : ses murs et ses baies
  *  (canonical-to-plan.ts), les TOITS que son plan dessine au-dessus du niveau inférieur (cad-roofs.ts)
  *  et, pour le rez-de-chaussée, le SITE autour du bâtiment (cad-site.ts). C'est LA conversion d'une
@@ -283,6 +348,11 @@ export function cadLevelPlan(document: CanonicalCADDocument, view: CADView, opti
   if (options.roofs) {
     const candidates = cadRoofCandidates({
       seenInk: geometry.seenInk,
+      // L'ENVELOPPE DE CE NIVEAU ferme les toits du niveau inférieur qui butent contre lui : ses
+      // faces coupées, les axes de ses murs reconstruits, et ses MENUISERIES telles que dessinées —
+      // une façade vitrée dont seuls quelques panneaux deviennent des parois laissait l'étage ouvert,
+      // et son salon passait pour une terrasse (mesuré : écarts de 1,5 m entre panneaux coulissants).
+      cutInk: [...(geometry.cutInk ?? []), ...plan.walls.map((wall) => ({ a: wall.start, b: wall.end })), ...joineryInk(levelDocument, toPlan)],
       labels: context.texts.map((text) => ({ text: plainCadText(text.value), position: toPlan(text.position) })),
       labelledPolygons: labelledPolygons({ document: context, toPlan, source: options.source }, /terrasse/i),
     });
@@ -293,7 +363,7 @@ export function cadLevelPlan(document: CanonicalCADDocument, view: CADView, opti
   if (options.ground) {
     const hint = plan.walls.length ? { x: plan.walls.reduce((sum, wall) => sum + wall.start.x, 0) / plan.walls.length, y: plan.walls.reduce((sum, wall) => sum + wall.start.y, 0) / plan.walls.length } : undefined;
     const site = readCadSite({ document: context, toPlan, source: options.source, buildingHint: hint });
-    if (site.site) plan = { ...plan, site: site.site };
+    if (site.site) plan = withoutWallsInWater({ ...plan, site: site.site }, warnings);
     // Un rez-de-chaussée sans toit dessiné porte tout de même la marque d'une planche CAD lue en entier.
     if (plan.cadRoofs === undefined) plan = { ...plan, cadRoofs: [] };
     warnings.push(`site lu autour du bâtiment — ${site.site?.pools.length ?? 0} bassin(s), ${site.site?.surfaces.length ?? 0} surface(s) nommée(s)${site.site?.parcel ? ", parcelle" : ""}${site.refused.length ? ` ; écarté : ${site.refused.map((entry) => entry.label).join(", ")}` : ""}.`);
@@ -322,7 +392,7 @@ export function buildingFromCadDocument(document: CanonicalCADDocument, source: 
   const groundEntry = decision.chosen.find((entry) => entry.level === 0) ?? decision.chosen.find((entry) => levelRank(entry.level) === lowestRank);
   const sources: LevelSource[] = decision.chosen.map((entry) => {
     const converted = cadLevelPlan(document, entry.view, { views: decision.views, angle, source, ground: entry === groundEntry, roofs: !!groundEntry && levelRank(entry.level) > levelRank(groundEntry.level) });
-    warnings.push(...converted.warnings.filter((warning) => /mur\(s\) reconstruit|redressé|needs_confirmation|éléments VUS|toiture|site lu/.test(warning)).map((warning) => `${entry.view.name} : ${warning}`));
+    warnings.push(...converted.warnings.filter((warning) => /mur\(s\) reconstruit|redressé|needs_confirmation|éléments VUS|toiture|site lu|Hauteur sous plafond|repères écrits|dans l'eau/.test(warning)).map((warning) => `${entry.view.name} : ${warning}`));
     return { level: entry.level, name: levelDisplayName(entry.level), plan: converted.plan };
   });
   // LE JUGE A LE DERNIER MOT : un niveau dont la reconstruction ne correspond pas à son dessin ne
