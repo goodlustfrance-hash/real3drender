@@ -16,6 +16,9 @@ import { withoutWallsInWater } from "../src/lib/cad/cad-building.ts";
 import { withFullHeightGlazing, withWrittenJoinery, writtenCeilingHeight, writtenJoineryMarks } from "../src/lib/cad/cad-written-marks.ts";
 import { isDrawnRoomName } from "../src/lib/building/reconstruct.ts";
 import { planFraming } from "../src/lib/3d/geometry.ts";
+import { readCadSite } from "../src/lib/cad/cad-site.ts";
+import { registerLevel } from "../src/lib/projects/level-registration.ts";
+import { sectionLinesOf } from "../src/lib/projects/multi-level-plan.ts";
 import type { Coordinate, ProjectPlan, Wall } from "../src/types/index.ts";
 
 const seg = (x1: number, y1: number, x2: number, y2: number) => ({ a: { x: x1, y: y1 }, b: { x: x2, y: y2 } });
@@ -36,6 +39,9 @@ test("un code de police au milieu d'un mot ne le coupe pas : « C UISINE » est 
 test("une cote ou une note de dessin n'est pas un nom de pièce ; « Chambre 2 » et « WC 1 » le restent", () => {
   for (const mark of ["Alg 00", "Alg 110", "Alg 0,45", "H 3,20", "L 5,00", "HSP 4,20", "Niv +3.45", "Pente", "GARDE CORPS A PREVOIR", "POTEAUX APPARENTS", "MEUBLE ASSISE", "baignoire", "H à definir"]) assert.equal(isDrawnRoomName(mark), false, mark);
   for (const name of ["CHAMBRE 2", "WC 1", "CUISINE", "Salle de Jeux", "SDB", "DRESS", "Hall", "Local technique"]) assert.equal(isDrawnRoomName(name), true, name);
+  // Un plan qui écrit tous ses noms en minuscules garde ses noms ; ses cotes restent des cotes.
+  assert.equal(isDrawnRoomName("cuisine", true), true);
+  assert.equal(isDrawnRoomName("alg 00", true), false);
 });
 
 test("la hauteur sous plafond écrite sur le plan est celle du niveau : la plus fréquente, à égalité la plus basse", () => {
@@ -252,7 +258,57 @@ test("un jardin dessiné sur le plan d'étage est une toiture plantée ; un vrai
   assert.match(placed[1].reason, /Doublon/);
 });
 
-// --- 4. LE CADRAGE ----------------------------------------------------------------------------------
+// --- 4. LE SITE -------------------------------------------------------------------------------------
+
+test("les palmiers dessinés sont plantés là où leurs blocs sont insérés, avec leur bac — un arbre quelconque n'est pas rendu en palmier", () => {
+  const document = createCanonicalDocument({ sourceFormat: "dwg", producedBy: "test", units: "mm" });
+  let counter = 0;
+  const closed = (layer: string, x: number, y: number, w: number, h: number) => document.polylines.push({ id: `p${counter += 1}`, layer, closed: true, points: [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }] });
+  const insert = (name: string, x: number, y: number, radius: number) => {
+    document.blocks.push({ id: `b${counter += 1}`, name, layer: "Agencement", position: { x, y }, rotation: 0, scale: { x: 1, y: 1 } });
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) document.lines.push({ id: `l${counter += 1}`, layer: "Agencement", block: name, start: { x, y }, end: { x: x + dx * radius, y: y + dy * radius } });
+  };
+  closed("Arbre-2", 0, 0, 12000, 30000);                       // la piscine
+  document.texts.push({ id: "t", layer: "TXT", position: { x: 6000, y: 15000 }, value: "PISCINE", height: 300 });
+  closed("Arbre-2", 4000, 4000, 3600, 3600);                   // un îlot planté dans la piscine
+  insert("Modèle palmier 19_2", 5800, 5800, 1500);             // son palmier
+  insert("Modèle palmier 19_2", 5800, 5800, 1500);             // le même, posé deux fois
+  insert("Palm Tree 02", 40000, 10000, 3000);                  // un palmier de pleine terre, sans bac
+  insert("Tree Plan 23", 50000, 10000, 4000);                  // un arbre quelconque
+  const read = readCadSite({ document, toPlan: (point) => ({ x: point.x / 1000, y: point.y / 1000 }), source: { filename: "villa.dwg" } });
+  const trees = read.site!.landscape.filter((zone) => zone.kind === "tree");
+  assert.deepEqual(trees.map((zone) => [zone.position.x, zone.position.y, zone.spread]), [[5.8, 5.8, 3], [40, 10, 6]], "un sujet par insertion, à l'envergure de son symbole");
+  const planters = read.site!.landscape.filter((zone) => zone.kind === "planting");
+  assert.equal(planters.length, 1, "le plus petit contour fermé autour du sujet — jamais la piscine entière");
+  assert.deepEqual(planters[0].polygon[0], { x: 4, y: 4 });
+  assert.equal(read.site!.pools.length, 1);
+});
+
+// --- 5. L'EMPILEMENT DES NIVEAUX ---------------------------------------------------------------------
+
+test("le trait de coupe « A–A », commun aux deux plans, fixe l'axe que trop peu de murs communs laissaient au hasard", () => {
+  const labelled = (labels: Array<[string, number, number]>) => ({ plan: { unit: "m", sourceDrawings: [{ levelId: "l", paths: [], labels: labels.map(([text, x, y]) => ({ text, position: { x, y }, height: 0.5 })), unitStatus: "declared", metresPerSourceUnit: 1, unitLabel: "m" }] } as unknown as ProjectPlan });
+  assert.deepEqual(sectionLinesOf(labelled([["A", 10, 0], ["\\A1;{\\fArial;A}", 10.1, 30], ["E", 0, 5], ["E'", 20, 5.1], ["B", 3, 3], ["C", 0, 0], ["C", 9, 9], ["SALON", 4, 4]])),
+    [{ letter: "A", axis: "x", at: 10.05 }, { letter: "E", axis: "y", at: 5.05 }], "deux repères alignés : un trait ; un repère seul ou deux repères en biais : rien");
+  // Un grand rez-de-chaussée de 40 × 20 m ; un étage de 8 × 6 m posé dessus, sans aucun mur commun.
+  const ring = (x: number, y: number, w: number, h: number) => [wall("s", x, y, x + w, y), wall("e", x + w, y, x + w, y + h), wall("n", x + w, y + h, x, y + h), wall("w", x, y + h, x, y)];
+  const ground = ring(0, 0, 40, 20), upper = ring(100, 50, 8, 6);
+  const blind = registerLevel(ground, upper);
+  assert.equal(blind.method, "bounds", "sans preuve, les centres d'emprise — annoncés comme tels");
+  assert.deepEqual(blind.offset, { x: -84, y: -43 });
+  // Le trait de coupe passe à x = 34 au rez-de-chaussée et à x = 104 sur le plan d'étage ; un
+  // escalier commun donne y. L'étage tombe à sa place, 14 m plus à l'est que le centre.
+  const anchored = registerLevel(ground, upper, { y: -44 }, { x: 34 - 104 });
+  assert.equal(anchored.method, "markers");
+  assert.deepEqual(anchored.offset, { x: -70, y: -44 });
+  assert.match(anchored.reason ?? "", /trait de coupe/);
+  // Sans rien pour l'autre axe, il reste sur les centres d'emprise, et c'est dit.
+  const half = registerLevel(ground, upper, {}, { x: -70 });
+  assert.deepEqual(half.offset, { x: -70, y: -43 });
+  assert.match(half.reason ?? "", /centres d'emprise/);
+});
+
+// --- 6. LE CADRAGE ----------------------------------------------------------------------------------
 
 test("le cadrage serre ce que le projet contient, au format de la vue — plus la sphère qui l'englobe", () => {
   // Une villa basse de 60 × 12 m et, au bout du jardin, une piscine : un L qui laisse deux coins vides.

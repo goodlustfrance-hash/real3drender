@@ -93,11 +93,12 @@ const DRAWING_TITLE = /^(plan\b.*|rez[- ]de[- ]chauss[ée]e|rdc|r\s?\+\s?\d|[ée
 
 /** Un libellé court, fait de mots : au plus trois, sans ponctuation de note ni chiffre en tête, qui
  *  n'est ni une cote ni une note de dessin. Un mot tout en minuscules désigne un appareil ou un
- *  meuble (« baignoire », « lave-linge »), pas une pièce : un nom de pièce porte sa majuscule. */
-export const isDrawnRoomName = (text: string): boolean => text.length >= 2 && text.length <= 30
+ *  meuble (« baignoire », « lave-linge »), pas une pièce : un nom de pièce porte sa majuscule —
+ *  sauf sur un plan qui écrit TOUS ses noms en minuscules (`lowercaseNames`, voir plus bas). */
+export const isDrawnRoomName = (text: string, lowercaseNames = false): boolean => text.length >= 2 && text.length <= 30
   && /\p{L}{2,}/u.test(text) && !/[!:+=@/\\]|\d\s*m\s*[2²]/i.test(text) && !/^\d/.test(text)
   && text.split(/\s+/).length <= 3
-  && !DIMENSION_MARK.test(text) && !DRAWING_NOTE.test(text) && !DRAWING_TITLE.test(text) && text !== text.toLowerCase();
+  && !DIMENSION_MARK.test(text) && !DRAWING_NOTE.test(text) && !DRAWING_TITLE.test(text) && (lowercaseNames || text !== text.toLowerCase());
 
 export function reconstructBuilding(input: ProjectPlan, options: { excludedSurfaceIds?: ReadonlySet<string> } = {}): ProjectPlan {
   const stages: StageReport[] = [];
@@ -197,7 +198,9 @@ export function reconstructBuilding(input: ProjectPlan, options: { excludedSurfa
     // porter une étiquette incomplète : elle est ignorée, jamais une cause d'échec de reconstruction.
     .filter((label) => typeof label?.text === "string" && Number.isFinite(label.position?.x) && Number.isFinite(label.position?.y))
     .map((label) => ({ text: plainDrawnLabel(label.text).replace(/[\s-]+$/, ""), point: label.position, height: label.height }))
-    .filter((label) => isDrawnRoomName(label.text));
+    // Un dessin qui n'écrit AUCUN nom avec une majuscule nomme ses pièces en minuscules : elles
+    // gardent leur nom. Dès qu'il en écrit un, ses mots en minuscules sont ses appareils.
+    .filter((label, _index, all) => isDrawnRoomName(label.text, !all.some((other) => isDrawnRoomName(other.text))));
   const labelsOfLevel = (levelId: string): SpaceLabel[] => [
     ...spaceLabels.filter((space) => !space.levelId || space.levelId === levelId).map((space) => ({ text: space.label, point: space.point })),
     ...drawnLabelsOfLevel(levelId),

@@ -795,8 +795,8 @@ export function extractCadWalls(document: CanonicalCADDocument, filter: LayerFil
 
   // 5. UNE CLOISON S'APPUIE SUR LA CONSTRUCTION. Un aplat mince hors calque de murs (voir wallStrip)
   //    n'est une paroi que s'il rejoint un mur lu — maçonnerie, façade vitrée, ou une autre paroi
-  //    déjà rattachée. Isolé, c'est un platelage, une marche, une tablette : les dalles d'une
-  //    passerelle au milieu d'un bassin devenaient quatorze murs de 2,5 m dans l'eau (mesuré).
+  //    déjà rattachée. Isolé, c'est un platelage, une marche, une tablette : rien ne le relie au
+  //    bâtiment, il n'est pas extrudé en mur de pleine hauteur.
   if (filter.prefersNamedLayers && stripFills.length > 0) {
     const stripLayers = new Set(stripFills.map((fill) => fill.layer));
     const fromStrip = (wall: CadWall) => !wall.glazed && !wall.solidSourceId && wall.layers.length > 0 && wall.layers.every((layer) => stripLayers.has(layer) && filter.role(layer) === "other");

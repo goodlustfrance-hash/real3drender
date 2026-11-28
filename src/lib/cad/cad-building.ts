@@ -238,7 +238,10 @@ export function siteDocumentOf(document: CanonicalCADDocument, view: CADView, ot
     polylines: document.polylines.filter((polyline) => (polyline.space ?? "model") === (view.space ?? "model") && kept(polyline.points)),
     arcs: document.arcs.filter((arc) => (arc.space ?? "model") === (view.space ?? "model") && kept([arc.center])),
     texts: document.texts.filter((text) => (text.space ?? "model") === (view.space ?? "model") && kept([text.position])),
-    blocks: [], dimensions: [], fills: [],
+    // Les insertions de blocs voyagent avec le dessin : ce sont elles qui disent où sont plantés
+    // les arbres (voir cad-site.ts).
+    blocks: document.blocks.filter((block) => (block.space ?? "model") === (view.space ?? "model") && kept([block.position])),
+    dimensions: [], fills: [],
   }, angle);
   const dx = typeof originX === "number" ? -originX : 0, dy = typeof originY === "number" ? -originY : 0;
   const move = <T extends CADPoint>(point: T): T => ({ ...point, x: point.x + dx, y: point.y + dy });
@@ -248,6 +251,7 @@ export function siteDocumentOf(document: CanonicalCADDocument, view: CADView, ot
     polylines: oriented.polylines.map((polyline) => ({ ...polyline, points: polyline.points.map(move) })),
     arcs: oriented.arcs.map((arc) => ({ ...arc, center: move(arc.center) })),
     texts: oriented.texts.map((text) => ({ ...text, position: move(text.position) })),
+    blocks: oriented.blocks.map((block) => ({ ...block, position: move(block.position) })),
   };
 }
 

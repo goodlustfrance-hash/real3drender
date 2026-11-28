@@ -9,7 +9,7 @@
 // et rend un SitePlan — bassins, plages, terrasses, jardins, parcelle — ou dit pourquoi il n'a rien
 // retenu. Il ne crée jamais un mur, et n'invente ni profondeur ni parcelle.
 import type { CanonicalCADDocument, CADPoint } from "./canonical-cad.ts";
-import type { Coordinate, SiteParcel, SitePlan, SitePool, SiteSurface } from "../../types/index.ts";
+import type { Coordinate, SiteLandscapeZone, SiteParcel, SitePlan, SitePool, SiteSurface } from "../../types/index.ts";
 import { plainCadText } from "./cad-views.ts";
 
 export const CAD_SITE = {
@@ -21,7 +21,17 @@ export const CAD_SITE = {
   /** La margelle ou la plage entourant un bassin : un contour qui le contient sans être la parcelle. */
   deckMaxRatio: 3,
   minParcelM2: 800,
+  /** Envergure d'un palmier dessiné : mesurée sur son symbole, bornée à celle d'un sujet réel. */
+  minPalmSpreadM: 1.5, maxPalmSpreadM: 8, defaultPalmSpreadM: 3.5,
+  /** Portée à laquelle les traits d'un symbole appartiennent à SON insertion. */
+  palmSymbolReachM: 6,
+  /** Un bac de plantation : le plus petit contour fermé autour d'un sujet. */
+  minPlanterM2: 1, maxPlanterM2: 40,
 };
+
+/** Le nom d'un bloc de PALMIER (« Modèle palmier 19 », « Palm Tree 02 »). Seule essence que la
+ *  maquette sait planter : un arbre quelconque n'est pas rendu en palmier. */
+const PALM_BLOCK = /palmier|palm(?:[ _-]?tree)?\b|cocotier|dattier|phoenix|washingtonia/i;
 
 const POOL = /^piscine$/i;
 /** « L/T piscine sous sol » parle du local technique, pas du bassin. */
@@ -217,8 +227,15 @@ export function readCadSite(input: CadSiteInput): CadSiteResult {
     else refused.push({ label: "Parcelle", reason: "Aucune limite de parcelle fermée n'est dessinée autour du bâtiment : le terrain n'est pas délimité — les jardins nommés restent des surfaces." });
   }
 
+  // --- 6. LES PALMIERS DESSINÉS ET LEURS BACS -----------------------------------------------------
+  // Un architecte plante ses sujets par des BLOCS nommés. Leur point d'insertion est le pied du
+  // palmier ; l'envergure est celle du symbole ; le plus petit contour fermé autour de lui est son
+  // bac — l'îlot planté d'une piscine, la fosse d'une terrasse. Un contour déjà nommé (bassin,
+  // terrasse, jardin) n'est jamais un bac : le palmier y est planté, la surface garde son nom.
+  const landscape = readPalms(input, shapes.filter((shape) => !usedShapes.has(shape.sourceId)));
+
   const evidence: CadSiteEvidence = { poolLabels: poolLabels.length, basinLabels: basinLabels.length, terraceLabels: terraceLabels.length, lawnLabels: lawnLabels.length };
-  if (pools.length === 0 && surfaces.length === 0 && !parcel) return { site: null, evidence, refused };
+  if (pools.length === 0 && surfaces.length === 0 && !parcel && landscape.length === 0) return { site: null, evidence, refused };
   const drawn = { width: 0, height: 0 };
   return {
     evidence, refused,
@@ -228,9 +245,44 @@ export function readCadSite(input: CadSiteInput): CadSiteResult {
       registration: { offset: { x: 0, y: 0 }, matchRatio: 1, margin: 1, drawn, built: drawn },
       datumOffset: 0,
       ...(parcel ? { parcel } : {}),
-      pools, surfaces, landscape: [], pergolas: [], refused,
+      pools, surfaces, landscape, pergolas: [], refused,
     },
   };
+}
+
+/** Les palmiers (un par insertion de bloc) et les bacs qui les portent. */
+function readPalms(input: CadSiteInput, shapes: ClosedShape[]): SiteLandscapeZone[] {
+  const excluded = (point: CADPoint) => (input.exclude ?? []).some((box) => point.x >= box.minX && point.x <= box.maxX && point.y >= box.minY && point.y <= box.maxY);
+  const palms = (input.document.blocks ?? []).filter((block) => PALM_BLOCK.test(block.name) && !excluded(block.position));
+  if (palms.length === 0) return [];
+  // Les traits de chaque symbole, par nom de bloc : ils donnent son envergure.
+  const inkByBlock = new Map<string, Coordinate[]>();
+  const remember = (block: string | undefined, point: CADPoint) => { if (!block || !PALM_BLOCK.test(block)) return; const list = inkByBlock.get(block); const planPoint = input.toPlan(point); if (list) list.push(planPoint); else inkByBlock.set(block, [planPoint]); };
+  for (const line of input.document.lines) { remember(line.block, line.start); remember(line.block, line.end); }
+  for (const polyline of input.document.polylines) for (const point of polyline.points) remember(polyline.block, point);
+  const zones: SiteLandscapeZone[] = [];
+  const planters = new Map<string, ClosedShape>();
+  const seen: Coordinate[] = [];
+  for (const block of palms) {
+    const foot = input.toPlan(block.position);
+    const position = { x: round(foot.x), y: round(foot.y) };
+    // Deux insertions superposées (le même sujet posé deux fois) ne font qu'un palmier.
+    if (seen.some((other) => Math.hypot(other.x - position.x, other.y - position.y) < 0.3)) continue;
+    seen.push(position);
+    let radius = 0;
+    for (const point of inkByBlock.get(block.name) ?? []) { const distance = Math.hypot(point.x - foot.x, point.y - foot.y); if (distance <= CAD_SITE.palmSymbolReachM && distance > radius) radius = distance; }
+    const spread = round(Math.max(CAD_SITE.minPalmSpreadM, Math.min(CAD_SITE.maxPalmSpreadM, radius > 0 ? radius * 2 : CAD_SITE.defaultPalmSpreadM)));
+    const polygon = Array.from({ length: 8 }, (_, index) => ({ x: round(position.x + (Math.cos((index * Math.PI) / 4) * spread) / 2), y: round(position.y + (Math.sin((index * Math.PI) / 4) * spread) / 2) }));
+    zones.push({ id: `site-palm-${zones.length}`, kind: "tree", polygon, position, spread, confidence: 0.8 });
+    const planter = containing(shapes, position, CAD_SITE.minPlanterM2, CAD_SITE.maxPlanterM2)[0];
+    if (planter && ![...planters.values()].some((other) => samePolygon(other.polygon, planter.polygon))) planters.set(planter.sourceId, planter);
+  }
+  let index = 0;
+  for (const planter of planters.values()) {
+    const centre = { x: round(planter.polygon.reduce((sum, point) => sum + point.x, 0) / planter.polygon.length), y: round(planter.polygon.reduce((sum, point) => sum + point.y, 0) / planter.polygon.length) };
+    zones.push({ id: `site-planter-${index++}`, kind: "planting", polygon: planter.polygon, position: centre, spread: dimensions(planter.polygon).width, confidence: 0.7 });
+  }
+  return zones;
 }
 
 function poolRecord(shape: ClosedShape, texts: PlanText[], label: string, index: number): SitePool {

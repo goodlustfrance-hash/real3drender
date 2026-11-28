@@ -1,3 +1,4 @@
+import { plainCadText } from "../cad/cad-text.ts";
 import { separateCadRoofRole } from "../cad/cad-roof-role.ts";
 import { replaceCadRoofs, withCoverageFidelity } from "../cad/cad-roofs.ts";
 // Assemblage MULTI-NIVEAUX (ticket « PATCH PRODUIT COMPLET », point 6).
@@ -42,6 +43,32 @@ export interface LevelSource {
   name: string;
   /** L'analyse RÉELLE de ce document, produite par le pipeline existant. */
   plan: ProjectPlan;
+}
+
+/** Portée (m) à laquelle deux lectures d'un même escalier se confirment d'un niveau à l'autre. */
+const STAIR_ANCHOR_M = 0.6;
+/** Un trait de coupe : ses deux repères sont alignés à 30 cm près et distants d'au moins 3 m. */
+const SECTION_LINE = { alignM: 0.3, minLengthM: 3 };
+
+/** LES TRAITS DE COUPE D'UN PLAN : une même lettre écrite deux fois (« A … A », « B … B' »), aux deux
+ *  bouts d'un trait vertical (il fixe x) ou horizontal (il fixe y). Lus sur les libellés gardés
+ *  avec le dessin source — un plan sans repère de coupe n'en rend aucun. */
+export function sectionLinesOf(source: Pick<LevelSource, "plan">): Array<{ letter: string; axis: "x" | "y"; at: number }> {
+  const metre = source.plan.unit === "mm" ? 0.001 : source.plan.unit === "cm" ? 0.01 : 1;
+  const byLetter = new Map<string, Coordinate[]>();
+  for (const label of (source.plan.sourceDrawings ?? []).flatMap((drawing) => drawing.labels ?? [])) {
+    const match = /^([A-Z])['’′]?$/.exec(plainCadText(label.text));
+    if (!match || !Number.isFinite(label.position?.x) || !Number.isFinite(label.position?.y)) continue;
+    byLetter.set(match[1], [...(byLetter.get(match[1]) ?? []), label.position]);
+  }
+  const lines: Array<{ letter: string; axis: "x" | "y"; at: number }> = [];
+  for (const [letter, points] of byLetter) {
+    if (points.length !== 2) continue;
+    const dx = Math.abs(points[0].x - points[1].x) * metre, dy = Math.abs(points[0].y - points[1].y) * metre;
+    if (dx <= SECTION_LINE.alignM && dy >= SECTION_LINE.minLengthM) lines.push({ letter, axis: "x", at: (points[0].x + points[1].x) / 2 });
+    else if (dy <= SECTION_LINE.alignM && dx >= SECTION_LINE.minLengthM) lines.push({ letter, axis: "y", at: (points[0].y + points[1].y) / 2 });
+  }
+  return lines;
 }
 
 /** Où un niveau était dessiné sur sa PLANCHE CAD (voir SourceDrawing.sheet) ; absent hors CAD. */
@@ -115,7 +142,7 @@ const axisReport = (registration: AxisRegistration | null): AlignmentAxisReport 
 export interface AssembledPlan { plan: ProjectPlan; levels: Level[]; alignment: Array<{ levelId: string; offset: Coordinate;
   /** « axes » : recalage sur les murs communs des deux niveaux. « bounds » : repli sur les centres
    *  d'emprise, avec sa raison. « none » : niveau de référence, rien à recaler. */
-  alignedOn: "axes" | "bounds" | "sheet" | "none"; reason?: string; anchors?: { x: AlignmentAxisReport | null; y: AlignmentAxisReport | null };
+  alignedOn: "axes" | "bounds" | "sheet" | "markers" | "none"; reason?: string; anchors?: { x: AlignmentAxisReport | null; y: AlignmentAxisReport | null };
   /** CONTRÔLE INDÉPENDANT : de combien les deux lectures d'un même escalier restent séparées après
    *  recalage. Il n'entre pas dans le calcul — c'est ce qui lui donne sa valeur. */
   stairControl?: number }>;
@@ -133,6 +160,8 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
    *  entre eux, et pas avec un niveau lointain, que les murs communs sont les plus nombreux. */
   let placed: Wall[] | null = null;
   let placedStairs: ProjectPlan["stairs"] = [];
+  /** Les traits de coupe des niveaux déjà posés, dans le repère commun : « A:x » → abscisse. */
+  const placedSectionLines = new Map<string, number>();
 
   const levels: Level[] = [];
   const rooms: ProjectPlan["rooms"] = [];
@@ -175,7 +204,7 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
     // désormais la translation qui superpose le plus de MURS COMMUNS possible — façades, refends,
     // axes porteurs. Voir level-registration.ts.
     let offset: Coordinate = { x: 0, y: 0 };
-    let alignedOn: "axes" | "bounds" | "sheet" | "none" = "none";
+    let alignedOn: "axes" | "bounds" | "sheet" | "markers" | "none" = "none";
     let entry: AssembledPlan["alignment"][number] = { levelId, offset, alignedOn };
     if (index > 0 && placed && placed.length > 0 && source.plan.walls.length > 0) {
       // DEUX DESSINS DE LA MÊME PLANCHE, disposés en ligne (même hauteur) ou en colonne (même
@@ -188,7 +217,35 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
         if (overlapY > 0 && overlapX <= 0) sheetPrior.y = own.origin.y - previous.origin.y + placedOffset.y;
         if (overlapX > 0 && overlapY <= 0) sheetPrior.x = own.origin.x - previous.origin.x + placedOffset.x;
       }
-      const registration = registerLevel(placed, source.plan.walls, sheetPrior);
+      // LES TRAITS DE COUPE COMMUNS (voir registerLevel) : chaque trait que ce plan partage avec un
+      // niveau déjà posé fixe l'axe qui lui est perpendiculaire.
+      const markerPrior: { x?: number; y?: number } = {};
+      for (const line of sectionLinesOf(source)) {
+        const known = placedSectionLines.get(`${line.letter}:${line.axis}`);
+        if (known !== undefined && markerPrior[line.axis] === undefined) markerPrior[line.axis] = known - line.at;
+      }
+      let registration = registerLevel(placed, source.plan.walls, sheetPrior);
+      if (markerPrior.x !== undefined || markerPrior.y !== undefined) {
+        // L'axe que le trait de coupe ne fixe pas : les murs s'ils le prouvent ; sinon un escalier
+        // commun aux deux niveaux, qui confirme le décalage que les murs proposaient sans pouvoir
+        // le prouver seuls — ou, à défaut de proposition, deux escaliers qui s'accordent.
+        const metreOfPlan = source.plan.unit === "mm" ? 0.001 : source.plan.unit === "cm" ? 0.01 : 1;
+        const stairPrior = (fixed: "x" | "y", fixedOffset: number, proposed: number | undefined): number | undefined => {
+          const free = fixed === "x" ? "y" : "x";
+          const votes: number[] = [];
+          for (const reference of placedStairs) for (const own of source.plan.stairs) {
+            if (Math.abs(reference.position[fixed] - (own.position[fixed] + fixedOffset)) * metreOfPlan > STAIR_ANCHOR_M) continue;
+            votes.push(reference.position[free] - own.position[free]);
+          }
+          if (proposed !== undefined && votes.some((vote) => Math.abs(vote - proposed) * metreOfPlan <= STAIR_ANCHOR_M)) return proposed;
+          for (const vote of votes) { const group = votes.filter((other) => Math.abs(other - vote) * metreOfPlan <= STAIR_ANCHOR_M); if (group.length >= 2) return group.reduce((sum, value) => sum + value, 0) / group.length; }
+          return undefined;
+        };
+        const prior = { ...sheetPrior };
+        if (markerPrior.x !== undefined && markerPrior.y === undefined) prior.y = stairPrior("x", markerPrior.x, registration.y?.offset) ?? prior.y;
+        if (markerPrior.y !== undefined && markerPrior.x === undefined) prior.x = stairPrior("y", markerPrior.y, registration.x?.offset) ?? prior.x;
+        registration = registerLevel(placed, source.plan.walls, prior, markerPrior);
+      }
       offset = registration.offset;
       alignedOn = registration.method;
       // UNE PLANCHE, UNE MISE EN PAGE : quand les emprises des deux niveaux se superposent DÉJÀ
@@ -294,6 +351,7 @@ export function assembleMultiLevelPlan(sources: LevelSource[], options: { constr
 
     placed = source.plan.walls.map((wall) => ({ ...wall, start: shift(wall.start, offset), end: shift(wall.end, offset) }));
     placedStairs = source.plan.stairs.map((stair) => ({ ...stair, position: shift(stair.position, offset) }));
+    for (const line of sectionLinesOf(source)) { const key = `${line.letter}:${line.axis}`; if (!placedSectionLines.has(key)) placedSectionLines.set(key, line.at + offset[line.axis]); }
     elevation += height + slab;
   });
 

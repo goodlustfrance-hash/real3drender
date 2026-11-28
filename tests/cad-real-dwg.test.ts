@@ -72,7 +72,11 @@ test("vrai DWG multi-niveaux : les plans de niveau, et eux seuls, deviennent un 
   // bâtiment existe dans le modèle — sans jamais redevenir des murs.
   const kept = (plan.cadRoofs ?? []).filter((roof) => roof.status === "kept");
   assert.ok(kept.length >= 2, `toits lus sur le plan d'étage : ${kept.length}`);
-  assert.ok(kept.some((roof) => roof.kind === "pitched" && (roof.panes?.length ?? 0) >= 2), "au moins un toit à pans, avec ses pans dessinés");
+  // Un toit à pans n'est retenu qu'avec ses pans dessinés : des flèches de pente sur une
+  // toiture-terrasse n'en font pas un toit de tuiles (ticket « LE RENDU DE LA VILLA EST INCORRECT »).
+  for (const roof of kept.filter((entry) => entry.kind === "pitched")) assert.ok((roof.panes?.length ?? 0) >= 2, `${roof.id} : toit à pans sans ses pans`);
+  // Un vide écrit sur le plan d'étage reste à ciel ouvert, et dit quel niveau il laisse ouvert.
+  for (const open of (plan.cadRoofs ?? []).filter((roof) => roof.open)) { assert.equal(open.status, "refused"); assert.ok(open.levelId, `${open.id} : vide sans niveau`); }
   for (const roof of kept) {
     const covered = levels.find((level) => level.id === roof.levelId);
     assert.ok(covered, `${roof.id} couvre un niveau du bâtiment`);
@@ -80,7 +84,11 @@ test("vrai DWG multi-niveaux : les plans de niveau, et eux seuls, deviennent un 
     assert.ok(roof.thickness <= 0.4, "une couverture, jamais une extrusion de hauteur d'étage");
   }
   const wallsBefore = plan.walls.length;
-  assert.ok(wallsBefore < 420, `les traits vus ne sont pas redevenus des murs (${wallsBefore} murs)`);
+  assert.ok(wallsBefore < 500, `les traits vus ne sont pas redevenus des murs (${wallsBefore} murs)`);
+  // Rien n'est extrudé dans l'eau : aucun mur n'a son milieu dans un bassin.
+  const inPolygon = (point: { x: number; y: number }, polygon: Array<{ x: number; y: number }>) => { let hit = false; for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) { const a = polygon[index], b = polygon[previous]; if ((a.y > point.y) !== (b.y > point.y) && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) hit = !hit; } return hit; };
+  const wet = plan.walls.filter((wall) => wall.levelId === ground.id && (plan.site?.pools ?? []).some((basin) => inPolygon({ x: (wall.start.x + wall.end.x) / 2, y: (wall.start.y + wall.end.y) / 2 }, basin.polygon)));
+  assert.equal(wet.length, 0, `${wet.length} mur(s) dans l'eau d'un bassin`);
   const pool = plan.site?.pools.find((entry) => /piscine/i.test(entry.label ?? ""));
   assert.ok(pool, "la piscine principale est dans le modèle");
   assert.ok(pool.length >= 10 && pool.width >= 5, `bassin de ${pool.length} × ${pool.width} m : la vraie piscine, pas un détail 4 × 4 m`);

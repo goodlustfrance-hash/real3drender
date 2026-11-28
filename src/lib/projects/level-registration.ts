@@ -81,8 +81,9 @@ export interface AxisRegistration {
 
 export interface LevelRegistration {
   offset: Coordinate;
-  /** `sheet` : un axe prouvé par les murs, l'autre lu sur la PLANCHE CAD commune (voir registerLevel). */
-  method: "axes" | "bounds" | "sheet";
+  /** `sheet` : un axe prouvé par les murs, l'autre lu sur la PLANCHE CAD commune (voir registerLevel).
+   *  `markers` : un axe fixé par un TRAIT DE COUPE que les deux plans portent (voir registerLevel). */
+  method: "axes" | "bounds" | "sheet" | "markers";
   /** Pourquoi le recalage par axes n'a pas pu être retenu, le cas échéant. */
   reason?: string;
   x: AxisRegistration | null;
@@ -243,9 +244,29 @@ function accepted(registration: AxisRegistration | null): boolean {
  * sur la superposition des centres d'emprise — l'ancien comportement — avec sa raison écrite. Mieux
  * vaut l'approximation connue, annoncée, qu'un recalage inventé.
  */
-export function registerLevel(reference: Wall[], moving: Wall[], sheet: { x?: number; y?: number } = {}): LevelRegistration {
+export function registerLevel(reference: Wall[], moving: Wall[], sheet: { x?: number; y?: number } = {}, markers: { x?: number; y?: number } = {}): LevelRegistration {
   const x = registerAxis(wallAxes(reference, "x"), wallAxes(moving, "x"));
   const y = registerAxis(wallAxes(reference, "y"), wallAxes(moving, "y"));
+  // LE TRAIT DE COUPE EST LE MÊME SUR TOUS LES NIVEAUX. La coupe « A–A » tranche le bâtiment selon
+  // un seul plan vertical : son trait tombe au même endroit sur chaque plan d'étage. Quand les deux
+  // niveaux le portent, l'axe qu'il fixe n'est plus à deviner — et c'est précisément le cas que les
+  // murs ne tranchent pas : un étage réduit ou un sous-sol partiel partagent trop peu de murs avec
+  // le rez-de-chaussée (mesuré : un étage posé 27,8 m à côté de sa trémie, une couverture de 24 %
+  // rejetée alors que son décalage était le bon à 2 cm). L'autre axe reste celui des murs s'ils le
+  // prouvent, sinon celui que l'appelant propose (`sheet`), sinon les centres d'emprise.
+  if (markers.x !== undefined || markers.y !== undefined) {
+    const target = boundsCentre(reference), own = boundsCentre(moving);
+    const ox = markers.x ?? (accepted(x) ? (x as AxisRegistration).offset : sheet.x);
+    const oy = markers.y ?? (accepted(y) ? (y as AxisRegistration).offset : sheet.y);
+    const fixed = [markers.x !== undefined ? "x" : null, markers.y !== undefined ? "y" : null].filter((axis): axis is string => axis !== null).join(" et ");
+    const loose = [ox === undefined ? "x" : null, oy === undefined ? "y" : null].filter((axis): axis is string => axis !== null);
+    return {
+      offset: { x: ox ?? (target && own ? target.x - own.x : 0), y: oy ?? (target && own ? target.y - own.y : 0) },
+      method: "markers",
+      reason: `${fixed} fixé par le trait de coupe commun aux deux plans${loose.length ? ` ; ${loose.join(" et ")} sur les centres d'emprise, faute de preuve` : ""}`,
+      x, y,
+    };
+  }
   if (accepted(x) && accepted(y)) {
     return { offset: { x: (x as AxisRegistration).offset, y: (y as AxisRegistration).offset }, method: "axes", x, y };
   }
