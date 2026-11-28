@@ -1,7 +1,8 @@
 import { placeMarkedJoinery } from "../architecture/marked-joinery.ts";
 import { createHash } from "node:crypto";
 import { applyFacadeFinishes, type FacadeFinishNote } from "../architecture/facade-finish-reader.ts";
-import type { DocumentaryReference } from "../architecture/documented-presentation.ts";
+import type { DocumentaryReference, FacadeElement, SurfaceFinish } from "../architecture/documented-presentation.ts";
+import { elementsFromPlanWorks } from "../architecture/plan-works-elements.ts";
 import { preserveArchitecturalLayers } from '../architecture/persistence.ts';
 import { preserveRebuiltSite, SiteRebuildRegistrationError } from '../architecture/rebuild-site.ts';
 import { elementsFromDocumentaryMentions } from "../architecture/element-parser.ts";
@@ -983,6 +984,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       finalPlan.canonicalArchitecture = { version: 1, elements: elementsFromDocumentaryMentions(architecturalEvidence) };
       // LES MATIÈRES ÉCRITES SUR LES FAÇADES. Lues en dernier, sur le bâtiment fini : elles ne
       // changent aucun mur, elles disent de quoi il est fait. Une page illisible n'empêche rien.
+      let glassGuardrails = false;
       if (deps.readFacadeFinishes) {
         const notes: FacadeFinishNote[] = [];
         for (const document of project.documents) {
@@ -995,6 +997,31 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         }
         const finishes = applyFacadeFinishes(finalPlan, notes);
         if (finishes.length > 0) finalPlan.surfaceFinishes = [...(finalPlan.surfaceFinishes ?? []).filter((finish) => !finish.id.startsWith("facade-finish:")), ...finishes];
+        glassGuardrails = notes.some((note) => note.kind === "glass-guardrail");
+      }
+      // LES OUVRAGES LUS SUR LES PLANS D'ÉTAGE : garde-corps de terrasse, pergola, bassin d'agrément
+      // (voir terrace-works.ts). Ramenés dans le repère du bâtiment, à l'altitude de leur niveau.
+      {
+        const elements: FacadeElement[] = [], workFinishes: SurfaceFinish[] = [];
+        const seenTubs: Array<{ x: number; y: number }> = [];
+        for (let index = 0; index < sources.length; index++) {
+          const works = sources[index].plan.pdfEvidence?.works, page = planPages.get(index);
+          const level = finalPlan.levels.find((candidate) => candidate.id === assembled.levels[index]?.id);
+          if (!works || !page || !level) continue;
+          const document = project.documents.find((entry) => entry.id === page.documentId);
+          const bytes = document ? await deps.getFile({ userId: user.userId, projectId: id, documentId: document.sourceDocumentId ?? document.id }) : null;
+          if (!bytes) continue;
+          const offset = assembled.alignment[index]?.offset ?? { x: 0, y: 0 };
+          // Un même bassin redessiné sur le plan du niveau supérieur (vu d'en haut) n'en fait pas deux.
+          const tubs = works.tubs.filter((tub) => { const centre = { x: (tub.minX + tub.maxX) / 2 + offset.x, y: (tub.minY + tub.maxY) / 2 + offset.y }; if (seenTubs.some((seen) => Math.hypot(seen.x - centre.x, seen.y - centre.y) < 1.5)) return false; seenTubs.push(centre); return true; });
+          const built = elementsFromPlanWorks({ works: { ...works, tubs }, level, offset, glassGuardrails,
+            source: { documentId: page.documentId, page: page.page, label: document?.viewName ?? document?.filename ?? "plan", sha256: createHash("sha256").update(bytes).digest("hex") } });
+          elements.push(...built.elements); workFinishes.push(...built.finishes);
+        }
+        if (elements.length > 0) {
+          finalPlan.facadeElements = [...(finalPlan.facadeElements ?? []).filter((element) => !element.id.startsWith("works:")), ...elements];
+          finalPlan.surfaceFinishes = [...(finalPlan.surfaceFinishes ?? []).filter((finish) => !finish.id.startsWith("finish:works:")), ...workFinishes];
+        }
       }
       finalPlan.architecturalCompleteness = buildArchitecturalCompleteness(finalPlan, architecturalEvidence);
       finalPlan = preserveArchitecturalLayers(project.plan??null, preserveRebuiltSite(project.plan??null, finalPlan));

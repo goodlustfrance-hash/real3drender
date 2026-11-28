@@ -25,7 +25,7 @@ test("mention, flèche et hauteur visée : couleur sur trois lignes, bois, pierr
       text("Traitement en Pierre", 40, 400), text("Lamelles de bois", 300, 230), text("Garde corps en verre", 300, 330), text("Pergola en bois", 500, 380)],
     segments: [
       // Tablette sous « Habillage en Bois », puis flèche jusqu'à 8,30 m.
-      segment(680, 249, 560, 249), segment(560, 249, 520, yOf(8.3)),
+      segment(668, 249, 560, 249), segment(560, 249, 520, yOf(8.3)),
       // Tablette sous la couleur, flèche jusqu'à 2 m.
       segment(860, 327, 780, 327), segment(780, 327, 740, yOf(2)),
       // Pierre : tablette, flèche jusqu'à 1 m.
@@ -33,7 +33,8 @@ test("mention, flèche et hauteur visée : couleur sur trois lignes, bois, pierr
     ],
   };
   const notes = readFacadeFinishNotes(page, source(1));
-  assert.deepEqual(notes.map((note) => note.kind).sort(), ["colour", "stone", "wood"]);
+  // « Garde corps en verre » n'habille aucun mur : la mention dit seulement que les garde-corps sont en verre.
+  assert.deepEqual(notes.map((note) => note.kind).sort(), ["colour", "glass-guardrail", "stone", "wood"]);
   const byKind = Object.fromEntries(notes.map((note) => [note.kind, note]));
   assert.equal(byKind.colour!.colourName, "rouge marrakech");
   assert.ok(Math.abs(byKind.wood!.targetZ! - 8.3) < 0.05);

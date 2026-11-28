@@ -17,7 +17,8 @@
 import type { ProjectPlan, Coordinate } from "../../types/index.ts";
 import type { DocumentaryReference, SurfaceFinish } from "./documented-presentation.ts";
 
-export type FinishKind = "colour" | "wood" | "stone";
+/** `glass-guardrail` n'est pas un parement : il dit seulement que les garde-corps du dossier sont en verre. */
+export type FinishKind = "colour" | "wood" | "stone" | "glass-guardrail";
 export interface FacadeFinishNote {
   kind: FinishKind;
   /** La mention telle qu'elle est écrite. */
@@ -55,7 +56,7 @@ const STONE_SWATCH = "#b3a58f";
 const plain = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 
 /** Une mention écrite sur plusieurs lignes (« Couleur » / « Rouge » / « Marrakech ») est une seule mention. */
-function mergedLines(texts: PageText[]): Array<PageText & { parts: PageText[] }> {
+export function mergedLines(texts: PageText[]): Array<PageText & { parts: PageText[] }> {
   const sorted = texts.filter((entry) => entry.text.trim()).sort((a, b) => a.y - b.y || a.x - b.x);
   const used = new Set<PageText>();
   const merged: Array<PageText & { parts: PageText[] }> = [];
@@ -82,6 +83,7 @@ function mergedLines(texts: PageText[]): Array<PageText & { parts: PageText[] }>
 
 const noteOf = (text: string): { kind: FinishKind; colourName?: string } | null => {
   const value = plain(text);
+  if (/garde[- ]?corps\b.*\bverre/.test(value)) return { kind: "glass-guardrail" };
   // Lamelles, brise-soleil, pergola et garde-corps sont des OUVRAGES, pas le parement d'un mur.
   if (/lamelle|brise|pergola|garde/.test(value)) return null;
   if (/(habillage|bardage|parement|revetement)\s+(en\s+|de\s+)?bois/.test(value)) return { kind: "wood" };
@@ -109,22 +111,27 @@ export function altitudeScale(texts: PageText[]): ((y: number) => number) | null
 }
 
 /** La pointe de la flèche d'une mention : la tablette sous le texte, puis le trait qui en part. */
-function leaderTip(note: PageText, segments: PageSegment[]): Coordinate | null {
-  const x0 = note.x - 6, x1 = note.x + (note.width ?? 0) + 6, y0 = note.y - 4, y1 = note.y + (note.height ?? 7) + 6;
+export function leaderTip(note: PageText, segments: PageSegment[], pt = 1): Coordinate | null {
+  // `pt` : la taille d'un point de page dans l'unité de l'appelant (1 en points, l'échelle en mètres).
+  const width = note.width ?? 0;
+  const x0 = note.x - 8 * pt, x1 = note.x + width + 8 * pt, y0 = note.y - 4 * pt, y1 = note.y + (note.height ?? 7 * pt) + 6 * pt;
   const lengthOf = (segment: PageSegment) => Math.hypot(segment.bx - segment.ax, segment.by - segment.ay);
-  const shelf = segments.filter((segment) => Math.abs(segment.ay - segment.by) < 0.8 && lengthOf(segment) > 12
-    && segment.ay >= y0 && segment.ay <= y1 && Math.min(segment.ax, segment.bx) < x1 && Math.max(segment.ax, segment.bx) > x0)
+  // La tablette : un trait horizontal qui TOUCHE le texte par un bout, et à sa mesure — une ligne
+  // de cote qui traverse la page passe aussi sous le texte, mais ne s'arrête pas à lui.
+  const shelf = segments.filter((segment) => Math.abs(segment.ay - segment.by) < 0.8 * pt && lengthOf(segment) > 12 * pt && lengthOf(segment) <= width * 3 + 30 * pt
+    && segment.ay >= y0 && segment.ay <= y1 && [segment.ax, segment.bx].some((x) => x >= x0 && x <= x1))
     .sort((a, b) => lengthOf(b) - lengthOf(a))[0];
   if (!shelf) return null;
-  const centre = note.x + (note.width ?? 0) / 2;
+  const centre = note.x + width / 2;
   const ends = [{ x: shelf.ax, y: shelf.ay }, { x: shelf.bx, y: shelf.by }].sort((a, b) => Math.abs(b.x - centre) - Math.abs(a.x - centre));
   let tip = ends[0]!;
   // Le trait oblique part du bout de la tablette ; la pointe de flèche (quelques points) est ignorée.
   const from = tip;
-  const leader = segments.filter((segment) => segment !== shelf && lengthOf(segment) > 10 && Math.abs(segment.ay - segment.by) > 2
-    && (Math.hypot(segment.ax - from.x, segment.ay - from.y) < 1.5 || Math.hypot(segment.bx - from.x, segment.by - from.y) < 1.5))
+  const touches = (x: number, y: number) => Math.hypot(x - from.x, y - from.y) < 1.5 * pt;
+  const leader = segments.filter((segment) => segment !== shelf && lengthOf(segment) > 10 * pt && Math.abs(segment.ay - segment.by) > 2 * pt
+    && (touches(segment.ax, segment.ay) || touches(segment.bx, segment.by)))
     .sort((a, b) => lengthOf(b) - lengthOf(a))[0];
-  if (leader) tip = Math.hypot(leader.ax - from.x, leader.ay - from.y) < 1.5 ? { x: leader.bx, y: leader.by } : { x: leader.ax, y: leader.ay };
+  if (leader) tip = touches(leader.ax, leader.ay) ? { x: leader.bx, y: leader.by } : { x: leader.ax, y: leader.ay };
   return tip;
 }
 

@@ -40,6 +40,7 @@ import { repairOcrRoomName } from "./ocr-room-names.ts";
 import { imageFurniture } from "./raster-round-tables.ts";
 import type { RasterUnderstanding } from "./raster-understanding.ts";
 import { strokesOutsideEnvelope } from "./outside-envelope.ts";
+import { isVoidName, nameRoomsFromLabels, readPergolaBeams, readTubs, terraceEdges, voidLabels, withoutVoidOutlines, type PlanWorks } from "./terrace-works.ts";
 import { extractStairs, type ExtractedStair } from "./pdf-vector-stairs.ts";
 import {
   buildVectorGeometry, metresPerPoint, parseScaleLabel, structuralWalls, verifyScale, largestEnclosedRoom, enclosedRoomsFromWalls, VECTOR_CLOSURE,
@@ -1273,6 +1274,38 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     plan.documentedSpaces = diagnoseDocumentedSpaces(recovery.spaceLabels, plan.rooms, recovery.journeys,
       xs.length > 0 ? { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) } : undefined);
   }
+  // CE QUE LE PLAN ÉCRIT ET QUI N'EST PAS UN MUR (voir terrace-works.ts) : les pièces prennent leur
+  // nom, et — sur un niveau haut — les rives de terrasse deviennent des garde-corps, le mobilier vu
+  // à travers un vide disparaît, le bassin et la pergola sont relevés. Une page raster a sa lecture.
+  let works: PlanWorks | null = null;
+  if (sourceKind !== "raster") {
+    const metres = (entry: { x: number; y: number; width?: number; height?: number; text: string }) => ({ text: entry.text, x: entry.x * perPoint, y: entry.y * perPoint, width: (entry.width ?? 0) * perPoint, height: (entry.height ?? 0) * perPoint });
+    const pageTexts = page.texts.map(metres);
+    const tubLabels = pageTexts.filter((entry) => /^(jacuzzi|spa|bain [àa] remous)\b/i.test(entry.text.trim())).map((entry) => ({ text: entry.text.trim(), point: { x: entry.x + entry.width / 2, y: entry.y + entry.height / 2 } }));
+    plan.rooms = nameRoomsFromLabels(plan.rooms, [...recovery.spaceLabels, ...tubLabels, ...voidLabels(pageTexts)]);
+    if (/^level-roof/.test(input.levelId)) {
+      const kept = new Set(withoutVoidOutlines(plan.walls, plan.rooms).map((wall) => wall.id));
+      plan.walls = plan.walls.filter((wall) => kept.has(wall.id));
+      plan.openings = plan.openings.filter((opening) => !opening.hostWallId || kept.has(opening.hostWallId));
+    }
+    // Un ÉTAGE seulement : au rez-de-chaussée une terrasse est au sol, et un plan de toiture montre
+    // d'en haut les terrasses des niveaux inférieurs (« Vide sur terrasse ») — ce ne sont pas les siennes.
+    if (/^level-[1-9]\d*$/.test(input.levelId)) {
+      const strokes = page.segments.map((segment) => ({ ax: segment.ax * perPoint, ay: segment.ay * perPoint, bx: segment.bx * perPoint, by: segment.by * perPoint }));
+      const edges = terraceEdges(plan.walls, plan.rooms);
+      const kept = new Set(edges.walls.map((wall) => wall.id));
+      plan.walls = edges.walls;
+      plan.doors = plan.doors.filter((door) => !door.hostWallId || kept.has(door.hostWallId));
+      plan.windows = plan.windows.filter((window) => !window.hostWallId || kept.has(window.hostWallId));
+      plan.openings = plan.openings.filter((opening) => !opening.hostWallId || kept.has(opening.hostWallId));
+      // Un bassin dessiné dans un vide est celui du niveau du dessous, vu d'en haut.
+      const voids = plan.rooms.filter((room) => isVoidName(room.name) && (room.polygon?.length ?? 0) >= 3);
+      const inVoid = (x: number, y: number) => voids.some((room) => { const xs = room.polygon!.map((point) => point.x), ys = room.polygon!.map((point) => point.y); return x > Math.min(...xs) && x < Math.max(...xs) && y > Math.min(...ys) && y < Math.max(...ys); });
+      const tubs = readTubs(pageTexts, strokes).filter((tub) => !inVoid((tub.minX + tub.maxX) / 2, (tub.minY + tub.maxY) / 2));
+      const beams = readPergolaBeams(pageTexts, strokes, perPoint);
+      if (edges.guardrails.length + tubs.length + beams.length > 0) works = { guardrails: edges.guardrails, beams, tubs };
+    }
+  }
   plan.detectedElements.push(...unresolvedShort.map(w => ({id:`${w.id}:short-source`,type:'other' as const,name:'Tracé isolé court à interpréter',position:{x:(w.start.x+w.end.x)/2,y:(w.start.y+w.end.y)/2},confidence:.4,provenance:{source:'imported' as const,provider:sourceKind},metadata:{geometryStatus:'needs_confirmation',levelId:input.levelId,sourceId:w.id,reason:'Petit tracé détaché sans continuité de mur : annotation, mobilier ou poteau à préciser',sourceGeometry:JSON.stringify({start:w.start,end:w.end,thickness:w.thickness,unit:'m'})}})));
   if (contradiction) {
     plan.detectedElements.push({
@@ -1325,7 +1358,7 @@ async function measurePlanPage(page: PdfVectorPage, sourceKind: PageSourceKind, 
     };
   }
   const roofTrace = sourceKind === 'raster' ? null : readPlanRoofTrace(page, perPoint, input.pageNumber);
-  plan.pdfEvidence = { ...(roofTrace ? { roofTrace } : {}), page: input.pageNumber, metresPerPoint: perPoint, segments: page.segments, geometry, marks,
+  plan.pdfEvidence = { ...(roofTrace ? { roofTrace } : {}), ...(works ? { works } : {}), page: input.pageNumber, metresPerPoint: perPoint, segments: page.segments, geometry, marks,
     ...(rasterJoinery ? { rasterJoineryDecisions: rasterJoinery.decisions } : {}),
     // CE QUI A ÉTÉ ÉCARTÉ DE L'APPARIEMENT SE DIT. Une lecture qui retire 400 m de lignes d'axe
     // et 245 m de mobilier doit pouvoir le montrer : c'est la preuve de la décision, et c'est ce

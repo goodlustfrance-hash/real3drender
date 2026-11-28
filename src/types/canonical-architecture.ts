@@ -3,6 +3,9 @@ import type { VectorPlanGeometry, VectorSegment } from "../lib/plan-import/pdf-v
 
 /** Evidence stays in the original PDF coordinate system, before level registration. */
 export interface PdfArchitectureEvidence {
+  /** Ouvrages lus sur ce plan qui ne sont pas des murs : garde-corps de terrasse, pergola, bassin
+   *  d'agrément (voir lib/plan-import/terrace-works.ts). Dans le repère de la page, en mètres. */
+  works?: import('../lib/plan-import/terrace-works.ts').PlanWorks;
   /** A companion's explicit masonry fill, registered and checked against the primary sheet. */
   filledMasonry?: { page: number; registration: import('../lib/plan-import/raster-symbol-registration.ts').RasterRegistration; faceSupport: number };
   roofTrace?: import('../lib/plan-import/roof-traces.ts').PlanRoofTrace;
