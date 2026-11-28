@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 // EXTRACTION DES PAGES D'UN PDF (ticket « PDF MULTIPAGE »).
 //
 // Deux opérations, et une seule règle : le PDF n'est stocké QU'UNE FOIS. Une page « utile » devient
@@ -90,9 +91,25 @@ export async function countPdfPages(bytes: ArrayBuffer): Promise<number> {
   return pdf.numPages;
 }
 
-/** Une page précise, rendue en PNG. `scale` 1.5 est la valeur déjà utilisée par le pipeline
- *  d'analyse : la changer modifierait la résolution envoyée aux lectures existantes. */
-export async function renderPdfPage(bytes: ArrayBuffer, pageNumber: number, scale = 1.5): Promise<{ bytes: ArrayBuffer; width: number; height: number }> {
+// UNE PAGE LOURDE N'EST DESSINÉE QU'UNE FOIS (ticket « LA LECTURE DES PLANS DURE DIX MINUTES »).
+//
+// MESURÉ sur un plan de restaurant livré en PDF « image » (7 Mo, vingt et une bandes d'un scan très
+// haute définition, aucun trait vectoriel) : dessiner la page coûte 2 min 30, QUELLE QUE SOIT la
+// taille demandée — tout le temps part dans le décodage des images. Or la lecture d'un plan
+// redessine sa page plusieurs fois (aperçu, texte, cartouche, murs) : dix minutes passaient avant
+// la première mesure, et le garde-fou de durée coupait la lecture.
+//
+// Le premier rendu d'une page qui s'avère lourde est donc gardé quelques minutes, assez grand pour
+// tous les usages ; les tailles suivantes en sont déduites par réduction, en quelques millisecondes.
+// Une page ordinaire (rendue en moins de HEAVY_RENDER_MS) suit exactement le chemin d'avant : ses
+// pixels ne changent pas.
+export const HEAVY_RENDER_MS = 8000;
+const HEAVY_BASE_SCALE = 3, HEAVY_LONG_EDGE_PX = 4000, HEAVY_BYTES_PER_PAGE = 1.5 * 1024 * 1024, HEAVY_TTL_MS = 15 * 60 * 1000, HEAVY_MAX = 4;
+interface HeavyPage { at: number; scale: number; png: ArrayBuffer; width: number; height: number }
+const heavyPages = new Map<string, HeavyPage>();
+const pageKey = (bytes: ArrayBuffer, pageNumber: number) => `${createHash("sha1").update(new Uint8Array(bytes)).digest("hex")}:${pageNumber}`;
+
+async function drawPdfPage(bytes: ArrayBuffer, pageNumber: number, scale: number): Promise<{ bytes: ArrayBuffer; width: number; height: number }> {
   const [{ createCanvas }, pdf] = await Promise.all([import("@napi-rs/canvas"), openDocument(bytes)]);
   const target = Math.min(Math.max(1, Math.trunc(pageNumber)), pdf.numPages);
   const page = await pdf.getPage(target);
@@ -101,6 +118,48 @@ export async function renderPdfPage(bytes: ArrayBuffer, pageNumber: number, scal
   await page.render({ canvas: null, canvasContext: canvas.getContext("2d") as never, viewport }).promise;
   const png = Uint8Array.from(canvas.toBuffer("image/png"));
   return { bytes: png.buffer as ArrayBuffer, width: canvas.width, height: canvas.height };
+}
+
+/** Une page précise, rendue en PNG. `scale` 1.5 est la valeur déjà utilisée par le pipeline
+ *  d'analyse : la changer modifierait la résolution envoyée aux lectures existantes. */
+export async function renderPdfPage(bytes: ArrayBuffer, pageNumber: number, scale = 1.5): Promise<{ bytes: ArrayBuffer; width: number; height: number }> {
+  const now = Date.now();
+  for (const [key, entry] of heavyPages) if (now - entry.at > HEAVY_TTL_MS) heavyPages.delete(key);
+  const key = pageKey(bytes, pageNumber);
+  const kept = heavyPages.get(key);
+  if (kept && scale <= kept.scale + 1e-6) {
+    // Réduction du rendu gardé : mêmes proportions, taille demandée.
+    const { createCanvas, loadImage } = await import("@napi-rs/canvas");
+    const ratio = scale / kept.scale, width = Math.max(1, Math.ceil(kept.width * ratio)), height = Math.max(1, Math.ceil(kept.height * ratio));
+    if (ratio > 0.999) return { bytes: kept.png.slice(0), width: kept.width, height: kept.height };
+    const canvas = createCanvas(width, height), context = canvas.getContext("2d");
+    context.imageSmoothingEnabled = true;
+    context.drawImage(await loadImage(Buffer.from(kept.png)), 0, 0, width, height);
+    const png = Uint8Array.from(canvas.toBuffer("image/png"));
+    return { bytes: png.buffer as ArrayBuffer, width, height };
+  }
+  const keep = (entry: { bytes: ArrayBuffer; width: number; height: number }, at: number) => {
+    heavyPages.set(key, { at: Date.now(), scale: at, png: entry.bytes, width: entry.width, height: entry.height });
+    while (heavyPages.size > HEAVY_MAX) heavyPages.delete(heavyPages.keys().next().value as string);
+  };
+  // La taille de base : assez grande pour lire le texte et les murs (long côté d'environ 4 000 px).
+  const baseScale = async () => { const page = await (await openDocument(bytes)).getPage(Math.max(1, Math.trunc(pageNumber))); const view = page.getViewport({ scale: 1 }); return Math.min(5, Math.max(HEAVY_BASE_SCALE, HEAVY_LONG_EDGE_PX / Math.max(view.width, view.height))); };
+  // UN FICHIER TRÈS LOURD PAR PAGE EST UN SCAN : il est dessiné d'emblée à la taille de base, pour
+  // ne payer son décodage qu'une fois — même si la première demande est un petit aperçu.
+  const pages = (await openDocument(bytes)).numPages;
+  if (bytes.byteLength / Math.max(1, pages) >= HEAVY_BYTES_PER_PAGE) {
+    const base = await baseScale();
+    if (scale <= base) { const startedAt = Date.now(); const drawn = await drawPdfPage(bytes, pageNumber, base); if (Date.now() - startedAt >= HEAVY_RENDER_MS) { keep(drawn, base); return renderPdfPage(bytes, pageNumber, scale); } }
+  }
+  const startedAt = Date.now();
+  const drawn = await drawPdfPage(bytes, pageNumber, scale);
+  if (Date.now() - startedAt < HEAVY_RENDER_MS) return drawn;
+  // Page lourde : son rendu est gardé. S'il est trop petit pour les lectures qui suivront (texte,
+  // murs), il est refait une seule fois à la taille de base — c'est le dernier dessin de cette page.
+  const base = await baseScale();
+  if (scale >= base) { keep(drawn, scale); return drawn; }
+  keep(await drawPdfPage(bytes, pageNumber, base), base);
+  return renderPdfPage(bytes, pageNumber, scale);
 }
 
 /** Aperçu compact d'une page, en data URI — affiché dans « Vérifier mon dossier ». Volontairement

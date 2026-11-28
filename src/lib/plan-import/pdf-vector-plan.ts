@@ -234,6 +234,11 @@ async function readPdfPageAsImage(input: { bytes: ArrayBuffer; pageNumber: numbe
     reading = await read(declared);
   } catch (error) {
     if (!declared || input.scaleDenominator) throw error;
+    // L'ÉCHELLE EST ÉCRITE, ET LA LECTURE N'EST PAS CELLE D'UN BÂTIMENT : deviner une autre échelle
+    // ne la rendra pas juste. Mesuré sur une planche composée (plan, photos d'isolant, détails,
+    // mobilier) : à son 1/150 écrit, 64 « portes » pour 142 murs ; la lecture se rabattait sur un
+    // 1/118 estimé où elle n'en trouvait « que » 34, et bâtissait un restaurant faux de 25 %.
+    if (error instanceof VectorPlanError && error.code === "IMPLAUSIBLE") throw error;
     used = null;
     reading = await read(null);
   }
