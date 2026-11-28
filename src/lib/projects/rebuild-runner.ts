@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { requireUser } from "../auth/session.ts";
 import { projectStore } from "./project-store.ts";
 import { projectDocumentFileStore } from "./project-document-store.ts";
@@ -11,10 +12,10 @@ import { detectCADViews } from "../cad/cad-views.ts";
 import { buildingFromCadDocument, cadLevelPlan, levelDocumentOf } from "../cad/cad-building.ts";
 import { rasterizeCanonicalDocument } from "../cad/cad-raster.ts";
 import type { DocumentReadingInput } from "../architecture/section-reading-provider.ts";
-import { readRasterImageEvidence, readRasterImagePlan, readVectorPlanPage, VectorPlanError } from "../plan-import/pdf-vector-plan.ts";
+import { readRasterImagePlan, readVectorPlanPage, VectorPlanError } from "../plan-import/pdf-vector-plan.ts";
+import { createReadingPool, startNodeWorker, type ReadingPool } from "../reading-worker/pool.ts";
+import { READING_OPERATIONS, reviveFailure, type PdfPageInput, type ReadingOperation } from "../reading-worker/operations.ts";
 import { understandRasterPage } from "../plan-import/raster-understanding.ts";
-import { readSitePlanPage } from "../plan-import/pdf-site-reader.ts";
-import { readPageEnrichment } from "../architecture/dossier-marks-reader.ts";
 import { readPdfPages } from "./pdf-page-reading.ts";
 import { createRebuildPreflightHandler, createRebuildPreflightStartHandler, type RebuildPreflightAnswer } from "./rebuild-preflight-handler.ts";
 import { createPreflightChecks, type PreflightChecks } from "./rebuild-preflight-checks.ts";
@@ -105,8 +106,29 @@ const rasterizeCad = async (input: { bytes: ArrayBuffer; filename: string; mimeT
 const readingRegistry = globalThis as { __real3dPageReadings?: PageReadingMemo };
 const pageReadings = (readingRegistry.__real3dPageReadings ??= createPageReadingMemo({ keepRefusal: (error) => error instanceof VectorPlanError }));
 
-const readPdfVectorPage = keptPdfPageReader(pageReadings, (input: Parameters<typeof readVectorPlanPage>[0]) => readVectorPlanPage({ ...input, imageFallback: true }));
-const readRasterImage = keptImagePlanReader(pageReadings, readRasterImagePlan);
+// LIRE UN PLAN EST UN CALCUL, ET IL NE SE FAIT PAS DANS LE PROCESSUS QUI SERT LE SITE (voir
+// reading-worker/pool.ts — mesuré : le site entier figé plus de 90 s pendant la lecture d'un
+// dossier). Chaque lecture part dans le processus de lecture ; la même lecture, sur place, ne sert
+// que s'il ne peut pas démarrer.
+const READING_ENTRY = process.env.READING_WORKER_ENTRY || join(process.cwd(), "src", "lib", "reading-worker", "entry.ts");
+const poolRegistry = globalThis as { __real3dReadingPool?: ReadingPool };
+const readingPool = (poolRegistry.__real3dReadingPool ??= createReadingPool({ start: () => startNodeWorker(READING_ENTRY), revive: reviveFailure, log: (message) => console.warn(message) }));
+const offSite = <Input, Result>(operation: ReadingOperation, read: (input: Input) => Promise<Result>) =>
+  (input: Input): Promise<Result> => readingPool.run(operation, input, () => read(input));
+const readImagePlanOffSite = offSite("image-plan", READING_OPERATIONS["image-plan"]);
+const readImageEvidence = offSite("image-evidence", READING_OPERATIONS["image-evidence"]);
+const readPageMarks = offSite("page-marks", READING_OPERATIONS["page-marks"]);
+const readSitePlan = offSite("site-plan", READING_OPERATIONS["site-plan"]);
+
+const readPdfVectorPage = keptPdfPageReader(pageReadings, (input: PdfPageInput & { understand?: Parameters<typeof readVectorPlanPage>[0]["understand"] }) => {
+  // La compréhension visuelle ne voyage pas : le lecteur la DEMANDE, et c'est ici — où vivent la
+  // session et l'accord de l'utilisateur — qu'elle est faite.
+  const { understand, ...page } = input;
+  return readingPool.run("pdf-page", page, () => READING_OPERATIONS["pdf-page"](page, understand), understand);
+});
+const readRasterImage = keptImagePlanReader(pageReadings, (input: Parameters<typeof readRasterImagePlan>[0]) =>
+  // Une image déjà décodée par l'appelant ne se confie pas à un autre processus : elle est lue ici.
+  input.loaded ? readRasterImagePlan(input) : readImagePlanOffSite(input));
 
 // LE CÂBLAGE VIT ICI, PAS DANS LA ROUTE (ticket « CRÉER MON BÂTIMENT 3D NE FAIT RIEN »). La même
 // reconstruction est appelée par DEUX chemins : la route synchrone historique, et le job de fond qui
@@ -121,7 +143,7 @@ export const rebuildProject = createRebuildProjectHandler({
   // Un plan IMAGE : géométrie lue sur le dessin, IA limitée à nommer et classer (ticket « FIDÉLITÉ
   // AU PLAN SOURCE »). Les preuves de l'image jugent aussi une géométrie proposée par l'analyse.
   readRasterImage: async (input) => (await readRasterImage(input)).plan,
-  rasterEvidence: (input) => readRasterImageEvidence(input),
+  rasterEvidence: readImageEvidence,
   enrichPlan: ({ file, plan, userId }) => service.enrich({ file, plan, ...(userId ? { userId } : {}) }),
   // Une page qui ne se lit pas comme un PDF (pas d'échelle, scan sans traits) est lue comme une image.
   readPdfVector: async (input) => (await readPdfVectorPage(input)).plan,
@@ -130,10 +152,10 @@ export const rebuildProject = createRebuildProjectHandler({
   understandPage: (input) => understandRasterPage(input),
   // Repérages menuiserie, altitudes de façade, hauteurs sous plafond : lus dans le texte du PDF,
   // sans aucun appel payant (ticket « MENUISERIES + FAÇADES + COUPES + HSP »).
-  readPageMarks: readPageEnrichment,
+  readPageMarks,
   // Le plan de masse : piscine, terrasses, cheminements, plantations. Page vectorielle, lue
   // localement, sans aucun appel payant (ticket « PLAN DE MASSE / AMÉNAGEMENT »).
-  readSitePlan: readSitePlanPage,
+  readSitePlan,
   // Les pages d'une liasse, lues comme à l'import : c'est ce qui permet de RATTACHER une page utile
   // absente du dossier plutôt que de demander de réimporter le PDF (ticket « PAGES MENUISERIE
   // DÉTECTÉES MAIS ABSENTES DU PROJET »).
@@ -164,7 +186,7 @@ const preflightDeps: Parameters<typeof createRebuildPreflightStartHandler>[0] = 
   // La lecture vectorielle LÈVE quand la page n'est pas mesurable : c'est ce message — « Aucune
   // échelle lisible », « Échelle non confirmée » — qui devient la raison affichée à l'utilisateur.
   readPdfVector: (input) => readPdfVectorPage(input),
-  readPageMarks: readPageEnrichment,
+  readPageMarks,
   isCad: isCADFile,
   readRasterImage: (input) => readRasterImage(input),
   documentReadingConfigured: (userId) => getDocumentReadingProvider(userId) !== null,
