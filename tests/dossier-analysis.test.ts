@@ -216,3 +216,11 @@ test('a DWG sheet and an image plan are dossier pages too: each CAD view is draw
   assert.equal(images.length, 1);
   await assert.rejects(prepareDossierImages({ pages: selection.pages.slice(0, 1), files: new Map([['dwg', Buffer.from('AC1027')]]), userId: 'owner', rasterizeCad: async () => null }), /DOSSIER_FILE_MISSING/);
 });
+
+test('the dossier output budget is doubled by default and tunable without a redeploy', async () => {
+  const { dossierOutputBudget } = await import('../src/lib/projects/dossier-analysis.ts');
+  assert.equal(dossierOutputBudget({}), 64000);
+  assert.equal(dossierOutputBudget({ DOSSIER_MAX_OUTPUT_TOKENS: '96000' }), 96000);
+  assert.equal(dossierOutputBudget({ DOSSIER_MAX_OUTPUT_TOKENS: 'abc' }), 64000);
+  assert.equal(dossierOutputBudget({ DOSSIER_MAX_OUTPUT_TOKENS: '100' }), 64000, 'a budget too small to hold a building is ignored');
+});

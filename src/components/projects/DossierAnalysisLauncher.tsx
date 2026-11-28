@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useLocale } from '@/components/i18n/LanguageProvider';
 import { Button } from '@/components/ui/Button';
+import { OperationProgress } from '@/components/ui/OperationProgress';
 import type { DossierConfiguration } from '@/lib/projects/dossier-analysis-handler';
 import type { DossierSelection, DossierResult } from '@/lib/projects/dossier-analysis';
 import styles from './DossierAnalysisLauncher.module.css';
@@ -117,10 +118,15 @@ export function DossierAnalysisLauncher({ projectId, disabled = false }: { proje
     <p>{t('Croisez les plans, façades, coupes et menuiseries avec une IA de vision. Retrouvez les portes, fenêtres et différences de hauteur dans une nouvelle proposition 3D.', 'Cross-reference plans, elevations, sections and joinery schedules with vision AI. Recover doors, windows and height differences in a new 3D proposal.')}</p>
     {!opened && <Button type="button" disabled={!ready || disabled} onClick={() => void prepare()}>{t('Préparer l’analyse IA du dossier', 'Prepare dossier AI analysis')} <span aria-hidden>↗</span></Button>}
     {opened && <>
-      {loading && <p role="status">{t('Préparation…', 'Preparing…')}</p>}
-      {running && <div className={styles.progress} role="status"><strong>{job.step === 'preparing' ? t('1 / 3 · Préparation des pages', '1 / 3 · Preparing pages') : job.step === 'reading' ? t('2 / 3 · Lecture croisée par l’IA', '2 / 3 · AI cross-referencing') : t('3 / 3 · Vérification de la 3D', '3 / 3 · Checking the 3D model')}</strong><p>{t('La lecture peut durer jusqu’à 15 minutes. Vous pouvez quitter cette page et retrouver le suivi en revenant.', 'Reading can take up to 15 minutes. You can leave this page and return to follow progress.')}</p>
-        {job.progress && <small>{job.progress.phase === 'connected' ? t('Le fournisseur est connecté et prépare sa réponse.', 'The provider is connected and preparing its response.') : job.progress.phase === 'receiving' ? t('La maquette est en cours de réception.', 'The model is being received.') : t('Réponse reçue. Contrôle des murs et des ouvertures.', 'Response received. Checking walls and openings.')}</small>}
-      </div>}
+      {/* ON VOIT QU'IL TRAVAILLE : même bloc de progression que la vérification et la reconstruction
+          — chronomètre, étape réellement en cours, et ce que le fournisseur est en train de faire. */}
+      {loading && <OperationProgress label="Préparation de l'analyse IA" steps={[]} note="Sélection des pages du dossier et calcul du tarif. Aucun appel payant à cette étape." />}
+      {running && <OperationProgress
+        label={job.step === 'preparing' ? "Préparation des pages" : job.step === 'reading' ? "Lecture croisée par l'IA" : "Vérification de la 3D"}
+        steps={["Préparation des pages", "Lecture croisée par l'IA", "Vérification de la 3D"]}
+        activeStep={job.step === 'preparing' ? 0 : job.step === 'reading' ? 1 : 2}
+        note={`${job.progress ? (job.progress.phase === 'connected' ? t('Le fournisseur est connecté et prépare sa réponse.', 'The provider is connected and preparing its response.') : job.progress.phase === 'receiving' ? t('La maquette est en cours de réception.', 'The model is being received.') : t('Réponse reçue. Contrôle des murs et des ouvertures.', 'Response received. Checking walls and openings.')) + ' ' : ''}${t('La lecture peut durer jusqu’à 15 minutes. Vous pouvez quitter cette page et retrouver le suivi en revenant.', 'Reading can take up to 15 minutes. You can leave this page and return to follow progress.')}`}
+      />}
       {!running && job?.status === 'completed' && job.result && <div role="status" className={styles.result}>
         <strong>{t('Votre proposition est prête', 'Your proposal is ready')}</strong>
         <p>{job.result.counts.walls} {t('murs', 'walls')} · {job.result.counts.doors} {t('portes', 'doors')} · {job.result.counts.windows} {t('fenêtres', 'windows')}</p>
