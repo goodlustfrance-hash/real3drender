@@ -71,9 +71,57 @@ export interface DossierResult { plan: ProjectPlan; counts: { walls: number; doo
 const stripNulls = (value: unknown): unknown => Array.isArray(value) ? value.map(stripNulls) : value && typeof value === 'object'
   ? Object.fromEntries(Object.entries(value).filter(([, item]) => item !== null).map(([key, item]) => [key, stripNulls(item)])) : value;
 
+/** LA LISTE DES NIVEAUX, RECONSTITUÉE QUAND LE MODÈLE NE LA REND PAS.
+ *
+ *  MESURÉ en production : une réponse de 65 murs, 13 portes et 18 fenêtres, chacun rattaché à son
+ *  niveau — mais sans la liste `levels` (nulle). Le contrôle refusait alors toute la maquette pour un
+ *  tableau que ses propres murs permettent de reconstituer. Les niveaux sont ceux que les murs et
+ *  les ouvertures citent ; leur hauteur est la plus grande hauteur de mur du niveau ; leur ordre
+ *  vient de leur identifiant quand il se lit (« sous-sol », « rdc », « étage 1 », « -1 », « 0 »,
+ *  « 1 »), sinon de leur ordre d'apparition. Les altitudes s'en déduisent par empilement — et sont
+ *  DÉCLARÉES À CONFIRMER : ce sont des déductions, pas une lecture des coupes. */
+export function withDossierLevels(raw: unknown): { raw: unknown; inferred: boolean } {
+  if (!raw || typeof raw !== 'object') return { raw, inferred: false };
+  const source = raw as Record<string, unknown>;
+  if (Array.isArray(source.levels) && source.levels.length > 0) return { raw, inferred: false };
+  type Item = { levelId?: unknown; height?: unknown };
+  const list = (key: string) => (Array.isArray(source[key]) ? source[key] as Item[] : []);
+  // Une table { id: niveau } est une liste écrite autrement : elle est reprise, pas déduite.
+  if (source.levels && typeof source.levels === 'object' && !Array.isArray(source.levels)) {
+    const entries = Object.entries(source.levels as Record<string, unknown>).filter(([, value]) => value && typeof value === 'object');
+    if (entries.length > 0) return { raw: { ...source, levels: entries.map(([id, value], index) => ({ id, index, unit: source.unit ?? 'm', ...(value as object) })) }, inferred: false };
+  }
+  const ids: string[] = [];
+  for (const key of ['walls', 'doors', 'windows', 'openings', 'rooms', 'stairs']) for (const item of list(key)) if (typeof item?.levelId === 'string' && item.levelId && !ids.includes(item.levelId)) ids.push(item.levelId);
+  if (ids.length === 0) return { raw, inferred: false };
+  const plain = (id: string) => id.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const rank = (id: string): number | null => {
+    const value = plain(id);
+    if (/sous[-_ ]?sol|basement|cave|\bss\b/.test(value)) return -(Number(/(\d+)/.exec(value)?.[1] ?? 1));
+    if (/rdc|rez|ground|\bgf\b/.test(value)) return 0;
+    if (/mezzanine/.test(value)) return 0.5;
+    const floor = /(?:etage|floor|niveau|level|r\+)\D{0,3}(-?\d+)/.exec(value) ?? /^(?:l|n|level[-_ ]?)?(-?\d+)$/.exec(value);
+    return floor ? Number(floor[1]) : null;
+  };
+  const ranked = ids.map((id, order) => ({ id, order, rank: rank(id) }));
+  const readable = ranked.every((entry) => entry.rank !== null);
+  ranked.sort((a, b) => (readable ? a.rank! - b.rank! : a.order - b.order));
+  const heightOf = (id: string) => { const heights = list('walls').filter((wall) => wall.levelId === id).map((wall) => Number(wall.height)).filter((value) => Number.isFinite(value) && value > 1.8 && value < 12); return heights.length ? Math.max(...heights) : 2.8; };
+  // Le rez-de-chaussée (rang 0, ou à défaut le premier niveau non négatif) est à l'altitude zéro.
+  const ground = Math.max(0, ranked.findIndex((entry) => (readable ? entry.rank! >= 0 : true)));
+  const levels = ranked.map((entry, index) => {
+    let elevationZ = 0;
+    if (index > ground) for (let lower = ground; lower < index; lower += 1) elevationZ += heightOf(ranked[lower]!.id);
+    if (index < ground) for (let upper = index; upper < ground; upper += 1) elevationZ -= heightOf(ranked[upper]!.id);
+    return { id: entry.id, name: entry.id, index: index - ground, elevationZ: Math.round(elevationZ * 100) / 100, height: heightOf(entry.id), unit: source.unit ?? 'm' };
+  });
+  return { raw: { ...source, levels }, inferred: true };
+}
+
 /** Check what will actually be rendered, rather than trusting model-reported counters. */
 export function validateDossierProposal(raw: unknown): DossierResult {
-  const normalized = validateAndNormalizePlan(stripNulls(raw));
+  const completed = withDossierLevels(stripNulls(raw));
+  const normalized = validateAndNormalizePlan(completed.raw);
   // DEUX REFUS DIFFÉRENTS, deux messages : « pas de bâtiment du tout » (le modèle n'a pas su fixer
   // l'échelle ou les murs et a rendu des tableaux vides, comme la consigne le lui demande) n'est
   // pas « un bâtiment sans portes ni fenêtres ». Ce qui a été rendu est noté au journal du serveur :
@@ -92,6 +140,7 @@ export function validateDossierProposal(raw: unknown): DossierResult {
   if (!cuts || cuts < total * .8) throw new Error('DOSSIER_OPENINGS_NOT_RENDERABLE');
   plan.provenance = { source: 'ai', provider: 'dossier-vision', analyzedAt: new Date().toISOString() };
   plan.confidence = Math.min(plan.confidence, .65);
+  if (completed.inferred) plan.detectedElements.push({ id: 'dossier-levels-inferred', type: 'other', name: 'Niveaux déduits des murs de la proposition : altitudes et hauteurs à confirmer avec les coupes', position: { x: 0, y: 0 }, confidence: 1, metadata: { kind: 'dossier-ai-proposal', status: 'requires_user_resolution' } });
   plan.detectedElements.push({ id: 'dossier-review', type: 'other', name: 'Proposition IA à vérifier avec le dossier source', position: { x: 0, y: 0 }, confidence: 1, metadata: { kind: 'dossier-ai-proposal', status: 'requires_user_resolution' } });
   return { plan, counts: { walls: plan.walls.length, doors: plan.doors.length, windows: plan.windows.length, cuts, unresolved: total - cuts } };
 }

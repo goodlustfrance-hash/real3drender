@@ -227,3 +227,19 @@ test('the dossier output budget is doubled by default and tunable without a rede
   assert.equal(dossierOutputBudget({ DOSSIER_MAX_OUTPUT_TOKENS: 'abc' }), 64000);
   assert.equal(dossierOutputBudget({ DOSSIER_MAX_OUTPUT_TOKENS: '100' }), 64000, 'a budget too small to hold a building is ignored');
 });
+
+test('a proposal whose walls cite their levels but whose level list is missing is completed, not refused', async () => {
+  const { withDossierLevels } = await import('../src/lib/projects/dossier-analysis.ts');
+  const wall = (id: string, levelId: string, height: number) => ({ id, levelId, height, start: { x: 0, y: 0 }, end: { x: 5, y: 0 }, thickness: .2 });
+  const proposal = { unit: 'm', levels: null, walls: [wall('a', 'rdc', 4.2), wall('b', 'etage-1', 3.1), wall('c', 'sous-sol', 2.9)], doors: [{ id: 'd', levelId: 'rdc' }], windows: [] };
+  const completed = withDossierLevels(proposal);
+  assert.equal(completed.inferred, true);
+  const levels = (completed.raw as { levels: Array<{ id: string; index: number; elevationZ: number; height: number }> }).levels;
+  // Ordered by what their ids say, stacked from the ground floor at zero.
+  assert.deepEqual(levels.map(level => [level.id, level.index, level.elevationZ, level.height]), [['sous-sol', -1, -2.9, 2.9], ['rdc', 0, 0, 4.2], ['etage-1', 1, 4.2, 3.1]]);
+  assert.equal(withDossierLevels({ ...proposal, levels: [{ id: 'rdc' }] }).inferred, false, 'a provided list is never replaced');
+  assert.equal(withDossierLevels({ unit: 'm', levels: null, walls: [] }).inferred, false, 'nothing to infer from');
+  // The whole proposal now passes, and says its levels were deduced.
+  const accepted = validateDossierProposal({ ...raw(), levels: null });
+  assert.ok(accepted.plan.detectedElements.some(element => element.id === 'dossier-levels-inferred'));
+});
