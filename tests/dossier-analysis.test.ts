@@ -212,9 +212,11 @@ test('a DWG sheet and an image plan are dossier pages too: each CAD view is draw
   const drawn: string[] = [];
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
   const images = await prepareDossierImages({ pages: selection.pages.filter(page => page.kind === 'cad').slice(0, 1), files: new Map([['dwg', Buffer.from('AC1027')]]), userId: 'owner',
-    rasterizeCad: async (input, options) => { drawn.push(`${input.filename}:${input.viewId}:${options?.annotate}`); return { bytes: new Uint8Array(png).buffer as ArrayBuffer, mimeType: 'image/png' }; } });
+    rasterizeCad: async (input, options) => { drawn.push(`${input.filename}:${input.viewId}:${options?.annotate}`); options?.onExtent?.({ widthM: 54.2, heightM: 39.14 }); return { bytes: new Uint8Array(png).buffer as ArrayBuffer, mimeType: 'image/png' }; } });
   assert.deepEqual(drawn, ['villa.dwg:rdc:true']);
   assert.equal(images.length, 1);
+  // The real size of the image is written out: the model must not have to guess the metric scale.
+  assert.match(images[0]!.label, /IMAGE CAO À L'ÉCHELLE.*54\.20 m de large sur 39\.14 m de haut/);
   await assert.rejects(prepareDossierImages({ pages: selection.pages.slice(0, 1), files: new Map([['dwg', Buffer.from('AC1027')]]), userId: 'owner', rasterizeCad: async () => null }), /DOSSIER_FILE_MISSING/);
 });
 

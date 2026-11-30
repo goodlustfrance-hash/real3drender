@@ -20,6 +20,10 @@ export interface CadRasterOptions {
    *  tracée à partir des unités réelles du fichier. Sans elle, l'image d'un DWG n'a aucune taille :
    *  le lecteur devrait deviner les mètres, et il doit pouvoir les mesurer. */
   annotate?: boolean;
+  /** Reçoit ce que l'image représente en vrai, quand les unités du fichier sont connues : sa
+   *  largeur et sa hauteur ENTIÈRES, bord à bord, en mètres. C'est ce qui permet d'écrire l'échelle
+   *  en toutes lettres à un lecteur, au lieu de la lui faire lire sur un trait gradué. */
+  onExtent?: (extent: { widthM: number; heightM: number }) => void;
 }
 
 interface Stroke { points: Array<{ x: number; y: number }>; building: boolean }
@@ -78,7 +82,8 @@ export async function rasterizeCanonicalDocument(document: CanonicalCADDocument,
   context.lineJoin = "round";
   for (const pass of [false, true]) {
     context.strokeStyle = pass ? "#111111" : "#9a9a9a";
-    context.lineWidth = pass ? 1.6 : 0.9;
+    // Sur une grande image destinée à un lecteur, un trait de 1,6 px disparaît à la réduction.
+    context.lineWidth = options.annotate ? (pass ? 3 : 1.2) : (pass ? 1.6 : 0.9);
     context.beginPath();
     for (const stroke of strokes) {
       if (stroke.building !== pass) continue;
@@ -102,6 +107,7 @@ export async function rasterizeCanonicalDocument(document: CanonicalCADDocument,
       context.fillText(value, x, y);
     }
     const metresPerUnit = document.units === "unknown" ? null : CAD_UNIT_TO_METERS[document.units];
+    if (metresPerUnit) options.onExtent?.({ widthM: (width / scale) * metresPerUnit, heightM: (height / scale) * metresPerUnit });
     if (metresPerUnit) {
       // La plus grande longueur ronde qui tient dans un quart de l'image.
       const pixelsPerMetre = scale / metresPerUnit;
