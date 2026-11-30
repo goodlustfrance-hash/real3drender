@@ -61,7 +61,12 @@ test('an empty shell, missing heights and openings extending above their hosts a
   high.doors[0].height = 4;
   assert.throws(() => validateDossierProposal(high), /DOSSIER_OPENINGS_NOT_RENDERABLE/);
   const missing = raw();
-  assert.throws(() => validateDossierProposal({ ...missing, doors: missing.doors.map(door => ({ ...door, height: null })), windows: [] }), /DOSSIER_OPENINGS_NOT_RENDERABLE/);
+  // Une hauteur ABSENTE (un plan ne la montre pas) n'est pas une incohérence : hauteur d'aperçu déclarée.
+  const blank = validateDossierProposal({ ...missing, doors: missing.doors.map(door => ({ ...door, height: null })), windows: missing.windows.map(window => ({ ...window, height: null, elevationZ: null })) });
+  assert.deepEqual([blank.counts.cuts, blank.counts.unresolved], [2, 0]);
+  assert.ok(blank.plan.doors[0].heightStatus === 'preview-default' && blank.plan.windows[0].heightStatus === 'preview-default');
+  assert.ok(blank.plan.windows[0].elevationZ! > 0 && blank.plan.doors[0].height! > 1.9);
+  assert.ok(blank.plan.detectedElements.some(item => item.id === 'dossier-opening-heights-default'));
   const overlap = raw(); overlap.windows[0] = { ...overlap.windows[0], position: {x:1.5,y:0},positionOnWall:.25 };
   assert.equal(validateDossierProposal(overlap).counts.unresolved, 1);
 });

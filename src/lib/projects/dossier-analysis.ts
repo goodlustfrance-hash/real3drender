@@ -149,7 +149,16 @@ export function validateDossierProposal(raw: unknown): DossierResult {
   const submitted = normalized.doors.length + normalized.windows.length + normalized.openings.length;
   const refused = Object.entries(repair.reasons).map(([reason, count]) => `${count} × ${reason}`).join(' ; ');
   console.warn(`[dossier-analysis] ouvertures : ${repair.repaired} rattachée(s) par leur position${refused ? ` ; non placées : ${refused}` : ''}.`);
-  const placed = countCutOpenings(normalized);
+  // UNE HAUTEUR ABSENTE N'EST PAS UNE INCOHÉRENCE. MESURÉ en production : 33 ouvertures sur 33
+  // rendues sans hauteur — un plan vu de dessus ne la montre pas, et le modèle l'a laissée vide
+  // plutôt que de l'inventer. La reconstruction leur donne une hauteur d'aperçu DÉCLARÉE
+  // (`preview-default`, à confirmer avec les façades). Le contrôle d'avant reconstruction ne juge
+  // donc que ce que le modèle a affirmé : hôte, position, largeur — et une hauteur donnée mais
+  // impossible reste comptée non placée.
+  const blank = (opening: { height?: number }) => opening.height === undefined || !Number.isFinite(opening.height) || opening.height <= 0;
+  const heightless = [...normalized.doors, ...normalized.windows, ...normalized.openings].filter(blank).length;
+  const probe = <T extends { height?: number; elevationZ?: number }>(opening: T): T => (blank(opening) ? { ...opening, height: .1, elevationZ: 0 } : opening);
+  const placed = countCutOpenings({ ...normalized, doors: normalized.doors.map(probe), windows: normalized.windows.map(probe), openings: normalized.openings.map(probe) });
   if (placed < submitted * DOSSIER_MIN_CUT_SHARE) throw new Error('DOSSIER_OPENINGS_NOT_RENDERABLE');
   const plan = reconstructBuilding(normalized);
   const cuts = countCutOpenings(plan), total = plan.doors.length + plan.windows.length + plan.openings.length;
@@ -164,6 +173,7 @@ export function validateDossierProposal(raw: unknown): DossierResult {
   if (unresolved > 0) plan.detectedElements.push({ id: 'dossier-openings-unplaced', type: 'other', name: `${unresolved} ouverture(s) de la proposition non placée(s) dans un mur : à confirmer avec le plan`, position: { x: 0, y: 0 }, confidence: 1, metadata: { kind: 'dossier-ai-proposal', status: 'requires_user_resolution' } });
   plan.provenance = { source: 'ai', provider: 'dossier-vision', analyzedAt: new Date().toISOString() };
   plan.confidence = Math.min(plan.confidence, .65);
+  if (heightless > 0) plan.detectedElements.push({ id: 'dossier-opening-heights-default', type: 'other', name: `${heightless} ouverture(s) sans hauteur lue sur les plans : hauteur et allège d'aperçu, à confirmer avec les façades`, position: { x: 0, y: 0 }, confidence: 1, metadata: { kind: 'dossier-ai-proposal', status: 'requires_user_resolution' } });
   if (completed.inferred) plan.detectedElements.push({ id: 'dossier-levels-inferred', type: 'other', name: 'Niveaux déduits des murs de la proposition : altitudes et hauteurs à confirmer avec les coupes', position: { x: 0, y: 0 }, confidence: 1, metadata: { kind: 'dossier-ai-proposal', status: 'requires_user_resolution' } });
   plan.detectedElements.push({ id: 'dossier-review', type: 'other', name: 'Proposition IA à vérifier avec le dossier source', position: { x: 0, y: 0 }, confidence: 1, metadata: { kind: 'dossier-ai-proposal', status: 'requires_user_resolution' } });
   return { plan, counts: { walls: plan.walls.length, doors: plan.doors.length, windows: plan.windows.length, cuts, unresolved } };
