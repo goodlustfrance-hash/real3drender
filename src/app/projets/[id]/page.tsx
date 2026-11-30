@@ -7,6 +7,7 @@ import { PlanAnalysisPanel } from "@/components/projects/PlanAnalysisPanel";
 import { ProjectDocumentsPanel } from "@/components/projects/ProjectDocumentsPanel";
 import { ProjectStudio } from "@/components/projects/ProjectStudio";
 import { ProjectDossierEditor } from "@/components/projects/ProjectDossierEditor";
+import { PlanTracer } from "@/components/plan-trace/PlanTracer";
 import { PhotoStudio } from "@/components/projects/PhotoStudio";
 import { getSession } from "@/lib/auth/session";
 import { professionMode } from "@/lib/auth/profession-access";
@@ -28,7 +29,7 @@ import { resolveToolAction } from "@/lib/workspace/tool-catalog";
 // à la nouvelle règle "masquer plutôt que Bientôt", et ils n'étaient ni renommables ni supprimables
 // — voir la note dans /projets/page.tsx). Cette route ne sert donc plus qu'un vrai projet : SSR à
 // la demande (cookies() via getSession()), plus de branche statique à générer au build.
-export default async function ProjectDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ outil?: string; produit?: string; dossier?: string }> }) {
+export default async function ProjectDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ outil?: string; produit?: string; dossier?: string; tracer?: string }> }) {
   const ui = await getTranslations();
 
 	const { id } = await params;
@@ -94,6 +95,9 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
 	// qu'aucun plan n'existe encore, le parcours d'import/analyse reste inchangé ci-dessous.
 	// « ?dossier=1 » : le dossier d'un projet DÉJÀ analysé, pour y ajouter ou en retirer des plans
 	// puis reconstruire (voir ProjectDossierEditor). Sans ce paramètre, le Studio comme toujours.
+	// « ?tracer=1 » : l'éditeur 2D. Le plan en fond, les murs tracés par-dessus, portes et fenêtres
+	// posées à la main — avec ou sans bâtiment déjà lu (voir components/plan-trace/PlanTracer).
+	if (query.tracer === "1") return <PlanTracer projectId={saved.id} />;
 	const editDossier = Boolean(saved.plan) && query.dossier === "1";
 	if (editDossier) return <AppShell>
 		<div className="detail-hero">
@@ -124,6 +128,15 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
 			<Badge tone="neutral">{ui("Dossier en cours")}</Badge>
 		</div>
 		<ProjectDocumentsPanel projectId={saved.id} title={ui("Documents de ce projet")} ctaLabel="Créer mon bâtiment 3D ↗" busyLabel="Création du bâtiment…" />
+		{/* LE TRACÉ À LA MAIN : toujours possible, quelle que soit la lecture automatique du dossier. */}
+		<section className="detail-hero" style={{ marginTop: 24 }}>
+			<div>
+				<p className="eyebrow">{ui("Tracer moi-même")}</p>
+				<h2 style={{ margin: "0 0 8px" }}>{ui("Dessinez vos murs par-dessus votre plan.")}</h2>
+				<p>{ui("Posez votre plan en fond, mettez-le à l’échelle sur une cote connue, tracez les murs, puis placez portes et fenêtres. La maquette 3D se crée à partir de votre tracé.")}</p>
+			</div>
+			<Link className="button button-primary" href={`/projets/${saved.id}?tracer=1`}>{ui("Tracer mon plan ↗")}</Link>
+		</section>
 		{/* « Analyse du plan — Aucun plan » (ticket « CRÉER MON BÂTIMENT 3D NE FAIT RIEN », point 4).
 		    Ce panneau est l'ANCIEN parcours : un fichier unique envoyé à l'analyse d'image. Dans un
 		    dossier déjà déposé, décomposé page par page et contrôlé sur ses traits vectoriels, il

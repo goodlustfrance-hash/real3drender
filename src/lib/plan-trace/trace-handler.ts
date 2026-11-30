@@ -1,0 +1,90 @@
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { SavedProject } from '../projects/project-store.ts';
+import type { ProjectPlan } from '../../types/index.ts';
+import { pageNumberOf } from '../projects/pdf-pages.ts';
+import { validateAndNormalizePlan } from '../plan-analysis.ts';
+import { emptyTrace, planFromTrace, traceFromPlan, validateTrace, withPositiveOrigin, type TraceDocument } from './trace-model.ts';
+
+/** LE TRACÉ D'UN PROJET, CÔTÉ SERVEUR : le lire, l'enregistrer, en faire le bâtiment.
+ *
+ *  Le tracé est gardé à part du bâtiment (un fichier par projet) : il porte ce que le bâtiment ne
+ *  sait pas — quel plan est posé en fond de chaque niveau, et à quelle échelle. À la première
+ *  ouverture d'un projet déjà lu automatiquement, il est déduit du bâtiment existant. */
+const SAFE = /^[a-zA-Z0-9_-]{1,80}$/;
+export interface TraceStore { get(userId: string, projectId: string): Promise<TraceDocument | null>; put(userId: string, projectId: string, trace: TraceDocument): Promise<void> }
+export function createFileTraceStore(root: string): TraceStore {
+  const path = (userId: string, projectId: string) => { if (!SAFE.test(userId) || !SAFE.test(projectId)) throw new Error('TRACE_INVALID_ID'); return join(root, userId, `${projectId}.json`); };
+  return {
+    async get(userId, projectId) { try { return validateTrace(JSON.parse(await readFile(path(userId, projectId), 'utf8'))); } catch { return null; } },
+    async put(userId, projectId, trace) { const file = path(userId, projectId); await mkdir(join(root, userId), { recursive: true }); await writeFile(`${file}.tmp`, JSON.stringify(trace)); await rename(`${file}.tmp`, file); },
+  };
+}
+export const traceStore = createFileTraceStore(process.env.PLAN_TRACE_DATA_DIR || join(process.cwd(), 'data', 'plan-traces'));
+
+export interface TraceBackgroundChoice { documentId: string; page?: number; label: string }
+/** Les documents du dossier qui peuvent servir de fond : une image, ou une page de PDF. */
+export function traceBackgrounds(project: Pick<SavedProject, 'documents'>): TraceBackgroundChoice[] {
+  const choices: TraceBackgroundChoice[] = [];
+  for (const document of project.documents) {
+    const origin = project.documents.find((item) => item.id === (document.sourceDocumentId ?? document.id));
+    const mimeType = origin?.mimeType ?? document.mimeType, page = pageNumberOf(document.viewId);
+    if (mimeType === 'application/pdf') {
+      // Une liasse découpée en pages : chaque page est un fond ; le fichier d'origine seul vaut sa page 1.
+      if (document.isViewSource) continue;
+      choices.push({ documentId: document.id, page: page ?? 1, label: document.viewName ?? `${document.filename}${page ? ` — page ${page}` : ''}` });
+    } else if (/^image\/(png|jpe?g|webp)$/.test(mimeType ?? '') && !document.sourceDocumentId) choices.push({ documentId: document.id, label: document.filename });
+  }
+  return choices.slice(0, 200);
+}
+
+interface Deps {
+  requireUser(): Promise<{ userId: string }>;
+  getProject(id: string, userId: string): Promise<SavedProject | null>;
+  savePlan(id: string, userId: string, plan: ProjectPlan): Promise<unknown>;
+  traces: TraceStore;
+}
+const json = (body: unknown, status = 200) => Response.json(body, { status });
+
+export function createTraceHandlers(deps: Deps) {
+  const open = async (context: { params: Promise<{ id: string }> }): Promise<{ error: Response } | { error?: undefined; user: { userId: string }; project: SavedProject }> => {
+    const user = await deps.requireUser().catch(() => null);
+    if (!user) return { error: json({ error: 'Authentification requise.', code: 'UNAUTHENTICATED' }, 401) };
+    const { id } = await context.params;
+    const project = await deps.getProject(id, user.userId);
+    if (!project || project.sourceType === 'photo') return { error: json({ error: 'Projet introuvable.', code: 'PROJECT_NOT_FOUND' }, 404) };
+    return { user, project };
+  };
+  return {
+    async GET(_request: Request, context: { params: Promise<{ id: string }> }) {
+      const opened = await open(context);
+      if (opened.error) return opened.error;
+      const { user, project } = opened;
+      const stored = await deps.traces.get(user.userId, project.id);
+      // Un tracé enregistré AVANT une nouvelle lecture automatique ne décrit plus le bâtiment : le
+      // bâtiment fait foi dès qu'il a été modifié après lui (les fonds choisis sont conservés).
+      const fromPlan = project.plan ? traceFromPlan(project.plan) : null;
+      const trace = stored && fromPlan ? { ...fromPlan, levels: fromPlan.levels.map((level) => ({ ...level, background: stored.levels.find((item) => item.id === level.id)?.background })) } : stored ?? fromPlan ?? emptyTrace();
+      return json({ trace: validateTrace(trace) ?? emptyTrace(), backgrounds: traceBackgrounds(project), hasBuilding: Boolean(project.plan), name: project.name });
+    },
+    async PUT(request: Request, context: { params: Promise<{ id: string }> }) {
+      const opened = await open(context);
+      if (opened.error) return opened.error;
+      const { user, project } = opened;
+      const body = await request.json().catch(() => null) as { trace?: unknown } | null;
+      const received = validateTrace(body?.trace);
+      // Un tracé neuf est ramené en coordonnées positives ; un bâtiment existant garde son repère.
+      const trace = received && !project.plan ? withPositiveOrigin(received) : received;
+      if (!trace) return json({ error: 'Ce tracé est illisible. Rechargez la page et réessayez.', code: 'TRACE_INVALID' }, 400);
+      const walls = trace.levels.reduce((sum, level) => sum + level.walls.length, 0);
+      if (walls < 1) return json({ error: 'Tracez au moins un mur avant de créer la maquette.', code: 'TRACE_EMPTY' }, 400);
+      if (trace.levels.some((level) => level.walls.length > 0 && level.background && !level.background.calibrated)) return json({ error: 'Mettez le plan à l’échelle avant de créer la maquette : cliquez deux points dont vous connaissez la distance.', code: 'TRACE_NOT_CALIBRATED' }, 400);
+      let plan: ProjectPlan;
+      try { plan = validateAndNormalizePlan(planFromTrace(trace, project.plan)); }
+      catch { return json({ error: 'Ce tracé ne forme pas un bâtiment valide. Vérifiez les murs et les ouvertures signalés.', code: 'TRACE_NOT_BUILDABLE' }, 422); }
+      await deps.traces.put(user.userId, project.id, trace);
+      await deps.savePlan(project.id, user.userId, plan);
+      return json({ ok: true, walls, openings: plan.doors.length + plan.windows.length });
+    },
+  };
+}

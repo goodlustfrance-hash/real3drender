@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { withPositiveOrigin, calibrateLevel, emptyTrace, openingFits, planFromTrace, snapPoint, traceFromPlan, validateTrace, type TraceDocument } from '../src/lib/plan-trace/trace-model.ts';
+import { createFileTraceStore, createTraceHandlers, traceBackgrounds } from '../src/lib/plan-trace/trace-handler.ts';
+import { validateAndNormalizePlan } from '../src/lib/plan-analysis.ts';
+import { reconstructBuilding } from '../src/lib/building/reconstruct.ts';
+import { countCutOpenings } from '../src/lib/3d/opening-cut-count.ts';
+import type { SavedProject } from '../src/lib/projects/project-store.ts';
+
+// Une maison de 8 × 6 m tracée à la main, avec une porte, une fenêtre et un étage identique.
+const house = (): TraceDocument => {
+  const box = (prefix: string) => [[0,0,8,0],[8,0,8,6],[8,6,0,6],[0,6,0,0]].map(([x,y,ex,ey], i) => ({ id: `${prefix}-m${i}`, start: { x, y }, end: { x: ex, y: ey }, thickness: .2 }));
+  return { version: 1, levels: [
+    { id: 'rdc', name: 'Rez-de-chaussée', height: 2.7, walls: box('rdc'), openings: [
+      { id: 'porte', wallId: 'rdc-m0', type: 'door', t: .25, width: .9, height: 2.1, sill: 0 },
+      { id: 'fenetre', wallId: 'rdc-m0', type: 'window', t: .7, width: 1.4, height: 1.25, sill: .9 }] },
+    { id: 'etage', name: 'Étage', height: 2.5, walls: box('etage'), openings: [{ id: 'fenetre-haut', wallId: 'etage-m2', type: 'window', t: .5, width: 1.2, height: 1.2, sill: .9 }] },
+  ] };
+};
+
+test('a hand-traced house becomes a stacked building whose openings are really cut', () => {
+  const plan = reconstructBuilding(validateAndNormalizePlan(planFromTrace(house())));
+  assert.equal(plan.walls.length, 8);
+  assert.deepEqual(plan.levels.map(level => [level.id, level.elevationZ, level.height]), [['rdc', 0, 2.7], ['etage', 2.7, 2.5]]);
+  assert.equal(countCutOpenings(plan), 3);
+  assert.equal(plan.doors[0].provenance?.source, 'user');
+  assert.ok(plan.rooms.length >= 2, 'les pièces fermées par les murs sont calculées');
+});
+
+test('snapping joins wall ends, lands on a wall body, and squares a nearly straight stroke', () => {
+  const walls = house().levels[0].walls;
+  assert.deepEqual(snapPoint({ x: 7.9, y: .08 }, walls, .15), { point: { x: 8, y: 0 }, kind: 'end' });
+  const body = snapPoint({ x: 4, y: .1 }, walls, .15);
+  assert.equal(body.kind, 'wall'); assert.ok(Math.abs(body.point.y) < 1e-9 && Math.abs(body.point.x - 4) < 1e-9);
+  assert.deepEqual(snapPoint({ x: 5, y: 3.1 }, walls, .15, { x: 2, y: 3 }), { point: { x: 5, y: 3 }, kind: 'axis' });
+  assert.equal(snapPoint({ x: 5, y: 4.5 }, walls, .15, { x: 2, y: 3 }).kind, 'free');
+});
+
+test('calibration on a known dimension rescales the background and what is already traced', () => {
+  const level = { ...house().levels[0], background: { documentId: 'doc', label: 'Plan', width: 2000, height: 1500, metresPerPixel: .01, calibrated: false } };
+  const scaled = calibrateLevel(level, { x: 0, y: 0 }, { x: 8, y: 0 }, 12);
+  assert.ok(Math.abs(scaled.background!.metresPerPixel - .015) < 1e-12 && scaled.background!.calibrated);
+  assert.ok(Math.abs(scaled.walls[0].end.x - 12) < 1e-9);
+  assert.equal(calibrateLevel(level, { x: 1, y: 1 }, { x: 1, y: 1 }, 5), level);
+});
+
+test('an opening that does not fit is flagged and never exported; invalid traces are refused', () => {
+  const trace = house();
+  trace.levels[0].openings.push({ id: 'trop-large', wallId: 'rdc-m1', type: 'window', t: .5, width: 7, height: 1, sill: 1 }, { id: 'chevauche', wallId: 'rdc-m0', type: 'door', t: .3, width: .9, height: 2.1, sill: 0 });
+  assert.equal(openingFits(trace.levels[0].openings[2], trace.levels[0]), false);
+  assert.equal(openingFits(trace.levels[0].openings[3], trace.levels[0]), false);
+  assert.ok(!planFromTrace(trace).windows.some(window => window.id === 'trop-large'));
+  assert.ok(validateTrace(house()));
+  assert.equal(validateTrace({ version: 1, levels: [] }), null);
+  const orphan = house(); orphan.levels[0].openings[0].wallId = 'absent';
+  assert.equal(validateTrace(orphan), null);
+  const twice = house(); twice.levels[1].walls[0].id = 'rdc-m0';
+  assert.equal(validateTrace(twice), null);
+  const nan = house(); nan.levels[0].walls[0].end.x = Number.NaN;
+  assert.equal(validateTrace(nan), null);
+});
+
+test('an existing building is corrected in 2D: untouched elements and extra layers survive, rooms follow the walls', () => {
+  const base = reconstructBuilding(validateAndNormalizePlan(planFromTrace(house())));
+  base.stairs = [{ id: 'escalier', position: { x: 4, y: 3 }, levelId: 'rdc', confidence: 1 }];
+  const trace = traceFromPlan(base);
+  assert.equal(trace.levels.length, 2);
+  assert.equal(trace.levels[0].openings.length, 2);
+  // Rien n'est modifié : le bâtiment garde ses pièces et ses murs à l'identique.
+  const same = planFromTrace(trace, base);
+  assert.equal(same.rooms.length, base.rooms.length);
+  assert.equal(same.walls[0], base.walls.find(wall => wall.id === same.walls[0].id));
+  // Une cloison ajoutée et une porte supprimée : les pièces seront recalculées, l'escalier reste.
+  trace.levels[0].walls.push({ id: 'cloison', start: { x: 4, y: 0 }, end: { x: 4, y: 6 }, thickness: .1 });
+  trace.levels[0].openings = trace.levels[0].openings.filter(opening => opening.type !== 'door');
+  const edited = reconstructBuilding(validateAndNormalizePlan(planFromTrace(trace, base)));
+  assert.equal(edited.doors.length, 0);
+  assert.equal(edited.stairs.length, 1);
+  assert.ok(edited.walls.some(wall => wall.id === 'cloison'));
+  assert.ok(edited.rooms.filter(room => room.levelId === 'rdc').length >= 2, 'la cloison sépare le rez-de-chaussée en deux pièces');
+});
+
+test('the trace endpoints save the trace, build the plan, and refuse an unscaled background', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'trace-test-'));
+  try {
+    let saved: { walls: unknown[] } | null = null;
+    const project = { id: 'p1', userId: 'u1', name: 'Maison', sourceType: 'plan-analysis', plan: null, documents: [
+      { id: 'pdf', filename: 'dossier.pdf', mimeType: 'application/pdf', isViewSource: true },
+      { id: 'pdf-p2', filename: 'dossier.pdf', mimeType: 'application/pdf', sourceDocumentId: 'pdf', viewId: 'p2', viewName: 'Plan RDC' },
+      { id: 'img', filename: 'croquis.png', mimeType: 'image/png' }, { id: 'dwg', filename: 'plan.dwg', mimeType: 'application/acad' },
+    ] } as unknown as SavedProject;
+    assert.deepEqual(traceBackgrounds(project), [{ documentId: 'pdf-p2', page: 2, label: 'Plan RDC' }, { documentId: 'img', label: 'croquis.png' }]);
+    const handlers = createTraceHandlers({ requireUser: async () => ({ userId: 'u1' }), getProject: async (id, userId) => (id === 'p1' && userId === 'u1' ? project : null), savePlan: async (_id, _user, plan) => { saved = plan; }, traces: createFileTraceStore(root) });
+    const context = { params: Promise.resolve({ id: 'p1' }) };
+    const put = (trace: unknown) => handlers.PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify({ trace }) }), context);
+    assert.equal((await put(emptyTrace())).status, 400);
+    const unscaled = house(), ground = unscaled.levels[0]!; ground.background = { documentId: 'img', label: 'croquis.png', width: 800, height: 600, metresPerPixel: .02, calibrated: false };
+    assert.equal((await (await put(unscaled)).json()).code, 'TRACE_NOT_CALIBRATED');
+    assert.equal(saved, null);
+    ground.background.calibrated = true;
+    assert.deepEqual(await (await put(unscaled)).json(), { ok: true, walls: 8, openings: 3 });
+    assert.equal((saved as { walls: unknown[] } | null)?.walls.length, 8);
+    const read = await (await handlers.GET(new Request('http://x'), context)).json();
+    assert.equal(read.trace.levels[0]?.background.documentId, 'img');
+    assert.equal(read.backgrounds.length, 2);
+    assert.equal((await handlers.GET(new Request('http://x'), { params: Promise.resolve({ id: 'autre' }) })).status, 404);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('arbitrary and negative coordinates still build: the plan extent starts at the origin, and the trace is shifted as one block', () => {
+  const trace = house();
+  for (const level of trace.levels) for (const wall of level.walls) { wall.start = { x: wall.start.x - 3.3371, y: wall.start.y - 1.2049 }; wall.end = { x: wall.end.x - 3.3371, y: wall.end.y - 1.2049 }; }
+  trace.levels[0]!.background = { documentId: 'img', label: 'Plan', width: 1000, height: 800, metresPerPixel: .02, calibrated: true };
+  const shifted = withPositiveOrigin(trace);
+  assert.ok(Math.abs(shifted.levels[0]!.walls[0]!.start.x) < 1e-9 && Math.abs(shifted.levels[1]!.walls[0]!.start.y) < 1e-9);
+  assert.deepEqual(shifted.levels[0]!.background!.origin, { x: 3.3371, y: 1.2049 });
+  const untouched = house();
+  assert.equal(withPositiveOrigin(untouched), untouched);
+  const offset = house();
+  for (const wall of offset.levels[0]!.walls) { wall.start = { x: wall.start.x + 7.31234, y: wall.start.y + 6.5123 }; wall.end = { x: wall.end.x + 7.31234, y: wall.end.y + 6.5123 }; }
+  assert.equal(countCutOpenings(reconstructBuilding(validateAndNormalizePlan(planFromTrace(offset)))), 3);
+});

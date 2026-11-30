@@ -1,0 +1,417 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import type { Coordinate } from "@/types";
+import { useTranslations } from "@/components/i18n/LanguageProvider";
+import {
+  DEFAULT_LEVEL_HEIGHT, DEFAULT_OPENING, DEFAULT_WALL_THICKNESS, calibrateLevel, openingFits, pointOnWall, projectOnWall, snapPoint, wallLength,
+  type TraceBackground, type TraceDocument, type TraceLevel, type TraceOpening, type TraceWall,
+} from "@/lib/plan-trace/trace-model";
+import styles from "./PlanTracer.module.css";
+
+// L'ÉDITEUR 2D (ticket « UNE VRAIE APPLICATION »). Le plan est posé en fond, mis à l'échelle sur une
+// cote connue, et l'utilisateur trace ses murs par-dessus, puis pose portes et fenêtres : la
+// maquette 3D ne dépend plus d'une lecture automatique. Tout le calcul (accrochage, étalonnage,
+// conversion en bâtiment) vit dans lib/plan-trace ; ce composant ne fait que dessiner et écouter.
+type Tool = "select" | "wall" | "door" | "window" | "scale";
+type Selection = { kind: "wall" | "opening"; id: string } | null;
+interface Choice { documentId: string; page?: number; label: string }
+interface View { scale: number; x: number; y: number }
+const SNAP_PX = 12;
+const TOOLS: Array<{ id: Tool; label: string; hint: string }> = [
+  { id: "select", label: "Sélection", hint: "Cliquez un mur ou une ouverture pour le modifier. Glissez le fond pour vous déplacer, la molette pour zoomer." },
+  { id: "wall", label: "Mur", hint: "Cliquez pour poser chaque angle du mur. Double-clic ou Échap pour terminer la suite de murs." },
+  { id: "door", label: "Porte", hint: "Cliquez sur un mur à l’endroit de la porte." },
+  { id: "window", label: "Fenêtre", hint: "Cliquez sur un mur à l’endroit de la fenêtre." },
+  { id: "scale", label: "Mettre à l’échelle", hint: "Cliquez deux points du plan dont vous connaissez la distance (une cote, une largeur de porte)." },
+];
+const fresh = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+const metres = (value: number) => `${value.toFixed(2).replace(".", ",")} m`;
+const parse = (value: string) => Number(value.replace(",", "."));
+
+export function PlanTracer({ projectId }: { projectId: string }) {
+  const ui = useTranslations();
+  const router = useRouter();
+  const svg = useRef<SVGSVGElement>(null);
+  const [trace, setTrace] = useState<TraceDocument | null>(null);
+  const [choices, setChoices] = useState<Choice[]>([]);
+  const [meta, setMeta] = useState({ name: "", hasBuilding: false });
+  const [levelIndex, setLevelIndex] = useState(0);
+  const [tool, setTool] = useState<Tool>("select");
+  const [view, setView] = useState<View>({ scale: 40, x: 40, y: 40 });
+  const [draft, setDraft] = useState<Coordinate | null>(null);
+  const [cursor, setCursor] = useState<{ point: Coordinate; kind: string } | null>(null);
+  const [selection, setSelection] = useState<Selection>(null);
+  const [scalePoints, setScalePoints] = useState<Coordinate[]>([]);
+  const [scaleValue, setScaleValue] = useState("");
+  const [exact, setExact] = useState("");
+  const [thickness, setThickness] = useState(DEFAULT_WALL_THICKNESS);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState<"loading" | "saving" | null>("loading");
+  const [dirty, setDirty] = useState(false);
+  const [canUndo, setCanUndo] = useState(false);
+  const history = useRef<TraceDocument[]>([]);
+  const drag = useRef<{ kind: "pan"; x: number; y: number; moved: boolean } | { kind: "end"; anchor: Coordinate; moved: boolean } | null>(null);
+
+  const level = trace?.levels[Math.min(levelIndex, (trace?.levels.length ?? 1) - 1)] ?? null;
+  const reach = SNAP_PX / view.scale;
+
+  const commit = useCallback((next: TraceDocument) => {
+    setTrace((current) => { if (current) history.current = [...history.current.slice(-80), current]; return next; });
+    setDirty(true); setCanUndo(true); setMessage("");
+  }, []);
+  const updateLevel = useCallback((change: (level: TraceLevel) => TraceLevel) => {
+    if (!trace || !level) return;
+    commit({ ...trace, levels: trace.levels.map((item) => (item.id === level.id ? change(item) : item)) });
+  }, [trace, level, commit]);
+  const undo = useCallback(() => {
+    const previous = history.current.pop();
+    if (previous) { setTrace(previous); setSelection(null); setDraft(null); setDirty(true); }
+    setCanUndo(history.current.length > 0);
+  }, []);
+
+  const fit = useCallback((target: TraceLevel | null) => {
+    const box = svg.current?.getBoundingClientRect();
+    if (!box || !target) return;
+    const xs = target.walls.flatMap((wall) => [wall.start.x, wall.end.x]), ys = target.walls.flatMap((wall) => [wall.start.y, wall.end.y]);
+    if (target.background) { const o = target.background.origin ?? { x: 0, y: 0 }; xs.push(o.x, o.x + target.background.width * target.background.metresPerPixel); ys.push(o.y, o.y + target.background.height * target.background.metresPerPixel); }
+    if (!xs.length) { setView({ scale: 40, x: box.width / 2 - 200, y: box.height / 2 - 150 }); return; }
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    const scale = Math.min(400, Math.max(2, Math.min((box.width - 80) / Math.max(1, maxX - minX), (box.height - 80) / Math.max(1, maxY - minY))));
+    setView({ scale, x: (box.width - (maxX - minX) * scale) / 2 - minX * scale, y: (box.height - (maxY - minY) * scale) / 2 - minY * scale });
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/projects/${projectId}/trace`).then(async (response) => {
+      const body = await response.json().catch(() => null);
+      if (!alive) return;
+      if (!response.ok || !body?.trace) { setMessage(ui(body?.error ?? "Le tracé n’a pas pu être ouvert.")); setBusy(null); return; }
+      setTrace(body.trace); setChoices(body.backgrounds ?? []); setMeta({ name: body.name ?? "", hasBuilding: Boolean(body.hasBuilding) }); setBusy(null);
+      requestAnimationFrame(() => fit(body.trace.levels[0] ?? null));
+    }).catch(() => { if (alive) { setMessage(ui("Le tracé n’a pas pu être ouvert.")); setBusy(null); } });
+    return () => { alive = false; };
+  }, [projectId, fit, ui]);
+
+  // Quitter avec un tracé non enregistré : le navigateur demande confirmation.
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const toPlan = (event: { clientX: number; clientY: number }): Coordinate => {
+    const box = svg.current!.getBoundingClientRect();
+    return { x: (event.clientX - box.left - view.x) / view.scale, y: (event.clientY - box.top - view.y) / view.scale };
+  };
+  const nearestWall = (point: Coordinate): { wall: TraceWall; t: number } | null => {
+    let best: { wall: TraceWall; t: number; distance: number } | null = null;
+    for (const wall of level?.walls ?? []) { const p = projectOnWall(wall, point); if (p.distance <= Math.max(reach, wall.thickness / 2 + reach / 2) && (!best || p.distance < best.distance)) best = { wall, t: p.t, distance: p.distance }; }
+    return best;
+  };
+
+  const addWall = (start: Coordinate, end: Coordinate) => {
+    if (Math.hypot(end.x - start.x, end.y - start.y) < .05) return false;
+    updateLevel((item) => ({ ...item, walls: [...item.walls, { id: fresh("mur"), start, end, thickness }] }));
+    return true;
+  };
+  const selectTool = (next: Tool) => { setTool(next); setDraft(null); setScalePoints([]); setSelection(null); setMessage(""); };
+
+  const onPointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (!level) return;
+    (event.target as Element).setPointerCapture?.(event.pointerId);
+    const handle = (event.target as Element).getAttribute("data-handle");
+    if (tool === "select" && handle && selection?.kind === "wall") {
+      const wall = level.walls.find((item) => item.id === selection.id);
+      if (wall) { drag.current = { kind: "end", anchor: handle === "start" ? wall.start : wall.end, moved: false }; return; }
+    }
+    if (tool === "select" || event.button === 1) drag.current = { kind: "pan", x: event.clientX, y: event.clientY, moved: false };
+  };
+  const onPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (!level) return;
+    const raw = toPlan(event), active = drag.current;
+    if (active?.kind === "pan") {
+      const dx = event.clientX - active.x, dy = event.clientY - active.y;
+      if (!active.moved && Math.hypot(dx, dy) < 4) return;
+      drag.current = { kind: "pan", x: event.clientX, y: event.clientY, moved: true };
+      setView((current) => ({ ...current, x: current.x + dx, y: current.y + dy }));
+      return;
+    }
+    if (active?.kind === "end") {
+      // Les murs qui partagent cet angle le suivent : un angle reste un angle.
+      const anchor = active.anchor, shared = (p: Coordinate) => Math.hypot(p.x - anchor.x, p.y - anchor.y) < .002;
+      const others = level.walls.filter((wall) => !shared(wall.start) && !shared(wall.end));
+      const target = snapPoint(raw, others, reach).point;
+      if (!active.moved && trace) { history.current = [...history.current.slice(-80), trace]; setCanUndo(true); }
+      drag.current = { kind: "end", anchor: target, moved: true };
+      setTrace((current) => current && ({ ...current, levels: current.levels.map((item) => (item.id !== level.id ? item : { ...item, walls: item.walls.map((wall) => ({ ...wall, start: shared(wall.start) ? target : wall.start, end: shared(wall.end) ? target : wall.end })) })) }));
+      setDirty(true);
+      return;
+    }
+    if (tool === "wall") setCursor(snapPoint(raw, level.walls, reach, draft ?? undefined));
+    else if (tool === "door" || tool === "window") { const near = nearestWall(raw); setCursor(near ? { point: pointOnWall(near.wall, near.t), kind: "wall" } : { point: raw, kind: "free" }); }
+    else if (tool === "scale") setCursor({ point: raw, kind: "free" });
+    else setCursor(null);
+  };
+  const onPointerUp = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (!level) return;
+    const active = drag.current; drag.current = null;
+    if (active?.moved) { if (active.kind === "end") updateDegenerate(); return; }
+    if (event.button !== 0) return;
+    const raw = toPlan(event);
+    if (tool === "select") {
+      const openingId = (event.target as Element).getAttribute("data-opening"), wallId = (event.target as Element).getAttribute("data-wall");
+      setSelection(openingId ? { kind: "opening", id: openingId } : wallId ? { kind: "wall", id: wallId } : null);
+      return;
+    }
+    if (tool === "wall") {
+      const snapped = snapPoint(raw, level.walls, reach, draft ?? undefined).point;
+      if (!draft) { setDraft(snapped); return; }
+      if (addWall(draft, snapped)) setDraft(snapped);
+      return;
+    }
+    if (tool === "door" || tool === "window") {
+      const near = nearestWall(raw);
+      if (!near) { setMessage(ui("Cliquez directement sur un mur.")); return; }
+      const opening: TraceOpening = { id: fresh(tool === "door" ? "porte" : "fenetre"), wallId: near.wall.id, type: tool, t: near.t, ...DEFAULT_OPENING[tool] };
+      const length = wallLength(near.wall), half = opening.width / 2 / length;
+      // Posée trop près d'un angle, l'ouverture glisse juste assez pour tenir dans le mur.
+      if (length > opening.width + .02) opening.t = Math.min(1 - half, Math.max(half, opening.t));
+      if (opening.sill + opening.height > level.height) opening.height = Math.max(.2, level.height - opening.sill - .1);
+      if (!openingFits(opening, { ...level, openings: [...level.openings, opening] })) { setMessage(ui("Pas assez de place ici pour cette ouverture : le mur est trop court ou une autre ouverture s’y trouve déjà.")); return; }
+      updateLevel((item) => ({ ...item, openings: [...item.openings, opening] }));
+      setSelection({ kind: "opening", id: opening.id }); setTool("select");
+      return;
+    }
+    if (tool === "scale") {
+      if (!level.background) { setMessage(ui("Choisissez d’abord un plan en fond.")); return; }
+      setScalePoints((points) => (points.length >= 2 ? [raw] : [...points, raw]));
+    }
+  };
+  // Un angle ramené sur l'autre extrémité du même mur : le mur n'existe plus.
+  const updateDegenerate = () => setTrace((current) => current && ({ ...current, levels: current.levels.map((item) => {
+    const walls = item.walls.filter((wall) => wallLength(wall) >= .05), kept = new Set(walls.map((wall) => wall.id));
+    return walls.length === item.walls.length ? item : { ...item, walls, openings: item.openings.filter((opening) => kept.has(opening.wallId)) };
+  }) }));
+  const onWheel = (event: React.WheelEvent<SVGSVGElement>) => {
+    const box = svg.current!.getBoundingClientRect(), px = event.clientX - box.left, py = event.clientY - box.top;
+    zoomAt(px, py, event.deltaY < 0 ? 1.15 : 1 / 1.15);
+  };
+  const zoomAt = (px: number, py: number, factor: number) => setView((current) => {
+    const scale = Math.min(800, Math.max(1.5, current.scale * factor)), ratio = scale / current.scale;
+    return { scale, x: px - (px - current.x) * ratio, y: py - (py - current.y) * ratio };
+  });
+  const zoomButton = (factor: number) => { const box = svg.current?.getBoundingClientRect(); if (box) zoomAt(box.width / 2, box.height / 2, factor); };
+
+  const removeSelection = useCallback(() => {
+    if (!selection) return;
+    updateLevel((item) => (selection.kind === "opening" ? { ...item, openings: item.openings.filter((opening) => opening.id !== selection.id) }
+      : { ...item, walls: item.walls.filter((wall) => wall.id !== selection.id), openings: item.openings.filter((opening) => opening.wallId !== selection.id) }));
+    setSelection(null);
+  }, [selection, updateLevel]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const typing = ["INPUT", "SELECT", "TEXTAREA"].includes((event.target as Element)?.tagName ?? "");
+      if (event.key === "Escape") { setDraft(null); setScalePoints([]); if (!typing) setSelection(null); return; }
+      if (typing) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") { event.preventDefault(); undo(); return; }
+      if (event.key === "Delete" || event.key === "Backspace") { event.preventDefault(); removeSelection(); return; }
+      if (event.key === "Enter") setDraft(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [undo, removeSelection]);
+
+  const placeExact = () => {
+    const length = parse(exact);
+    if (!draft || !cursor || !(length >= .05)) return;
+    const dx = cursor.point.x - draft.x, dy = cursor.point.y - draft.y, norm = Math.hypot(dx, dy);
+    if (norm < 1e-6) { setMessage(ui("Indiquez d’abord la direction du mur avec la souris.")); return; }
+    const end = { x: draft.x + (dx / norm) * length, y: draft.y + (dy / norm) * length };
+    if (addWall(draft, end)) { setDraft(end); setExact(""); }
+  };
+  const applyScale = () => {
+    const real = parse(scaleValue);
+    if (!level || scalePoints.length !== 2 || !(real > 0)) { setMessage(ui("Indiquez la distance réelle entre les deux points, en mètres.")); return; }
+    const next = calibrateLevel(level, scalePoints[0], scalePoints[1], real);
+    updateLevel(() => next); setScalePoints([]); setScaleValue(""); setTool("wall");
+    requestAnimationFrame(() => fit(next));
+  };
+  const chooseBackground = (value: string) => {
+    if (!level) return;
+    if (!value) { updateLevel((item) => ({ ...item, background: undefined })); return; }
+    const choice = choices[Number(value)];
+    if (!choice) return;
+    const image = new Image();
+    image.onload = () => {
+      // Avant l'étalonnage, le plan est affiché sur 20 m de large : une taille de travail, pas une mesure.
+      const background: TraceBackground = { documentId: choice.documentId, ...(choice.page ? { page: choice.page } : {}), label: choice.label, width: image.naturalWidth, height: image.naturalHeight, metresPerPixel: 20 / image.naturalWidth, calibrated: false, opacity: .75 };
+      const next = { ...level, background };
+      updateLevel(() => next); setTool("scale"); requestAnimationFrame(() => fit(next));
+    };
+    image.onerror = () => setMessage(ui("Ce plan n’a pas pu être affiché."));
+    image.src = backgroundUrl(projectId, choice);
+  };
+  const addLevel = (copy: boolean) => {
+    if (!trace || !level) return;
+    const id = fresh("niveau"), ids = new Map(level.walls.map((wall) => [wall.id, fresh("mur")]));
+    const next: TraceLevel = { id, name: `${ui("Étage")} ${trace.levels.length}`, height: copy ? level.height : DEFAULT_LEVEL_HEIGHT,
+      walls: copy ? level.walls.map((wall) => ({ ...wall, id: ids.get(wall.id)! })) : [], openings: [] };
+    commit({ ...trace, levels: [...trace.levels, next] }); setLevelIndex(trace.levels.length); setSelection(null); setDraft(null);
+  };
+  const removeLevel = () => {
+    if (!trace || !level || trace.levels.length < 2) return;
+    if (!window.confirm(ui("Supprimer ce niveau et tout ce qui y est tracé ?"))) return;
+    commit({ ...trace, levels: trace.levels.filter((item) => item.id !== level.id) }); setLevelIndex(0); setSelection(null);
+  };
+  const save = async () => {
+    if (!trace) return;
+    setBusy("saving"); setMessage("");
+    const response = await fetch(`/api/projects/${projectId}/trace`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trace }) }).catch(() => null);
+    const body = await response?.json().catch(() => null);
+    if (!response?.ok) { setBusy(null); setMessage(ui(body?.error ?? "La maquette n’a pas pu être créée. Réessayez.")); return; }
+    setDirty(false);
+    router.push(`/projets/${projectId}`); router.refresh();
+  };
+
+  const selectedWall = selection?.kind === "wall" ? level?.walls.find((wall) => wall.id === selection.id) : undefined;
+  const selectedOpening = selection?.kind === "opening" ? level?.openings.find((opening) => opening.id === selection.id) : undefined;
+  const unfit = useMemo(() => new Set((level?.openings ?? []).filter((opening) => level && !openingFits(opening, level)).map((opening) => opening.id)), [level]);
+  const totals = useMemo(() => ({ walls: trace?.levels.reduce((sum, item) => sum + item.walls.length, 0) ?? 0, openings: trace?.levels.reduce((sum, item) => sum + item.openings.length, 0) ?? 0 }), [trace]);
+  const needsScale = Boolean(level?.background && !level.background.calibrated);
+  const px = 1 / view.scale;
+  const gridStep = view.scale >= 25 ? 1 : view.scale >= 6 ? 5 : 10;
+  const patchWall = (patch: Partial<TraceWall>) => selectedWall && updateLevel((item) => ({ ...item, walls: item.walls.map((wall) => (wall.id === selectedWall.id ? { ...wall, ...patch } : wall)) }));
+  const patchOpening = (patch: Partial<TraceOpening>) => selectedOpening && updateLevel((item) => ({ ...item, openings: item.openings.map((opening) => (opening.id === selectedOpening.id ? { ...opening, ...patch } : opening)) }));
+  const setWallLength = (value: string) => {
+    const length = parse(value);
+    if (!selectedWall || !(length >= .05) || length > 500) return;
+    const current = wallLength(selectedWall), ux = (selectedWall.end.x - selectedWall.start.x) / current, uy = (selectedWall.end.y - selectedWall.start.y) / current;
+    patchWall({ end: { x: selectedWall.start.x + ux * length, y: selectedWall.start.y + uy * length } });
+  };
+
+  if (busy === "loading") return <div className={styles.loading} role="status">{ui("Ouverture du tracé…")}</div>;
+  if (!trace || !level) return <div className={styles.loading}><p>{message || ui("Le tracé n’a pas pu être ouvert.")}</p><Link className="button button-secondary" href={`/projets/${projectId}`}>{ui("← Retour au projet")}</Link></div>;
+
+  const hint = needsScale && tool !== "scale" ? ui("Ce plan n’est pas encore à l’échelle : choisissez « Mettre à l’échelle » et cliquez deux points dont vous connaissez la distance.") : ui(TOOLS.find((item) => item.id === tool)!.hint);
+  return <div className={styles.shell}>
+    <header className={styles.top}>
+      <Link className={styles.back} href={`/projets/${projectId}`} aria-label={ui("Retour au projet")}>←</Link>
+      <div className={styles.title}><span>{ui("Tracer le plan")}</span><strong>{meta.name}</strong></div>
+      <div className={styles.levels} role="tablist" aria-label={ui("Niveaux")}>
+        {trace.levels.map((item, index) => <button key={item.id} type="button" role="tab" aria-selected={index === levelIndex} className={index === levelIndex ? styles.levelOn : styles.level} onClick={() => { setLevelIndex(index); setSelection(null); setDraft(null); setScalePoints([]); requestAnimationFrame(() => fit(item)); }}>{item.name}</button>)}
+        <button type="button" className={styles.level} onClick={() => addLevel(true)} title={ui("Ajouter un étage en reprenant les murs de ce niveau")}>{ui("+ Étage")}</button>
+      </div>
+      <div className={styles.actions}>
+        <button type="button" className="button button-secondary" onClick={undo} disabled={!canUndo}>{ui("Annuler")}</button>
+        <button type="button" className="button button-primary" onClick={save} disabled={busy === "saving" || totals.walls === 0} data-action="trace-save">{busy === "saving" ? ui("Création de la maquette…") : meta.hasBuilding ? ui("Mettre à jour la maquette 3D ↗") : ui("Créer la maquette 3D ↗")}</button>
+      </div>
+    </header>
+    <div className={styles.body}>
+      <nav className={styles.tools} aria-label={ui("Outils de tracé")}>
+        {TOOLS.map((item) => <button key={item.id} type="button" data-tool={item.id} aria-pressed={tool === item.id} className={tool === item.id ? styles.toolOn : styles.tool} onClick={() => selectTool(item.id)} disabled={item.id === "scale" && !level.background}>{ui(item.label)}</button>)}
+        <div className={styles.zoom}>
+          <button type="button" className={styles.tool} onClick={() => zoomButton(1.3)} aria-label={ui("Zoom avant")}>+</button>
+          <button type="button" className={styles.tool} onClick={() => zoomButton(1 / 1.3)} aria-label={ui("Zoom arrière")}>−</button>
+          <button type="button" className={styles.tool} onClick={() => fit(level)}>{ui("Recentrer")}</button>
+        </div>
+      </nav>
+      <div className={styles.stage}>
+        <p className={needsScale && tool !== "scale" ? styles.hintWarn : styles.hint} role="status">{message || hint}</p>
+        <svg ref={svg} className={styles.canvas} data-tool={tool} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerLeave={() => setCursor(null)} onWheel={onWheel} onDoubleClick={() => setDraft(null)} onContextMenu={(event) => { event.preventDefault(); setDraft(null); }}>
+          <defs>
+            <pattern id="trace-grid" width={gridStep} height={gridStep} patternUnits="userSpaceOnUse"><path d={`M ${gridStep} 0 L 0 0 0 ${gridStep}`} fill="none" className={styles.grid} strokeWidth={px} /></pattern>
+          </defs>
+          <g transform={`translate(${view.x} ${view.y}) scale(${view.scale})`}>
+            <rect x={-2000} y={-2000} width={4000} height={4000} fill="url(#trace-grid)" />
+            {level.background && <image href={backgroundUrl(projectId, level.background)} x={level.background.origin?.x ?? 0} y={level.background.origin?.y ?? 0} width={level.background.width * level.background.metresPerPixel} height={level.background.height * level.background.metresPerPixel} opacity={level.background.opacity ?? .75} preserveAspectRatio="none" style={{ pointerEvents: "none" }} />}
+            {level.walls.map((wall) => {
+              const on = selection?.kind === "wall" && selection.id === wall.id, mid = pointOnWall(wall, .5);
+              return <g key={wall.id}>
+                <line data-wall={wall.id} x1={wall.start.x} y1={wall.start.y} x2={wall.end.x} y2={wall.end.y} strokeWidth={Math.max(wall.thickness, 3 * px)} className={on ? styles.wallOn : styles.wall} />
+                {(on || view.scale >= 18) && <text x={mid.x} y={mid.y - wall.thickness / 2 - 5 * px} fontSize={11 * px} textAnchor="middle" className={styles.dim}>{metres(wallLength(wall))}</text>}
+              </g>;
+            })}
+            {level.openings.map((opening) => {
+              const wall = level.walls.find((item) => item.id === opening.wallId);
+              if (!wall) return null;
+              const half = opening.width / 2 / wallLength(wall), a = pointOnWall(wall, Math.max(0, opening.t - half)), b = pointOnWall(wall, Math.min(1, opening.t + half));
+              const on = selection?.kind === "opening" && selection.id === opening.id;
+              return <line key={opening.id} data-opening={opening.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} strokeWidth={Math.max(wall.thickness * 1.15, 5 * px)}
+                className={unfit.has(opening.id) ? styles.openingBad : opening.type === "door" ? styles.door : styles.window} strokeOpacity={on ? 1 : .9} strokeDasharray={on ? `${6 * px} ${3 * px}` : undefined} />;
+            })}
+            {selectedWall && tool === "select" && (["start", "end"] as const).map((end) => <circle key={end} data-handle={end} cx={selectedWall[end].x} cy={selectedWall[end].y} r={7 * px} className={styles.handle} strokeWidth={2 * px} />)}
+            {tool === "wall" && draft && cursor && <g style={{ pointerEvents: "none" }}>
+              <line x1={draft.x} y1={draft.y} x2={cursor.point.x} y2={cursor.point.y} strokeWidth={thickness} className={styles.draft} />
+              <text x={(draft.x + cursor.point.x) / 2} y={(draft.y + cursor.point.y) / 2 - 10 * px} fontSize={13 * px} textAnchor="middle" className={styles.dimLive}>{metres(Math.hypot(cursor.point.x - draft.x, cursor.point.y - draft.y))}</text>
+            </g>}
+            {cursor && tool !== "select" && <circle cx={cursor.point.x} cy={cursor.point.y} r={(cursor.kind === "free" ? 3 : 6) * px} className={cursor.kind === "free" ? styles.cursor : styles.cursorSnap} strokeWidth={1.5 * px} style={{ pointerEvents: "none" }} />}
+            {scalePoints.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r={5 * px} className={styles.scalePoint} style={{ pointerEvents: "none" }} />)}
+            {tool === "scale" && scalePoints.length >= 1 && (scalePoints[1] ?? cursor?.point) && <line x1={scalePoints[0].x} y1={scalePoints[0].y} x2={(scalePoints[1] ?? cursor!.point).x} y2={(scalePoints[1] ?? cursor!.point).y} className={styles.scaleLine} strokeWidth={2 * px} style={{ pointerEvents: "none" }} />}
+          </g>
+        </svg>
+      </div>
+      <aside className={styles.panel}>
+        {tool === "scale" && <section>
+          <h2>{ui("Mettre à l’échelle")}</h2>
+          <p>{scalePoints.length < 2 ? ui("Cliquez deux points du plan dont vous connaissez la distance.") : ui("Indiquez la distance réelle entre ces deux points.")}</p>
+          {scalePoints.length === 2 && <form onSubmit={(event) => { event.preventDefault(); applyScale(); }}>
+            <label>{ui("Distance réelle (m)")}<input autoFocus inputMode="decimal" value={scaleValue} onChange={(event) => setScaleValue(event.target.value)} placeholder="3,50" data-field="scale-distance" /></label>
+            <button type="submit" className="button button-primary">{ui("Valider l’échelle")}</button>
+          </form>}
+        </section>}
+        {tool === "wall" && <section>
+          <h2>{ui("Mur")}</h2>
+          <label>{ui("Épaisseur (cm)")}<input inputMode="decimal" value={Math.round(thickness * 100)} onChange={(event) => { const value = parse(event.target.value) / 100; if (value >= .03 && value <= 1.5) setThickness(value); }} /></label>
+          <form onSubmit={(event) => { event.preventDefault(); placeExact(); }}>
+            <label>{ui("Longueur exacte (m)")}<input inputMode="decimal" value={exact} onChange={(event) => setExact(event.target.value)} placeholder={ui("Entrée pour poser")} disabled={!draft} /></label>
+          </form>
+          <p>{ui("Les murs s’accrochent aux angles et aux murs existants, et se mettent d’équerre.")}</p>
+        </section>}
+        {selectedWall && tool === "select" && <section>
+          <h2>{ui("Mur sélectionné")}</h2>
+          <label>{ui("Longueur (m)")}<input key={`${selectedWall.id}-${wallLength(selectedWall).toFixed(3)}`} inputMode="decimal" defaultValue={wallLength(selectedWall).toFixed(2)} onBlur={(event) => setWallLength(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); }} /></label>
+          <label>{ui("Épaisseur (cm)")}<input key={`${selectedWall.id}-t`} inputMode="decimal" defaultValue={Math.round(selectedWall.thickness * 100)} onBlur={(event) => { const value = parse(event.target.value) / 100; if (value >= .03 && value <= 1.5) patchWall({ thickness: value }); }} /></label>
+          <p>{ui("Glissez un des deux points pour déplacer l’angle.")}</p>
+          <button type="button" className="button button-secondary" onClick={removeSelection}>{ui("Supprimer ce mur")}</button>
+        </section>}
+        {selectedOpening && tool === "select" && <section>
+          <h2>{selectedOpening.type === "door" ? ui("Porte") : ui("Fenêtre")}</h2>
+          {unfit.has(selectedOpening.id) && <p className={styles.warn}>{ui("Cette ouverture ne tient pas dans son mur : elle ne sera pas créée tant qu’elle dépasse ou en chevauche une autre.")}</p>}
+          <label>{ui("Largeur (m)")}<input key={`${selectedOpening.id}-w`} inputMode="decimal" defaultValue={selectedOpening.width.toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= .2 && value <= 20) patchOpening({ width: value }); }} /></label>
+          <label>{ui("Hauteur (m)")}<input key={`${selectedOpening.id}-h`} inputMode="decimal" defaultValue={selectedOpening.height.toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= .2 && value <= 12) patchOpening({ height: value }); }} /></label>
+          <label>{ui("Allège : hauteur du bas au-dessus du sol (m)")}<input key={`${selectedOpening.id}-s`} inputMode="decimal" defaultValue={selectedOpening.sill.toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= 0 && value <= 10) patchOpening({ sill: value }); }} /></label>
+          <label>{ui("Position le long du mur")}<input type="range" min={0} max={1} step={.005} value={selectedOpening.t} onChange={(event) => patchOpening({ t: Number(event.target.value) })} /></label>
+          <button type="button" className="button button-secondary" onClick={removeSelection}>{ui("Supprimer cette ouverture")}</button>
+        </section>}
+        <section>
+          <h2>{ui("Niveau")}</h2>
+          <label>{ui("Nom")}<input key={`${level.id}-n`} defaultValue={level.name} maxLength={60} onBlur={(event) => { const name = event.target.value.trim(); if (name && name !== level.name) updateLevel((item) => ({ ...item, name })); }} /></label>
+          <label>{ui("Hauteur sous plafond (m)")}<input key={`${level.id}-h`} inputMode="decimal" defaultValue={level.height.toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= 1.8 && value <= 12 && value !== level.height) updateLevel((item) => ({ ...item, height: value })); }} /></label>
+          <label>{ui("Plan en fond")}
+            <select value={level.background ? String(choices.findIndex((choice) => choice.documentId === level.background!.documentId && (choice.page ?? 0) === (level.background!.page ?? 0))) : ""} onChange={(event) => chooseBackground(event.target.value)} data-field="background">
+              <option value="">{ui("Aucun fond (grille seule)")}</option>
+              {choices.map((choice, index) => <option key={`${choice.documentId}-${choice.page ?? 0}`} value={index}>{choice.label}</option>)}
+            </select>
+          </label>
+          {level.background && <label>{ui("Opacité du fond")}<input type="range" min={.15} max={1} step={.05} value={level.background.opacity ?? .75} onChange={(event) => setTrace((current) => current && ({ ...current, levels: current.levels.map((item) => (item.id === level.id && item.background ? { ...item, background: { ...item.background, opacity: Number(event.target.value) } } : item)) }))} /></label>}
+          {level.background && <p className={level.background.calibrated ? undefined : styles.warn}>{level.background.calibrated ? ui("Plan à l’échelle.") : ui("Plan pas encore à l’échelle.")}</p>}
+          {choices.length === 0 && <p>{ui("Aucun plan dans ce dossier. Vous pouvez tracer sur la grille (1 carreau = 1 m), ou ajouter un plan PDF ou image au projet.")}</p>}
+          <Link className="text-link" href={`/projets/${projectId}${meta.hasBuilding ? "?dossier=1" : ""}`}>{ui("Ajouter un plan au dossier")}</Link>
+          <div className={styles.row}>
+            <button type="button" className="button button-secondary" onClick={() => addLevel(false)}>{ui("+ Niveau vide")}</button>
+            {trace.levels.length > 1 && <button type="button" className="button button-secondary" onClick={removeLevel}>{ui("Supprimer ce niveau")}</button>}
+          </div>
+        </section>
+        <p className={styles.totals}>{totals.walls} {ui("mur(s)")} · {totals.openings} {ui("ouverture(s)")} · {trace.levels.length} {ui("niveau(x)")}{unfit.size > 0 ? ` · ${unfit.size} ${ui("ouverture(s) à corriger")}` : ""}</p>
+      </aside>
+    </div>
+  </div>;
+}
+
+function backgroundUrl(projectId: string, background: { documentId: string; page?: number }): string {
+  return `/api/projects/${projectId}/documents/${background.documentId}${background.page ? `?page=${background.page}` : ""}`;
+}

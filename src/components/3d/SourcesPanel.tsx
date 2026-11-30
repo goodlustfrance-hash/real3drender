@@ -77,6 +77,10 @@ export function SourcesPanel({ projectId, onClose }: { projectId: string | null;
     {projectId && <a className="panel-action" href={`/projets/${projectId}?dossier=1`} data-testid="edit-dossier">
       <Icon name="plan" size={15} /> {ui("Ajouter ou retirer des plans")}
     </a>}
+    {/* CORRIGER EN 2D : murs, portes et fenêtres se retracent par-dessus le plan (éditeur de tracé). */}
+    {projectId && <a className="panel-action" href={`/projets/${projectId}?tracer=1`} data-testid="trace-plan">
+      <Icon name="plan" size={15} /> {ui("Corriger ou tracer les murs en 2D")}
+    </a>}
 
     {data && data.inconsistencies.length > 0 && <div className="panel-group" data-section="inconsistencies">
       <p className="side-label">{ui("Incohérence détectée (")}{data.inconsistencies.length})</p>
