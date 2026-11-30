@@ -52,6 +52,7 @@ test('real scene segmentation keeps a door and a window, including their sill he
 
 test('an empty shell, missing heights and openings extending above their hosts are refused', () => {
   assert.throws(() => validateDossierProposal({ ...raw(), doors: [], windows: [] }), /DOSSIER_NO_OPENINGS/);
+  assert.throws(() => validateDossierProposal({ ...raw(), walls: [], doors: [], windows: [] }), /DOSSIER_NO_GEOMETRY/);
   const high = raw(); high.windows[0].height = 4;
   assert.throws(() => validateDossierProposal(high), /DOSSIER_OPENINGS_NOT_RENDERABLE/);
   const missing = raw();

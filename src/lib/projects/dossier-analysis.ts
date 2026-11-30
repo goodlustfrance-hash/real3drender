@@ -74,7 +74,13 @@ const stripNulls = (value: unknown): unknown => Array.isArray(value) ? value.map
 /** Check what will actually be rendered, rather than trusting model-reported counters. */
 export function validateDossierProposal(raw: unknown): DossierResult {
   const normalized = validateAndNormalizePlan(stripNulls(raw));
-  if (normalized.walls.length < 4 || !normalized.doors.length && !normalized.windows.length) throw new Error('DOSSIER_NO_OPENINGS');
+  // DEUX REFUS DIFFÉRENTS, deux messages : « pas de bâtiment du tout » (le modèle n'a pas su fixer
+  // l'échelle ou les murs et a rendu des tableaux vides, comme la consigne le lui demande) n'est
+  // pas « un bâtiment sans portes ni fenêtres ». Ce qui a été rendu est noté au journal du serveur :
+  // des nombres seulement, jamais le contenu.
+  console.warn(`[dossier-analysis] proposition reçue : ${normalized.walls.length} mur(s), ${normalized.doors.length} porte(s), ${normalized.windows.length} fenêtre(s), ${normalized.levels.length} niveau(x).`);
+  if (normalized.walls.length < 4) throw new Error('DOSSIER_NO_GEOMETRY');
+  if (!normalized.doors.length && !normalized.windows.length) throw new Error('DOSSIER_NO_OPENINGS');
   const ids = [...normalized.walls, ...normalized.doors, ...normalized.windows, ...normalized.openings].map(item => item.id);
   if (new Set(ids).size !== ids.length) throw new Error('DOSSIER_INVALID_GEOMETRY');
   // Check before reconstruction too: its preview completion can clamp oversized openings.
