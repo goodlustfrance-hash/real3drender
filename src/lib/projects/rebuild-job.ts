@@ -70,7 +70,7 @@ export interface RebuildJobRunner {
   /** Lance la reconstruction et renvoie la réponse HTTP qu'elle aurait produite en synchrone.
    *  `allowAi` transporte l'accord EXPLICITE de l'utilisateur : à false, aucune page ne peut partir
    *  vers un modèle payant (ticket « STUDIO : RELANCER LA RECONSTRUCTION DU DOSSIER », point 5). */
-  run: (params: { projectId: string; onProgress: (step: RebuildStep, detail?: string) => void; allowAi: boolean }) => Promise<Response>;
+  run: (params: { projectId: string; onProgress: (step: RebuildStep, detail?: string) => void; allowAi: boolean; enrichMeasured?: boolean }) => Promise<Response>;
 }
 
 /** UN CLIC = UNE RECONSTRUCTION. La clé d'idempotence retrouve le job déjà créé par un double clic
@@ -86,6 +86,10 @@ export async function startRebuildJob(params: {
    *  le comportement d'avant ce ticket. Un job retrouvé par idempotence garde SON accord : la
    *  réponse désigne le travail déjà lancé, jamais un second aux conditions différentes. */
   allowAi?: boolean;
+  /** L'utilisateur a-t-il demandé, EN PLUS, de faire nommer les pièces et classer les ouvertures des
+   *  plans déjà mesurés (voir measured-plan-enrichment.ts) ? Absent -> false : c'est un appel payant
+   *  facultatif, jamais fait sans avoir été coché. */
+  enrichMeasured?: boolean;
 }): Promise<{ job: RebuildJob; started: boolean }> {
   const { store, user, projectId, requestId, runner } = params;
   const allowAi = params.allowAi !== false;
@@ -114,6 +118,7 @@ export async function startRebuildJob(params: {
         projectId,
         onProgress: (step, detail) => { void enqueue(() => store.update(key, { payload: { step, ...(detail ? { detail } : {}) } })); },
         allowAi,
+        enrichMeasured: params.enrichMeasured === true,
       });
       const body = await response.json().catch(() => null) as { error?: string; code?: string; levels?: unknown[]; failed?: unknown[]; walls?: number; openings?: number; failedDocuments?: Array<{ name?: string }>; causes?: RebuildDocumentFailure[] } | null;
       if (!response.ok) {

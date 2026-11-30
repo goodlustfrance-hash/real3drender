@@ -1828,6 +1828,9 @@ a.side-item:hover { background: rgba(244, 241, 236, 0.05); color: var(--text-pri
 .rebuild-confirm-blocked { color: var(--danger) !important; }
 .rebuild-confirm-list { margin: 0; padding-left: 18px; color: var(--text-muted); font-size: 11.5px; line-height: 1.6; }
 .rebuild-confirm-list strong { font-size: inherit; }
+.rebuild-confirm-option { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; color: var(--text-muted); font-size: 12px; line-height: 1.55; cursor: pointer; }
+.rebuild-confirm-option input { margin-top: 3px; accent-color: var(--accent); }
+.rebuild-confirm-option strong { color: var(--text-primary); font-size: inherit; }
 .rebuild-confirm-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 2px; }
 .inspector-panel .rebuild-launcher { gap: 10px; margin-top: 0; }
 .inspector-panel .rebuild-confirm { padding: 13px 14px; }

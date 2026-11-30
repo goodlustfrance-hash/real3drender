@@ -23,7 +23,7 @@ export interface PlanAnalysisProvider {
   analyze(input: PlanAnalysisInput): Promise<ProjectPlan>;
   /** Noms de pièces et nature des ouvertures d'un plan DÉJÀ mesuré, sans aucune géométrie
    *  (ticket « FIDÉLITÉ AU PLAN SOURCE »). Absent : le plan reste tel quel. */
-  enrich?(input: PlanAnalysisInput & { plan: ProjectPlan }): Promise<ProjectPlan>;
+  enrich?(input: PlanAnalysisInput & { plan: ProjectPlan; markerNote?: string }): Promise<ProjectPlan>;
   readonly providerName?: string; readonly model?: string;
 }
 
@@ -1116,7 +1116,7 @@ export class OpenRouterPlanAnalysisProvider implements PlanAnalysisProvider {
   }
 
   /** UN SEUL APPEL, la phase sémantique seule, sur la géométrie mesurée dans le dessin. */
-  async enrich(input: PlanAnalysisInput & { plan: ProjectPlan }): Promise<ProjectPlan> {
+  async enrich(input: PlanAnalysisInput & { plan: ProjectPlan; markerNote?: string }): Promise<ProjectPlan> {
     const { document, image } = await prepareAnalysisDocument(input);
     const configured = this.endpoint ?? this.credentials ?? describeOpenRouter();
     if (!configured) throw new Error("ANALYSIS_PROVIDER_NOT_CONFIGURED");
@@ -1127,7 +1127,7 @@ export class OpenRouterPlanAnalysisProvider implements PlanAnalysisProvider {
     const frame = "\n\nLes positions et polygones ci-dessus sont exprimés en FRACTIONS de la largeur et de la hauteur de l'image (0 à 1, origine en haut à gauche), largeurs d'ouvertures en mètres.";
     const rawSemantic = await this.callStructured({
       apiKey, model: configured.model, timeout: analysisTimeout(45_000), encoded: Buffer.from(document.bytes).toString("base64"), mimeType: document.mimeType, image,
-      instructionText: `${buildSemanticInstruction(roomsContext, openingsContext)}${frame}`, schemaName: "project_plan_semantic_enrichment", schema: planSemanticJsonSchema, phase: "semantic",
+      instructionText: `${buildSemanticInstruction(roomsContext, openingsContext)}${frame}${input.markerNote ? `\n\n${input.markerNote}` : ""}`, schemaName: "project_plan_semantic_enrichment", schema: planSemanticJsonSchema, phase: "semantic",
     });
     if (!isValidSemanticEnrichment(rawSemantic)) throw new Error("ANALYSIS_PROVIDER_INVALID_JSON");
     return mergeEnrichmentKeepingEvidence(input.plan, rawSemantic);

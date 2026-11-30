@@ -1,7 +1,7 @@
 "use client";
 import { useTranslations } from "@/components/i18n/LanguageProvider";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { OperationProgress } from "@/components/ui/OperationProgress";
@@ -45,6 +45,10 @@ export function RebuildLauncher({ projectId, disabled = false, disabledReason, c
   // reconstruction elle-même : le dire ici évite de lancer un job qui répondrait 409.
   const needs = preflight?.needsAi ?? [];
   const refused = preflight !== null && preflight.ready === false;
+  // Les plans mesurés que l'IA peut qualifier sur demande, et l'accord — toujours décoché au départ.
+  const optional = preflight?.optionalAi ?? [];
+  const aiConfigured = Boolean((preflight as { analysisProvider?: { provider: string | null } } | null)?.analysisProvider?.provider);
+  const [enrichMeasured, setEnrichMeasured] = useState(false);
 
   const confirmBlock = phase === "confirm" && preflight && <div className="rebuild-confirm" data-testid="rebuild-confirm">
     <strong>{ui("Reconstruire ce bâtiment ?")}</strong>
@@ -58,9 +62,18 @@ export function RebuildLauncher({ projectId, disabled = false, disabledReason, c
     {needs.length > 0 && <ul className="rebuild-confirm-list">
       {needs.map((need) => <li key={need.documentId}><strong>{ui(need.label)}</strong> ({ui(need.role)}) — {ui(need.reason)}</li>)}
     </ul>}
+    {/* L'IA QUALIFIE, ELLE NE MESURE PAS : facultatif, payant, jamais coché d'office. Proposé seulement
+        si un fournisseur est configuré — sinon la case promettrait ce qui ne peut pas avoir lieu. */}
+    {!refused && optional.length > 0 && aiConfigured && <label className="rebuild-confirm-option" data-testid="rebuild-enrich-option">
+      <input type="checkbox" checked={enrichMeasured} onChange={(event) => setEnrichMeasured(event.target.checked)} />
+      <span>
+        <strong>{ui("Faire aussi nommer les pièces et identifier les ouvertures par l'IA")}</strong>
+        {" — "}{optional.length} {ui(optional.length > 1 ? "appels payants, un par plan." : "appel payant.")} {ui("Les murs et les dimensions restent ceux mesurés dans vos fichiers : l'IA n'ajoute que des noms et la nature des ouvertures.")}
+      </span>
+    </label>}
     <div className="rebuild-confirm-actions">
       <Button type="button" variant="secondary" onClick={rebuild.cancel}>{ui("Annuler")}</Button>
-      {!refused && <Button type="button" onClick={() => void rebuild.confirm()} data-testid="rebuild-continue">{ui("Continuer")}</Button>}
+      {!refused && <Button type="button" onClick={() => void rebuild.confirm({ enrichMeasured })} data-testid="rebuild-continue">{ui("Continuer")}</Button>}
     </div>
   </div>;
 

@@ -12,7 +12,7 @@ export const POST = createRebuildJobStartHandler({
   jobs: rebuildJobStore,
   projectExists: async (id, userId) => (await projectStore.getForUser(id, userId)) !== null,
   runner: {
-    run: ({ projectId, onProgress, allowAi }) => rebuildProject(new Request("http://rebuild.local", { method: "POST" }), { params: Promise.resolve({ id: projectId }) }, { onProgress, allowAi }),
+    run: ({ projectId, onProgress, allowAi, enrichMeasured }) => rebuildProject(new Request("http://rebuild.local", { method: "POST" }), { params: Promise.resolve({ id: projectId }) }, { onProgress, allowAi, ...(enrichMeasured ? { enrichMeasured } : {}) }),
   },
 });
 

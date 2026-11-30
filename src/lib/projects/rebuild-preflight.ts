@@ -54,6 +54,10 @@ export interface RebuildPreflight {
   local: number;
   /** Pages qui exigeraient un appel payant. Vide = la reconstruction est entièrement gratuite. */
   needsAi: RebuildAiNeed[];
+  /** Plans MESURÉS localement (page PDF tracée, planche CAO) que l'utilisateur PEUT, s'il le
+   *  demande, faire qualifier par l'IA : noms des pièces, nature des ouvertures. Jamais fait
+   *  d'office : c'est un appel payant de confort, pas une nécessité de lecture. */
+  optionalAi?: RebuildAiNeed[];
 }
 
 export interface RebuildPreflightDeps {
@@ -102,6 +106,8 @@ const labelOf = (document: ProjectDocument): string => document.viewName ?? docu
 export async function inspectRebuildAiUsage(deps: RebuildPreflightDeps): Promise<RebuildPreflight> {
   const readiness = documentSetReadiness(deps.documents);
   const needsAi: RebuildAiNeed[] = [];
+  const optionalAi: RebuildAiNeed[] = [];
+  const measured = (document: ProjectDocument) => optionalAi.push({ documentId: document.id, label: labelOf(document), filename: document.filename, role: "plan", reason: "Géométrie mesurée dans le fichier : sur demande, l'IA nomme les pièces sans nom et classe les ouvertures non identifiées, sans toucher à la géométrie." });
   let local = 0;
 
   // Une maquette BIM porte sa géométrie : elle est lue localement, intégralement, et court-circuite
@@ -129,7 +135,8 @@ export async function inspectRebuildAiUsage(deps: RebuildPreflightDeps): Promise
   for (const document of floors) {
     await starting(document);
     const origin = document.sourceDocumentId ? deps.documents.find(entry => entry.id === document.sourceDocumentId) ?? document : document;
-    if (svgImportAdapter.supports(origin) || deps.isCad?.({ filename: origin.filename, mimeType: origin.mimeType })) { local += 1; continue; }
+    if (svgImportAdapter.supports(origin)) { local += 1; continue; }
+    if (deps.isCad?.({ filename: origin.filename, mimeType: origin.mimeType })) { local += 1; measured(document); continue; }
     // UN PLAN IMAGE se lit sur son dessin, localement (ticket « FIDÉLITÉ AU PLAN SOURCE ») : l'appel
     // payant ne fait plus que nommer ses pièces et classer ses baies. S'il n'est pas mesurable,
     // l'analyse proposera une géométrie — et elle sera jugée sur le dessin, donc à confirmer.
@@ -167,6 +174,7 @@ export async function inspectRebuildAiUsage(deps: RebuildPreflightDeps): Promise
         .flatMap((other) => { const page = pageNumberOf(other.viewId); return page === null ? [] : [page]; }) : [];
       await deps.readPdfVector({ bytes, pageNumber, levelId: `level-${String(document.level)}`, ...(document.scaleDenominator ? { scaleDenominator: document.scaleDenominator } : {}), ...(masonryPageNumbers.length ? { masonryPageNumbers } : {}) });
       local += 1;
+      measured(document);
     } catch (error) {
       needsAi.push({ documentId: document.id, label: labelOf(document), filename: document.filename, role: "plan", reason: reasonOf(error) });
     }
@@ -210,5 +218,5 @@ export async function inspectRebuildAiUsage(deps: RebuildPreflightDeps): Promise
     });
   }
 
-  return { ...readiness, local, needsAi };
+  return { ...readiness, local, needsAi, ...(optionalAi.length > 0 ? { optionalAi } : {}) };
 }

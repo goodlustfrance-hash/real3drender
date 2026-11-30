@@ -49,13 +49,13 @@ export function createRebuildJobStartHandler(deps: RebuildJobDeps) {
     const user = await deps.requireUser();
     const { id } = await context.params;
     if (!(await deps.projectExists(id, user.userId))) return Response.json({ error: "Projet introuvable.", code: "PROJECT_NOT_FOUND" }, { status: 404 });
-    const body = await request.json().catch(() => null) as { requestId?: unknown; allowAi?: unknown } | null;
+    const body = await request.json().catch(() => null) as { requestId?: unknown; allowAi?: unknown; enrichMeasured?: unknown } | null;
     const requestId = typeof body?.requestId === "string" && body.requestId.length > 0 && body.requestId.length <= 100 ? body.requestId : undefined;
     // L'ACCORD DE DÉPENSE VOYAGE AVEC LE CLIC. Absent -> true : la route garde le comportement
     // qu'elle avait avant ce ticket. Le Studio, lui, l'envoie TOUJOURS explicitement, et il vaut
     // exactement ce que la confirmation a annoncé (voir rebuild-preflight.ts).
     const allowAi = typeof body?.allowAi === "boolean" ? body.allowAi : true;
-    const { job, started } = await startRebuildJob({ store: deps.jobs, user, projectId: id, runner: deps.runner, allowAi, ...(requestId ? { requestId } : {}) });
+    const { job, started } = await startRebuildJob({ store: deps.jobs, user, projectId: id, runner: deps.runner, allowAi, enrichMeasured: body?.enrichMeasured === true, ...(requestId ? { requestId } : {}) });
     // 202 dans les deux cas : que le job vienne d'être créé ou qu'il tournait déjà, la réponse
     // désigne LE traitement en cours pour ce projet — jamais un second.
     return Response.json({ job: view(job), started }, { status: 202 });

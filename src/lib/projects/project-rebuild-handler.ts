@@ -146,6 +146,9 @@ export interface ProjectRebuildDeps {
   /** ENRICHISSEMENT IA d'un plan déjà mesuré : noms de pièces et nature des ouvertures, par
    *  identifiant. Il ne peut ni créer, ni déplacer, ni supprimer un mur ou une baie. */
   enrichPlan?: (input: { file: File; plan: ProjectPlan; userId?: string }) => Promise<ProjectPlan>;
+  /** QUALIFIE un plan déjà MESURÉ (page PDF tracée, planche CAO) : noms des pièces sans nom, nature
+   *  des ouvertures non identifiées — par repère, sans aucune coordonnée (measured-plan-enrichment.ts). */
+  enrichMeasuredPlan?: (input: { plan: ProjectPlan; kind: "pdf" | "cad"; bytes: ArrayBuffer; pageNumber: number | null; userId: string }) => Promise<ProjectPlan>;
   /** COMPRÉHENSION VISUELLE d'une page scannée (mission « PIPELINE RASTER PROFESSIONNEL ») :
    *  candidats sémantiques (mobilier à ignorer, bassins, baies repérées) mesurés ensuite par le
    *  CV. Facultative : sans elle ou sans fournisseur configuré, le pipeline raster garde son
@@ -207,8 +210,10 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
   // DU DOSSIER » (point 5) : à false, aucune page ne peut partir vers un modèle payant, même si la
   // vérification préalable ne l'avait pas prévue. Absent -> true, c'est-à-dire exactement le
   // comportement d'avant ce ticket pour la route synchrone historique.
-  return async function POST(_request: Request, context: { params: Promise<{ id: string }> }, options: { onProgress?: ProjectRebuildDeps["onProgress"]; allowAi?: boolean } = {}) {
+  return async function POST(_request: Request, context: { params: Promise<{ id: string }> }, options: { onProgress?: ProjectRebuildDeps["onProgress"]; allowAi?: boolean; enrichMeasured?: boolean } = {}) {
     const allowAi = options.allowAi !== false;
+    // Facultatif et payant : uniquement si l'utilisateur l'a coché (voir measured-plan-enrichment.ts).
+    const enrichMeasured = options.enrichMeasured === true;
     try {
       const user = await deps.requireUser();
       const { id } = await context.params;
@@ -304,6 +309,7 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
       const sourceDocumentIds: string[] = [];
       /** Ce que la PAGE du plan portait en plus de sa géométrie, par index de niveau. */
       const planPages = new Map<number, { documentId: string; page: number; marks: PlanMark[]; voids: PageEnrichmentRead["voids"] }>();
+      const measuredSources = new Map<number, { kind: "pdf" | "cad"; bytes: ArrayBuffer; pageNumber: number | null; documentId: string }>();
       const statuses = new Map<string, ProjectDocument["analysisStatus"]>();
       /** POURQUOI un plan de niveau n'a pas pu être lu (ticket « IMPORT IMAGE RASTER FIABLE ») :
        *  l'erreur réelle n'est plus avalée, elle est gardée par document et renvoyée avec l'échec. */
@@ -438,6 +444,9 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
                   })
                   : null;
           if (!plan) { fail(document, image && imageRefusal ? levelFailureCause(imageRefusal) : { code: cad ? "CAD_UNREADABLE" : !allowAi ? "AI_NOT_ALLOWED" : "NO_PLAN" }); continue; }
+          // Un plan MESURÉ (planche CAO, page PDF tracée) pourra être qualifié par l'IA plus bas, une
+          // fois ses menuiseries rapprochées de leur nomenclature : on retient d'où il vient.
+          if ((cad || vector) && !svg) measuredSources.set(sources.length, { kind: cad ? "cad" : "pdf", bytes: new Uint8Array(bytes).buffer as ArrayBuffer, pageNumber, documentId: document.id });
           // UN POINT DE RÉSOLUTION DOIT SAVOIR SUR QUOI IL PORTE. La lecture d'une page ne connaît
           // pas le dossier : elle relève qu'une échelle est contredite, sans pouvoir dire QUEL
           // document la porte. C'est ici, et seulement ici, que les deux se rencontrent — sans ce
@@ -749,6 +758,25 @@ export function createRebuildProjectHandler(deps: ProjectRebuildDeps) {
         for (const entry of result.unmatchedItems) if (!spans.has(entry.reference) && !placedByMark.has(entry.reference)) unmatchedJoinery.push({ levelId, ...entry });
         for (const span of enriched.facadeSpans ?? []) facadeSpansByLevel.push({ levelId, reference: span.reference, width: Math.round(Math.hypot(span.end.x - span.start.x, span.end.y - span.start.y) * 1000) / 1000, printedWidth: span.printedWidth, height: span.height, sillHeight: span.sillHeight });
       });
+
+      // --- L'IA QUALIFIE CE QUI A ÉTÉ MESURÉ, si l'utilisateur l'a demandé --------------------------
+      //
+      // APRÈS le rapprochement des menuiseries : ce que la nomenclature a déjà identifié n'est pas
+      // redemandé (ni payé). Le modèle ne reçoit que les pièces sans nom et les ouvertures restées
+      // sans nature, par repère posé sur le dessin ; il ne rend aucune coordonnée. Son échec — ou
+      // son absence — ne retire rien au plan lu dans le fichier.
+      if (enrichMeasured && deps.enrichMeasuredPlan) {
+        for (const [index, origin] of measuredSources) {
+          const source = sources[index];
+          if (!source) continue;
+          progress("joinery", `Qualification IA — ${source.name}`);
+          const qualified = await deps.enrichMeasuredPlan({ plan: source.plan, kind: origin.kind, bytes: origin.bytes, pageNumber: origin.pageNumber, userId: user.userId }).catch((error: unknown) => {
+            console.log(JSON.stringify({ type: "measured_plan_enrichment_failed", projectId: id, documentId: origin.documentId, ...levelFailureCause(error) }));
+            return source.plan;
+          });
+          sources[index] = { ...source, plan: qualified };
+        }
+      }
 
       // --- LA SÉQUENCE DE FAÇADE CONTRAINT LES OUVERTURES DU PLAN --------------------------------
       //

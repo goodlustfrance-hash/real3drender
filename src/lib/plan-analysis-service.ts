@@ -58,13 +58,13 @@ export class PlanAnalysisService {
 	/** ENRICHIT un plan déjà mesuré (ticket « FIDÉLITÉ AU PLAN SOURCE ») : noms de pièces et nature
 	 *  des ouvertures, en un seul appel. La géométrie reste celle reçue ; un fournisseur qui ne sait
 	 *  pas enrichir rend le plan tel quel. */
-	async enrich(request: PlanAnalysisRequest & { plan: ProjectPlan }): Promise<ProjectPlan> {
+	async enrich(request: PlanAnalysisRequest & { plan: ProjectPlan; markerNote?: string }): Promise<ProjectPlan> {
 		const file = request.file;
 		const bytes = await this.checkedBytes(file);
 		const provider = this.providerFactory(request.userId);
 		if (!provider) throw new PlanAnalysisError("PROVIDER_NOT_CONFIGURED", "Analyse IA non configurée.");
 		if (!provider.enrich) return request.plan;
-		try { return await provider.enrich({ bytes: bytes.buffer as ArrayBuffer, mimeType: file.type, filename: "plan-upload", plan: request.plan }); }
+		try { return await provider.enrich({ bytes: bytes.buffer as ArrayBuffer, mimeType: file.type, filename: "plan-upload", plan: request.plan, ...(request.markerNote ? { markerNote: request.markerNote } : {}) }); }
 		catch (error) { throw toPlanAnalysisError(error); }
 	}
 	async analyze(request: PlanAnalysisRequest): Promise<ProjectPlan> {

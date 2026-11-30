@@ -126,14 +126,16 @@ export function useRebuildJob({ projectId, onRebuilt }: { projectId: string | nu
 
   /** Lance RÉELLEMENT la reconstruction, avec l'accord de dépense que l'utilisateur vient de
    *  donner : `allowAi` vaut exactement ce que la confirmation a annoncé. */
-  const confirm = useCallback(async () => {
+  const confirm = useCallback(async (options: { enrichMeasured?: boolean } = {}) => {
     if (!projectId) return;
     const allowAi = (preflight?.needsAi.length ?? 0) > 0;
+    // La qualification des plans mesurés n'est demandée que si elle a été cochée ET annoncée.
+    const enrichMeasured = options.enrichMeasured === true && (preflight?.optionalAi?.length ?? 0) > 0;
     setPhase("running"); setError(null); setResult(null); setJob(null); setStartedAt(Date.now());
     try {
       const response = await fetch(`/api/projects/${projectId}/rebuild/jobs`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requestId: requestId.current ?? crypto.randomUUID(), allowAi }),
+        body: JSON.stringify({ requestId: requestId.current ?? crypto.randomUUID(), allowAi, ...(enrichMeasured ? { enrichMeasured } : {}) }),
       });
       const payload = await response.json().catch(() => null) as { job?: RebuildJobView; error?: string } | null;
       if (!response.ok || !payload?.job) { setError(payload?.error ?? "Reconstruction impossible."); setPhase("idle"); setStartedAt(null); return; }

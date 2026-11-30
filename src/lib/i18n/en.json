@@ -6047,5 +6047,9 @@
   "Préparation des pages": "Preparing pages",
   "Lecture croisée par l'IA": "AI cross-referencing",
   "Vérification de la 3D": "Checking the 3D model",
-  "Document en cours :": "Current document:"
+  "Document en cours :": "Current document:",
+  "Faire aussi nommer les pièces et identifier les ouvertures par l'IA": "Also have the AI name the rooms and identify the openings",
+  "appels payants, un par plan.": "paid calls, one per plan.",
+  "appel payant.": "paid call.",
+  "Les murs et les dimensions restent ceux mesurés dans vos fichiers : l'IA n'ajoute que des noms et la nature des ouvertures.": "Walls and dimensions stay those measured in your files: the AI only adds names and the kind of each opening."
 }

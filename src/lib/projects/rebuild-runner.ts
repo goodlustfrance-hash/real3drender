@@ -20,6 +20,9 @@ import { readPdfPages } from "./pdf-page-reading.ts";
 import { createRebuildPreflightHandler, createRebuildPreflightStartHandler, type RebuildPreflightAnswer } from "./rebuild-preflight-handler.ts";
 import { createPreflightChecks, type PreflightChecks } from "./rebuild-preflight-checks.ts";
 import { createPageReadingMemo, keptImagePlanReader, keptPdfPageReader, type PageReadingMemo } from "./page-reading-memo.ts";
+import { enrichMeasuredPlan, ENRICHMENT_MARKER_NOTE } from "./measured-plan-enrichment.ts";
+import { annotateEnrichmentImage, cadDrawingImage, pdfPageImage, pdfPageScale } from "./enrichment-image.ts";
+import { renderPdfPage } from "./pdf-pages.ts";
 
 // Reconstruction multi-étages : le pipeline d'analyse existant est appelé UNE FOIS PAR PLAN DE
 // NIVEAU, puis les résultats sont recollés en un seul bâtiment (voir multi-level-plan.ts).
@@ -145,6 +148,20 @@ export const rebuildProject = createRebuildProjectHandler({
   // Les matières écrites sur les façades : couleur, bois, pierre — lues localement, sans appel payant.
   readFacadeFinishes,
   readFacadeScreens,
+  // L'IA QUALIFIE, ELLE NE MESURE PAS : sur demande explicite, elle nomme les pièces sans nom et
+  // classe les ouvertures non identifiées d'un plan déjà mesuré, par repère posé sur le dessin.
+  enrichMeasuredPlan: async ({ plan, kind, bytes, pageNumber, userId }) => {
+    const image = kind === "cad"
+      ? await cadDrawingImage(plan)
+      : pageNumber === null ? null : pdfPageImage(plan, await renderPdfPage(bytes, pageNumber, pdfPageScale(plan)));
+    if (!image) return plan;
+    const result = await enrichMeasuredPlan({
+      plan, image, annotate: annotateEnrichmentImage,
+      enrich: ({ png, plan: proxy }) => service.enrich({ file: new File([new Uint8Array(png)], "plan.png", { type: "image/png" }), plan: proxy, userId, markerNote: ENRICHMENT_MARKER_NOTE }),
+    });
+    console.log(JSON.stringify({ type: "measured_plan_enrichment", kind, asked: result.asked, named: result.named, classified: result.classified }));
+    return result.plan;
+  },
   // Les pages d'une liasse, lues comme à l'import : c'est ce qui permet de RATTACHER une page utile
   // absente du dossier plutôt que de demander de réimporter le PDF (ticket « PAGES MENUISERIE
   // DÉTECTÉES MAIS ABSENTES DU PROJET »).
