@@ -119,8 +119,16 @@ export function createDossierAnalysisHandler(deps: DossierDeps) {
                 // Never hide or regenerate a delivered model because ledger finalisation failed.
                 await deps.jobs.update(jobKey, { status: 'completed', payload: { ...accounting, step: 'saving', progress, responseSaved, result: { projectId: savedId, counts: result.counts } } });
               } else {
+                // LA VRAIE CAUSE SE DIT. Un échec « générique » ne permettait de rien corriger : ni à
+                // l'utilisateur, ni à nous. Un CODE (majuscules et soulignés, jamais une phrase ni un
+                // contenu) est rendu tel quel — « PLAN_SCHEMA_INVALID », « DWG_CONVERSION_FAILED » — et
+                // l'erreur complète part au journal du serveur avec l'étape où elle est survenue.
+                const declared = (error as { code?: unknown } | null)?.code, declaredCode = typeof declared === 'string' ? declared : null;
                 const code = error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name) ? 'ANALYSIS_PROVIDER_TIMEOUT'
-                  : error instanceof Error && /^(DOSSIER_[A-Z_]+|QUOTA_REACHED|ANALYSIS_PROVIDER_[A-Z_0-9]+)$/.test(error.message) ? error.message : 'DOSSIER_ANALYSIS_FAILED';
+                  : error instanceof Error && /^[A-Z][A-Z0-9_]{3,60}$/.test(error.message) ? error.message
+                  : declaredCode && /^[A-Z][A-Z0-9_]{3,60}$/.test(declaredCode) ? declaredCode
+                  : 'DOSSIER_ANALYSIS_FAILED';
+                console.error(`[dossier-analysis] échec à l'étape « ${step} » (${code})`, error);
                 await deps.jobs.update(jobKey, { status: 'failed', errorCode: code, error: 'La proposition n’a pas pu être créée. Le projet d’origine est conservé.',
                   payload: { ...accounting, step, progress, responseSaved, ...(error instanceof PlanAnalysisCallError ? { failure: error.details } : {}) } });
                 if (reservation.status === 'reserved') await deps.credits.release({ userId, reservationId: reservation.reservationId, note: 'Analyse de dossier échouée' });
