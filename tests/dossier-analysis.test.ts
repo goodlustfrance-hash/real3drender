@@ -54,11 +54,45 @@ test('an empty shell, missing heights and openings extending above their hosts a
   assert.throws(() => validateDossierProposal({ ...raw(), doors: [], windows: [] }), /DOSSIER_NO_OPENINGS/);
   assert.throws(() => validateDossierProposal({ ...raw(), walls: [], doors: [], windows: [] }), /DOSSIER_NO_GEOMETRY/);
   const high = raw(); high.windows[0].height = 4;
+  // Une ouverture sur deux se découpe : la maquette est gardée, l'autre est listée à confirmer.
+  const partial = validateDossierProposal(high);
+  assert.equal(partial.counts.unresolved, 1);
+  assert.ok(partial.plan.detectedElements.some(item => item.id === 'dossier-openings-unplaced'));
+  high.doors[0].height = 4;
   assert.throws(() => validateDossierProposal(high), /DOSSIER_OPENINGS_NOT_RENDERABLE/);
   const missing = raw();
   assert.throws(() => validateDossierProposal({ ...missing, doors: missing.doors.map(door => ({ ...door, height: null })), windows: [] }), /DOSSIER_OPENINGS_NOT_RENDERABLE/);
   const overlap = raw(); overlap.windows[0] = { ...overlap.windows[0], position: {x:1.5,y:0},positionOnWall:.25 };
-  assert.throws(() => validateDossierProposal(overlap), /DOSSIER_OPENINGS_NOT_RENDERABLE/);
+  assert.equal(validateDossierProposal(overlap).counts.unresolved, 1);
+});
+
+test('openings are re-hosted where the proposal itself places them', () => {
+  // Murs rendus COUPÉS aux tableaux : la fenêtre tombe entre deux tronçons alignés, la porte est
+  // rattachée à un tronçon plus court qu'elle, avec une position relative fausse.
+  const cut = raw();
+  cut.walls = [
+    { ...cut.walls[0], id: 'south-a', start: { x:0,y:0 }, end: { x:1.05,y:0 } },
+    { ...cut.walls[0], id: 'south-b', start: { x:1.95,y:0 }, end: { x:3.9,y:0 } },
+    { ...cut.walls[0], id: 'south-c', start: { x:5.1,y:0 }, end: { x:6,y:0 } },
+    ...cut.walls.slice(1),
+  ];
+  cut.doors[0] = { ...cut.doors[0], hostWallId: 'south-a', positionOnWall: .9 };
+  cut.windows[0] = { ...cut.windows[0], hostWallId: 'south-b' };
+  const result = validateDossierProposal(cut);
+  assert.equal(result.counts.unresolved, 0);
+  assert.equal(result.counts.cuts, 2);
+  const host = result.plan.walls.find(wall => wall.id === result.plan.windows[0].hostWallId)!;
+  assert.equal(result.plan.doors[0].hostWallId, host.id);
+  assert.ok(Math.abs(Math.hypot(host.end.x - host.start.x, host.end.y - host.start.y) - 6) < 1e-6);
+  assert.ok(Math.abs(result.plan.windows[0].positionOnWall! - .75) < 1e-6);
+  // Allège donnée en altitude absolue à l'étage : ramenée à une hauteur dans le niveau.
+  const upper = raw();
+  upper.levels = [...upper.levels, { id: 'upper', name: 'Étage', index: 1, elevationZ: 2.8, height: 2.8, unit: 'm' }];
+  upper.walls = [...upper.walls, ...upper.walls.map(wall => ({ ...wall, id: `up-${wall.id}`, levelId: 'upper' }))];
+  upper.windows = [...upper.windows, { ...upper.windows[0], id: 'window-up', hostWallId: 'up-wall-0', levelId: 'upper', elevationZ: 3.7 }];
+  const stacked = validateDossierProposal(upper);
+  assert.equal(stacked.counts.unresolved, 0);
+  assert.ok(Math.abs(stacked.plan.windows.find(window => window.id === 'window-up')!.elevationZ! - .9) < 1e-6);
 });
 
 async function fixture() {

@@ -7,6 +7,7 @@ import { premiumPlanSchema, requestVisionJson, describeConfiguredProvider } from
 import { validateAndNormalizePlan } from '../plan-analysis.ts';
 import { reconstructBuilding } from '../building/reconstruct.ts';
 import { countCutOpenings } from '../3d/opening-cut-count.ts';
+import { openingRejections, repairDossierOpenings, repairRawDossierOpenings } from './dossier-opening-repair.ts';
 import { normalizeRasterForAnalysis, NORMALIZABLE_RASTER_TYPES } from '../plan-import/raster-normalization.ts';
 import { isCADFile } from '../cad/cad-registry.ts';
 import { rasterizeCadView } from '../cad/cad-view-raster.ts';
@@ -118,10 +119,19 @@ export function withDossierLevels(raw: unknown): { raw: unknown; inferred: boole
   return { raw: { ...source, levels }, inferred: true };
 }
 
+export const DOSSIER_MIN_CUT_SHARE = .5;
+
 /** Check what will actually be rendered, rather than trusting model-reported counters. */
 export function validateDossierProposal(raw: unknown): DossierResult {
   const completed = withDossierLevels(stripNulls(raw));
-  const normalized = validateAndNormalizePlan(completed.raw);
+  // Les ouvertures sont d'abord rattachées là où la proposition les place elle-même (voir
+  // dossier-opening-repair.ts) : des murs rendus coupés aux tableaux ne condamnent plus la maquette.
+  // AVANT la normalisation, qui refuse un point hors de son mur hôte ou le réécrit depuis la
+  // position relative — le point donné par le modèle serait alors perdu ; puis APRÈS, une fois les
+  // hauteurs de mur par défaut posées.
+  const first = repairRawDossierOpenings(completed.raw);
+  const repair = repairDossierOpenings(validateAndNormalizePlan(first.raw)), normalized = repair.plan;
+  repair.repaired += first.repaired;
   // DEUX REFUS DIFFÉRENTS, deux messages : « pas de bâtiment du tout » (le modèle n'a pas su fixer
   // l'échelle ou les murs et a rendu des tableaux vides, comme la consigne le lui demande) n'est
   // pas « un bâtiment sans portes ni fenêtres ». Ce qui a été rendu est noté au journal du serveur :
@@ -131,18 +141,32 @@ export function validateDossierProposal(raw: unknown): DossierResult {
   if (!normalized.doors.length && !normalized.windows.length) throw new Error('DOSSIER_NO_OPENINGS');
   const ids = [...normalized.walls, ...normalized.doors, ...normalized.windows, ...normalized.openings].map(item => item.id);
   if (new Set(ids).size !== ids.length) throw new Error('DOSSIER_INVALID_GEOMETRY');
-  // Check before reconstruction too: its preview completion can clamp oversized openings.
-  // That must not turn an inconsistent AI proposal into an apparently valid one.
+  // LE SEUIL : une proposition dont la MAJORITÉ des ouvertures se découpe est une maquette utile ;
+  // les autres restent listées « à confirmer » au lieu de faire perdre une analyse payée. En
+  // dessous de la moitié, les murs et les ouvertures ne se correspondent pas : refus. Le contrôle
+  // se fait avant ET après la reconstruction, dont l'aperçu peut rogner une ouverture trop grande.
+  // Les motifs de rejet vont au journal du serveur — des nombres, jamais le contenu.
   const submitted = normalized.doors.length + normalized.windows.length + normalized.openings.length;
-  if (countCutOpenings(normalized) < submitted * .8) throw new Error('DOSSIER_OPENINGS_NOT_RENDERABLE');
+  const refused = Object.entries(repair.reasons).map(([reason, count]) => `${count} × ${reason}`).join(' ; ');
+  console.warn(`[dossier-analysis] ouvertures : ${repair.repaired} rattachée(s) par leur position${refused ? ` ; non placées : ${refused}` : ''}.`);
+  const placed = countCutOpenings(normalized);
+  if (placed < submitted * DOSSIER_MIN_CUT_SHARE) throw new Error('DOSSIER_OPENINGS_NOT_RENDERABLE');
   const plan = reconstructBuilding(normalized);
   const cuts = countCutOpenings(plan), total = plan.doors.length + plan.windows.length + plan.openings.length;
-  if (!cuts || cuts < total * .8) throw new Error('DOSSIER_OPENINGS_NOT_RENDERABLE');
+  if (!cuts || cuts < total * DOSSIER_MIN_CUT_SHARE) {
+    const after: Record<string, number> = {};
+    for (const rejected of openingRejections(plan)) after[rejected.reason] = (after[rejected.reason] ?? 0) + 1;
+    console.warn(`[dossier-analysis] après reconstruction : ${cuts} ouverture(s) découpée(s) sur ${total} ; ${Object.entries(after).map(([reason, count]) => `${count} × ${reason}`).join(' ; ')}.`);
+    throw new Error('DOSSIER_OPENINGS_NOT_RENDERABLE');
+  }
+  // Une ouverture que seul l'aperçu de reconstruction a fait tenir reste comptée non placée.
+  const unresolved = Math.max(total - cuts, submitted - placed);
+  if (unresolved > 0) plan.detectedElements.push({ id: 'dossier-openings-unplaced', type: 'other', name: `${unresolved} ouverture(s) de la proposition non placée(s) dans un mur : à confirmer avec le plan`, position: { x: 0, y: 0 }, confidence: 1, metadata: { kind: 'dossier-ai-proposal', status: 'requires_user_resolution' } });
   plan.provenance = { source: 'ai', provider: 'dossier-vision', analyzedAt: new Date().toISOString() };
   plan.confidence = Math.min(plan.confidence, .65);
   if (completed.inferred) plan.detectedElements.push({ id: 'dossier-levels-inferred', type: 'other', name: 'Niveaux déduits des murs de la proposition : altitudes et hauteurs à confirmer avec les coupes', position: { x: 0, y: 0 }, confidence: 1, metadata: { kind: 'dossier-ai-proposal', status: 'requires_user_resolution' } });
   plan.detectedElements.push({ id: 'dossier-review', type: 'other', name: 'Proposition IA à vérifier avec le dossier source', position: { x: 0, y: 0 }, confidence: 1, metadata: { kind: 'dossier-ai-proposal', status: 'requires_user_resolution' } });
-  return { plan, counts: { walls: plan.walls.length, doors: plan.doors.length, windows: plan.windows.length, cuts, unresolved: total - cuts } };
+  return { plan, counts: { walls: plan.walls.length, doors: plan.doors.length, windows: plan.windows.length, cuts, unresolved } };
 }
 
 export async function prepareDossierImages(input: DossierInput) {
