@@ -7,7 +7,7 @@ import { binarizeAdaptive, estimateSkew, vectorizeRasterPlan } from './raster-ve
 import type { PdfVectorPage } from './pdf-vector-extract.ts';
 import type { VectorSegment } from './pdf-vector-walls.ts';
 import { withoutTableRules } from './raster-table-ocr.ts';
-import { detectDrawingBounds, drawingPixels, type DrawingBounds } from './raster-sheet-layout.ts';
+import { planDrawingBounds, drawingPixels, type DrawingBounds } from './raster-sheet-layout.ts';
 import { readRasterColourJoinery, type RasterColourJoinery } from './raster-colour-joinery.ts';
 
 export interface RasterText { text:string; x:number; y:number; confidence:number; bounds:{x0:number;y0:number;x1:number;y1:number} }
@@ -261,7 +261,7 @@ export async function loadPlanImage(bytes:ArrayBuffer):Promise<PlanImage> {
 /** Un plan IMAGE (PNG, JPEG, WEBP) devient la même RasterPage qu'une page PDF scannée : mêmes
  *  traits, même OCR positionné, mêmes zones d'eau — donc le même pipeline canonique ensuite. */
 export async function extractImageRasterPage(bytes:ArrayBuffer,loaded?:PlanImage):Promise<RasterPage> {
- const key=createHash('sha256').update(new Uint8Array(bytes)).update(':image-raster-v6').digest('hex');
+ const key=createHash('sha256').update(new Uint8Array(bytes)).update(':image-raster-v7').digest('hex');
  const dir=process.env.PDF_PRIMITIVES_CACHE_DIR??join(process.cwd(),'data','pdf-primitives'),file=join(dir,`${key}.json`);
  try{return JSON.parse(await readFile(file,'utf8')) as RasterPage;}catch{}
  const {default:sharp}=await import('sharp');
@@ -308,7 +308,7 @@ export async function extractImageRasterPage(bytes:ArrayBuffer,loaded?:PlanImage
    verticalWords.push({text,confidence:word.confidence/100,bounds:{x0:b.y0/ocrScale,y0:(ocrHeight-b.x1)/ocrScale,x1:b.y1/ocrScale,y1:(ocrHeight-b.x0)/ocrScale}});
   }
  } finally {await worker.terminate();}
- const drawingBounds=detectDrawingBounds(pixels,width,height,scale,texts);
+ const drawingBounds=planDrawingBounds(pixels,width,height,scale,texts);
  const geometryPixels=drawingPixels(pixels,width,height,scale,drawingBounds);
  const vectorized=vectorizeRasterPlan(geometryPixels,width,height,scale,texts);
  const page:RasterPage={width:width/scale,height:height/scale,segments:vectorized.segments,images:1,texts,verticalWords,sourceKind:'raster',raster:{scale,pixelWidth:width,pixelHeight:height,deskewDegrees:image.deskewDegrees+vectorized.deskewDegrees},waterZones:detectWaterZones(geometryPixels,vectorized.textured,width,height,scale),drawingBounds};
@@ -316,7 +316,7 @@ export async function extractImageRasterPage(bytes:ArrayBuffer,loaded?:PlanImage
 }
 
 export async function extractPdfRasterPage(bytes:ArrayBuffer,pageNumber:number):Promise<RasterPage> {
- const key=createHash('sha256').update(new Uint8Array(bytes)).update(`:raster-v7:${pageNumber}`).digest('hex');
+ const key=createHash('sha256').update(new Uint8Array(bytes)).update(`:raster-v8:${pageNumber}`).digest('hex');
  const dir=process.env.PDF_PRIMITIVES_CACHE_DIR??join(process.cwd(),'data','pdf-primitives'),file=join(dir,`${key}.json`);
  try{return JSON.parse(await readFile(file,'utf8')) as RasterPage;}catch{}
  const scale=3,rendered=await renderPdfPage(bytes,pageNumber,scale);
@@ -348,7 +348,7 @@ export async function extractPdfRasterPage(bytes:ArrayBuffer,pageNumber:number):
  // LA VECTORISATION ARCHITECTURALE : binarisation adaptative, redressement du penchement,
  // effacement des textes — puis traits. Le masque NET sert aux MURS ; les TEXTURES (eau) se
  // lisent sur le masque d'avant effacement, où le hachuris n'a pas été raturé avec les mots.
- const drawingBounds=detectDrawingBounds(pixels,image.width,image.height,scale,texts);
+ const drawingBounds=planDrawingBounds(pixels,image.width,image.height,scale,texts);
  const geometryPixels=drawingPixels(pixels,image.width,image.height,scale,drawingBounds);
  const vectorized=vectorizeRasterPlan(geometryPixels,image.width,image.height,scale,texts);
  const page:RasterPage={width:rendered.width/scale,height:rendered.height/scale,segments:vectorized.segments,images:1,texts,sourceKind:'raster',raster:{scale,pixelWidth:image.width,pixelHeight:image.height,deskewDegrees:vectorized.deskewDegrees},waterZones:detectWaterZones(geometryPixels,vectorized.textured,image.width,image.height,scale),drawingBounds};

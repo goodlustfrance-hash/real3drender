@@ -79,7 +79,11 @@ export function createDossierAnalysisHandler(deps: DossierDeps) {
           const files = new Map<string, Buffer>();
           for (const page of selection.pages) if (!files.has(page.fileId)) {
             const bytes = await deps.getFile({ ...key, documentId: page.fileId });
-            if (!bytes || bytes.subarray(0, 5).toString() !== '%PDF-') return failure('DOSSIER_FILE_MISSING', 409);
+            // Seule une page de PDF doit être un PDF : une vue de planche DWG/DXF ou une image de plan
+            // sont des sources à part entière (voir DossierPage.kind). Exiger « %PDF- » de tous les
+            // fichiers refusait un dossier DWG au moment de le lancer, après l'avoir accepté.
+            const pdfExpected = (page.kind ?? 'pdf') === 'pdf';
+            if (!bytes || bytes.length === 0 || (pdfExpected && bytes.subarray(0, 5).toString() !== '%PDF-')) return failure('DOSSIER_FILE_MISSING', 409);
             files.set(page.fileId, bytes);
           }
           if ([...files.values()].reduce((size, bytes) => size + bytes.length, 0) > 60 * 1024 * 1024) return failure('DOSSIER_TOO_LARGE', 413);

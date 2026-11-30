@@ -34,7 +34,7 @@ const errors: Record<string, [string, string]> = {
   CREDITS_INSUFFICIENT: ['Votre solde de crédits est insuffisant pour cette analyse.', 'Your credit balance is too low for this analysis.'],
   QUOTA_REACHED: ['Votre quota mensuel d’analyses est atteint.', 'Your monthly analysis allowance has been reached.'],
   BUSY: ['Une analyse est déjà en cours. Patientez avant de réessayer.', 'An analysis is already running. Please wait before trying again.'],
-  DOSSIER_FILE_MISSING: ['Un PDF source manque au dossier. Vérifiez les documents.', 'A source PDF is missing. Check the documents.'],
+  DOSSIER_FILE_MISSING: ['Un document source du dossier est introuvable ou illisible. Vérifiez les documents.', 'A source document is missing or unreadable. Check the documents.'],
 };
 
 export function DossierAnalysisLauncher({ projectId, disabled = false }: { projectId: string; disabled?: boolean }) {
