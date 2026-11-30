@@ -90,8 +90,8 @@ confidence doit être un nombre entre 0 et 1. Ne déduis pas un élément illisi
 // withDerivedWallDefaults, déjà validé) ; le normalizer sait déjà dériver une hauteur absente
 // depuis Level.height (heightStatus: "derived-from-level") et compléter baseElevationZ à 0 quand
 // il est absent.
-const pointSchema = { type: "object", additionalProperties: false, required: ["x", "y"], properties: { x: { type: "number", minimum: 0 }, y: { type: "number", minimum: 0 } } } as const;
-const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: "null" }] });
+export const pointSchema = { type: "object", additionalProperties: false, required: ["x", "y"], properties: { x: { type: "number", minimum: 0 }, y: { type: "number", minimum: 0 } } } as const;
+export const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: "null" }] });
 const dimensionsSchema = { type: "object", additionalProperties: false, required: ["width", "height"], properties: { width: { type: "number", exclusiveMinimum: 0 }, height: { type: "number", exclusiveMinimum: 0 } } } as const;
 const openingSchema = {
   type: "object", additionalProperties: false,

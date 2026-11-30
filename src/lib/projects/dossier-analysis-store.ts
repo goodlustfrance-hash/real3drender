@@ -6,6 +6,7 @@ import type { DossierJobPayload } from './dossier-analysis-handler.ts';
 import type { ProjectStore, SavedProject } from './project-store.ts';
 import type { ProjectDocumentFileStore } from './project-document-store.ts';
 import type { DossierInput, DossierResult } from './dossier-analysis.ts';
+import { createSceneEdits } from '../3d/scene-edits.ts';
 import type { CreditGate } from '../credits/credit-gate.ts';
 import type { JobStore } from '../jobs/job-store.ts';
 
@@ -50,6 +51,8 @@ export function dossierProposalSaver(projects: ProjectStore, files: ProjectDocum
         ...(doc.sourceDocumentId ? { sourceDocumentId: ids.get(doc.sourceDocumentId)! } : {}),
         analysisStatus: input.pages.some(page => page.documentId === doc.id) ? 'analyzed' : 'pending',
       })));
+      // Le mobilier lu sur les plans est une couche de modifications de scène, pas du bâtiment.
+      if (result.furniture?.length) await projects.saveEditsIfOwned(project.id, input.userId, { ...createSceneEdits(), addedFurniture: result.furniture });
       return project.id;
     } catch {
       await files.removeProject({ userId: input.userId, projectId: project.id });

@@ -282,3 +282,49 @@ test('a proposal whose walls cite their levels but whose level list is missing i
   const accepted = validateDossierProposal({ ...raw(), levels: null });
   assert.ok(accepted.plan.detectedElements.some(element => element.id === 'dossier-levels-inferred'));
 });
+
+test('a stair described by its line of ascent becomes real steps; a bare point stays unbuilt and flagged', () => {
+  const source = raw() as Omit<ReturnType<typeof raw>, "stairs" | "levels"> & { stairs: unknown[]; levels: unknown[] };
+  source.levels = [...source.levels, { id: 'upper', name: 'Étage', index: 1, elevationZ: 2.8, height: 2.8, unit: 'm' }];
+  source.stairs = [
+    { id: 'stair-l', position: { x:4,y:2 }, levelId: 'ground', connectsToLevelId: 'upper', path: [{ x:3,y:3.4 }, { x:5.4,y:3.4 }, { x:5.4,y:1.4 }], width: .9, stepCount: null, confidence: .8 },
+    { id: 'stair-point', position: { x:1,y:3 }, levelId: 'ground', connectsToLevelId: null, path: null, width: null, stepCount: null, confidence: .5 },
+  ];
+  const { plan } = validateDossierProposal(source);
+  const built = plan.stairs.find(stair => stair.id === 'stair-l')!;
+  assert.equal(built.steps!.length, 15);
+  assert.equal(built.riserCount, 16);
+  assert.ok(Math.abs(built.riserHeight! * 16 - 2.8) < .01 && Math.abs(built.tread! - 4.4 / 15) < .001);
+  assert.ok(Math.abs(built.steps![14].treadElevationZ - 15 * 2.8 / 16) < 1e-6);
+  // La dernière marche est sur le second tronçon : elle monte vers y décroissant, large de 0,90 m en x.
+  const xs = built.steps![14].polygon.map(p => p.x);
+  assert.ok(Math.abs(Math.max(...xs) - Math.min(...xs) - .9) < 1e-6);
+  assert.ok(built.incomplete && built.totalRiseStatus === 'derived' && !('path' in built));
+  assert.equal(plan.stairs.find(stair => stair.id === 'stair-point')!.steps, undefined);
+  assert.ok(plan.detectedElements.some(item => item.id === 'dossier-stairs-unbuilt'));
+});
+
+test('furniture drawn on the plans is placed from the catalogue at its drawn size, apart from the building', async () => {
+  const drawn = { ...raw(), furniture: [
+    { id: 'f1', kind: 'dining_table', levelId: 'ground', position: { x:3,y:2 }, width: 2.4, depth: .9, rotationDegrees: 90, confidence: .9 },
+    { id: 'f2', kind: 'chair', levelId: 'ground', position: { x:2,y:2 }, width: null, depth: null, rotationDegrees: null, confidence: .8 },
+    { id: 'f3', kind: 'chair', levelId: 'ground', position: { x:2,y:2 }, width: 4, depth: .5, rotationDegrees: 0, confidence: .8 },
+    { id: 'f4', kind: 'sofa', levelId: 'ground', position: { x:40,y:2 }, width: 2, depth: .9, rotationDegrees: 0, confidence: .8 },
+    { id: 'f5', kind: 'piano', levelId: 'ground', position: { x:1,y:1 }, width: 1, depth: 1, rotationDegrees: 0, confidence: .8 },
+  ] };
+  const result = validateDossierProposal(drawn);
+  assert.deepEqual(result.furniture!.map(item => item.assetId), ['asset-dining-table-placeholder', 'asset-chair-placeholder']);
+  const table = result.furniture![0].transform;
+  assert.ok(Math.abs(table.scale.x - 1.5) < 1e-9 && Math.abs(table.scale.y - 1) < 1e-9 && Math.abs(table.rotationZ - Math.PI / 2) < 1e-9);
+  assert.deepEqual(result.furniture![1].transform.scale, { x: 1, y: 1, z: 1 });
+  assert.equal(validateDossierProposal(raw()).furniture, undefined);
+  const f = await fixture();
+  try {
+    const projects = createFileProjectStore(join(f.root,'projects')), files = createProjectDocumentFileStore(join(f.root,'files'));
+    const original = await projects.create({userId:'owner',name:'Villa',sourceType:'plan-analysis',plan:result.plan});
+    const id = await dossierProposalSaver(projects,files)(original,{userId:'owner',pages:[],files:new Map()},result);
+    const saved = (await projects.getForUser(id,'owner'))!;
+    assert.equal(saved.edits?.edits.addedFurniture.length, 2);
+    assert.equal(saved.plan!.walls.length, 4);
+  } finally { await rm(f.root,{recursive:true,force:true}); }
+});

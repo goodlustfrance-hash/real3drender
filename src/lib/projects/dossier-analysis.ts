@@ -3,7 +3,10 @@ import type { SavedProject } from './project-store.ts';
 import type { ProjectDocument } from './project-document.ts';
 import type { ProjectPlan } from '../../types/index.ts';
 import { pageNumberOf, renderPdfPage } from './pdf-pages.ts';
-import { premiumPlanSchema, requestVisionJson, describeConfiguredProvider } from '../plan-analysis-provider.ts';
+import { premiumPlanSchema, pointSchema, nullable, requestVisionJson, describeConfiguredProvider } from '../plan-analysis-provider.ts';
+import { buildDossierStairs, dossierStairSchema } from './dossier-stairs.ts';
+import { DOSSIER_FURNITURE_KINDS, DOSSIER_FURNITURE_LIMIT, dossierFurnitureSchema, placeDossierFurniture, splitDossierFurniture } from './dossier-furniture.ts';
+import type { FurniturePlacement } from '../3d/types.ts';
 import { validateAndNormalizePlan } from '../plan-analysis.ts';
 import { reconstructBuilding } from '../building/reconstruct.ts';
 import { countCutOpenings } from '../3d/opening-cut-count.ts';
@@ -68,7 +71,7 @@ export function describeDossierProvider(userId: string) {
 
 const CAD_PAGE_RASTER = { width: 3600, height: 2600, padding: 64, annotate: true } as const;
 export interface DossierInput { pages: DossierPage[]; files: Map<string, Buffer>; userId: string; rasterizeCad?: typeof rasterizeCadView; model?: string; onProgress?: VisionProgressSink; onResponse?: (raw: unknown) => Promise<void> }
-export interface DossierResult { plan: ProjectPlan; counts: { walls: number; doors: number; windows: number; cuts: number; unresolved: number } }
+export interface DossierResult { plan: ProjectPlan; counts: { walls: number; doors: number; windows: number; cuts: number; unresolved: number }; furniture?: FurniturePlacement[] }
 const stripNulls = (value: unknown): unknown => Array.isArray(value) ? value.map(stripNulls) : value && typeof value === 'object'
   ? Object.fromEntries(Object.entries(value).filter(([, item]) => item !== null).map(([key, item]) => [key, stripNulls(item)])) : value;
 
@@ -120,10 +123,13 @@ export function withDossierLevels(raw: unknown): { raw: unknown; inferred: boole
 }
 
 export const DOSSIER_MIN_CUT_SHARE = .5;
+/** Le schéma du dossier : celui du plan, avec des escaliers DÉCRITS (tracé, largeur, marches) et non réduits à un point. */
+export const dossierPlanSchema = { ...premiumPlanSchema, properties: { ...premiumPlanSchema.properties, stairs: dossierStairSchema(pointSchema, nullable), furniture: dossierFurnitureSchema(pointSchema, nullable) }, required: [...premiumPlanSchema.required, 'furniture'] };
 
 /** Check what will actually be rendered, rather than trusting model-reported counters. */
 export function validateDossierProposal(raw: unknown): DossierResult {
-  const completed = withDossierLevels(stripNulls(raw));
+  const split = splitDossierFurniture(raw);
+  const completed = withDossierLevels(stripNulls(split.raw));
   // Les ouvertures sont d'abord rattachées là où la proposition les place elle-même (voir
   // dossier-opening-repair.ts) : des murs rendus coupés aux tableaux ne condamnent plus la maquette.
   // AVANT la normalisation, qui refuse un point hors de son mur hôte ou le réécrit depuis la
@@ -147,8 +153,7 @@ export function validateDossierProposal(raw: unknown): DossierResult {
   // se fait avant ET après la reconstruction, dont l'aperçu peut rogner une ouverture trop grande.
   // Les motifs de rejet vont au journal du serveur — des nombres, jamais le contenu.
   const submitted = normalized.doors.length + normalized.windows.length + normalized.openings.length;
-  const refused = Object.entries(repair.reasons).map(([reason, count]) => `${count} × ${reason}`).join(' ; ');
-  console.warn(`[dossier-analysis] ouvertures : ${repair.repaired} rattachée(s) par leur position${refused ? ` ; non placées : ${refused}` : ''}.`);
+  const refused = Object.entries(repair.reasons).filter(([reason]) => reason !== 'hauteur manquante ou invalide').map(([reason, count]) => `${count} × ${reason}`).join(' ; ');
   // UNE HAUTEUR ABSENTE N'EST PAS UNE INCOHÉRENCE. MESURÉ en production : 33 ouvertures sur 33
   // rendues sans hauteur — un plan vu de dessus ne la montre pas, et le modèle l'a laissée vide
   // plutôt que de l'inventer. La reconstruction leur donne une hauteur d'aperçu DÉCLARÉE
@@ -159,6 +164,7 @@ export function validateDossierProposal(raw: unknown): DossierResult {
   const heightless = [...normalized.doors, ...normalized.windows, ...normalized.openings].filter(blank).length;
   const probe = <T extends { height?: number; elevationZ?: number }>(opening: T): T => (blank(opening) ? { ...opening, height: .1, elevationZ: 0 } : opening);
   const placed = countCutOpenings({ ...normalized, doors: normalized.doors.map(probe), windows: normalized.windows.map(probe), openings: normalized.openings.map(probe) });
+  console.warn(`[dossier-analysis] ouvertures : ${repair.repaired} rattachée(s) par leur position ; ${heightless} sans hauteur lue (hauteur d'aperçu)${refused ? ` ; non placées : ${refused}` : ''}.`);
   if (placed < submitted * DOSSIER_MIN_CUT_SHARE) throw new Error('DOSSIER_OPENINGS_NOT_RENDERABLE');
   const plan = reconstructBuilding(normalized);
   const cuts = countCutOpenings(plan), total = plan.doors.length + plan.windows.length + plan.openings.length;
@@ -171,12 +177,19 @@ export function validateDossierProposal(raw: unknown): DossierResult {
   // Une ouverture que seul l'aperçu de reconstruction a fait tenir reste comptée non placée.
   const unresolved = Math.max(total - cuts, submitted - placed);
   if (unresolved > 0) plan.detectedElements.push({ id: 'dossier-openings-unplaced', type: 'other', name: `${unresolved} ouverture(s) de la proposition non placée(s) dans un mur : à confirmer avec le plan`, position: { x: 0, y: 0 }, confidence: 1, metadata: { kind: 'dossier-ai-proposal', status: 'requires_user_resolution' } });
+  plan.stairs = buildDossierStairs(first.raw, plan);
+  const stairsBuilt = plan.stairs.filter((stair) => stair.steps?.length).length;
+  console.warn(`[dossier-analysis] escaliers : ${plan.stairs.length} décrit(s), ${stairsBuilt} construit(s) en marches.`);
+  if (plan.stairs.length > stairsBuilt) plan.detectedElements.push({ id: 'dossier-stairs-unbuilt', type: 'other', name: `${plan.stairs.length - stairsBuilt} escalier(s) repéré(s) sans tracé exploitable : à dessiner ou à confirmer avec le plan`, position: { x: 0, y: 0 }, confidence: 1, metadata: { kind: 'dossier-ai-proposal', status: 'requires_user_resolution' } });
   plan.provenance = { source: 'ai', provider: 'dossier-vision', analyzedAt: new Date().toISOString() };
   plan.confidence = Math.min(plan.confidence, .65);
   if (heightless > 0) plan.detectedElements.push({ id: 'dossier-opening-heights-default', type: 'other', name: `${heightless} ouverture(s) sans hauteur lue sur les plans : hauteur et allège d'aperçu, à confirmer avec les façades`, position: { x: 0, y: 0 }, confidence: 1, metadata: { kind: 'dossier-ai-proposal', status: 'requires_user_resolution' } });
   if (completed.inferred) plan.detectedElements.push({ id: 'dossier-levels-inferred', type: 'other', name: 'Niveaux déduits des murs de la proposition : altitudes et hauteurs à confirmer avec les coupes', position: { x: 0, y: 0 }, confidence: 1, metadata: { kind: 'dossier-ai-proposal', status: 'requires_user_resolution' } });
   plan.detectedElements.push({ id: 'dossier-review', type: 'other', name: 'Proposition IA à vérifier avec le dossier source', position: { x: 0, y: 0 }, confidence: 1, metadata: { kind: 'dossier-ai-proposal', status: 'requires_user_resolution' } });
-  return { plan, counts: { walls: plan.walls.length, doors: plan.doors.length, windows: plan.windows.length, cuts, unresolved } };
+  const furniture = placeDossierFurniture(split.furniture, plan);
+  console.warn(`[dossier-analysis] mobilier : ${split.furniture.length} dessiné(s) rendu(s), ${furniture.length} posé(s).`);
+  if (furniture.length) plan.detectedElements.push({ id: 'dossier-furniture-review', type: 'other', name: `${furniture.length} meuble(s) posé(s) d'après les plans : nature, taille et position à vérifier`, position: { x: 0, y: 0 }, confidence: 1, metadata: { kind: 'dossier-ai-proposal', status: 'requires_user_resolution' } });
+  return { plan, ...(furniture.length ? { furniture } : {}), counts: { walls: plan.walls.length, doors: plan.doors.length, windows: plan.windows.length, cuts, unresolved } };
 }
 
 export async function prepareDossierImages(input: DossierInput) {
@@ -225,14 +238,14 @@ Reconstitue un seul bâtiment éditable, en JSON strict et COMPACT : aucune expl
 Une image issue d'un fichier CAO (DWG, DXF) est À L'ÉCHELLE : son libellé donne la largeur et la hauteur réelles de l'image entière en mètres, et une échelle graphique y est tracée (« ce trait mesure N m »). Son échelle métrique est donc CONNUE : ne rends jamais des tableaux vides pour une image CAO au motif de l'échelle — convertis les positions de l'image en mètres par simple proportion. Pour les autres images, recoupe au moins deux cotes imprimées indépendantes avant de fixer l'échelle métrique. Un cartouche 1/50 peut être celui d'une feuille réduite : il ne suffit pas. Si la géométrie métrique reste indéterminée, retourne des tableaux géométriques vides, jamais un bâtiment inventé.
 Retourne tous les plans de niveaux fournis dans un repère métrique commun ; une façade, une coupe, une nomenclature ou un plan de toiture ne sont PAS un nouvel étage habitable. Conserve les différences de hauteur documentées entre volumes, garages et annexes.
 Murs : axes start/end, épaisseur, hauteur et levelId. Un mur contenant plusieurs ouvertures reste un mur hôte continu : les ouvertures découpent son volume. Portes/fenêtres : hostWallId existant, levelId, position réelle, positionOnWall entre 0 et 1, largeur et hauteur, elevationZ de l'allège relative au niveau (0 pour une porte au sol). Elles doivent tenir dans leur mur sans se chevaucher. Une porte-fenêtre vit dans doors, un vitrage sur allège dans windows. Chaque ouverture est unique.
-Une hauteur ou allège non documentée vaut null : ne supprime pas le symbole pour cette raison, mais ne lui invente pas une cote. Les niveaux/hauteurs de murs doivent être justifiés par les coupes, pas choisis pour faire tenir des ouvertures. Les pièces sont des polygones nommés selon le plan. Aucun décor ni paysage dans cette proposition. Toutes les coordonnées sont en mètres, positives, x vers la droite et y vers le bas de la première planche. Le JSON contient uniquement la géométrie prévue par le schéma.`;
+Une hauteur ou allège non documentée vaut null : ne supprime pas le symbole pour cette raison, mais ne lui invente pas une cote. Les niveaux/hauteurs de murs doivent être justifiés par les coupes, pas choisis pour faire tenir des ouvertures. Les pièces sont des polygones nommés selon le plan. Escaliers : un élément par escalier dessiné (marches parallèles, flèche de montée, mention « escalier » ou « monte »), avec levelId du niveau de départ, connectsToLevelId du niveau d'arrivée, path = la ligne de montée au centre de la volée, du pied de la première marche jusqu'à l'arrivée, avec un point à chaque changement de direction, width = largeur de la volée, stepCount = nombre de marches seulement s'il se compte sur le dessin (sinon null). Un escalier reliant deux niveaux n'est décrit qu'une fois, sur son niveau de départ. Mobilier : il n'est JAMAIS un mur, une pièce ni une ouverture, mais chaque meuble réellement dessiné sur un plan de niveau est rendu dans furniture (tableau vide s'il n'y en a pas) : kind parmi ${DOSSIER_FURNITURE_KINDS.join(', ')} (counter = bar, comptoir, îlot ou plan de travail ; dining_table = toute table où l'on s'assoit), levelId, position = centre du meuble, width et depth = son emprise dessinée en mètres, rotationDegrees = angle de sa largeur par rapport à l'axe x. Au plus ${DOSSIER_FURNITURE_LIMIT} meubles, les plus grands d'abord ; n'ajoute aucun meuble qui n'est pas dessiné. Aucun paysage dans cette proposition. Toutes les coordonnées sont en mètres, positives, x vers la droite et y vers le bas de la première planche. Le JSON contient uniquement ce que prévoit le schéma.`;
   // LA RÉPONSE NE DOIT PAS ÊTRE COUPÉE AVANT LA FIN. Mesuré en production sur un dossier de trois
   // niveaux : « ANALYSIS_PROVIDER_TRUNCATED » — avec un raisonnement poussé, la réflexion du modèle
   // et la maquette partagent le même plafond de sortie, et 32 000 jetons ne suffisaient plus aux
   // deux. Le plafond est doublé, et la consigne demande une réponse compacte. Un fournisseur qui
   // refuse ce plafond le dit tout de suite (rien n'a été lu, rien n'est facturé) : l'appel est
   // alors refait une fois à l'ancien plafond, plutôt que d'échouer pour un réglage.
-  const request = (maxOutputTokens: number) => requestVisionJson({ userId: input.userId, model: input.model, ...(input.model?.includes('gpt-6-astra') ? { reasoningEffort: 'high' as const } : {}), image: images[0], additionalImages: images.slice(1), instruction, schema: premiumPlanSchema, maxOutputTokens, timeoutMs: 900_000, stream: true, onProgress: input.onProgress });
+  const request = (maxOutputTokens: number) => requestVisionJson({ userId: input.userId, model: input.model, ...(input.model?.includes('gpt-6-astra') ? { reasoningEffort: 'high' as const } : {}), image: images[0], additionalImages: images.slice(1), instruction, schema: dossierPlanSchema, maxOutputTokens, timeoutMs: 900_000, stream: true, onProgress: input.onProgress });
   const startedAt = Date.now();
   const raw = await request(dossierOutputBudget()).catch((error: unknown) => {
     const code = error instanceof Error ? error.message : '';
