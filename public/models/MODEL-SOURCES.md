@@ -141,3 +141,77 @@ l'origine. Effet visuel négligeable (quelques centimètres) mais non corrigé c
 Chaque fichier a été réellement téléchargé, vérifié (buffers/textures présents,
 dimensions cohérentes) puis intégré au catalogue (`src/lib/3d/furniture-catalog.ts`).
 Aucun modèle n'est référencé sans être physiquement présent dans ce dossier.
+
+
+## Lot « catalogue enrichi » — 63 modèles (scripts/polyhaven/fetch-models.mjs)
+
+Même source et même licence (Poly Haven, CC0 1.0). Récupérés en glTF 1K ; textures ramenées à
+512 px pour garder le dépôt léger. Chaque modèle est vérifié par le script avant d'entrer au
+catalogue : fichiers référencés présents, boîte englobante calculée sur la géométrie (transformations
+des nœuds comprises), origine au sol et centrée. Un modèle qui échoue à un contrôle est écarté.
+
+| Dossier | Asset Poly Haven | Catégorie | Dimensions réelles (L × H × P, m) |
+|---|---|---|---|
+| `ph-greenchair-01/` | [GreenChair_01](https://polyhaven.com/a/GreenChair_01) | assise | 0.67 × 1.06 × 0.66 |
+| `ph-chinese-armchair/` | [chinese_armchair](https://polyhaven.com/a/chinese_armchair) | assise | 0.85 × 1.59 × 0.79 |
+| `ph-chinese-sofa/` | [chinese_sofa](https://polyhaven.com/a/chinese_sofa) | assise | 2.29 × 0.86 × 0.97 |
+| `ph-chinese-stool/` | [chinese_stool](https://polyhaven.com/a/chinese_stool) | assise | 0.6 × 0.63 × 0.51 |
+| `ph-gallinera-chair/` | [gallinera_chair](https://polyhaven.com/a/gallinera_chair) | assise | 0.58 × 1.03 × 0.6 |
+| `ph-metal-stool-01/` | [metal_stool_01](https://polyhaven.com/a/metal_stool_01) | assise | 0.35 × 0.88 × 0.35 |
+| `ph-metal-stool-02/` | [metal_stool_02](https://polyhaven.com/a/metal_stool_02) | assise | 0.45 × 0.46 × 0.47 |
+| `ph-painted-wooden-chair-01/` | [painted_wooden_chair_01](https://polyhaven.com/a/painted_wooden_chair_01) | assise | 0.43 × 0.96 × 0.54 |
+| `ph-painted-wooden-chair-02/` | [painted_wooden_chair_02](https://polyhaven.com/a/painted_wooden_chair_02) | assise | 0.64 × 1.26 × 0.66 |
+| `ph-painted-wooden-sofa/` | [painted_wooden_sofa](https://polyhaven.com/a/painted_wooden_sofa) | assise | 2.45 × 1.28 × 0.79 |
+| `ph-painted-wooden-stool/` | [painted_wooden_stool](https://polyhaven.com/a/painted_wooden_stool) | assise | 0.38 × 0.58 × 0.41 |
+| `ph-plastic-monobloc-chair-01/` | [plastic_monobloc_chair_01](https://polyhaven.com/a/plastic_monobloc_chair_01) | exterieur | 0.64 × 0.88 × 0.63 |
+| `ph-sofa-02/` | [sofa_02](https://polyhaven.com/a/sofa_02) | assise | 1.81 × 0.71 × 0.82 |
+| `ph-sofa-03/` | [sofa_03](https://polyhaven.com/a/sofa_03) | assise | 2.73 × 1.12 × 0.93 |
+| `ph-wooden-stool-01/` | [wooden_stool_01](https://polyhaven.com/a/wooden_stool_01) | assise | 0.43 × 0.44 × 0.44 |
+| `ph-barbershopchair-01/` | [BarberShopChair_01](https://polyhaven.com/a/BarberShopChair_01) | assise | 0.76 × 1.49 × 1.33 |
+| `ph-vintage-day-bed/` | [vintage_day_bed](https://polyhaven.com/a/vintage_day_bed) | couchage | 1.97 × 1.13 × 0.85 |
+| `ph-gothicbed-01/` | [GothicBed_01](https://polyhaven.com/a/GothicBed_01) | couchage | 1.49 × 1.53 × 2.04 |
+| `ph-woodentable-01/` | [WoodenTable_01](https://polyhaven.com/a/WoodenTable_01) | table | 1.8 × 0.55 × 0.66 |
+| `ph-woodentable-03/` | [WoodenTable_03](https://polyhaven.com/a/WoodenTable_03) | table | 1.33 × 0.83 × 0.58 |
+| `ph-dining-table/` | [dining_table](https://polyhaven.com/a/dining_table) | table | 2.26 × 0.88 × 1.39 |
+| `ph-gallinera-table/` | [gallinera_table](https://polyhaven.com/a/gallinera_table) | table | 0.83 × 0.49 × 0.52 |
+| `ph-round-wooden-table-01/` | [round_wooden_table_01](https://polyhaven.com/a/round_wooden_table_01) | table | 1.4 × 1.01 × 1.4 |
+| `ph-round-wooden-table-02/` | [round_wooden_table_02](https://polyhaven.com/a/round_wooden_table_02) | table | 0.8 × 0.75 × 0.8 |
+| `ph-small-wooden-table-01/` | [small_wooden_table_01](https://polyhaven.com/a/small_wooden_table_01) | table | 0.92 × 0.53 × 0.44 |
+| `ph-painted-wooden-table/` | [painted_wooden_table](https://polyhaven.com/a/painted_wooden_table) | table | 2.41 × 0.96 × 1.14 |
+| `ph-painted-wooden-nightstand/` | [painted_wooden_nightstand](https://polyhaven.com/a/painted_wooden_nightstand) | rangement | 0.5 × 0.62 × 0.51 |
+| `ph-classicconsole-01/` | [ClassicConsole_01](https://polyhaven.com/a/ClassicConsole_01) | table | 1.54 × 0.95 × 0.59 |
+| `ph-chinese-console-table/` | [chinese_console_table](https://polyhaven.com/a/chinese_console_table) | table | 1.72 × 0.66 × 0.34 |
+| `ph-chinese-tea-table/` | [chinese_tea_table](https://polyhaven.com/a/chinese_tea_table) | table | 0.84 × 0.5 × 0.84 |
+| `ph-gothic-coffee-table/` | [gothic_coffee_table](https://polyhaven.com/a/gothic_coffee_table) | table | 1.44 × 0.56 × 1.44 |
+| `ph-industrial-coffee-table/` | [industrial_coffee_table](https://polyhaven.com/a/industrial_coffee_table) | table | 0.78 × 0.64 × 0.76 |
+| `ph-side-table-tall-01/` | [side_table_tall_01](https://polyhaven.com/a/side_table_tall_01) | table | 0.38 × 0.76 × 0.38 |
+| `ph-metal-office-desk/` | [metal_office_desk](https://polyhaven.com/a/metal_office_desk) | bureau | 2 × 0.79 × 0.95 |
+| `ph-wooden-picnic-table/` | [wooden_picnic_table](https://polyhaven.com/a/wooden_picnic_table) | exterieur | 2.24 × 0.75 × 3.02 |
+| `ph-gothiccabinet-01/` | [GothicCabinet_01](https://polyhaven.com/a/GothicCabinet_01) | rangement | 1.72 × 2.36 × 1.13 |
+| `ph-gothiccommode-01/` | [GothicCommode_01](https://polyhaven.com/a/GothicCommode_01) | rangement | 1.2 × 1.21 × 0.58 |
+| `ph-chinese-cabinet/` | [chinese_cabinet](https://polyhaven.com/a/chinese_cabinet) | rangement | 1.26 × 2.87 × 0.55 |
+| `ph-painted-wooden-cabinet/` | [painted_wooden_cabinet](https://polyhaven.com/a/painted_wooden_cabinet) | rangement | 1.19 × 1.18 × 0.62 |
+| `ph-painted-wooden-cabinet-02/` | [painted_wooden_cabinet_02](https://polyhaven.com/a/painted_wooden_cabinet_02) | rangement | 1 × 2.57 × 0.73 |
+| `ph-steel-frame-shelves-03/` | [steel_frame_shelves_03](https://polyhaven.com/a/steel_frame_shelves_03) | rangement | 2.35 × 2.31 × 0.72 |
+| `ph-wooden-bookshelf-worn/` | [wooden_bookshelf_worn](https://polyhaven.com/a/wooden_bookshelf_worn) | rangement | 1.37 × 2.06 × 0.58 |
+| `ph-wooden-display-shelves-01/` | [wooden_display_shelves_01](https://polyhaven.com/a/wooden_display_shelves_01) | rangement | 0.37 × 1.56 × 1.08 |
+| `ph-vintage-wooden-drawer-01/` | [vintage_wooden_drawer_01](https://polyhaven.com/a/vintage_wooden_drawer_01) | rangement | 1.72 × 1.09 × 1.01 |
+| `ph-drawer-cabinet/` | [drawer_cabinet](https://polyhaven.com/a/drawer_cabinet) | rangement | 1.14 × 1.88 × 0.49 |
+| `ph-modern-wooden-cabinet/` | [modern_wooden_cabinet](https://polyhaven.com/a/modern_wooden_cabinet) | rangement | 2.44 × 0.68 × 0.52 |
+| `ph-chinese-screen-panels/` | [chinese_screen_panels](https://polyhaven.com/a/chinese_screen_panels) | decoration | 1.29 × 1.6 × 0.38 |
+| `ph-television-01/` | [Television_01](https://polyhaven.com/a/Television_01) | decoration | 0.6 × 0.46 × 0.47 |
+| `ph-television-02/` | [television_02](https://polyhaven.com/a/television_02) | decoration | 0.4 × 0.41 × 0.35 |
+| `ph-classic-laptop/` | [classic_laptop](https://polyhaven.com/a/classic_laptop) | bureau | 0.65 × 0.54 × 0.49 |
+| `ph-coffeecart-01/` | [CoffeeCart_01](https://polyhaven.com/a/CoffeeCart_01) | cuisine | 2.17 × 1.72 × 1.07 |
+| `ph-cashregister-01/` | [CashRegister_01](https://polyhaven.com/a/CashRegister_01) | bureau | 0.6 × 0.62 × 0.62 |
+| `ph-vintage-grandfather-clock-01/` | [vintage_grandfather_clock_01](https://polyhaven.com/a/vintage_grandfather_clock_01) | decoration | 0.63 × 2.19 × 0.43 |
+| `ph-scandinavian-masonry-heater/` | [scandinavian_masonry_heater](https://polyhaven.com/a/scandinavian_masonry_heater) | decoration | 1.17 × 2.36 × 1.34 |
+| `ph-street-lamp-01/` | [street_lamp_01](https://polyhaven.com/a/street_lamp_01) | exterieur | 0.7 × 3.87 × 0.39 |
+| `ph-ceramic-vase-02/` | [ceramic_vase_02](https://polyhaven.com/a/ceramic_vase_02) | decoration | 0.22 × 0.31 × 0.22 |
+| `ph-ceramic-vase-03/` | [ceramic_vase_03](https://polyhaven.com/a/ceramic_vase_03) | decoration | 0.11 × 0.41 × 0.11 |
+| `ph-brass-vase-01/` | [brass_vase_01](https://polyhaven.com/a/brass_vase_01) | decoration | 0.23 × 0.69 × 0.23 |
+| `ph-antique-ceramic-vase-01/` | [antique_ceramic_vase_01](https://polyhaven.com/a/antique_ceramic_vase_01) | decoration | 0.26 × 0.44 × 0.26 |
+| `ph-planter-box-02/` | [planter_box_02](https://polyhaven.com/a/planter_box_02) | plante | 1.25 × 0.45 × 0.47 |
+| `ph-planter-box-03/` | [planter_box_03](https://polyhaven.com/a/planter_box_03) | plante | 0.91 × 0.86 × 0.66 |
+| `ph-tea-set-01/` | [tea_set_01](https://polyhaven.com/a/tea_set_01) | decoration | 0.92 × 0.16 × 0.48 |
+| `ph-industrial-pipe-lamp/` | [industrial_pipe_lamp](https://polyhaven.com/a/industrial_pipe_lamp) | decoration | 0.18 × 0.36 × 0.26 |

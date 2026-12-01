@@ -245,3 +245,20 @@ test('the architect sheet is drawn to a real scale, with dimensions in centimetr
   assert.ok(validateTrace({ ...trace, titleBlock: { project: 'P', scale: 100, format: 'A3' } }));
   assert.equal(validateTrace({ ...trace, titleBlock: { project: 5 } }), null);
 });
+
+test('the CC0 model batch is real: files on disk, light textures, plausible metric sizes, unique ids across the catalogue', async () => {
+  const { polyhavenCatalog } = await import('../src/lib/3d/polyhaven-catalog.ts');
+  const { demoFurnitureCatalog } = await import('../src/lib/3d/furniture-catalog.ts');
+  const { existsSync, readFileSync, statSync } = await import('node:fs');
+  assert.ok(polyhavenCatalog.length >= 60);
+  assert.equal(new Set(demoFurnitureCatalog.map(asset => asset.id)).size, demoFurnitureCatalog.length);
+  for (const asset of polyhavenCatalog) {
+    const file = join('public', asset.modelRef), dir = join(file, '..');
+    assert.ok(existsSync(file), asset.id);
+    const gltf = JSON.parse(readFileSync(file, 'utf8')) as { buffers?: Array<{ uri?: string }>; images?: Array<{ uri?: string }> };
+    for (const entry of [...(gltf.buffers ?? []), ...(gltf.images ?? [])]) if (entry.uri) { const path = join(dir, decodeURIComponent(entry.uri)); assert.ok(existsSync(path), `${asset.id} ${entry.uri}`); assert.ok(statSync(path).size < 3_000_000, `${asset.id} ${entry.uri} trop lourd`); }
+    assert.ok(existsSync(join('public', asset.thumbnailRef!)), `${asset.id} vignette`);
+    const size = asset.nominalDimensions!;
+    assert.ok(size.width > .05 && size.width < 3 && size.depth > .05 && size.depth < 3.5 && size.height > .1 && size.height < 4, `${asset.id} ${JSON.stringify(size)}`);
+  }
+});
