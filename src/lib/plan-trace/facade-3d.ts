@@ -1,6 +1,6 @@
 import type { Coordinate, ProjectPlan } from '../../types/index.ts';
-import type { SceneEdits, SurfaceMaterialOverride } from '../3d/types.ts';
-import { JOINERY, resolveEnvelope, type RoofFinish, type WallFinish } from './facade-materials.ts';
+import type { SceneEdits, SurfaceMaterialOverride, WallPlinth } from '../3d/types.ts';
+import { JOINERY, PLINTH_HEIGHT, resolveEnvelope, type RoofFinish, type WallFinish } from './facade-materials.ts';
 import type { TraceDocument } from './trace-model.ts';
 
 /** LES MATÉRIAUX DES FAÇADES DANS LA MAQUETTE 3D DU STUDIO (demande d'usage : « applique les
@@ -14,8 +14,9 @@ import type { TraceDocument } from './trace-model.ts';
  *
  *  Un choix fait ensuite dans le Studio est respecté : une face déjà habillée n'est réécrite que si
  *  le matériau correspondant a changé dans le tracé. Seuls les choix EXPLICITES se propagent : un
- *  projet dont personne n'a choisi les matériaux garde son apparence. Le soubassement reste une
- *  information de planche — un mur du Studio est d'une seule matière sur toute sa hauteur. */
+ *  projet dont personne n'a choisi les matériaux garde son apparence. Le SOUBASSEMENT devient une
+ *  bande de parement au pied des murs extérieurs du niveau posé au sol (`wallPlinths`, dessinée par
+ *  WallMesh) ; il n'est écrit que d'ici, et suit donc toujours le tracé. */
 
 export const WALL_FINISH_3D: Record<WallFinish, { materialId: string; override?: SurfaceMaterialOverride }> = {
   enduit: { materialId: 'plaster-lime' },
@@ -65,7 +66,7 @@ export function exteriorFaces(plan: Pick<ProjectPlan, 'walls' | 'unit'>): Map<st
 
 /** Les matériaux du tracé posés dans la couche de modifications du Studio. `previous` : le tracé
  *  enregistré avant celui-ci, pour savoir ce qui a changé. Renvoie `edits` lui-même quand rien ne change. */
-export function applyFacadeMaterials(edits: SceneEdits, plan: Pick<ProjectPlan, 'walls' | 'unit'>, trace: TraceDocument, previous: TraceDocument | null): SceneEdits {
+export function applyFacadeMaterials(edits: SceneEdits, plan: Pick<ProjectPlan, 'walls' | 'unit'> & Partial<Pick<ProjectPlan, 'levels'>>, trace: TraceDocument, previous: TraceDocument | null): SceneEdits {
   const chosen = trace.envelope ?? {}, before = previous?.envelope ?? {};
   const finishesBefore = new Map((previous?.levels ?? []).flatMap((level) => level.walls.filter((wall) => wall.finish).map((wall) => [wall.id, wall.finish] as const)));
   const wallMaterials = { ...edits.wallMaterials }, overrides = { ...(edits.materialOverrides ?? {}) };
@@ -108,5 +109,21 @@ export function applyFacadeMaterials(edits: SceneEdits, plan: Pick<ProjectPlan, 
       overrides[opening.id] = { ...current, color: colour }; changed = true;
     }
   }
-  return changed ? { ...edits, wallMaterials, materialOverrides: overrides, roof } : edits;
+  // Le soubassement : au pied des murs extérieurs du niveau posé au sol (altitude 0), « aucun » le retire.
+  let wallPlinths = edits.wallPlinths;
+  if (chosen.plinth) {
+    const metre = METRES[plan.unit] ?? 1, ground = new Set((plan.levels ?? []).filter((level) => Math.abs(level.elevationZ * metre) < .01).map((level) => level.id));
+    const next: Record<string, WallPlinth> = {};
+    if (chosen.plinth !== 'aucun') {
+      const target = WALL_FINISH_3D[chosen.plinth];
+      for (const wall of plan.walls) {
+        if (wall.levelId && ground.size && !ground.has(wall.levelId)) continue;
+        const sides = faces.get(wall.id) ?? [];
+        if (!sides.length) continue;
+        next[wall.id] = { face: sides.length === 2 ? 'both' : sides[0]!, materialId: target.materialId, height: PLINTH_HEIGHT, ...(target.override ? { override: { ...target.override } } : {}) };
+      }
+    }
+    if (JSON.stringify(next) !== JSON.stringify(edits.wallPlinths ?? {})) { wallPlinths = next; changed = true; }
+  }
+  return changed ? { ...edits, wallMaterials, materialOverrides: overrides, roof, ...(wallPlinths !== undefined ? { wallPlinths } : {}) } : edits;
 }

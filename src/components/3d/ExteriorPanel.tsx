@@ -1,9 +1,10 @@
 "use client";
+import { useState } from "react";
 import { useTranslations } from "@/components/i18n/LanguageProvider";
 
 import type { ExteriorKind, ExteriorObject, MaterialDefinition, SceneSelection } from "@/lib/3d/types";
-import { EXTERIOR_KINDS } from "@/lib/3d/exterior-catalog";
-import { outdoorGroundMaterials } from "@/lib/3d/material-catalog";
+import { EXTERIOR_KINDS, GROUND_PRESETS } from "@/lib/3d/exterior-catalog";
+import { findMaterialDefinition, outdoorGroundMaterials } from "@/lib/3d/material-catalog";
 import { useDynamicFurnitureCatalog } from "@/components/3d/use-dynamic-furniture-catalog";
 import { STUDIO_PANEL_LABELS, routeAssetToPanel } from "@/lib/3d/asset-panel-routing";
 import Image from "next/image";
@@ -18,6 +19,10 @@ export interface ExteriorPanelApi {
   objects: ExteriorObject[];
   selection: SceneSelection | null;
   onAdd: (kind: ExteriorKind, materialId?: string) => void;
+  /** Pose un SOL (terrasse, route, gazon, sable…, voir GROUND_PRESETS) à l'altitude choisie (m). */
+  onAddGround: (presetId: string, elevation: number) => void;
+  /** Les niveaux du projet et leur altitude (m), pour choisir où poser un sol. */
+  levels: Array<{ id: string; name: string; elevation: number }>;
   /** Pose un asset RÉEL du catalogue (ticket « ASSETS IMPORTÉS → STUDIO ») : sa nature d'extérieur
    *  vient de routeAssetToPanel, son modèle 3D est celui réellement importé. */
   onAddAsset: (assetId: string, kind: ExteriorKind, name: string) => void;
@@ -34,6 +39,14 @@ export function ExteriorPanel({ api, onClose }: { api: ExteriorPanelApi; onClose
   const ui = useTranslations();
 
   const selectedId = api.selection?.entityType === "exterior" ? api.selection.entityId : null;
+  // LE NIVEAU DES SOLS : celui posé au sol par défaut (altitude 0), un autre niveau (terrasse d'étage,
+  // cour anglaise), ou une cote libre en mètres (terrasse surélevée, route en contrebas).
+  const groundLevel = api.levels.find((level) => Math.abs(level.elevation) < .01) ?? api.levels[0];
+  const [levelChoice, setLevelChoice] = useState<string>(groundLevel?.id ?? "custom");
+  const [customElevation, setCustomElevation] = useState(0);
+  const chosenLevel = api.levels.find((level) => level.id === levelChoice);
+  const elevation = chosenLevel ? chosenLevel.elevation : customElevation;
+  const signed = (value: number) => (Math.abs(value) < .005 ? "±0,00" : `${value > 0 ? "+" : "−"}${Math.abs(value).toFixed(2).replace(".", ",")}`);
   const grounds = outdoorGroundMaterials();
   // Assets RÉELS de la bibliothèque (collection commune publiée + « Mes produits », voir
   // use-dynamic-furniture-catalog.ts) dont la nature les destine au dehors. Chacun garde son
@@ -61,6 +74,29 @@ export function ExteriorPanel({ api, onClose }: { api: ExteriorPanelApi; onClose
         <button type="button" className="exterior-choice" onClick={() => api.onAdd("terrace")}><strong>{ui("Ajouter une terrasse")}</strong><span>5 × 3 m · {ui("modifiable")}</span></button>
       </div>
       <p className="edit-hint">{ui("Après la pose, cliquez à nouveau sur « Piscine, jardin & extérieur » pour ajouter d’autres éléments. Annuler permet de revenir en arrière.")}</p>
+    </div>
+
+    <div className="structure-group" data-section="grounds">
+      <p className="structure-group-title">{ui("Sols")}</p>
+      <div className="ground-level-row">
+        <label className="edit-field"><span>{ui("Niveau de pose")}</span>
+          <select value={levelChoice} onChange={(event) => setLevelChoice(event.target.value)} data-field="ground-level">
+            {api.levels.map((level) => <option key={level.id} value={level.id}>{ui(level.name)} · {signed(level.elevation)} m</option>)}
+            <option value="custom">{ui("Cote libre")}</option>
+          </select>
+        </label>
+        {levelChoice === "custom" && <label className="edit-field"><span>{ui("Altitude (m)")}</span><input type="number" step={.01} defaultValue={customElevation} onBlur={(event) => { const value = event.currentTarget.valueAsNumber; if (Number.isFinite(value) && Math.abs(value) <= 100) setCustomElevation(value); }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} data-field="ground-elevation" /></label>}
+      </div>
+      <div className="ground-grid">
+        {GROUND_PRESETS.map((preset) => {
+          const material = findMaterialDefinition(preset.materialId);
+          return <button key={preset.id} type="button" className="ground-choice" data-ground={preset.id} title={ui("{0} · {1} × {2} m", ui(preset.label), preset.dimensions.width, preset.dimensions.depth)} onClick={() => api.onAddGround(preset.id, elevation)}>
+            <span className="ground-swatch" aria-hidden="true" style={{ backgroundColor: material?.baseColor, backgroundImage: material?.textures?.colorMapRef ? `url(${material.textures.colorMapRef})` : undefined }} />
+            <span>{ui(preset.label)}</span>
+          </button>;
+        })}
+      </div>
+      <p className="edit-hint">{ui("Choisissez un sol puis cliquez dans la scène à l’endroit voulu : il est posé à l’altitude {0} m. Ses dimensions, sa rotation, son revêtement et son altitude se règlent ensuite dans le panneau.", signed(elevation))}</p>
     </div>
 
     {GROUP_ORDER.map((group) => {
@@ -134,7 +170,7 @@ export function ExteriorPanel({ api, onClose }: { api: ExteriorPanelApi; onClose
           <li key={object.entityId} className={selectedId === object.entityId ? "is-selected" : undefined}>
             <button type="button" className="exterior-list-name" onClick={() => api.onSelect(object.entityId)}>
               {object.name}
-              <em>{Math.round(object.dimensions.width * 10) / 10} × {Math.round(object.dimensions.depth * 10) / 10} m</em>
+              <em>{Math.round(object.dimensions.width * 10) / 10} × {Math.round(object.dimensions.depth * 10) / 10} m · {signed(object.elevationZ)}</em>
             </button>
             <button type="button" className="exterior-list-delete" onClick={() => api.onDelete(object.entityId)} aria-label={ui("Supprimer {0}", object.name)}>×</button>
           </li>

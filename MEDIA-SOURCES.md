@@ -75,6 +75,8 @@ pour le chargement réel (colorSpace sRGB pour la couleur, linéaire pour les au
 | `ground-037/` | [Ground037](https://ambientcg.com/view?id=Ground037) | Terre (Extérieur) |
 | `fabric-061/` | [Fabric061](https://ambientcg.com/view?id=Fabric061) | Tissu tissé naturel (Tissu) |
 | `roof-clay-tiles/` | [RoofingTiles006](https://ambientcg.com/view?id=RoofingTiles006) | Tuiles terre cuite (Pierre) — téléchargé le 2026-12-01, Color/NormalGL/Roughness/AmbientOcclusion |
+| `asphalt-025/` | [Asphalt025C](https://ambientcg.com/view?id=Asphalt025C) | Enrobé (route) (Extérieur) — téléchargé le 2026-12-01, Color/NormalGL/Roughness/AmbientOcclusion ; carte de couleur éclaircie (gain en espace linéaire, moyenne sRGB 0,33 — l'enrobé photographié était presque noir), original conservé sous `color-source.jpg` |
+| `sand-080/` | [Ground080](https://ambientcg.com/view?id=Ground080) | Sable (Extérieur) — téléchargé le 2026-12-01, Color/NormalGL/Roughness/AmbientOcclusion |
 | `wood-siding/` | [WoodSiding009](https://ambientcg.com/view?id=WoodSiding009) | Bardage bois peint clair (Bois), teinté bois naturel pour les façades — téléchargé le 2026-12-01, Color/NormalGL/Roughness/AmbientOcclusion |
 
 Catégorie "Verre" volontairement laissée vide : aucune texture PBR de verre plat

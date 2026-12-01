@@ -107,6 +107,9 @@ export const materialCatalog: MaterialDefinition[] = [
   { id: "outdoor-paving", name: "Dallage", category: "Extérieur", baseColor: "#b8b6b0", roughness: 0.68, textures: t("tiles-141", { x: 5, y: 5 }) },
   { id: "outdoor-cobblestone", name: "Pavés", category: "Extérieur", baseColor: "#9a9a8e", roughness: 0.88, textures: t("paves-131", { x: 5, y: 5 }, { ao: true }) },
   { id: "outdoor-travertine", name: "Travertin extérieur", category: "Extérieur", baseColor: "#cbb391", roughness: 0.62, textures: t("travertin-008", { x: 4, y: 4 }, { ao: true }) },
+  // Route, parking, plage : textures CC0 ambientCG (Asphalt025C, Ground080).
+  { id: "outdoor-asphalt", name: "Enrobé (route)", category: "Extérieur", baseColor: "#3b3c3e", roughness: 0.9, textures: t("asphalt-025", { x: 4, y: 4 }, { ao: true }) },
+  { id: "outdoor-sand", name: "Sable (extérieur)", category: "Extérieur", baseColor: "#d9c290", roughness: 0.96, textures: t("sand-080", { x: 4, y: 4 }, { ao: true }) },
 ];
 
 /** Revêtements de sol extérieur, dans l'ordre du catalogue — utilisés par le panneau Extérieur pour

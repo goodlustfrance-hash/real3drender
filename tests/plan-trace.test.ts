@@ -498,6 +498,15 @@ test('façade materials dress the exterior faces of the Studio model, without ov
   assert.equal(back.wallMaterials['rdc-m0:face:back'], 'stone-brick');
   assert.equal(back.materialOverrides!['rdc-m0:face:back'], undefined);
   assert.ok(back.roof!.gableMaterialId === 'stone-brick' && !('gableOverride' in back.roof!));
+  // Le soubassement : une bande de pierre au pied des murs extérieurs du rez-de-chaussée, des deux côtés du muret.
+  const { isSceneEdits } = await import('../src/lib/3d/scene-edits.ts');
+  const plinthed = { ...structuredClone(trace), envelope: { ...trace.envelope, plinth: 'pierre' as const } };
+  const based = applyFacadeMaterials(back, plan, plinthed, trace);
+  assert.deepEqual(based.wallPlinths!['rdc-m0'], { face: 'back', materialId: 'stone-natural-wall', height: .5 });
+  assert.deepEqual([based.wallPlinths!['muret']!.face, based.wallPlinths!['cloison'], based.wallPlinths!['etage-m0']], ['both', undefined, undefined]);
+  assert.ok(isSceneEdits({ ...createSceneEdits(), wallPlinths: based.wallPlinths }));
+  assert.ok(!isSceneEdits({ ...createSceneEdits(), wallPlinths: { 'rdc-m0': { face: 'dessous', materialId: 'stone-brick', height: .5 } } }));
+  assert.deepEqual(applyFacadeMaterials(based, plan, { ...plinthed, envelope: { ...plinthed.envelope, plinth: 'aucun' } }, plinthed).wallPlinths, {});
 });
 
 test('façades carry their materials and the sheet prints several sections', async () => {

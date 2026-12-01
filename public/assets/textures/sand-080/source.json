@@ -1,0 +1,14 @@
+{
+  "asset": "Ground080",
+  "source": "https://ambientcg.com/view?id=Ground080",
+  "license": "CC0-1.0",
+  "licenseUrl": "https://docs.ambientcg.com/license/",
+  "downloaded": "2026-12-01",
+  "maps": [
+    "Color",
+    "NormalGL",
+    "Roughness",
+    "AmbientOcclusion"
+  ],
+  "resolution": 1024
+}

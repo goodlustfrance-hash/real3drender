@@ -132,8 +132,11 @@ export function readDecorIntent(text: string): DecorIntent {
   const furniture = hits(value, FURNITURE_WORDS);
   if (material.length > 0 && (replace.length === 0 || furniture.length === 0)) {
     const words = value.replace(/\bbeige\b/g, "sable").split(/[^a-z0-9]+/).filter(w => w.length > 2);
-    const ranked = materialCatalog.map(m => ({ material: m, score: normalise(m.name).split(/[^a-z0-9]+/).filter(w => w.length > 2 && words.includes(w)).length })).sort((a, b) => b.score - a.score);
-    const suggested = ranked[0]?.score > 0 && ranked[0].score > (ranked[1]?.score ?? 0) ? ranked[0].material : undefined;
+    // À score égal, le nom le plus précis l'emporte : celui qui porte le moins de mots non demandés
+    // (« Sable » plutôt que « Sable (extérieur) » pour des murs beige).
+    const ranked = materialCatalog.map(m => { const nameWords = normalise(m.name).split(/[^a-z0-9]+/).filter(w => w.length > 2), score = nameWords.filter(w => words.includes(w)).length; return { material: m, score, extra: nameWords.length - score }; }).sort((a, b) => b.score - a.score || a.extra - b.extra);
+    const top = ranked[0], next = ranked[1];
+    const suggested = top && top.score > 0 && (!next || top.score > next.score || top.extra < next.extra) ? top.material : undefined;
     return { kind: "material", section: "materials", ...(suggested ? { materialId: suggested.id } : {}), explanation: "Matériaux : sélectionnez la surface dans la scène, puis le matériau à appliquer.", matched: material };
   }
 

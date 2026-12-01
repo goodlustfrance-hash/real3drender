@@ -156,6 +156,32 @@ export const EXTERIOR_KINDS: ExteriorKindDefinition[] = [
   },
 ];
 
+/** LES SOLS (demande d'usage : « je veux pouvoir ajouter un sol : terrasse, route, gazon, sable »).
+ *  Chaque sol est une nature d'extérieur déjà validée et rendue — dalle (`terrace`), bande de
+ *  circulation (`path`) ou terrain (`ground`) — avec son revêtement réel du catalogue et un gabarit
+ *  à la taille de l'usage. Il se pose où l'on clique, au niveau choisi, puis se règle comme tout
+ *  objet d'extérieur. */
+export interface GroundPreset { id: string; label: string; kind: "terrace" | "path" | "ground"; materialId: string; dimensions: ExteriorDimensions }
+export const GROUND_PRESETS: GroundPreset[] = [
+  { id: "terrasse-bois", label: "Terrasse bois", kind: "terrace", materialId: "outdoor-deck-wood", dimensions: { width: 5, depth: 3, height: .15 } },
+  { id: "terrasse-dallee", label: "Terrasse dallée", kind: "terrace", materialId: "outdoor-paving", dimensions: { width: 5, depth: 3, height: .15 } },
+  { id: "terrasse-pierre", label: "Terrasse pierre", kind: "terrace", materialId: "outdoor-travertine", dimensions: { width: 5, depth: 3, height: .15 } },
+  { id: "dalle-beton", label: "Dalle béton", kind: "terrace", materialId: "outdoor-concrete", dimensions: { width: 4, depth: 4, height: .15 } },
+  { id: "route", label: "Route", kind: "path", materialId: "outdoor-asphalt", dimensions: { width: 20, depth: 6, height: .08 } },
+  { id: "parking", label: "Parking", kind: "path", materialId: "outdoor-asphalt", dimensions: { width: 10, depth: 5, height: .08 } },
+  { id: "allee-pavee", label: "Allée pavée", kind: "path", materialId: "outdoor-cobblestone", dimensions: { width: 8, depth: 1.4, height: .06 } },
+  { id: "allee-gravier", label: "Allée en gravier", kind: "path", materialId: "outdoor-gravel", dimensions: { width: 8, depth: 1.2, height: .06 } },
+  { id: "gazon", label: "Gazon", kind: "ground", materialId: "outdoor-grass-natural", dimensions: { width: 12, depth: 10, height: .05 } },
+  { id: "prairie", label: "Prairie", kind: "ground", materialId: "outdoor-meadow", dimensions: { width: 15, depth: 12, height: .05 } },
+  { id: "sable", label: "Sable", kind: "ground", materialId: "outdoor-sand", dimensions: { width: 8, depth: 6, height: .05 } },
+  { id: "terre", label: "Terre", kind: "ground", materialId: "outdoor-soil", dimensions: { width: 8, depth: 6, height: .05 } },
+];
+/** Un sol prêt à poser : la nature et ses bornes viennent d'EXTERIOR_KINDS, le revêtement du catalogue. */
+export function createGroundObject(presetId: string, entityId: string, position: { x: number; y: number }, elevationZ: number): ExteriorObject | null {
+  const preset = GROUND_PRESETS.find((item) => item.id === presetId), object = preset ? createExteriorObject(preset.kind, entityId, position) : null;
+  return preset && object ? { ...object, name: preset.label, materialId: preset.materialId, dimensions: { ...preset.dimensions }, elevationZ } : null;
+}
+
 export function findExteriorKind(kind: string): ExteriorKindDefinition | undefined {
   return EXTERIOR_KINDS.find((definition) => definition.kind === kind);
 }

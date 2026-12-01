@@ -890,6 +890,14 @@ export function isCameraPreset(value: unknown): value is CameraPreset {
   return true;
 }
 
+/** Un soubassement enregistré : face connue, matériau nommé, hauteur réaliste (5 cm à 3 m). */
+function validWallPlinth(value: unknown): boolean {
+  const plinth = value as Record<string, unknown> | null;
+  return Boolean(plinth) && typeof plinth === "object" && ["front", "back", "both"].includes(String(plinth!.face)) && typeof plinth!.materialId === "string" && plinth!.materialId.length > 0
+    && typeof plinth!.height === "number" && Number.isFinite(plinth!.height) && plinth!.height >= .05 && plinth!.height <= 3
+    && (plinth!.override === undefined || (Boolean(plinth!.override) && typeof plinth!.override === "object" && !Array.isArray(plinth!.override)));
+}
+
 export function isSceneEdits(value: unknown): value is SceneEdits {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
@@ -1009,6 +1017,7 @@ export function isSceneEdits(value: unknown): value is SceneEdits {
   if (!validAdded) return false;
   if (!Array.isArray(candidate.deletedFurniture) || !(candidate.deletedFurniture as unknown[]).every((item) => typeof item === "string")) return false;
   if (!candidate.wallMaterials || typeof candidate.wallMaterials !== "object" || Array.isArray(candidate.wallMaterials)) return false;
+  if (candidate.wallPlinths !== undefined && (!candidate.wallPlinths || typeof candidate.wallPlinths !== "object" || Array.isArray(candidate.wallPlinths) || !Object.values(candidate.wallPlinths).every(validWallPlinth))) return false;
   if (!Object.values(candidate.wallMaterials as Record<string, unknown>).every((materialId) => typeof materialId === "string" && materialId.length > 0)) return false;
   if (!candidate.roomMaterials || typeof candidate.roomMaterials !== "object" || Array.isArray(candidate.roomMaterials)) return false;
   if (!Object.values(candidate.roomMaterials as Record<string, unknown>).every((materialId) => typeof materialId === "string" && materialId.length > 0)) return false;

@@ -91,6 +91,8 @@ test("les revêtements de sol extérieur existent, sont tous texturés et pointe
     "outdoor-grass-natural", "outdoor-grass-dense", "outdoor-grass-dry", "outdoor-meadow",
     "outdoor-gravel", "outdoor-soil", "outdoor-stone", "outdoor-deck-wood", "outdoor-concrete",
     "outdoor-paving", "outdoor-cobblestone", "outdoor-travertine",
+    // Ajoutés pour les sols posés au clic : la route (enrobé) et le sable.
+    "outdoor-asphalt", "outdoor-sand",
   ]);
   for (const material of grounds) {
     assert.equal(material.category, "Extérieur");

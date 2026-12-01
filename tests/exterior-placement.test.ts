@@ -35,3 +35,16 @@ test('successive additions avoid overlapping rotated exterior objects and surviv
   const restored = parseSceneEdits(serializeSceneEdits(edits));
   assert.deepEqual(restored?.exterior,[pool,palm,second]);
 });
+
+test('every ground preset (terrace, road, lawn, sand…) is a valid exterior object with a real material, at the chosen level', async () => {
+  const { GROUND_PRESETS, createGroundObject, describeExteriorProblem } = await import('../src/lib/3d/exterior-catalog.ts');
+  const { findMaterialDefinition } = await import('../src/lib/3d/material-catalog.ts');
+  assert.ok(['terrasse-bois', 'route', 'gazon', 'sable'].every((id) => GROUND_PRESETS.some((preset) => preset.id === id)));
+  for (const preset of GROUND_PRESETS) {
+    const object = createGroundObject(preset.id, `sol-${preset.id}`, { x: 3, y: 4 }, 2.7)!;
+    assert.equal(describeExteriorProblem(object), null, preset.id);
+    assert.ok(findMaterialDefinition(object.materialId!), preset.materialId);
+    assert.deepEqual([object.name, object.position, object.elevationZ], [preset.label, { x: 3, y: 4 }, 2.7]);
+  }
+  assert.equal(createGroundObject('inconnu', 'x', { x: 0, y: 0 }, 0), null);
+});

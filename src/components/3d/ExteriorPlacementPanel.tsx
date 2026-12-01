@@ -8,14 +8,14 @@ import type { PlanUnit } from "@/types";
 function MeasureInput({ label, value, onChange }: { label:string; value:number; onChange:(value:number)=>void }) {
   return <label className="edit-field"><span>{label}</span><input key={value} aria-label={label} type="number" step="1" defaultValue={value} onBlur={event=>{const number=event.currentTarget.valueAsNumber;if(Number.isFinite(number)&&number!==value)onChange(number);}} onKeyDown={event=>{if(event.key==="Enter"){event.preventDefault();event.currentTarget.blur();}}}/></label>;
 }
-export function ExteriorPlacementPanel({ object,unit,onTransform,targets,targetId,onTarget,measurement,dragging,onMeasurePoints,onShowDistance }: { object:ExteriorObject;unit:PlanUnit;onTransform:(patch:ExteriorTransformOverride)=>void;targets:PlacementFootprint[];targetId:string;onTarget:(id:string)=>void;measurement:PlacementMeasurement|null;dragging:boolean;onMeasurePoints?:()=>void;onShowDistance?:()=>void }) {
+export function ExteriorPlacementPanel({ object,unit,onTransform,targets,targetId,onTarget,measurement,dragging,onMeasurePoints,onShowDistance,levels=[] }: { levels?:Array<{id:string;name:string;elevation:number}>; object:ExteriorObject;unit:PlanUnit;onTransform:(patch:ExteriorTransformOverride)=>void;targets:PlacementFootprint[];targetId:string;onTarget:(id:string)=>void;measurement:PlacementMeasurement|null;dragging:boolean;onMeasurePoints?:()=>void;onShowDistance?:()=>void }) {
   const ui=useTranslations();
   return <section className="entity-edit" aria-label={ui("Placement précis")} style={{padding:16,border:"1px solid var(--border)",borderRadius:16,background:"var(--surface, #fff)"}}>
     <h3>{ui("Placement précis")}</h3>
     <p role="status"><strong>{ui("Altitude")}: {centimeters(object.elevationZ)}{ui(" cm")}</strong> · {ui(dragging?"Déplacement en cours":"Repère : niveau 0 du projet")}</p>
     <MeasureInput label={ui("Hauteur de pose (cm)")} value={centimeters(object.elevationZ)} onChange={value=>onTransform({elevationZ:value/100})}/>
     <p className="edit-hint">{ui("0 = niveau de référence ; −1 = un centimètre plus bas. Cette valeur positionne le point de pose, sans changer la hauteur de l’objet.")}</p>
-    <div className="edit-actions"><button type="button" onClick={()=>onTransform({elevationZ:0})}>{ui("Poser au niveau 0")}</button></div>
+    <div className="edit-actions"><button type="button" onClick={()=>onTransform({elevationZ:0})}>{ui("Poser au niveau 0")}</button>{levels.filter(level=>Math.abs(level.elevation)>.005).map(level=><button key={level.id} type="button" data-level={level.id} onClick={()=>onTransform({elevationZ:level.elevation})}>{ui("Poser sur {0}",ui(level.name))}</button>)}</div>
     <details><summary>{ui("Position sur le plan · au centimètre")}</summary><div className="edit-grid">
       <MeasureInput label="X (cm)" value={convertUnit(object.position.x,unit,"cm")} onChange={x=>onTransform({position:{...object.position,x:convertUnit(x,"cm",unit)}})}/>
       <MeasureInput label="Y (cm)" value={convertUnit(object.position.y,unit,"cm")} onChange={y=>onTransform({position:{...object.position,y:convertUnit(y,"cm",unit)}})}/>

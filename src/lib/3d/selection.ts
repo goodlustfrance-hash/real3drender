@@ -57,7 +57,7 @@ export function resolveSelection(plan: ProjectPlan, selection: SceneSelection | 
   if (selection.entityType === "exterior") {
     const object = (context.exterior ?? []).find((candidate) => candidate.entityId === selection.entityId);
     if (!object) return null;
-    return { entityId: object.entityId, entityType: "exterior", unit: plan.unit, name: findExteriorKind(object.kind)?.label ?? object.name, exterior: object, position: object.position, elevationZ: object.elevationZ, rotationZ: object.rotationZ, width: object.dimensions.width, depth: object.dimensions.depth, height: object.dimensions.height, materialId: object.materialId ?? undefined, assetId: object.assetId };
+    return { entityId: object.entityId, entityType: "exterior", unit: plan.unit, name: object.name || findExteriorKind(object.kind)?.label, exterior: object, position: object.position, elevationZ: object.elevationZ, rotationZ: object.rotationZ, width: object.dimensions.width, depth: object.dimensions.depth, height: object.dimensions.height, materialId: object.materialId ?? undefined, assetId: object.assetId };
   }
   // Clôture : elle n'est pas dans `plan.walls` — c'est un ouvrage du SITE, résolu depuis le plan
   // de masse. Le sélectionner ne doit jamais la faire passer pour un mur du bâtiment.
