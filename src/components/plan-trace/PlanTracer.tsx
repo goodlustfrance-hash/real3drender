@@ -1110,7 +1110,7 @@ export function PlanTracer({ projectId, openExport = false }: { projectId: strin
             {trace.roof && trace.roof.kind !== "none" && <label>{ui("Couverture")}<select value={envelope.roof} onChange={(event) => setEnvelope({ roof: event.target.value as RoofFinish })} data-field="envelope-roof">{ROOF_FINISHES.filter((key) => ROOF_MATERIALS[key].flat === (trace.roof?.kind === "flat")).map((key) => <option key={key} value={key}>{ui(ROOF_MATERIALS[key].label)}</option>)}</select></label>}
             <label>{ui("Menuiseries")}<select value={envelope.joinery} onChange={(event) => setEnvelope({ joinery: event.target.value as JoineryFinish })} data-field="envelope-joinery">{JOINERY_FINISHES.map((key) => <option key={key} value={key}>{ui(JOINERY[key].label)}</option>)}</select></label>
           </div>
-          <p className={styles.muted}>{ui("Un mur peut avoir son propre revêtement : sélectionnez-le sur le plan, panneau « Modifier ce mur ».")}</p>
+          <p className={styles.muted}>{ui("Ces matériaux habillent la planche et les façades de la maquette 3D du Studio. Un mur peut avoir son propre revêtement : sélectionnez-le sur le plan, panneau « Modifier ce mur ».")}</p>
         </div>}
         {sections.length > 0 && <div className={styles.imageField} data-testid="sheet-sections">
           <span>{ui("Coupes")}</span>

@@ -36,6 +36,9 @@ const t = (slug: string, repeat: { x: number; y: number }, extra: { ao?: boolean
 
 export const materialCatalog: MaterialDefinition[] = [
   { id: "roof-slate-003", name: "Ardoise de toiture", category: "Pierre", baseColor: "#41454b", roughness: 0.8, normalStrength: .6, textures: t("roof-slate-003", { x: .5, y: .5 }) },
+  // Couvertures et bardages des façades choisis dans le tracé (voir plan-trace/facade-3d.ts) — textures CC0 ambientCG.
+  { id: "roof-clay-tiles", name: "Tuiles terre cuite", category: "Pierre", baseColor: "#b0603f", roughness: 0.82, normalStrength: .7, textures: t("roof-clay-tiles", { x: .5, y: .5 }, { ao: true }) },
+  { id: "wood-siding", name: "Bardage bois peint clair", category: "Bois", baseColor: "#e3d7a6", roughness: 0.78, tintable: true, textures: t("wood-siding", { x: 3, y: 2 }, { ao: true }) },
   // --- Peinture : aucune texture, la couleur EST le matériau. Toutes librement recolorables. ----
   { id: "paint-warm-white", name: "Blanc chaud", category: "Peinture", baseColor: "#f3ede2", roughness: 0.9, tintable: true },
   { id: "paint-pure-white", name: "Blanc pur", category: "Peinture", baseColor: "#fbfbf9", roughness: 0.92, tintable: true },

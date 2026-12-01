@@ -374,7 +374,8 @@ test('the title block alone is saved with the project, without rebuilding the mo
     let rebuilt = 0;
     const plan = reconstructBuilding(validateAndNormalizePlan(planFromTrace(house())));
     const project = { id: 'p1', userId: 'u1', name: 'Maison', sourceType: 'plan-analysis', plan, documents: [], edits: null } as unknown as SavedProject;
-    const handlers = createTraceHandlers({ requireUser: async () => ({ userId: 'u1' }), getProject: async () => project, savePlan: async () => { rebuilt += 1; }, traces: createFileTraceStore(root) });
+    let saved: { wallMaterials: Record<string, string>; materialOverrides?: Record<string, { color?: string }> } | null = null;
+    const handlers = createTraceHandlers({ requireUser: async () => ({ userId: 'u1' }), getProject: async () => project, savePlan: async () => { rebuilt += 1; }, saveEdits: async (_id: string, _user: string, edits: never) => { saved = edits; }, traces: createFileTraceStore(root) });
     const context = { params: Promise.resolve({ id: 'p1' }) };
     const patch = (titleBlock: unknown) => handlers.PATCH(new Request('http://x', { method: 'PATCH', body: JSON.stringify({ titleBlock }) }), context);
     assert.equal((await patch({ project: 'Villa', architect: 'Agence Dupont', north: 45, phase: 'APS' })).status, 200);
@@ -386,12 +387,17 @@ test('the title block alone is saved with the project, without rebuilding the mo
     const envelope = (value: unknown) => handlers.PATCH(new Request('http://x', { method: 'PATCH', body: JSON.stringify({ envelope: value }) }), context);
     assert.equal((await envelope({ walls: 'brique', roof: 'ardoise', joinery: 'gris', plinth: 'pierre' })).status, 200);
     assert.equal((await envelope({ walls: 'papier peint' })).status, 400);
+    // … et habillent la maquette 3D du Studio : face extérieure des murs, teinte des menuiseries.
+    assert.equal(saved!.wallMaterials['rdc-m0:face:back'], 'stone-brick');
+    assert.equal(saved!.wallMaterials['rdc-m0:face:front'], undefined, 'la face intérieure garde son enduit');
+    assert.equal(saved!.materialOverrides!['porte']!.color, '#3e4348');
     // Le revêtement propre à un mur suit le mur, même quand le tracé est relu depuis le bâtiment.
     const traced = house(); traced.levels[0]!.walls[1]!.finish = 'bois';
     assert.equal((await handlers.PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify({ trace: traced }) }), context)).status, 200);
     const again = await (await handlers.GET(new Request('http://x'), context)).json();
     assert.deepEqual(again.trace.envelope, { walls: 'brique', roof: 'ardoise', joinery: 'gris', plinth: 'pierre' });
     assert.equal(again.trace.levels[0].walls.find((wall: { id: string }) => wall.id === 'rdc-m1').finish, 'bois');
+    assert.equal(saved!.wallMaterials['rdc-m1:face:back'], 'wood-siding');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -452,6 +458,46 @@ test('façades and a section A-A are drawn from the trace, on their own sheet, w
   const text = (await (await doc.getPage(2)).getTextContent()).items.map((item) => ('str' in item ? item.str : '')).join(' ');
   for (const expected of ['FAÇADE SUD', 'COUPE A-A', '+2,70']) assert.ok(text.includes(expected), expected);
   await doc.cleanup();
+});
+
+test('façade materials dress the exterior faces of the Studio model, without overriding Studio choices', async () => {
+  const { applyFacadeMaterials, exteriorFaces } = await import('../src/lib/plan-trace/facade-3d.ts');
+  const { createSceneEdits } = await import('../src/lib/3d/scene-edits.ts');
+  const { findMaterialDefinition } = await import('../src/lib/3d/material-catalog.ts');
+  const trace = house();
+  trace.levels[0]!.walls.push({ id: 'cloison', start: { x: 4, y: 0 }, end: { x: 4, y: 6 }, thickness: .1 }, { id: 'muret', start: { x: 10, y: 2 }, end: { x: 13, y: 2 }, thickness: .2, height: 1 });
+  const plan = validateAndNormalizePlan(planFromTrace(trace));
+  // Le contour tourne dans le sens des aiguilles d'une montre : la face extérieure est la face arrière.
+  const faces = exteriorFaces(plan);
+  assert.deepEqual(['rdc-m0', 'rdc-m1', 'rdc-m2', 'rdc-m3', 'etage-m2', 'cloison', 'muret'].map((id) => faces.get(id)), [['back'], ['back'], ['back'], ['back'], ['back'], [], ['front', 'back']]);
+  const roof = { kind: 'gable', materialId: null } as never;
+  const blank = { ...createSceneEdits(), roof };
+  // Aucun matériau choisi : la maquette garde son apparence.
+  assert.equal(applyFacadeMaterials(blank, plan, trace, null), blank);
+  trace.envelope = { walls: 'brique', roof: 'ardoise', joinery: 'gris' };
+  trace.levels[0]!.walls[1]!.finish = 'pierre';
+  const dressed = applyFacadeMaterials(blank, plan, trace, null);
+  assert.deepEqual([dressed.wallMaterials['rdc-m0:face:back'], dressed.wallMaterials['rdc-m1:face:back'], dressed.wallMaterials['etage-m3:face:back'], dressed.wallMaterials['rdc-m0:face:front'], dressed.wallMaterials['cloison:face:front']], ['stone-brick', 'stone-natural-wall', 'stone-brick', undefined, undefined]);
+  assert.deepEqual([dressed.roof!.materialId, dressed.roof!.gableMaterialId], ['roof-slate-003', 'stone-brick']);
+  assert.deepEqual(['porte', 'fenetre', 'fenetre-haut'].map((id) => dressed.materialOverrides![id]!.color), ['#3e4348', '#3e4348', '#3e4348']);
+  for (const id of Object.values(dressed.wallMaterials)) assert.ok(findMaterialDefinition(id), id);
+  assert.ok(findMaterialDefinition('roof-clay-tiles') && findMaterialDefinition('wood-siding'));
+  // Une face repeinte ensuite dans le Studio reste telle quelle tant que le tracé ne change pas son matériau…
+  const studio = { ...dressed, wallMaterials: { ...dressed.wallMaterials, 'rdc-m0:face:back': 'paint-sage-green' } };
+  const same = structuredClone(trace);
+  assert.equal(applyFacadeMaterials(studio, plan, same, trace), studio);
+  // … et suit le nouveau choix quand il change : bardage bois, lames verticales et teinte bois.
+  const wood = { ...structuredClone(trace), envelope: { ...trace.envelope, walls: 'bois' as const } };
+  const clad = applyFacadeMaterials(studio, plan, wood, trace);
+  assert.equal(clad.wallMaterials['rdc-m0:face:back'], 'wood-siding');
+  assert.deepEqual(clad.materialOverrides!['rdc-m0:face:back'], { color: '#c9a684', rotationDegrees: 90 });
+  assert.deepEqual([clad.roof!.gableMaterialId, clad.roof!.gableOverride], ['wood-siding', { color: '#c9a684', rotationDegrees: 90 }], 'les pignons suivent le parement');
+  assert.equal(clad.wallMaterials['rdc-m1:face:back'], 'stone-natural-wall', 'le mur en pierre garde son revêtement propre');
+  // Le réglage du bardage ne teinte pas la brique qui le remplace.
+  const back = applyFacadeMaterials(clad, plan, trace, wood);
+  assert.equal(back.wallMaterials['rdc-m0:face:back'], 'stone-brick');
+  assert.equal(back.materialOverrides!['rdc-m0:face:back'], undefined);
+  assert.ok(back.roof!.gableMaterialId === 'stone-brick' && !('gableOverride' in back.roof!));
 });
 
 test('façades carry their materials and the sheet prints several sections', async () => {

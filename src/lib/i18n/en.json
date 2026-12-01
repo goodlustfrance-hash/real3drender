@@ -6350,7 +6350,6 @@
   "Les traits de coupe sont reportés sur les plans. En automatique, la coupe passe par l’escalier et jamais dans l’épaisseur d’un mur.": "Section lines are shown on the plans. When automatic, the section goes through the stair and never inside a wall.",
   "Matériaux des façades": "Façade materials",
   "Soubassement": "Plinth",
-  "Un mur peut avoir son propre revêtement : sélectionnez-le sur le plan, panneau « Modifier ce mur ».": "A wall can have its own cladding: select it on the plan, “Edit this wall” panel.",
   "Revêtement extérieur (façades)": "Exterior cladding (façades)",
   "Comme les façades": "Same as the façades",
   "Revêtement extérieur des murs sélectionnés": "Exterior cladding of the selected walls",
@@ -6370,5 +6369,7 @@
   "Terrasse gravillonnée": "Gravel roof",
   "Blanches": "White",
   "Gris anthracite": "Anthracite grey",
-  "Noires": "Black"
+  "Noires": "Black",
+  "Ces matériaux habillent la planche et les façades de la maquette 3D du Studio. Un mur peut avoir son propre revêtement : sélectionnez-le sur le plan, panneau « Modifier ce mur ».": "These materials dress the sheet and the façades of the Studio 3D model. A wall can have its own cladding: select it on the plan, “Edit this wall” panel.",
+  "Bardage bois peint clair": "Light painted timber cladding"
 }

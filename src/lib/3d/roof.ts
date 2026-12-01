@@ -84,6 +84,8 @@ export function describeRoofProblem(roof: RoofDefinition): string | null {
   if (!Number.isFinite(roof.thickness) || roof.thickness < ROOF_LIMITS.thickness.min || roof.thickness > ROOF_LIMITS.thickness.max) return `épaisseur attendue entre ${ROOF_LIMITS.thickness.min} et ${ROOF_LIMITS.thickness.max} m`;
   if (roof.ridgeAxis !== "x" && roof.ridgeAxis !== "y") return "axe de faîtage inconnu";
   if (roof.materialId !== null && (typeof roof.materialId !== "string" || roof.materialId.length === 0)) return "identifiant de matériau invalide";
+  if (roof.gableMaterialId !== undefined && roof.gableMaterialId !== null && (typeof roof.gableMaterialId !== "string" || roof.gableMaterialId.length === 0)) return "identifiant de matériau de pignon invalide";
+  if (roof.gableOverride !== undefined && (!roof.gableOverride || typeof roof.gableOverride !== "object" || Array.isArray(roof.gableOverride))) return "réglage de pignon invalide";
   return null;
 }
 

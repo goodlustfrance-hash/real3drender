@@ -11,6 +11,7 @@ import { isCADFile } from '../cad/cad-registry.ts';
 import { validateAndNormalizePlan } from '../plan-analysis.ts';
 import { emptyTrace, validTitleBlock, roomsForTrace, furnitureFromPlacements, placementsFromTrace, planFromTrace, traceFromPlan, validateTrace, withPositiveOrigin, type TraceDocument } from './trace-model.ts';
 import { validEnvelope } from './facade-materials.ts';
+import { applyFacadeMaterials } from './facade-3d.ts';
 
 /** LE TRACÉ D'UN PROJET, CÔTÉ SERVEUR : le lire, l'enregistrer, en faire le bâtiment.
  *
@@ -127,6 +128,11 @@ export function createTraceHandlers(deps: Deps) {
       const next = validateTrace({ ...base, ...(body.titleBlock !== undefined ? { titleBlock: body.titleBlock } : {}), ...(body.envelope !== undefined ? { envelope: body.envelope } : {}) });
       if (!next) return json({ error: 'Ce cartouche est illisible.', code: 'TITLE_BLOCK_INVALID' }, 400);
       await deps.traces.put(user.userId, project.id, next);
+      // Les matériaux des façades habillent aussi la maquette 3D du Studio (voir facade-3d.ts).
+      if (body.envelope !== undefined && building && deps.saveEdits) {
+        const edits = project.edits?.edits ?? createSceneEdits(), dressed = applyFacadeMaterials(edits, building, next, stored ?? base);
+        if (dressed !== edits) await deps.saveEdits(project.id, user.userId, dressed);
+      }
       return json({ ok: true });
     },
     async PUT(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -163,10 +169,14 @@ export function createTraceHandlers(deps: Deps) {
         else if (trace.roof) {
           const top = [...plan.levels].sort((a, b) => b.elevationZ - a.elevationZ)[0];
           const built = top ? defaultRoofForLevel(plan.walls, top.id, trace.roof.kind, top.elevationZ) : null;
-          if (built) roof = { ...built, ...(trace.roof.kind === 'gable' && trace.roof.ridgeHeight ? { ridgeHeight: trace.roof.ridgeHeight } : {}) };
+          // La couverture choisie dans le Studio suit le toit reconstruit.
+          if (built) roof = { ...built, ...(trace.roof.kind === 'gable' && trace.roof.ridgeHeight ? { ridgeHeight: trace.roof.ridgeHeight } : {}), ...(edits.roof?.materialId ? { materialId: edits.roof.materialId } : {}) };
         }
-        if (structural || roof !== edits.roof || furniture.length || edits.addedFurniture.length) await deps.saveEdits(project.id, user.userId, { ...edits, roof, addedFurniture: furniture,
-          ...(structural ? { walls: blank.walls, openings: blank.openings, addedWalls: [], deletedWalls: [], addedOpenings: [], deletedOpenings: [], levels: blank.levels, addedLevels: [], deletedLevels: [], drawingCalibration: undefined } : {}) });
+        const next = { ...edits, roof, addedFurniture: furniture,
+          ...(structural ? { walls: blank.walls, openings: blank.openings, addedWalls: [], deletedWalls: [], addedOpenings: [], deletedOpenings: [], levels: blank.levels, addedLevels: [], deletedLevels: [], drawingCalibration: undefined } : {}) };
+        // Les matériaux des façades (enveloppe, revêtement propre à un mur) habillent la maquette 3D du Studio.
+        const dressed = applyFacadeMaterials(next, plan, trace, previous);
+        if (structural || roof !== edits.roof || furniture.length || edits.addedFurniture.length || dressed !== next) await deps.saveEdits(project.id, user.userId, dressed);
       }
       return json({ ok: true, walls, openings: plan.doors.length + plan.windows.length });
     },

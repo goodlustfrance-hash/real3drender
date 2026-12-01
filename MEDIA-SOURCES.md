@@ -74,6 +74,8 @@ pour le chargement réel (colorSpace sRGB pour la couleur, linéaire pour les au
 | `gravel-023/` | [Gravel023](https://ambientcg.com/view?id=Gravel023) | Gravier (Extérieur) |
 | `ground-037/` | [Ground037](https://ambientcg.com/view?id=Ground037) | Terre (Extérieur) |
 | `fabric-061/` | [Fabric061](https://ambientcg.com/view?id=Fabric061) | Tissu tissé naturel (Tissu) |
+| `roof-clay-tiles/` | [RoofingTiles006](https://ambientcg.com/view?id=RoofingTiles006) | Tuiles terre cuite (Pierre) — téléchargé le 2026-12-01, Color/NormalGL/Roughness/AmbientOcclusion |
+| `wood-siding/` | [WoodSiding009](https://ambientcg.com/view?id=WoodSiding009) | Bardage bois peint clair (Bois), teinté bois naturel pour les façades — téléchargé le 2026-12-01, Color/NormalGL/Roughness/AmbientOcclusion |
 
 Catégorie "Verre" volontairement laissée vide : aucune texture PBR de verre plat
 n'apporte de valeur réelle en rendu (un verre convaincant dépend de la
