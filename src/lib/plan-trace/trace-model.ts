@@ -32,6 +32,9 @@ export interface TraceDimension { id: string; a: Coordinate; b: Coordinate }
 export interface TraceLevel { id: string; name: string; height: number; background?: TraceBackground; walls: TraceWall[]; openings: TraceOpening[]; stairs?: TraceStair[]; furniture?: TraceFurniture[]; labels?: TraceLabel[]; dims?: TraceDimension[] }
 export interface TraceDocument { version: 1; levels: TraceLevel[]; roof?: TraceRoof; /** Le cartouche de la planche exportée (voir plan-sheet.ts). */ titleBlock?: import('./plan-sheet.ts').TitleBlock }
 
+/** Une image acceptée dans un cartouche (logo, plan de situation) : PNG ou JPEG en base64, de taille raisonnable. */
+export const isSheetImage = (value: unknown): value is string => typeof value === 'string' && value.length <= 700_000 && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(value);
+
 export const TRACE_LIMITS = { levels: 12, walls: 2000, openings: 2000, stairs: 40, furniture: 600, labels: 400, dims: 400 } as const;
 export const DEFAULT_STAIR_WIDTH = .9;
 export const TRACE_PROVIDER = 'plan-trace';
@@ -107,23 +110,31 @@ export function calibrateLevel(level: TraceLevel, a: Coordinate, b: Coordinate, 
 const finite = (...values: unknown[]) => values.every((value) => typeof value === 'number' && Number.isFinite(value));
 const text = (value: unknown, max = 120): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
 
+/** Le cartouche d'un tracé : rubriques de texte bornées, images PNG ou JPEG, réglages connus seulement. */
+export function validTitleBlock(input: unknown): input is import('./plan-sheet.ts').TitleBlock {
+  const block = input as Record<string, unknown> | null;
+  if (!block || typeof block !== 'object' || Array.isArray(block)) return false;
+  for (const [key, value] of Object.entries(block)) {
+    if (key === 'scale') { if (value !== undefined && !(typeof value === 'number' && value >= 10 && value <= 1000)) return false; }
+    else if (key === 'format') { if (value !== undefined && !['A4', 'A3', 'A2', 'A1'].includes(String(value))) return false; }
+    else if (key === 'layout') { if (value !== undefined && value !== 'together' && value !== 'per-level') return false; }
+    else if (key === 'legend' || key === 'surfaces') { if (value !== undefined && typeof value !== 'boolean') return false; }
+    else if (key === 'levels') { if (value !== undefined && (!Array.isArray(value) || value.length > TRACE_LIMITS.levels || value.some((item) => typeof item !== 'string' || item.length > 80))) return false; }
+    else if (key === 'logo' || key === 'situation') { if (value !== undefined && !isSheetImage(value)) return false; }
+    else if (key === 'logoRatio' || key === 'situationRatio') { if (value !== undefined && !(typeof value === 'number' && value > .05 && value < 20)) return false; }
+    else if (key === 'north') { if (value !== undefined && !(typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 720)) return false; }
+    else if (key === 'northArrow' || key === 'stamp') { if (value !== undefined && typeof value !== 'boolean') return false; }
+    else if (!['header', 'project', 'client', 'architect', 'contact', 'reference', 'index', 'date', 'notes', 'phase'].includes(key) || (value !== undefined && (typeof value !== 'string' || value.length > 800))) return false;
+  }
+  return true;
+}
+
 /** Contrôle d'un tracé reçu du navigateur : forme, bornes, références. Rien n'est corrigé en silence. */
 export function validateTrace(input: unknown): TraceDocument | null {
   const doc = input as TraceDocument | null;
   if (!doc || typeof doc !== 'object' || doc.version !== 1 || !Array.isArray(doc.levels) || doc.levels.length < 1 || doc.levels.length > TRACE_LIMITS.levels) return null;
   if (doc.roof !== undefined && (!doc.roof || !['none', 'flat', 'gable'].includes(doc.roof.kind) || (doc.roof.ridgeHeight !== undefined && (!finite(doc.roof.ridgeHeight) || doc.roof.ridgeHeight < .2 || doc.roof.ridgeHeight > 15)))) return null;
-  if (doc.titleBlock !== undefined) {
-    const block = doc.titleBlock as Record<string, unknown> | null;
-    if (!block || typeof block !== 'object' || Array.isArray(block)) return null;
-    for (const [key, value] of Object.entries(block)) {
-      if (key === 'scale') { if (value !== undefined && !(typeof value === 'number' && value >= 10 && value <= 1000)) return null; }
-      else if (key === 'format') { if (value !== undefined && !['A4', 'A3', 'A2', 'A1'].includes(String(value))) return null; }
-      else if (key === 'layout') { if (value !== undefined && value !== 'together' && value !== 'per-level') return null; }
-      else if (key === 'legend' || key === 'surfaces') { if (value !== undefined && typeof value !== 'boolean') return null; }
-      else if (key === 'levels') { if (value !== undefined && (!Array.isArray(value) || value.length > TRACE_LIMITS.levels || value.some((item) => typeof item !== 'string' || item.length > 80))) return null; }
-      else if (!['header', 'project', 'client', 'architect', 'contact', 'reference', 'index', 'date', 'notes'].includes(key) || (value !== undefined && (typeof value !== 'string' || value.length > 800))) return null;
-    }
-  }
+  if (doc.titleBlock !== undefined && !validTitleBlock(doc.titleBlock)) return null;
   const ids = new Set<string>();
   const fresh = (id: unknown) => { if (!text(id, 80) || ids.has(id)) return false; ids.add(id); return true; };
   for (const level of doc.levels) {

@@ -6,7 +6,7 @@ import type { Coordinate } from "@/types";
 import { useTranslations } from "@/components/i18n/LanguageProvider";
 import {
   DEFAULT_LEVEL_HEIGHT, DEFAULT_OPENING, DEFAULT_STAIR_WIDTH, DEFAULT_WALL_THICKNESS, calibrateLevel, openingFits, pointOnWall, projectOnWall, snapPoint, wallLength,
-  quantitySurvey, type TraceRoom, type TraceBackground, type TraceDocument, type TraceFurniture, type TraceLabel, type TraceLevel, type TraceOpening, type TraceStair, type TraceWall,
+  isSheetImage, quantitySurvey, type TraceRoom, type TraceBackground, type TraceDocument, type TraceFurniture, type TraceLabel, type TraceLevel, type TraceOpening, type TraceStair, type TraceWall,
 } from "@/lib/plan-trace/trace-model";
 import { demoFurnitureCatalog } from "@/lib/3d/furniture-catalog";
 import { planSheet, SHEET_SCALES, type SheetFormat, type TitleBlock } from "@/lib/plan-trace/plan-sheet";
@@ -601,6 +601,15 @@ export function PlanTracer({ projectId, openExport = false }: { projectId: strin
   const block: TitleBlock = trace?.titleBlock ?? {};
   const setBlock = (patch: Partial<TitleBlock>) => { if (trace) setTrace({ ...trace, titleBlock: { ...block, ...patch } }); };
   const sheet = useMemo(() => (sheetOpen && trace ? planSheet(trace, dirty ? [] : rooms, { project: meta.name, ...trace.titleBlock }, (assetId) => assetOf(assetId)?.nominalDimensions) : null), [sheetOpen, trace, rooms, dirty, meta.name]);
+  // Le cartouche est enregistré avec le projet (sans reconstruire la maquette) à chaque export et à la fermeture.
+  const saveBlock = (value: TitleBlock) => { void fetch(`/api/projects/${projectId}/trace`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ titleBlock: value }) }).catch(() => undefined); };
+  const closeSheet = () => { setSheetOpen(false); saveBlock(block); };
+  const pickImage = async (file: File | undefined, kind: "logo" | "situation") => {
+    if (!file) return;
+    const read = await readSheetImage(file, kind === "logo" ? 900 : 1400, kind === "logo" ? "image/png" : "image/jpeg");
+    if (!read) { setMessage(ui("Cette image n’a pas pu être utilisée : choisissez un fichier PNG, JPG ou SVG.")); return; }
+    setBlock(kind === "logo" ? { logo: read.src, logoRatio: read.ratio } : { situation: read.src, situationRatio: read.ratio });
+  };
   const openSheet = () => { if (trace) setTrace(withRemembered(trace)); setSheetPage(0); setSheetOpen(true); };
   const fileBase = `plan-${(block.project || meta.name || "projet").replace(/[^a-zA-Z0-9-_]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "projet"}`;
   const saveFile = (blob: Blob, name: string) => { const url = URL.createObjectURL(blob), link = document.createElement("a"); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
@@ -611,7 +620,7 @@ export function PlanTracer({ projectId, openExport = false }: { projectId: strin
       const { sheetPdf } = await import("@/lib/plan-trace/plan-sheet-pdf");
       const bytes = await sheetPdf(sheet, block.project || meta.name || "Plan");
       saveFile(new Blob([bytes as unknown as BlobPart], { type: "application/pdf" }), `${fileBase}-${sheet.format}.pdf`);
-      remember(block);
+      remember(block); saveBlock(block);
     } catch { setMessage(ui("Le PDF n’a pas pu être créé. Réessayez, ou passez par l’impression.")); }
     finally { setExporting(false); }
   };
@@ -620,7 +629,7 @@ export function PlanTracer({ projectId, openExport = false }: { projectId: strin
     const popup = window.open("", "_blank");
     if (!popup) { setMessage(ui("Autorisez les fenêtres pour imprimer la planche, ou téléchargez le PDF.")); return; }
     popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${(block.project || meta.name || "Plan").replace(/[<>&]/g, "")}</title><style>@page{size:${sheet.width}mm ${sheet.height}mm;margin:0}html,body{margin:0;background:#fff}svg{display:block;width:${sheet.width}mm;height:${sheet.height}mm;page-break-after:always}</style></head><body>${sheet.svgs.join("")}</body></html>`);
-    popup.document.close(); popup.focus(); setTimeout(() => popup.print(), 400); remember(block);
+    popup.document.close(); popup.focus(); setTimeout(() => popup.print(), 400); remember(block); saveBlock(block);
   };
   const downloadSheet = () => {
     if (!sheet) return;
@@ -1022,14 +1031,36 @@ export function PlanTracer({ projectId, openExport = false }: { projectId: strin
     </div>
     {sheetOpen && sheet && <div className={styles.sheet} role="dialog" aria-modal="true" aria-label={ui("Exporter le plan")}>
       <div className={styles.sheetForm}>
-        <div className={styles.sheetHead}><h2>{ui("Exporter le plan")}</h2><button type="button" className={styles.close} onClick={() => setSheetOpen(false)} aria-label={ui("Fermer")}>✕</button></div>
+        <div className={styles.sheetHead}><h2>{ui("Exporter le plan")}</h2><button type="button" className={styles.close} onClick={closeSheet} aria-label={ui("Fermer")}>✕</button></div>
         <p>{ui("Complétez le cartouche, puis téléchargez le PDF : il sort au format et à l’échelle indiqués, avec légende et tableau des surfaces.")}</p>
         <button type="button" className="button button-primary" onClick={() => void downloadPdf()} disabled={exporting} data-action="sheet-pdf">{exporting ? ui("Création du PDF…") : `${ui("Télécharger le PDF")} · ${sheet.format} · ${sheet.pages.length > 1 ? `${sheet.pages.length} ${ui("planches")}` : `1/${sheet.scale}`}`}</button>
         <label>{ui("Projet")}<textarea rows={2} value={block.project ?? meta.name} onChange={(event) => setBlock({ project: event.target.value })} data-field="sheet-project" /></label>
         <label>{ui("Maître d’ouvrage (client)")}<textarea rows={2} value={block.client ?? ""} onChange={(event) => setBlock({ client: event.target.value })} data-field="sheet-client" /></label>
         <label>{ui("Maître d’œuvre (vous, votre agence)")}<input value={block.architect ?? ""} onChange={(event) => setBlock({ architect: event.target.value })} data-field="sheet-architect" /></label>
         <label>{ui("Coordonnées")}<textarea rows={2} value={block.contact ?? ""} onChange={(event) => setBlock({ contact: event.target.value })} data-field="sheet-contact" /></label>
-        <p className={styles.muted}>{ui("Votre agence et vos coordonnées sont mémorisées sur cet appareil pour vos prochains plans.")}</p>
+        <div className={styles.imageField}>
+          <span>{ui("Logo de l’agence")}</span>
+          {block.logo ? <div className={styles.imageRow}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- aperçu local d'une image choisie par l'utilisateur */}
+            <img src={block.logo} alt={ui("Logo de l’agence")} className={styles.logoPreview} />
+            <label className={styles.fileButton}>{ui("Changer")}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={(event) => { void pickImage(event.target.files?.[0], "logo"); event.target.value = ""; }} /></label>
+            <button type="button" className={styles.chip} onClick={() => setBlock({ logo: undefined, logoRatio: undefined })}>{ui("Retirer")}</button>
+          </div> : <label className={styles.fileButton} data-action="sheet-logo">{ui("Ajouter mon logo (PNG, JPG ou SVG)")}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" data-field="sheet-logo" onChange={(event) => { void pickImage(event.target.files?.[0], "logo"); event.target.value = ""; }} /></label>}
+        </div>
+        <p className={styles.muted}>{ui("Votre agence, vos coordonnées et votre logo sont mémorisés sur cet appareil pour vos prochains plans.")}</p>
+        <div className={styles.imageField}>
+          <span>{ui("Flèche du nord")}</span>
+          <div className={styles.imageRow}>
+            <button type="button" aria-pressed={block.northArrow !== false} className={block.northArrow !== false ? styles.chipOn : styles.chip} onClick={() => setBlock({ northArrow: block.northArrow === false })} data-action="sheet-north">{block.northArrow !== false ? ui("Affichée") : ui("Masquée")}</button>
+            {block.northArrow !== false && <>
+              <svg viewBox="-12 -12 24 24" width="34" height="34" aria-hidden="true" className={styles.compass}><circle r="9.5" /><g transform={`rotate(${block.north ?? 0})`}><polygon points="0,-8 0,2.5 -4,6" className={styles.compassDark} /><polygon points="0,-8 4,6 0,2.5" /></g></svg>
+              <button type="button" className={styles.chip} onClick={() => setBlock({ north: (((block.north ?? 0) - 15) % 360 + 360) % 360 })} aria-label={ui("Tourner la flèche de 15° vers la gauche")}>↺ 15°</button>
+              <button type="button" className={styles.chip} onClick={() => setBlock({ north: ((block.north ?? 0) + 15) % 360 })} aria-label={ui("Tourner la flèche de 15° vers la droite")}>↻ 15°</button>
+              <label className={styles.inlineField}><input key={`north-${block.north ?? 0}`} inputMode="numeric" defaultValue={Math.round(block.north ?? 0)} onBlur={(event) => { const value = Number(event.target.value.replace(",", ".")); if (Number.isFinite(value)) setBlock({ north: ((value % 360) + 360) % 360 }); }} data-field="sheet-north" />°</label>
+            </>}
+          </div>
+          {block.northArrow !== false && <p className={styles.muted}>{ui("Tournez la flèche pour qu’elle indique le nord réel du terrain (0° : nord vers le haut de la feuille).")}</p>}
+        </div>
         <h3>{ui("Mise en page")}</h3>
         <div className={styles.row}>
           <label>{ui("Format")}<select value={sheet.format} onChange={(event) => setBlock({ format: event.target.value as SheetFormat })} data-field="sheet-format">{(["A4", "A3", "A2", "A1"] as const).map((item) => <option key={item} value={item}>{item} {ui("paysage")}</option>)}</select></label>
@@ -1053,6 +1084,19 @@ export function PlanTracer({ projectId, openExport = false }: { projectId: strin
           <summary>{ui("Plus d’informations du cartouche")}</summary>
           <label>{ui("En-tête (pays, commune, service…)")}<textarea rows={2} value={block.header ?? ""} onChange={(event) => setBlock({ header: event.target.value })} /></label>
           <label>{ui("Référence (titre foncier, n° de dossier…)")}<input value={block.reference ?? ""} onChange={(event) => setBlock({ reference: event.target.value })} /></label>
+          <label>{ui("Phase du projet")}<input list="sheet-phases" value={block.phase ?? ""} onChange={(event) => setBlock({ phase: event.target.value })} placeholder={ui("Esquisse, APS, Permis de construire…")} data-field="sheet-phase" /></label>
+          <datalist id="sheet-phases">{["Esquisse", "Avant-projet sommaire (APS)", "Avant-projet définitif (APD)", "Permis de construire", "Dossier de consultation (DCE)", "Exécution (EXE)", "Plan de vente"].map((item) => <option key={item} value={ui(item)} />)}</datalist>
+          <div className={styles.imageField}>
+            <span>{ui("Plan de situation")}</span>
+            {block.situation ? <div className={styles.imageRow}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- aperçu local d'une image choisie par l'utilisateur */}
+              <img src={block.situation} alt={ui("Plan de situation")} className={styles.situationPreview} />
+              <button type="button" className={styles.chip} onClick={() => setBlock({ situation: undefined, situationRatio: undefined })}>{ui("Retirer")}</button>
+            </div> : <label className={styles.fileButton}>{ui("Ajouter une image (capture de carte, extrait cadastral…)")}<input type="file" accept="image/png,image/jpeg,image/webp" data-field="sheet-situation" onChange={(event) => { void pickImage(event.target.files?.[0], "situation"); event.target.value = ""; }} /></label>}
+          </div>
+          <div className={styles.chips}>
+            <button type="button" aria-pressed={block.stamp !== false} className={block.stamp !== false ? styles.chipOn : styles.chip} onClick={() => setBlock({ stamp: block.stamp === false })}>{ui("Cadre « cachet et signature »")}</button>
+          </div>
           <div className={styles.row}>
             <label>{ui("Indice")}<input value={block.index ?? ""} placeholder="A" maxLength={6} onChange={(event) => setBlock({ index: event.target.value })} /></label>
             <label>{ui("Date")}<input value={block.date ?? ""} placeholder={new Date().toLocaleDateString("fr-FR")} maxLength={20} onChange={(event) => setBlock({ date: event.target.value })} /></label>
@@ -1084,17 +1128,39 @@ function remembered(): Partial<TitleBlock> {
     const value = JSON.parse(window.localStorage.getItem(REMEMBERED) ?? "null") as Record<string, unknown> | null;
     if (!value || typeof value !== "object") return {};
     const text = (key: string) => (typeof value[key] === "string" && (value[key] as string).length <= 800 ? (value[key] as string) : undefined);
-    return Object.fromEntries(Object.entries({ architect: text("architect"), contact: text("contact"), header: text("header") }).filter(([, item]) => item));
+    const logo = typeof value.logo === "string" && isSheetImage(value.logo) ? value.logo : undefined, ratio = typeof value.logoRatio === "number" ? value.logoRatio : undefined;
+    return Object.fromEntries(Object.entries({ architect: text("architect"), contact: text("contact"), header: text("header"), logo, logoRatio: logo ? ratio : undefined }).filter(([, item]) => item));
   } catch { return {}; }
 }
 function remember(block: TitleBlock) {
-  try { window.localStorage.setItem(REMEMBERED, JSON.stringify({ architect: block.architect ?? "", contact: block.contact ?? "", header: block.header ?? "" })); } catch { /* stockage indisponible : rien à mémoriser */ }
+  try { window.localStorage.setItem(REMEMBERED, JSON.stringify({ architect: block.architect ?? "", contact: block.contact ?? "", header: block.header ?? "", ...(block.logo ? { logo: block.logo, logoRatio: block.logoRatio } : {}) })); } catch { /* stockage indisponible ou plein : rien à mémoriser */ }
 }
 function withRemembered(doc: TraceDocument): TraceDocument {
   const block = doc.titleBlock ?? {};
-  if (block.architect || block.contact || block.header) return doc;
+  if (block.architect || block.contact || block.header || block.logo) return doc;
   const saved = remembered();
   return Object.keys(saved).length ? { ...doc, titleBlock: { ...block, ...saved } } : doc;
+}
+
+/** UNE IMAGE DE CARTOUCHE (logo, plan de situation) : redessinée à une taille raisonnable, en PNG
+ *  (transparence conservée) ou en JPEG, pour rester légère dans le projet et dans le PDF. Un logo SVG
+ *  est rasterisé de la même façon. */
+async function readSheetImage(file: File, max: number, type: "image/png" | "image/jpeg"): Promise<{ src: string; ratio: number } | null> {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => { const element = new Image(); element.onload = () => resolve(element); element.onerror = reject; element.src = url; });
+    const width = image.naturalWidth || 600, height = image.naturalHeight || 300, scale = Math.min(1, max / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) return null;
+    if (type === "image/jpeg") { context.fillStyle = "#fff"; context.fillRect(0, 0, canvas.width, canvas.height); }
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    let src = canvas.toDataURL(type, .86);
+    if (!isSheetImage(src) && type === "image/png") src = canvas.toDataURL("image/jpeg", .82);
+    return isSheetImage(src) ? { src, ratio: canvas.width / canvas.height } : null;
+  } catch { return null; }
+  finally { URL.revokeObjectURL(url); }
 }
 
 /** L'élément du plan sous le pointeur, d'après les attributs posés sur ses formes. */

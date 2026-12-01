@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Persistance du catalogue commun administrable (étape "CONSOLIDATION PRODUIT", points 16/17/24).
 // Même principe que provider-config-store.ts / catalog-product-store.ts : un document JSON unique
 // écrit ATOMIQUEMENT (fichier temporaire + rename), plus un dossier de fichiers par asset pour les
@@ -30,9 +31,13 @@ export interface CommonCatalogStore {
   readFile(assetId: string, filename: string): Promise<{ bytes: Buffer; mimeType: string } | null>;
 }
 
+// UN NOM UNIQUE PAR FICHIER. Le nom ne venait que de l'heure, à la milliseconde : deux images d'un
+// même produit enregistrées dans la même milliseconde portaient le même nom, et la seconde écrasait
+// la première sur le disque (mesuré : une galerie « Face, Profil » devenait « Profil, Profil »). Une
+// partie aléatoire rend chaque nom distinct.
 function sanitizeFilename(name: string): string {
   const extension = name.split(".").pop()?.toLowerCase() ?? "";
-  return `${Date.now().toString(36)}.${/^[a-z0-9]{1,5}$/.test(extension) ? extension : "bin"}`;
+  return `${Date.now().toString(36)}-${randomBytes(4).toString("hex")}.${/^[a-z0-9]{1,5}$/.test(extension) ? extension : "bin"}`;
 }
 
 export function createFileCommonCatalogStore(dataDir: string): CommonCatalogStore {
@@ -40,7 +45,7 @@ export function createFileCommonCatalogStore(dataDir: string): CommonCatalogStor
 
   async function writeAtomic(path: string, data: Buffer | string): Promise<void> {
     await mkdir(join(path, ".."), { recursive: true });
-    const temporary = `${path}.${process.pid}.${Date.now()}.tmp`;
+    const temporary = `${path}.${process.pid}.${Date.now()}.${randomBytes(3).toString("hex")}.tmp`;
     await writeFile(temporary, data);
     await rename(temporary, path);
   }

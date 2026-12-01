@@ -1,5 +1,5 @@
 import type { Coordinate } from '../../types/index.ts';
-import { openingFits, pointOnWall, wallLength, type TraceDocument, type TraceLevel, type TraceRoom } from './trace-model.ts';
+import { isSheetImage, openingFits, pointOnWall, wallLength, type TraceDocument, type TraceLevel, type TraceRoom } from './trace-model.ts';
 
 /** LA PLANCHE D'ARCHITECTE D'UN TRACÉ : les plans de niveaux À L'ÉCHELLE, cotés, avec leur cartouche,
  *  leur légende et leur tableau des surfaces — ce qu'un cabinet remet à son client ou à une
@@ -20,7 +20,14 @@ export interface TitleBlock {
   levels?: string[];
   /** Légende des symboles et tableau des surfaces, imprimés par défaut. */
   legend?: boolean; surfaces?: boolean;
+  /** Logo de l'agence et plan de situation : images PNG ou JPEG (data URL), avec leur rapport largeur / hauteur. */
+  logo?: string; logoRatio?: number; situation?: string; situationRatio?: number;
+  /** Flèche du nord, imprimée par défaut ; `north` : angle du nord (degrés, sens horaire) par rapport au haut de la feuille. */
+  northArrow?: boolean; north?: number;
+  /** Cadre « cachet et signature », imprimé par défaut ; phase du projet (Esquisse, APS, Permis de construire…). */
+  stamp?: boolean; phase?: string;
 }
+export { isSheetImage };
 export type SheetFormat = 'A4' | 'A3' | 'A2' | 'A1';
 export const SHEET_FORMATS: Record<SheetFormat, { width: number; height: number }> = { A4: { width: 297, height: 210 }, A3: { width: 420, height: 297 }, A2: { width: 594, height: 420 }, A1: { width: 841, height: 594 } };
 export const SHEET_SCALES = [20, 25, 50, 75, 100, 125, 150, 200, 250, 500, 1000] as const;
@@ -34,6 +41,8 @@ export type Shape =
   | ({ t: 'arc'; cx: number; cy: number; r: number; a0: number; a1: number } & Paint)
   /** `rotate` : degrés, sens horaire sur la page, autour du point d'ancrage. */
   | { t: 'text'; x: number; y: number; text: string; size: number; anchor?: 'start' | 'middle' | 'end'; bold?: boolean; color?: string; rotate?: number }
+  /** Image ajustée sans déformation dans son cadre, centrée. */
+  | { t: 'image'; x: number; y: number; w: number; h: number; src: string }
   | { t: 'clip'; x: number; y: number; w: number; h: number }
   | { t: 'unclip' };
 export interface SheetPage { shapes: Shape[]; scale: number; fits: boolean; title: string }
@@ -216,6 +225,16 @@ function arrowHead(out: Shape[], from: { x: number; y: number }, to: { x: number
   out.push({ t: 'poly', closed: true, fill: '#000', points: [[to.x, to.y], [to.x - ux * size - uy * size * .45, to.y - uy * size + ux * size * .45], [to.x - ux * size + uy * size * .45, to.y - uy * size - ux * size * .45]] });
 }
 
+/** LA FLÈCHE DU NORD : un cercle, une flèche à demi pleine tournée vers le nord, et la lettre N. */
+function northArrow(out: Shape[], x: number, y: number, degrees: number, base: number) {
+  const r = 5, a = (degrees * Math.PI) / 180, at = (dx: number, dy: number): [number, number] => [x + dx * Math.cos(a) - dy * Math.sin(a), y + dx * Math.sin(a) + dy * Math.cos(a)];
+  out.push({ t: 'arc', cx: x, cy: y, r, a0: 0, a1: Math.PI, stroke: '#000', width: .2 }, { t: 'arc', cx: x, cy: y, r, a0: Math.PI, a1: Math.PI * 2 - 1e-6, stroke: '#000', width: .2 });
+  out.push({ t: 'poly', closed: true, fill: '#000', stroke: '#000', width: .15, points: [at(0, -r + .6), at(0, 1.3), at(-2.2, 3.4)] });
+  out.push({ t: 'poly', closed: true, fill: '#fff', stroke: '#000', width: .15, points: [at(0, -r + .6), at(2.2, 3.4), at(0, 1.3)] });
+  const [nx, ny] = at(0, -r - 2);
+  out.push({ t: 'text', x: nx, y: ny + base * .38, text: 'N', size: base * 1.05, anchor: 'middle', bold: true });
+}
+
 function dimensionLine(out: Shape[], a: { x: number; y: number }, b: { x: number; y: number }, value: string, width: number, textSize: number) {
   const length = Math.hypot(b.x - a.x, b.y - a.y);
   if (length < .5) return;
@@ -248,11 +267,19 @@ function cartoucheOf(out: Shape[], input: { page: { width: number; height: numbe
     body.forEach((value, index) => out.push({ t: 'text', x: options.centred ? cx + cw / 2 : cx + pad, y: cy + pad + (title ? base * 1.6 : 0) + font + index * lineHeight, text: value.slice(0, 70), size: font, ...(options.centred ? { anchor: 'middle' as const } : {}), ...(options.bold ? { bold: true } : {}) }));
     cy += height; rule();
   };
+  // LE LOGO DE L'AGENCE, en tête du cartouche, à ses proportions.
+  if (isSheetImage(block.logo)) {
+    const ratio = block.logoRatio && block.logoRatio > .05 && block.logoRatio < 20 ? block.logoRatio : 3, width = cw - pad * 2;
+    const height = Math.min(format === 'A4' ? 12 : format === 'A3' ? 16 : 22, width / ratio);
+    out.push({ t: 'image', x: cx + pad, y: cy + pad, w: width, h: height, src: block.logo });
+    cy += height + pad * 2; rule();
+  }
   section('', lines(block.header, 4), { centred: true });
   section('PROJET :', lines(block.project, 3), { size: base * 1.35, bold: true, centred: true });
   section('MAÎTRE D’OUVRAGE :', lines(block.client, 4));
   section('MAÎTRE D’ŒUVRE :', [...lines(block.architect, 2), ...lines(block.contact, 4)]);
   section('RÉFÉRENCE :', lines(block.reference, 2));
+  section('PHASE :', lines(block.phase, 1), { bold: true });
   section(pageCount > 1 ? `PLANCHE ${pageIndex + 1}/${pageCount} :` : 'PLANS :', drawn.map((item) => item.level.name).slice(0, 8));
   // Indice, échelle, date : une ligne de trois cases, comme sur une planche d'agence.
   const cell = cw / 3, rowHeight = base * 4.2;
@@ -262,12 +289,19 @@ function cartoucheOf(out: Shape[], input: { page: { width: number; height: numbe
   });
   cy += rowHeight; rule();
   // Échelle graphique : des pas d'un mètre (ou de cinq, de dix) qui tiennent dans le cartouche.
-  const step = [1, 2, 5, 10, 20, 50].find((value) => value * mm * 4 <= cw - pad * 2 && value * mm >= 4) ?? 1, barY = cy + base * 3.4;
+  // La flèche du nord partage la ligne de l'échelle graphique, à droite.
+  const north = block.northArrow !== false, rowTop = cy;
+  // Le plus grand pas « rond » dont les quatre segments tiennent dans la place libre (50 cm au 1/50 quand
+  // un mètre déborderait sur la flèche du nord).
+  const room = cw - pad * 2 - (north ? 17 : 0), steps = [.1, .2, .25, .5, 1, 2, 5, 10, 20, 50, 100];
+  const step = [...steps].reverse().find((value) => value * mm * 4 <= room) ?? steps[0]!, barY = cy + (north ? 9.5 : base * 3.4);
   for (let index = 0; index < 4; index += 1) out.push({ t: 'rect', x: cx + pad + index * step * mm, y: barY, w: step * mm, h: 1.2, fill: index % 2 ? '#fff' : '#000', stroke: '#000', width: .15 });
-  for (let index = 0; index <= 4; index += 2) out.push({ t: 'text', x: cx + pad + index * step * mm, y: barY - .8, text: `${index * step}${index === 4 ? ' m' : ''}`, size: base * .75, anchor: index ? 'middle' : 'start' });
-  cy = barY + 1.2 + pad; rule();
-  // La place réservée en bas aux mentions et à la signature de l'outil.
-  const notes = lines(block.notes, 6), notesHeight = notes.length ? base * 1.6 + notes.length * base * .72 * 1.35 + pad * 2 : 0, floor = bottom - notesHeight - base * 2;
+  for (let index = 0; index <= 4; index += 2) out.push({ t: 'text', x: cx + pad + index * step * mm, y: barY - .8, text: `${String(Math.round(index * step * 100) / 100).replace('.', ',')}${index === 4 ? ' m' : ''}`, size: base * .75, anchor: index ? 'middle' : 'start' });
+  if (north) northArrow(out, right - pad - 6.5, rowTop + 10, Number.isFinite(block.north) ? block.north! : 0, base);
+  cy = north ? Math.max(barY + 1.2 + pad, rowTop + 18) : barY + 1.2 + pad; rule();
+  // La place réservée en bas : cadre « cachet et signature », mentions, et la signature de l'outil.
+  const notes = lines(block.notes, 6), notesHeight = notes.length ? base * 1.6 + notes.length * base * .72 * 1.35 + pad * 2 : 0;
+  const stampHeight = block.stamp !== false ? (format === 'A4' ? 18 : 26) : 0, floor = bottom - notesHeight - base * 2 - stampHeight;
   // LÉGENDE : les symboles réellement présents sur la planche, dessinés comme sur le plan.
   if (block.legend !== false) {
     const entries: Array<[string, (x: number, y: number) => void]> = [];
@@ -290,6 +324,16 @@ function cartoucheOf(out: Shape[], input: { page: { width: number; height: numbe
       cy += pad * 2 + base * 1.6 + entries.length * rowHeight; rule();
     }
   }
+  // LE PLAN DE SITUATION : l'image fournie, à ses proportions, si la place le permet.
+  if (isSheetImage(block.situation)) {
+    const ratio = block.situationRatio && block.situationRatio > .05 && block.situationRatio < 20 ? block.situationRatio : 1.4, width = cw - pad * 2;
+    const height = Math.min(format === 'A4' ? 30 : format === 'A3' ? 44 : 64, width / ratio, floor - cy - base * 1.6 - pad * 3);
+    if (height >= 16) {
+      caption('PLAN DE SITUATION :');
+      out.push({ t: 'image', x: cx + pad, y: cy + pad + base * 1.6, w: width, h: height, src: block.situation });
+      cy += base * 1.6 + height + pad * 2; rule();
+    }
+  }
   // TABLEAU DES SURFACES : les pièces de la planche, par niveau, et leur total. Ce qui ne tient pas
   // dans le cartouche est regroupé sur une ligne, jamais coupé sans le dire.
   if (block.surfaces !== false && surfaces.length) {
@@ -310,6 +354,10 @@ function cartoucheOf(out: Shape[], input: { page: { width: number; height: numbe
       row('Surface totale', area(surfaces.reduce((sum, item) => sum + item.area, 0)), true);
       cy = y - font + pad; rule();
     }
+  }
+  if (stampHeight) {
+    cy = bottom - notesHeight - base * 2 - stampHeight; rule();
+    caption('CACHET ET SIGNATURE :');
   }
   if (notes.length) {
     cy = bottom - notesHeight - base * 2; rule();
@@ -334,6 +382,7 @@ export function sheetSvg(page: SheetPage, width: number, height: number): string
       const x0 = shape.cx + shape.r * Math.cos(shape.a0), y0 = shape.cy + shape.r * Math.sin(shape.a0), x1 = shape.cx + shape.r * Math.cos(shape.a0 + delta), y1 = shape.cy + shape.r * Math.sin(shape.a0 + delta);
       out.push(`<path d="M ${n(x0)} ${n(y0)} A ${n(shape.r)} ${n(shape.r)} 0 0 ${delta > 0 ? 1 : 0} ${n(x1)} ${n(y1)}"${paint(shape)}/>`);
     } else if (shape.t === 'text') out.push(`<text x="${n(shape.x)}" y="${n(shape.y)}" font-size="${n(shape.size)}"${shape.anchor && shape.anchor !== 'start' ? ` text-anchor="${shape.anchor}"` : ''}${shape.bold ? ' font-weight="700"' : ''}${shape.color ? ` fill="${shape.color}"` : ''}${shape.rotate ? ` transform="rotate(${n(shape.rotate)} ${n(shape.x)} ${n(shape.y)})"` : ''}>${esc(shape.text)}</text>`);
+    else if (shape.t === 'image') out.push(`<image href="${esc(shape.src)}" x="${n(shape.x)}" y="${n(shape.y)}" width="${n(shape.w)}" height="${n(shape.h)}" preserveAspectRatio="xMidYMid meet"/>`);
     else if (shape.t === 'clip') { clips += 1; out.push(`<clipPath id="zone${clips}"><rect x="${n(shape.x)}" y="${n(shape.y)}" width="${n(shape.w)}" height="${n(shape.h)}"/></clipPath><g clip-path="url(#zone${clips})">`); }
     else if (shape.t === 'unclip') out.push('</g>');
   }

@@ -109,6 +109,16 @@
 .more > label { margin-top: 10px; }
 .sheetPages { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; justify-content: center; }
 .sheetPaper { width: 100%; display: grid; place-items: center; }
+.imageField { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-secondary, #b9c0ca); }
+.imageRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.logoPreview { max-width: 150px; max-height: 48px; padding: 4px; border-radius: 6px; background: #fff; object-fit: contain; }
+.situationPreview { max-width: 150px; max-height: 90px; border-radius: 6px; background: #fff; object-fit: contain; }
+.fileButton { position: relative; display: inline-flex !important; flex-direction: row !important; align-items: center; justify-content: center; min-height: 38px; padding: 0 14px; border-radius: 9px; border: 1px dashed var(--accent, #c9a06a); color: var(--text-primary, #f4f1ec) !important; font-size: 12px; font-weight: 700; cursor: pointer; }
+.fileButton input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.compass { fill: #fff; stroke: #14171c; stroke-width: .8; border-radius: 50%; }
+.compassDark { fill: #14171c; }
+.inlineField { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 4px; }
+.inlineField input { width: 64px; }
 .panelToggle { display: none; }
 @media (max-width: 900px) {
   .body { grid-template-columns: 1fr; grid-template-rows: auto minmax(45vh, 1fr) auto; overflow-y: auto; }

@@ -338,3 +338,49 @@ test('the sheet is downloadable as a real vector PDF: right paper size, one page
 });
 
 const esc = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+test('the title block carries a logo, a north arrow, the project phase, a location plan and a stamp box, in SVG and in the PDF', async () => {
+  const { planSheet } = await import('../src/lib/plan-trace/plan-sheet.ts');
+  const { sheetPdf } = await import('../src/lib/plan-trace/plan-sheet-pdf.ts');
+  const { validTitleBlock } = await import('../src/lib/plan-trace/trace-model.ts');
+  const sharp = (await import('sharp')).default;
+  const logo = `data:image/png;base64,${(await sharp({ create: { width: 300, height: 100, channels: 4, background: '#1a3a8a' } }).png().toBuffer()).toString('base64')}`;
+  const situation = `data:image/jpeg;base64,${(await sharp({ create: { width: 200, height: 140, channels: 3, background: '#d8c9a8' } }).jpeg().toBuffer()).toString('base64')}`;
+  const block = { project: 'Maison', architect: 'Agence', logo, logoRatio: 3, situation, situationRatio: 200 / 140, north: 30, phase: 'Permis de construire' };
+  assert.ok(validTitleBlock(block));
+  assert.equal(validTitleBlock({ logo: 'https://exemple.test/logo.png' }), false);
+  assert.equal(validTitleBlock({ logo: 'data:image/svg+xml;base64,PHN2Zz4=' }), false);
+  assert.equal(validTitleBlock({ north: 'nord' }), false);
+  const svg = planSheet(house(), [], block).svg;
+  for (const text of ['<image href="data:image/png;base64,', '<image href="data:image/jpeg;base64,', '>N</text>', 'PHASE :', 'Permis de construire', 'PLAN DE SITUATION :', 'CACHET ET SIGNATURE :']) assert.ok(svg.includes(text), text);
+  // L'échelle graphique ne passe jamais sous la flèche du nord : elle s'arrête avant elle.
+  const bars = [...svg.matchAll(/<rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)" height="1.2"/g)].map((match) => Number(match[1]) + Number(match[2]));
+  assert.ok(bars.length === 4 && Math.max(...bars) <= 420 - 8 - 2.5 - 13, String(bars));
+  const bare = planSheet(house(), [], { northArrow: false, stamp: false }).svg;
+  assert.ok(!bare.includes('>N</text>') && !bare.includes('CACHET ET SIGNATURE') && !bare.includes('<image'));
+  const bytes = await sheetPdf(planSheet(house(), [], block));
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes) }).promise, page = await doc.getPage(1);
+  const operators = await page.getOperatorList();
+  assert.equal(operators.fnArray.filter((op: number) => op === pdfjs.OPS.paintImageXObject).length, 2, 'logo et plan de situation intégrés au PDF');
+  const text = (await page.getTextContent()).items.map((item) => ('str' in item ? item.str : '')).join(' ');
+  for (const expected of ['N', 'Permis de construire', 'PLAN DE SITUATION', 'CACHET ET SIGNATURE']) assert.ok(text.includes(expected), expected);
+  await doc.cleanup();
+});
+
+test('the title block alone is saved with the project, without rebuilding the model', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'trace-test-'));
+  try {
+    let rebuilt = 0;
+    const plan = reconstructBuilding(validateAndNormalizePlan(planFromTrace(house())));
+    const project = { id: 'p1', userId: 'u1', name: 'Maison', sourceType: 'plan-analysis', plan, documents: [], edits: null } as unknown as SavedProject;
+    const handlers = createTraceHandlers({ requireUser: async () => ({ userId: 'u1' }), getProject: async () => project, savePlan: async () => { rebuilt += 1; }, traces: createFileTraceStore(root) });
+    const context = { params: Promise.resolve({ id: 'p1' }) };
+    const patch = (titleBlock: unknown) => handlers.PATCH(new Request('http://x', { method: 'PATCH', body: JSON.stringify({ titleBlock }) }), context);
+    assert.equal((await patch({ project: 'Villa', architect: 'Agence Dupont', north: 45, phase: 'APS' })).status, 200);
+    assert.equal((await patch({ logo: 'pas une image' })).status, 400);
+    assert.equal(rebuilt, 0);
+    const read = await (await handlers.GET(new Request('http://x'), context)).json();
+    assert.deepEqual([read.trace.titleBlock.architect, read.trace.titleBlock.north, read.trace.titleBlock.phase, read.trace.levels.length], ['Agence Dupont', 45, 'APS', 2]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

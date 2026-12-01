@@ -9,7 +9,7 @@ import { defaultRoofForLevel } from '../3d/roof.ts';
 import { pageNumberOf } from '../projects/pdf-pages.ts';
 import { isCADFile } from '../cad/cad-registry.ts';
 import { validateAndNormalizePlan } from '../plan-analysis.ts';
-import { emptyTrace, roomsForTrace, furnitureFromPlacements, placementsFromTrace, planFromTrace, traceFromPlan, validateTrace, withPositiveOrigin, type TraceDocument } from './trace-model.ts';
+import { emptyTrace, validTitleBlock, roomsForTrace, furnitureFromPlacements, placementsFromTrace, planFromTrace, traceFromPlan, validateTrace, withPositiveOrigin, type TraceDocument } from './trace-model.ts';
 
 /** LE TRACÉ D'UN PROJET, CÔTÉ SERVEUR : le lire, l'enregistrer, en faire le bâtiment.
  *
@@ -109,6 +109,21 @@ export function createTraceHandlers(deps: Deps) {
       const roof = project.edits?.edits.roof;
       if (roof && (roof.kind === 'flat' || roof.kind === 'gable') && !roof.sections?.length) (furnished as TraceDocument).roof = { kind: roof.kind, ...(roof.kind === 'gable' && roof.ridgeHeight >= .2 && roof.ridgeHeight <= 15 ? { ridgeHeight: roof.ridgeHeight } : {}) };
       return json({ trace: validateTrace(furnished) ?? validateTrace(trace) ?? emptyTrace(), furnitureEditable: furnitureEditable(project), rooms: building ? roomsForTrace(building) : [], backgrounds: backgrounds.slice(0, 200), hasBuilding: Boolean(project.plan), name: project.name });
+    },
+    /** LE CARTOUCHE SEUL, enregistré avec le projet sans reconstruire la maquette : l'agence, le logo
+     *  ou la flèche du nord d'un plan exporté se retrouvent à la prochaine ouverture. */
+    async PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+      const opened = await open(context);
+      if (opened.error) return opened.error;
+      const { user, project } = opened;
+      const body = await request.json().catch(() => null) as { titleBlock?: unknown } | null;
+      if (!body || !validTitleBlock(body.titleBlock)) return json({ error: 'Ce cartouche est illisible.', code: 'TITLE_BLOCK_INVALID' }, 400);
+      const stored = await deps.traces.get(user.userId, project.id), building = buildingOf(project);
+      const base = stored ?? (building ? traceFromPlan(building) : emptyTrace());
+      const next = validateTrace({ ...base, titleBlock: body.titleBlock });
+      if (!next) return json({ error: 'Ce cartouche est illisible.', code: 'TITLE_BLOCK_INVALID' }, 400);
+      await deps.traces.put(user.userId, project.id, next);
+      return json({ ok: true });
     },
     async PUT(request: Request, context: { params: Promise<{ id: string }> }) {
       const opened = await open(context);

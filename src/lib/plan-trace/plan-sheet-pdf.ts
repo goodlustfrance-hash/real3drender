@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb, degrees, pushGraphicsState, popGraphicsState, moveTo, lineTo, closePath, appendBezierCurve, stroke, fill, fillAndStroke, setLineWidth, setStrokingRgbColor, setFillingRgbColor, setLineCap, LineCapStyle, rectangle, clip, endPath, type PDFFont, type PDFPage } from 'pdf-lib';
+import { PDFDocument, type PDFImage, StandardFonts, rgb, degrees, pushGraphicsState, popGraphicsState, moveTo, lineTo, closePath, appendBezierCurve, stroke, fill, fillAndStroke, setLineWidth, setStrokingRgbColor, setFillingRgbColor, setLineCap, LineCapStyle, rectangle, clip, endPath, type PDFFont, type PDFPage } from 'pdf-lib';
 import type { Paint, PlanSheet } from './plan-sheet.ts';
 
 /** LA PLANCHE EN PDF VECTORIEL, TÉLÉCHARGÉE EN UN CLIC (demande d'usage : « un mode plus simple pour
@@ -21,12 +21,20 @@ export async function sheetPdf(sheet: PlanSheet, title = 'Plan'): Promise<Uint8A
   const regular = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const supported = new Set(regular.getCharacterSet());
   const clean = (value: string) => [...value].map((char) => (supported.has(char.codePointAt(0)!) ? char : FALLBACK[char] ?? (supported.has(char.normalize('NFD').codePointAt(0)!) ? char.normalize('NFD')[0]! : '?'))).join('');
-  const height = sheet.height, k = POINTS_PER_MM;
+  const height = sheet.height, k = POINTS_PER_MM, images = new Map<string, PDFImage>();
   const X = (x: number) => x * k, Y = (y: number) => (height - y) * k;
   for (const sheetPage of sheet.pages) {
     const page = doc.addPage([sheet.width * k, sheet.height * k]);
     for (const shape of sheetPage.shapes) {
       if (shape.t === 'text') { drawText(page, shape.bold ? bold : regular, clean(shape.text), shape, X, Y, k); continue; }
+      if (shape.t === 'image') {
+        // Logo, plan de situation : intégrés une fois, ajustés sans déformation et centrés dans leur cadre.
+        let image = images.get(shape.src);
+        if (!image) { image = shape.src.startsWith('data:image/png') ? await doc.embedPng(shape.src) : await doc.embedJpg(shape.src); images.set(shape.src, image); }
+        const width = Math.min(shape.w, (shape.h * image.width) / image.height), tall = (width * image.height) / image.width;
+        page.drawImage(image, { x: X(shape.x + (shape.w - width) / 2), y: Y(shape.y + (shape.h - tall) / 2 + tall), width: width * k, height: tall * k });
+        continue;
+      }
       if (shape.t === 'clip') { page.pushOperators(pushGraphicsState(), rectangle(X(shape.x), Y(shape.y + shape.h), shape.w * k, shape.h * k), clip(), endPath()); continue; }
       if (shape.t === 'unclip') { page.pushOperators(popGraphicsState()); continue; }
       const path = shape.t === 'line' ? [moveTo(X(shape.x1), Y(shape.y1)), lineTo(X(shape.x2), Y(shape.y2))]

@@ -18,3 +18,4 @@ const handlers = createTraceHandlers({
 });
 export const GET = handlers.GET;
 export const PUT = handlers.PUT;
+export const PATCH = handlers.PATCH;
