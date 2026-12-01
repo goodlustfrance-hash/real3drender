@@ -2,10 +2,12 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SavedProject } from '../projects/project-store.ts';
 import type { ProjectPlan } from '../../types/index.ts';
+import type { SceneEdits } from '../3d/types.ts';
+import { createSceneEdits } from '../3d/scene-edits.ts';
 import { pageNumberOf } from '../projects/pdf-pages.ts';
 import { isCADFile } from '../cad/cad-registry.ts';
 import { validateAndNormalizePlan } from '../plan-analysis.ts';
-import { emptyTrace, planFromTrace, traceFromPlan, validateTrace, withPositiveOrigin, type TraceDocument } from './trace-model.ts';
+import { emptyTrace, furnitureFromPlacements, placementsFromTrace, planFromTrace, traceFromPlan, validateTrace, withPositiveOrigin, type TraceDocument } from './trace-model.ts';
 
 /** LE TRACÉ D'UN PROJET, CÔTÉ SERVEUR : le lire, l'enregistrer, en faire le bâtiment.
  *
@@ -45,10 +47,14 @@ export function traceBackgrounds(project: Pick<SavedProject, 'documents'>): Trac
   return choices.slice(0, 200);
 }
 
+/** Le tracé ne touche au mobilier que dans le repère où il dessine : mètres, y vers le bas. */
+const furnitureEditable = (project: Pick<SavedProject, 'plan'>) => !project.plan || (project.plan.unit === 'm' && project.plan.coordinateSystem?.positiveY !== 'up');
+
 interface Deps {
   requireUser(): Promise<{ userId: string }>;
   getProject(id: string, userId: string): Promise<SavedProject | null>;
   savePlan(id: string, userId: string, plan: ProjectPlan): Promise<unknown>;
+  saveEdits?(id: string, userId: string, edits: SceneEdits): Promise<unknown>;
   traces: TraceStore;
 }
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -72,7 +78,10 @@ export function createTraceHandlers(deps: Deps) {
       // bâtiment fait foi dès qu'il a été modifié après lui (les fonds choisis sont conservés).
       const fromPlan = project.plan ? traceFromPlan(project.plan) : null;
       const trace = stored && fromPlan ? { ...fromPlan, levels: fromPlan.levels.map((level) => ({ ...level, background: stored.levels.find((item) => item.id === level.id)?.background })) } : stored ?? fromPlan ?? emptyTrace();
-      return json({ trace: validateTrace(trace) ?? emptyTrace(), backgrounds: traceBackgrounds(project), hasBuilding: Boolean(project.plan), name: project.name });
+      // Le mobilier est relu dans la couche mobilier du projet : Studio et tracé montrent les mêmes meubles.
+      const placements = furnitureEditable(project) ? project.edits?.edits.addedFurniture ?? [] : [];
+      const furnished = { ...trace, levels: trace.levels.map((level) => ({ ...level, furniture: furnitureFromPlacements(placements, level.id, trace.levels.length === 1) })) };
+      return json({ trace: validateTrace(furnished) ?? validateTrace(trace) ?? emptyTrace(), furnitureEditable: furnitureEditable(project), backgrounds: traceBackgrounds(project), hasBuilding: Boolean(project.plan), name: project.name });
     },
     async PUT(request: Request, context: { params: Promise<{ id: string }> }) {
       const opened = await open(context);
@@ -91,6 +100,10 @@ export function createTraceHandlers(deps: Deps) {
       catch { return json({ error: 'Ce tracé ne forme pas un bâtiment valide. Vérifiez les murs et les ouvertures signalés.', code: 'TRACE_NOT_BUILDABLE' }, 422); }
       await deps.traces.put(user.userId, project.id, trace);
       await deps.savePlan(project.id, user.userId, plan);
+      if (deps.saveEdits && furnitureEditable(project)) {
+        const edits = project.edits?.edits ?? createSceneEdits(), furniture = placementsFromTrace(trace, edits.addedFurniture);
+        if (furniture.length || edits.addedFurniture.length) await deps.saveEdits(project.id, user.userId, { ...edits, addedFurniture: furniture });
+      }
       return json({ ok: true, walls, openings: plan.doors.length + plan.windows.length });
     },
   };

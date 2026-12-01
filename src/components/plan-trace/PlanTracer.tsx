@@ -5,17 +5,22 @@ import Link from "next/link";
 import type { Coordinate } from "@/types";
 import { useTranslations } from "@/components/i18n/LanguageProvider";
 import {
-  DEFAULT_LEVEL_HEIGHT, DEFAULT_OPENING, DEFAULT_WALL_THICKNESS, calibrateLevel, openingFits, pointOnWall, projectOnWall, snapPoint, wallLength,
-  type TraceBackground, type TraceDocument, type TraceLevel, type TraceOpening, type TraceWall,
+  DEFAULT_LEVEL_HEIGHT, DEFAULT_OPENING, DEFAULT_STAIR_WIDTH, DEFAULT_WALL_THICKNESS, calibrateLevel, openingFits, pointOnWall, projectOnWall, snapPoint, wallLength,
+  type TraceBackground, type TraceDocument, type TraceFurniture, type TraceLevel, type TraceOpening, type TraceStair, type TraceWall,
 } from "@/lib/plan-trace/trace-model";
+import { demoFurnitureCatalog } from "@/lib/3d/furniture-catalog";
 import styles from "./PlanTracer.module.css";
+
+// Les meubles que le tracé sait poser : ceux du catalogue qui se posent au sol et ont une emprise connue.
+const FLOOR_ASSETS = demoFurnitureCatalog.filter((asset) => asset.nominalDimensions && (asset.mount ?? "floor") === "floor" && asset.category !== "eclairage");
+const assetOf = (id: string) => demoFurnitureCatalog.find((asset) => asset.id === id);
 
 // L'ÉDITEUR 2D (ticket « UNE VRAIE APPLICATION »). Le plan est posé en fond, mis à l'échelle sur une
 // cote connue, et l'utilisateur trace ses murs par-dessus, puis pose portes et fenêtres : la
 // maquette 3D ne dépend plus d'une lecture automatique. Tout le calcul (accrochage, étalonnage,
 // conversion en bâtiment) vit dans lib/plan-trace ; ce composant ne fait que dessiner et écouter.
-type Tool = "select" | "wall" | "door" | "window" | "scale" | "background";
-type Selection = { kind: "wall" | "opening"; id: string } | null;
+type Tool = "select" | "wall" | "door" | "window" | "stair" | "furniture" | "scale" | "background";
+type Selection = { kind: "wall" | "opening" | "stair" | "furniture"; id: string } | null;
 interface Choice { documentId: string; page?: number; cad?: boolean; label: string }
 interface View { scale: number; x: number; y: number }
 const SNAP_PX = 12;
@@ -24,6 +29,8 @@ const TOOLS: Array<{ id: Tool; label: string; hint: string }> = [
   { id: "wall", label: "Mur", hint: "Cliquez pour poser chaque angle du mur. Double-clic ou Échap pour terminer la suite de murs." },
   { id: "door", label: "Porte", hint: "Cliquez sur un mur à l’endroit de la porte." },
   { id: "window", label: "Fenêtre", hint: "Cliquez sur un mur à l’endroit de la fenêtre." },
+  { id: "stair", label: "Escalier", hint: "Cliquez le pied de l’escalier, puis son arrivée en haut." },
+  { id: "furniture", label: "Meubles", hint: "Choisissez un meuble à droite, puis cliquez sur le plan pour le poser." },
   { id: "scale", label: "Mettre à l’échelle", hint: "Cliquez deux points du plan dont vous connaissez la distance (une cote, une largeur de porte)." },
   { id: "background", label: "Déplacer le fond", hint: "Glissez le plan pour l’aligner sur les murs déjà tracés." },
 ];
@@ -53,8 +60,10 @@ export function PlanTracer({ projectId }: { projectId: string }) {
   const [dirty, setDirty] = useState(false);
   const [canUndo, setCanUndo] = useState(false);
   const [loadingBackground, setLoadingBackground] = useState(false);
+  const [pendingAsset, setPendingAsset] = useState(FLOOR_ASSETS[0]?.id ?? "");
+  const [furnitureEditable, setFurnitureEditable] = useState(true);
   const history = useRef<TraceDocument[]>([]);
-  const drag = useRef<{ kind: "pan" | "background"; x: number; y: number; moved: boolean } | { kind: "end"; anchor: Coordinate; moved: boolean } | null>(null);
+  const drag = useRef<{ kind: "pan" | "background"; x: number; y: number; moved: boolean } | { kind: "furniture"; id: string; x: number; y: number; moved: boolean } | { kind: "end"; anchor: Coordinate; moved: boolean } | null>(null);
   // Deux doigts : zoom et déplacement. `pinched` écarte le clic qui suivrait le lever des doigts.
   const touches = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ distance: number; x: number; y: number } | null>(null);
@@ -94,7 +103,7 @@ export function PlanTracer({ projectId }: { projectId: string }) {
       const body = await response.json().catch(() => null);
       if (!alive) return;
       if (!response.ok || !body?.trace) { setMessage(ui(body?.error ?? "Le tracé n’a pas pu être ouvert.")); setBusy(null); return; }
-      setTrace(body.trace); setChoices(body.backgrounds ?? []); setMeta({ name: body.name ?? "", hasBuilding: Boolean(body.hasBuilding) }); setBusy(null);
+      setTrace(body.trace); setChoices(body.backgrounds ?? []); setMeta({ name: body.name ?? "", hasBuilding: Boolean(body.hasBuilding) }); setFurnitureEditable(body.furnitureEditable !== false); setBusy(null);
       requestAnimationFrame(() => fit(body.trace.levels[0] ?? null));
     }).catch(() => { if (alive) { setMessage(ui("Le tracé n’a pas pu être ouvert.")); setBusy(null); } });
     return () => { alive = false; };
@@ -140,6 +149,8 @@ export function PlanTracer({ projectId }: { projectId: string }) {
       const wall = level.walls.find((item) => item.id === selection.id);
       if (wall) { drag.current = { kind: "end", anchor: handle === "start" ? wall.start : wall.end, moved: false }; return; }
     }
+    const furnitureId = (event.target as Element).getAttribute("data-furniture");
+    if (tool === "select" && furnitureId && event.button === 0) { setSelection({ kind: "furniture", id: furnitureId }); drag.current = { kind: "furniture", id: furnitureId, x: event.clientX, y: event.clientY, moved: false }; return; }
     if (tool === "background" && level.background && event.button === 0) { drag.current = { kind: "background", x: event.clientX, y: event.clientY, moved: false }; return; }
     if (tool === "select" || event.button === 1) drag.current = { kind: "pan", x: event.clientX, y: event.clientY, moved: false };
   };
@@ -155,6 +166,15 @@ export function PlanTracer({ projectId }: { projectId: string }) {
       return;
     }
     const raw = toPlan(event), active = drag.current;
+    if (active?.kind === "furniture") {
+      const dx = event.clientX - active.x, dy = event.clientY - active.y;
+      if (!active.moved && Math.hypot(dx, dy) < 4) return;
+      if (!active.moved && trace) { history.current = [...history.current.slice(-80), trace]; setCanUndo(true); }
+      drag.current = { ...active, x: event.clientX, y: event.clientY, moved: true };
+      setTrace((current) => current && ({ ...current, levels: current.levels.map((item) => (item.id !== level.id ? item : { ...item, furniture: (item.furniture ?? []).map((piece) => (piece.id === active.id ? { ...piece, position: { x: piece.position.x + dx / view.scale, y: piece.position.y + dy / view.scale } } : piece)) })) }));
+      setDirty(true);
+      return;
+    }
     if (active?.kind === "background") {
       const dx = event.clientX - active.x, dy = event.clientY - active.y;
       if (!active.moved && Math.hypot(dx, dy) < 4) return;
@@ -183,6 +203,7 @@ export function PlanTracer({ projectId }: { projectId: string }) {
       return;
     }
     if (tool === "wall") setCursor(snapPoint(raw, level.walls, reach, draft ?? undefined));
+    else if (tool === "stair" || tool === "furniture") setCursor({ point: raw, kind: "free" });
     else if (tool === "door" || tool === "window") { const near = nearestWall(raw); setCursor(near ? { point: pointOnWall(near.wall, near.t), kind: "wall" } : { point: raw, kind: "free" }); }
     else if (tool === "scale") setCursor({ point: raw, kind: "free" });
     else setCursor(null);
@@ -198,7 +219,8 @@ export function PlanTracer({ projectId }: { projectId: string }) {
     const raw = toPlan(event);
     if (tool === "select") {
       const openingId = (event.target as Element).getAttribute("data-opening"), wallId = (event.target as Element).getAttribute("data-wall");
-      setSelection(openingId ? { kind: "opening", id: openingId } : wallId ? { kind: "wall", id: wallId } : null);
+      const stairId = (event.target as Element).getAttribute("data-stair"), pieceId = (event.target as Element).getAttribute("data-furniture");
+      setSelection(pieceId ? { kind: "furniture", id: pieceId } : stairId ? { kind: "stair", id: stairId } : openingId ? { kind: "opening", id: openingId } : wallId ? { kind: "wall", id: wallId } : null);
       return;
     }
     if (tool === "wall") {
@@ -218,6 +240,20 @@ export function PlanTracer({ projectId }: { projectId: string }) {
       if (!openingFits(opening, { ...level, openings: [...level.openings, opening] })) { setMessage(ui("Pas assez de place ici pour cette ouverture : le mur est trop court ou une autre ouverture s’y trouve déjà.")); return; }
       updateLevel((item) => ({ ...item, openings: [...item.openings, opening] }));
       setSelection({ kind: "opening", id: opening.id }); setTool("select");
+      return;
+    }
+    if (tool === "stair") {
+      if (!draft) { setDraft(raw); return; }
+      if (Math.hypot(raw.x - draft.x, raw.y - draft.y) < 1) { setMessage(ui("Un escalier fait au moins 1 m de long : cliquez plus loin pour l’arrivée.")); return; }
+      const stair: TraceStair = { id: fresh("escalier"), path: [draft, raw], width: DEFAULT_STAIR_WIDTH };
+      updateLevel((item) => ({ ...item, stairs: [...(item.stairs ?? []), stair] }));
+      setDraft(null); setSelection({ kind: "stair", id: stair.id }); setTool("select");
+      return;
+    }
+    if (tool === "furniture") {
+      if (!assetOf(pendingAsset)) return;
+      const piece: TraceFurniture = { id: fresh("meuble"), assetId: pendingAsset, position: raw, rotation: 0, scale: { x: 1, y: 1 } };
+      updateLevel((item) => ({ ...item, furniture: [...(item.furniture ?? []), piece] }));
       return;
     }
     if (tool === "scale") {
@@ -242,7 +278,9 @@ export function PlanTracer({ projectId }: { projectId: string }) {
 
   const removeSelection = useCallback(() => {
     if (!selection) return;
-    updateLevel((item) => (selection.kind === "opening" ? { ...item, openings: item.openings.filter((opening) => opening.id !== selection.id) }
+    updateLevel((item) => (selection.kind === "stair" ? { ...item, stairs: (item.stairs ?? []).filter((stair) => stair.id !== selection.id) }
+      : selection.kind === "furniture" ? { ...item, furniture: (item.furniture ?? []).filter((piece) => piece.id !== selection.id) }
+      : selection.kind === "opening" ? { ...item, openings: item.openings.filter((opening) => opening.id !== selection.id) }
       : { ...item, walls: item.walls.filter((wall) => wall.id !== selection.id), openings: item.openings.filter((opening) => opening.wallId !== selection.id) }));
     setSelection(null);
   }, [selection, updateLevel]);
@@ -325,8 +363,12 @@ export function PlanTracer({ projectId }: { projectId: string }) {
 
   const selectedWall = selection?.kind === "wall" ? level?.walls.find((wall) => wall.id === selection.id) : undefined;
   const selectedOpening = selection?.kind === "opening" ? level?.openings.find((opening) => opening.id === selection.id) : undefined;
+  const selectedStair = selection?.kind === "stair" ? level?.stairs?.find((stair) => stair.id === selection.id) : undefined;
+  const selectedPiece = selection?.kind === "furniture" ? level?.furniture?.find((piece) => piece.id === selection.id) : undefined;
+  const patchPiece = (patch: Partial<TraceFurniture>) => selectedPiece && updateLevel((item) => ({ ...item, furniture: (item.furniture ?? []).map((piece) => (piece.id === selectedPiece.id ? { ...piece, ...patch } : piece)) }));
   const unfit = useMemo(() => new Set((level?.openings ?? []).filter((opening) => level && !openingFits(opening, level)).map((opening) => opening.id)), [level]);
-  const totals = useMemo(() => ({ walls: trace?.levels.reduce((sum, item) => sum + item.walls.length, 0) ?? 0, openings: trace?.levels.reduce((sum, item) => sum + item.openings.length, 0) ?? 0 }), [trace]);
+  const totals = useMemo(() => ({ walls: trace?.levels.reduce((sum, item) => sum + item.walls.length, 0) ?? 0, openings: trace?.levels.reduce((sum, item) => sum + item.openings.length, 0) ?? 0,
+    furniture: trace?.levels.reduce((sum, item) => sum + (item.furniture?.length ?? 0), 0) ?? 0, stairs: trace?.levels.reduce((sum, item) => sum + (item.stairs?.length ?? 0), 0) ?? 0 }), [trace]);
   const needsScale = Boolean(level?.background && !level.background.calibrated);
   const px = 1 / view.scale;
   const gridStep = view.scale >= 25 ? 1 : view.scale >= 6 ? 5 : 10;
@@ -358,7 +400,7 @@ export function PlanTracer({ projectId }: { projectId: string }) {
     </header>
     <div className={styles.body}>
       <nav className={styles.tools} aria-label={ui("Outils de tracé")}>
-        {TOOLS.map((item) => <button key={item.id} type="button" data-tool={item.id} aria-pressed={tool === item.id} className={tool === item.id ? styles.toolOn : styles.tool} onClick={() => selectTool(item.id)} disabled={(item.id === "scale" || item.id === "background") && !level.background}>{ui(item.label)}</button>)}
+        {TOOLS.filter((item) => item.id !== "furniture" || furnitureEditable).map((item) => <button key={item.id} type="button" data-tool={item.id} aria-pressed={tool === item.id} className={tool === item.id ? styles.toolOn : styles.tool} onClick={() => selectTool(item.id)} disabled={(item.id === "scale" || item.id === "background") && !level.background}>{ui(item.label)}</button>)}
         <div className={styles.zoom}>
           <button type="button" className={styles.tool} onClick={() => zoomButton(1.3)} aria-label={ui("Zoom avant")}>+</button>
           <button type="button" className={styles.tool} onClick={() => zoomButton(1 / 1.3)} aria-label={ui("Zoom arrière")}>−</button>
@@ -367,8 +409,19 @@ export function PlanTracer({ projectId }: { projectId: string }) {
       </nav>
       <div className={styles.stage}>
         <p className={needsScale && tool !== "scale" ? styles.hintWarn : styles.hint} role="status">{message || hint}</p>
+        {/* LE PARCOURS : cinq étapes cochées au fur et à mesure ; un clic ouvre le bon outil. */}
+        <ol className={styles.steps} aria-label={ui("Étapes du tracé")}>
+          {([
+            { done: Boolean(level.background), label: "Plan en fond", go: () => document.querySelector<HTMLSelectElement>("[data-field=background]")?.focus(), optional: true },
+            { done: !level.background || level.background.calibrated, label: "À l’échelle", go: () => level.background && selectTool("scale") },
+            { done: level.walls.length >= 3, label: "Murs", go: () => selectTool("wall") },
+            { done: level.openings.length > 0, label: "Portes et fenêtres", go: () => selectTool("door") },
+            { done: totals.furniture > 0, label: "Meubles", go: () => furnitureEditable && selectTool("furniture"), optional: true },
+          ]).map((step, index) => <li key={step.label}><button type="button" className={step.done ? styles.stepDone : styles.step} onClick={step.go}><span aria-hidden="true">{step.done ? "✓" : index + 1}</span>{ui(step.label)}</button></li>)}
+        </ol>
         <svg ref={svg} className={styles.canvas} data-tool={tool} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={(event) => { touches.current.delete(event.pointerId); pinch.current = null; drag.current = null; if (touches.current.size === 0) pinched.current = false; }} onPointerLeave={() => setCursor(null)} onWheel={onWheel} onDoubleClick={() => setDraft(null)} onContextMenu={(event) => { event.preventDefault(); setDraft(null); }}>
           <defs>
+            <marker id="trace-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" className={styles.stairHead} /></marker>
             <pattern id="trace-grid" width={gridStep} height={gridStep} patternUnits="userSpaceOnUse"><path d={`M ${gridStep} 0 L 0 0 0 ${gridStep}`} fill="none" className={styles.grid} strokeWidth={px} /></pattern>
           </defs>
           <g transform={`translate(${view.x} ${view.y}) scale(${view.scale})`}>
@@ -389,6 +442,25 @@ export function PlanTracer({ projectId }: { projectId: string }) {
               return <line key={opening.id} data-opening={opening.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} strokeWidth={Math.max(wall.thickness * 1.15, 5 * px)}
                 className={unfit.has(opening.id) ? styles.openingBad : opening.type === "door" ? styles.door : styles.window} strokeOpacity={on ? 1 : .9} strokeDasharray={on ? `${6 * px} ${3 * px}` : undefined} />;
             })}
+            {(level.stairs ?? []).map((stair) => {
+              const a = stair.path[0], b = stair.path[stair.path.length - 1], length = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / length, uy = (b.y - a.y) / length, half = stair.width / 2;
+              const corner = (d: number, side: number) => `${a.x + ux * d - uy * half * side},${a.y + uy * d + ux * half * side}`;
+              const count = Math.max(2, Math.round(length / .27)), on = selection?.kind === "stair" && selection.id === stair.id;
+              return <g key={stair.id}>
+                <polygon data-stair={stair.id} points={`${corner(0, 1)} ${corner(length, 1)} ${corner(length, -1)} ${corner(0, -1)}`} className={on ? styles.stairOn : styles.stair} strokeWidth={1.5 * px} />
+                {Array.from({ length: count - 1 }, (_, index) => { const d = ((index + 1) * length) / count; const [x1, y1] = corner(d, 1).split(","), [x2, y2] = corner(d, -1).split(","); return <line key={index} x1={x1} y1={y1} x2={x2} y2={y2} className={styles.stairStep} strokeWidth={px} />; })}
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={styles.stairArrow} strokeWidth={2 * px} markerEnd="url(#trace-arrow)" />
+              </g>;
+            })}
+            {(level.furniture ?? []).map((piece) => {
+              const asset = assetOf(piece.assetId), size = asset?.nominalDimensions ?? { width: .6, depth: .6, height: 1 }, w = size.width * piece.scale.x, d = size.depth * piece.scale.y;
+              const on = selection?.kind === "furniture" && selection.id === piece.id;
+              return <g key={piece.id} transform={`translate(${piece.position.x} ${piece.position.y}) rotate(${(piece.rotation * 180) / Math.PI})`}>
+                <rect data-furniture={piece.id} x={-w / 2} y={-d / 2} width={w} height={d} rx={Math.min(w, d) * .12} className={on ? styles.pieceOn : styles.piece} strokeWidth={1.5 * px} />
+                {view.scale >= 22 && <text x={0} y={3.5 * px} fontSize={10 * px} textAnchor="middle" className={styles.pieceLabel}>{ui(asset?.name ?? "Meuble")}</text>}
+              </g>;
+            })}
+            {tool === "stair" && draft && cursor && <line x1={draft.x} y1={draft.y} x2={cursor.point.x} y2={cursor.point.y} strokeWidth={DEFAULT_STAIR_WIDTH} className={styles.draft} style={{ pointerEvents: "none" }} />}
             {selectedWall && tool === "select" && (["start", "end"] as const).map((end) => <circle key={end} data-handle={end} cx={selectedWall[end].x} cy={selectedWall[end].y} r={7 * px} className={styles.handle} strokeWidth={2 * px} />)}
             {tool === "wall" && draft && cursor && <g style={{ pointerEvents: "none" }}>
               <line x1={draft.x} y1={draft.y} x2={cursor.point.x} y2={cursor.point.y} strokeWidth={thickness} className={styles.draft} />
@@ -416,6 +488,32 @@ export function PlanTracer({ projectId }: { projectId: string }) {
             <label>{ui("Longueur exacte (m)")}<input inputMode="decimal" value={exact} onChange={(event) => setExact(event.target.value)} placeholder={ui("Entrée pour poser")} disabled={!draft} /></label>
           </form>
           <p>{ui("Les murs s’accrochent aux angles et aux murs existants, et se mettent d’équerre.")}</p>
+        </section>}
+        {tool === "furniture" && <section>
+          <h2>{ui("Meubles")}</h2>
+          <p>{ui("Choisissez un meuble, puis cliquez sur le plan autant de fois que nécessaire.")}</p>
+          <div className={styles.assets}>
+            {FLOOR_ASSETS.map((asset) => <button key={asset.id} type="button" aria-pressed={pendingAsset === asset.id} className={pendingAsset === asset.id ? styles.assetOn : styles.asset} onClick={() => setPendingAsset(asset.id)}>{ui(asset.name)}<small>{asset.nominalDimensions!.width.toFixed(2).replace(".", ",")} × {asset.nominalDimensions!.depth.toFixed(2).replace(".", ",")} m</small></button>)}
+          </div>
+        </section>}
+        {selectedPiece && tool === "select" && <section>
+          <h2>{ui(assetOf(selectedPiece.assetId)?.name ?? "Meuble")}</h2>
+          <div className={styles.row}>
+            <button type="button" className="button button-secondary" onClick={() => patchPiece({ rotation: selectedPiece.rotation + Math.PI / 2 })}>{ui("Tourner de 90°")}</button>
+            <button type="button" className="button button-secondary" onClick={() => patchPiece({ rotation: selectedPiece.rotation + Math.PI / 12 })}>{ui("+15°")}</button>
+          </div>
+          {assetOf(selectedPiece.assetId)?.nominalDimensions && <>
+            <label>{ui("Largeur (m)")}<input key={`${selectedPiece.id}-w`} inputMode="decimal" defaultValue={(assetOf(selectedPiece.assetId)!.nominalDimensions!.width * selectedPiece.scale.x).toFixed(2)} onBlur={(event) => { const value = parse(event.target.value) / assetOf(selectedPiece.assetId)!.nominalDimensions!.width; if (value >= .2 && value <= 6) patchPiece({ scale: { ...selectedPiece.scale, x: value } }); }} /></label>
+            <label>{ui("Profondeur (m)")}<input key={`${selectedPiece.id}-d`} inputMode="decimal" defaultValue={(assetOf(selectedPiece.assetId)!.nominalDimensions!.depth * selectedPiece.scale.y).toFixed(2)} onBlur={(event) => { const value = parse(event.target.value) / assetOf(selectedPiece.assetId)!.nominalDimensions!.depth; if (value >= .2 && value <= 6) patchPiece({ scale: { ...selectedPiece.scale, y: value } }); }} /></label>
+          </>}
+          <p>{ui("Glissez le meuble pour le déplacer.")}</p>
+          <button type="button" className="button button-secondary" onClick={removeSelection}>{ui("Supprimer ce meuble")}</button>
+        </section>}
+        {selectedStair && tool === "select" && <section>
+          <h2>{ui("Escalier")}</h2>
+          <label>{ui("Largeur (m)")}<input key={`${selectedStair.id}-w`} inputMode="decimal" defaultValue={selectedStair.width.toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= .5 && value <= 5) updateLevel((item) => ({ ...item, stairs: (item.stairs ?? []).map((stair) => (stair.id === selectedStair.id ? { ...stair, width: value } : stair)) })); }} /></label>
+          <p>{ui("La flèche indique le sens de la montée. Les marches sont calculées d’après la hauteur du niveau.")}</p>
+          <button type="button" className="button button-secondary" onClick={removeSelection}>{ui("Supprimer cet escalier")}</button>
         </section>}
         {selectedWall && tool === "select" && <section>
           <h2>{ui("Mur sélectionné")}</h2>
@@ -453,7 +551,7 @@ export function PlanTracer({ projectId }: { projectId: string }) {
             {trace.levels.length > 1 && <button type="button" className="button button-secondary" onClick={removeLevel}>{ui("Supprimer ce niveau")}</button>}
           </div>
         </section>
-        <p className={styles.totals}>{totals.walls} {ui("mur(s)")} · {totals.openings} {ui("ouverture(s)")} · {trace.levels.length} {ui("niveau(x)")}{unfit.size > 0 ? ` · ${unfit.size} ${ui("ouverture(s) à corriger")}` : ""}</p>
+        <p className={styles.totals}>{totals.walls} {ui("mur(s)")} · {totals.openings} {ui("ouverture(s)")} · {totals.stairs} {ui("escalier(s)")} · {totals.furniture} {ui("meuble(s)")} · {trace.levels.length} {ui("niveau(x)")}{unfit.size > 0 ? ` · ${unfit.size} ${ui("ouverture(s) à corriger")}` : ""}</p>
       </aside>
     </div>
   </div>;

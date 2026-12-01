@@ -95,7 +95,7 @@ export function CinematicHero() {
         <span>Real3DRender / Studio</span>
       </div>
       <div className="couture-hero-content">
-        <p className="eyebrow">{ui("La liberté de donner forme")}</p>
+        <p className="eyebrow">{ui("Du plan 2D à la maquette 3D")}</p>
         <h1
           className="couture-hero-title"
           aria-label={ui("DE VOS IDÉES À L’ESPACE RÉEL.")}
@@ -114,11 +114,11 @@ export function CinematicHero() {
         <div className="couture-hero-intro">
           <p>
             {ui(
-              "Du premier trait à l’émotion d’un lieu. Un studio pour concevoir, aménager et révéler vos projets.",
+              "Déposez un plan, obtenez sa maquette 3D, meublez-la et sortez vos images, visites et vidéos.",
             )}
           </p>
           <Link href="/projets/nouveau" className="couture-cta">
-            {ui("Entrer dans le studio")} <span aria-hidden="true">↗</span>
+            {ui("Commencer avec mon plan")} <span aria-hidden="true">↗</span>
           </Link>
         </div>
       </div>

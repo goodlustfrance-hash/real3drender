@@ -1486,3 +1486,22 @@ body.onyx-edition .studio-shell :is(.dashboard-guide summary strong,.dashboard-e
 @media(max-width:760px) {
  .couture-hero-veil { background:linear-gradient(180deg,rgba(10,10,10,.5),rgba(10,10,10,.62) 40%,rgba(10,10,10,.46) 70%,rgba(10,10,10,.72)); }
 }
+
+/* « Comment ça marche » : ce que l'application fait, en clair, juste sous l'ouverture. */
+.how { padding: clamp(64px, 9vw, 128px) 0 clamp(48px, 7vw, 96px); }
+.how h2 { max-width: 22ch; margin: 0 0 20px; font-size: clamp(30px, 4.6vw, 58px); line-height: 1.06; }
+.how-lead { max-width: 62ch; margin: 0 0 clamp(32px, 5vw, 56px); font-size: clamp(15px, 1.4vw, 18px); line-height: 1.65; }
+.how-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(14px, 2vw, 24px); margin: 0 0 clamp(28px, 4vw, 48px); padding: 0; list-style: none; }
+.how-steps li { position: relative; padding: 24px 22px 26px; border: 1px solid var(--border-subtle, rgba(244, 241, 236, .12)); border-radius: 18px; background: rgba(255, 255, 255, .03); transition: transform .25s ease, border-color .25s ease; }
+.how-steps li:hover { transform: translateY(-4px); border-color: var(--accent, #a98a80); }
+.how-icon { width: 72px; height: 54px; color: var(--accent-bright, var(--accent, #c9a06a)); }
+.how-number { position: absolute; top: 22px; right: 22px; font-size: 12px; font-weight: 800; letter-spacing: .14em; color: var(--text-muted, #949eab); }
+.how-steps h3 { margin: 18px 0 8px; font-size: 19px; line-height: 1.25; }
+.how-steps p { margin: 0; font-size: 14px; line-height: 1.6; }
+.how-audience { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 28px; margin-bottom: clamp(28px, 4vw, 44px); padding: 22px 0; border-top: 1px solid var(--border-subtle, rgba(244, 241, 236, .12)); border-bottom: 1px solid var(--border-subtle, rgba(244, 241, 236, .12)); }
+.how-audience div { display: flex; flex-direction: column; gap: 4px; }
+.how-audience strong { font-size: 14px; }
+.how-audience span { font-size: 13px; line-height: 1.5; color: var(--text-secondary, #b9c0ca); }
+@media (max-width: 980px) { .how-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 620px) { .how-steps, .how-audience { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .how-steps li { transition: none; } .how-steps li:hover { transform: none; } }

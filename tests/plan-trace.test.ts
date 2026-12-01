@@ -123,3 +123,29 @@ test('arbitrary and negative coordinates still build: the plan extent starts at 
   for (const wall of offset.levels[0]!.walls) { wall.start = { x: wall.start.x + 7.31234, y: wall.start.y + 6.5123 }; wall.end = { x: wall.end.x + 7.31234, y: wall.end.y + 6.5123 }; }
   assert.equal(countCutOpenings(reconstructBuilding(validateAndNormalizePlan(planFromTrace(offset)))), 3);
 });
+
+test('a traced stair becomes real steps up to the next level; traced furniture is the project furniture layer', async () => {
+  const { furnitureFromPlacements, placementsFromTrace } = await import('../src/lib/plan-trace/trace-model.ts');
+  const trace = house();
+  trace.levels[0]!.stairs = [{ id: 'escalier-1', path: [{ x: 1, y: 3 }, { x: 5, y: 3 }], width: 1 }];
+  trace.levels[0]!.furniture = [{ id: 'meuble-1', assetId: 'asset-sofa-placeholder', position: { x: 6, y: 4.5 }, rotation: Math.PI / 2, scale: { x: 1, y: 1.2 } }];
+  assert.ok(validateTrace(trace));
+  const plan = reconstructBuilding(validateAndNormalizePlan(planFromTrace(trace)));
+  const stair = plan.stairs[0]!;
+  assert.equal(stair.connectsToLevelId, 'etage');
+  assert.equal(stair.steps!.length, stair.stepCount);
+  assert.ok(Math.abs(stair.riserHeight! * stair.riserCount! - 2.7) < .01 && stair.provenance?.provider === 'plan-trace');
+  // Relu depuis le bâtiment, l'escalier tracé revient dans le tracé ; un escalier lu automatiquement n'y entre pas.
+  plan.stairs.push({ id: 'auto', position: { x: 2, y: 2 }, levelId: 'rdc', confidence: 1 });
+  const again = traceFromPlan(plan);
+  assert.deepEqual(again.levels[0]!.stairs!.map(item => item.id), ['escalier-1']);
+  assert.deepEqual(planFromTrace(again, plan).stairs.map(item => item.id).sort(), ['auto', 'escalier-1']);
+  // Mobilier : ce que le tracé ne décrit pas (variante, hauteur de pose) est gardé pour un meuble connu.
+  const previous = [{ entityId: 'meuble-1', entityType: 'furniture' as const, levelId: 'rdc', assetId: 'asset-sofa-placeholder', variant: 'velours-ocre', transform: { position: { x: 1, y: 1 }, elevationZ: .1, rotationZ: 0, scale: { x: 1, y: 1, z: 1.3 } } }];
+  const placed = placementsFromTrace(trace, previous);
+  assert.equal(placed.length, 1);
+  assert.deepEqual([placed[0]!.variant, placed[0]!.transform.elevationZ, placed[0]!.transform.scale.z, placed[0]!.transform.position.x, placed[0]!.transform.scale.y], ['velours-ocre', .1, 1.3, 6, 1.2]);
+  assert.deepEqual(furnitureFromPlacements(placed, 'rdc', false)[0], trace.levels[0]!.furniture[0]);
+  const bad = house(); bad.levels[0]!.stairs = [{ id: 'x', path: [{ x: 0, y: 0 }], width: 1 }];
+  assert.equal(validateTrace(bad), null);
+});

@@ -7,6 +7,7 @@ const handlers = createTraceHandlers({
   requireUser,
   getProject: (id, userId) => projectStore.getForUser(id, userId),
   savePlan: (id, userId, plan) => projectStore.savePlanIfOwned(id, userId, plan),
+  saveEdits: (id, userId, edits) => projectStore.saveEditsIfOwned(id, userId, edits),
   traces: traceStore,
 });
 export const GET = handlers.GET;

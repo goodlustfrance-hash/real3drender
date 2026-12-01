@@ -48,6 +48,23 @@
 .row { display: flex; flex-wrap: wrap; gap: 8px; }
 .warn { color: #f0b36a !important; }
 .totals { margin-top: auto !important; font-size: 11px !important; color: var(--text-muted, #949eab) !important; }
+.stair { fill: rgba(120,140,160,.18); stroke: #5c6b7a; cursor: pointer; }
+.stairOn { fill: rgba(181,118,46,.2); stroke: #b5762e; cursor: pointer; }
+.stairStep { stroke: #5c6b7a; pointer-events: none; }
+.stairArrow { stroke: #2b3138; pointer-events: none; }
+.stairHead { fill: #2b3138; }
+.piece { fill: rgba(88,166,214,.22); stroke: #2f7fb0; cursor: move; }
+.pieceOn { fill: rgba(181,118,46,.28); stroke: #b5762e; cursor: move; }
+.pieceLabel { fill: #1f4f6e; font-weight: 700; pointer-events: none; }
+.assets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.asset, .assetOn { display: flex; flex-direction: column; gap: 2px; padding: 9px 8px; border-radius: 9px; border: 1px solid var(--border, #383f4b); background: transparent; color: var(--text-primary, #f4f1ec); font: inherit; font-size: 12px; font-weight: 700; text-align: left; cursor: pointer; }
+.asset small, .assetOn small { font-weight: 500; color: var(--text-muted, #949eab); }
+.assetOn { border-color: var(--accent, #c9a06a); background: var(--accent-soft, rgba(201,160,106,.16)); }
+.steps { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; z-index: 2; max-width: calc(100% - 24px); }
+.step, .stepDone { display: flex; align-items: center; gap: 6px; padding: 6px 11px 6px 6px; border-radius: 999px; border: 0; background: rgba(20,23,28,.88); color: #d7dbe0; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.step span, .stepDone span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #3a424d; font-size: 11px; }
+.stepDone { color: #fff; }
+.stepDone span { background: #3f9b63; color: #fff; }
 @media (max-width: 900px) {
   .body { grid-template-columns: 1fr; grid-template-rows: auto minmax(45vh, 1fr) auto; overflow-y: auto; }
   .tools { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--border, #383f4b); overflow-x: auto; padding: 8px; }

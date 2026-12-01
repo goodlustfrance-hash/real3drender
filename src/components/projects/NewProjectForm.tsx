@@ -78,6 +78,7 @@ export function NewProjectForm({ initialMode = "choose", initialInspiration = nu
   const ui = useTranslations();
 
 	const router = useRouter();
+	const [tracing, setTracing] = useState(false);
 	const [mode, setMode] = useState<StartMode>(initialMode);
 	// Libellé de la zone de dépôt construit à partir des formats RÉELLEMENT acceptés par ce serveur.
 	// Ticket « FINITION PRODUIT » : une seule ligne « PDF · PNG · JPG · WEBP · SVG · DXF · DWG ·
@@ -163,7 +164,16 @@ export function NewProjectForm({ initialMode = "choose", initialInspiration = nu
 		<header className="page-header"><div><p className="eyebrow">{ui("Étape 01 / Nouveau projet")}</p><h1>{ui("Comment souhaitez-")}<br />{ui("vous commencer ?")}</h1><p className="page-description">{ui("Choisissez le point de départ qui correspond à votre intention.")}</p></div></header>
 		<WorkshopInvitation compact />
 		<StartChoiceCards onChoose={(next, action) => router.push(`/projets/nouveau?type=${next}${action ? `&action=${action}` : ""}`)} />
-        <button type="button" className="button button-secondary" onClick={() => setMode("room")}>{ui("Créer une pièce par ses cotes")}</button>
+		{/* TRACER SOI-MÊME : un projet vide s'ouvre directement dans l'éditeur de tracé. */}
+		<div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+			<button type="button" className="button button-primary" data-action="start-trace" disabled={tracing} onClick={async () => {
+				setTracing(true);
+				const response = await fetch("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: ui("Mon plan tracé"), sourceType: "plan-analysis" }) }).catch(() => null);
+				const body = await response?.json().catch(() => null);
+				if (response?.ok && body?.project?.id) router.push(`/projets/${body.project.id}?tracer=1`); else setTracing(false);
+			}}>{tracing ? ui("Ouverture…") : ui("Dessiner mon plan moi-même ↗")}</button>
+			<button type="button" className="button button-secondary" onClick={() => setMode("room")}>{ui("Créer une pièce par ses cotes")}</button>
+		</div>
 	</>;
 
 	if (mode === "photo") return <>

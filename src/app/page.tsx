@@ -5,6 +5,7 @@ import { CinematicHero } from "@/components/marketing/CinematicHero";
 import { MutationStage } from "@/components/marketing/MutationStage";
 import { StudioFeatures } from "@/components/marketing/StudioFeatures";
 import { WorkshopShowcase } from "@/components/marketing/WorkshopShowcase";
+import { HowItWorks } from "@/components/marketing/HowItWorks";
 import { PortfolioGrid } from "@/components/marketing/PortfolioGrid";
 import { getTranslations } from "@/lib/i18n/server";
 import { resolveArchitectureFormats } from "@/lib/plan-import/architecture-formats-server";
@@ -19,6 +20,7 @@ export default async function Home() {
       <Header />
       <main id="main-content">
         <CinematicHero />
+        <HowItWorks />
         <WorkshopShowcase />
         <section className="couture-manifesto container">
           <p className="eyebrow">{ui("Un studio. Des possibles infinis.")}</p>
