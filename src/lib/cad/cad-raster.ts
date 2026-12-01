@@ -24,6 +24,10 @@ export interface CadRasterOptions {
    *  largeur et sa hauteur ENTIÈRES, bord à bord, en mètres. C'est ce qui permet d'écrire l'échelle
    *  en toutes lettres à un lecteur, au lieu de la lui faire lire sur un trait gradué. */
   onExtent?: (extent: { widthM: number; heightM: number }) => void;
+  /** Reçoit le passage du dessin à l'image : un point (x, y) du document tombe au pixel
+   *  (offsetX + (x − minX) × scale, height − offsetY − (y − minY) × scale). C'est ce qui permet de
+   *  superposer à l'image ce qui a été MESURÉ dans le document (les murs lus, pour l'éditeur de tracé). */
+  onTransform?: (transform: { minX: number; minY: number; scale: number; offsetX: number; offsetY: number; width: number; height: number }) => void;
 }
 
 interface Stroke { points: Array<{ x: number; y: number }>; building: boolean }
@@ -73,6 +77,7 @@ export async function rasterizeCanonicalDocument(document: CanonicalCADDocument,
   const scale = Math.min((width - padding * 2) / spanX, (height - padding * 2) / spanY);
   const offsetX = (width - spanX * scale) / 2;
   const offsetY = (height - spanY * scale) / 2;
+  options.onTransform?.({ minX, minY, scale, offsetX, offsetY, width, height });
 
   const { createCanvas } = await import("@napi-rs/canvas");
   const canvas = createCanvas(width, height);

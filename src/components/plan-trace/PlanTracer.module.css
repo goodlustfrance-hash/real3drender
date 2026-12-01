@@ -65,6 +65,11 @@
 .step span, .stepDone span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #3a424d; font-size: 11px; }
 .stepDone { color: #fff; }
 .stepDone span { background: #3f9b63; color: #fff; }
+.asset img, .assetOn img { width: 100%; height: 64px; object-fit: contain; border-radius: 6px; background: #f1f0ea; margin-bottom: 4px; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip, .chipOn { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border, #383f4b); background: transparent; color: var(--text-secondary, #b9c0ca); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.chipOn { border-color: var(--accent, #c9a06a); background: var(--accent, #c9a06a); color: #14171c; }
+.panelToggle { display: none; }
 @media (max-width: 900px) {
   .body { grid-template-columns: 1fr; grid-template-rows: auto minmax(45vh, 1fr) auto; overflow-y: auto; }
   .tools { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--border, #383f4b); overflow-x: auto; padding: 8px; }
@@ -74,4 +79,9 @@
   .title strong { max-width: 50vw; }
   .actions { width: 100%; }
   .actions :global(.button) { flex: 1; }
+  .panelToggle { display: block; padding: 10px; border-radius: 10px; border: 1px solid var(--border, #383f4b); background: transparent; color: var(--text-primary, #f4f1ec); font: inherit; font-size: 13px; font-weight: 700; }
+  .panel[data-open="false"] > :not(.panelToggle) { display: none; }
+  .panel[data-open="false"] { max-height: none; }
+  .tool, .toolOn { min-height: 44px; }
+  .steps { display: none; }
 }

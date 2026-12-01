@@ -6151,5 +6151,20 @@
   "ouverture(s) à corriger": "opening(s) to fix",
   "À l’échelle": "To scale",
   "Étapes du tracé": "Drawing steps",
-  "Meuble": "Furniture"
+  "Meuble": "Furniture",
+  "Rechercher un meuble": "Search furniture",
+  "Tables": "Tables",
+  "Lits": "Beds",
+  "Rangements": "Storage",
+  "Cuisine et électroménager": "Kitchen and appliances",
+  "Plantes": "Plants",
+  "Glissez le meuble pour le déplacer ; les flèches du clavier l’ajustent de 5 cm.": "Drag the furniture to move it; arrow keys nudge it by 5 cm.",
+  "Glissez le mur pour le déplacer, ou un de ses deux points pour déplacer l’angle.": "Drag the wall to move it, or one of its two points to move the corner.",
+  "Remplacer les murs et ouvertures de ce niveau par ceux lus dans le fichier ?": "Replace this level's walls and openings with those read from the file?",
+  "Les murs de ce fichier n’ont pas pu être lus.": "The walls of this file could not be read.",
+  "Aucun mur n’a été reconnu dans ce dessin : tracez-les par-dessus le plan.": "No wall was recognised in this drawing: trace them over the plan.",
+  "murs et": "walls and",
+  "ouvertures lus dans le fichier. Vérifiez-les sur le plan et corrigez ce qui doit l’être.": "openings read from the file. Check them against the plan and fix what needs fixing.",
+  "Lecture des murs…": "Reading walls…",
+  "Reprendre les murs du fichier": "Use the walls from the file"
 }

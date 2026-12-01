@@ -168,3 +168,16 @@ test('walls edited in the 3D Studio come back into the trace, and are folded int
     assert.deepEqual([savedEdits!.addedWalls.length, savedEdits!.environmentId], [0, 'jardin']);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('the generic furniture collection is real: every model and thumbnail exists on disk with metric dimensions', async () => {
+  const { genericFurnitureCatalog } = await import('../src/lib/3d/generic-furniture-catalog.ts');
+  const { existsSync, statSync } = await import('node:fs');
+  assert.ok(genericFurnitureCatalog.length >= 40);
+  assert.equal(new Set(genericFurnitureCatalog.map(asset => asset.id)).size, genericFurnitureCatalog.length);
+  for (const asset of genericFurnitureCatalog) {
+    assert.ok(existsSync(join('public', asset.modelRef)) && statSync(join('public', asset.modelRef)).size > 500, asset.id);
+    assert.ok(existsSync(join('public', asset.thumbnailRef!)), asset.id);
+    const size = asset.nominalDimensions!;
+    assert.ok(size.width > .2 && size.width < 3 && size.depth > .03 && size.depth < 2.5 && size.height > .3 && size.height < 2.5, `${asset.id} ${JSON.stringify(size)}`);
+  }
+});

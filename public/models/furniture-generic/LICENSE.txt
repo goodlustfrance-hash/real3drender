@@ -1,0 +1,1 @@
+Collection générique originale Real3DRender. Géométrie et vignettes générées par scripts/furniture/build-generic.mjs à partir de volumes simples. Aucun modèle propriétaire ni acquisition externe. Unités : mètres. Représentations simplifiées.

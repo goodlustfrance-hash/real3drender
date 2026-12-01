@@ -12,7 +12,10 @@ import { demoFurnitureCatalog } from "@/lib/3d/furniture-catalog";
 import styles from "./PlanTracer.module.css";
 
 // Les meubles que le tracé sait poser : ceux du catalogue qui se posent au sol et ont une emprise connue.
-const FLOOR_ASSETS = demoFurnitureCatalog.filter((asset) => asset.nominalDimensions && (asset.mount ?? "floor") === "floor" && asset.category !== "eclairage");
+const FLOOR_ASSETS = demoFurnitureCatalog.filter((asset) => asset.kind === "gltf" && asset.nominalDimensions && (asset.mount ?? "floor") === "floor" && asset.category !== "eclairage");
+const CATEGORY_LABELS: Record<string, string> = { assise: "Assises", table: "Tables", couchage: "Lits", bureau: "Bureau", rangement: "Rangements", cuisine: "Cuisine et électroménager", "salle de bain": "Salle de bain", plante: "Plantes", decoration: "Décoration", exterieur: "Extérieur" };
+const categoryOf = (asset: { category?: string }) => (asset.category ?? "autre").toLowerCase();
+const ASSET_CATEGORIES = [...new Set(FLOOR_ASSETS.map(categoryOf))];
 const assetOf = (id: string) => demoFurnitureCatalog.find((asset) => asset.id === id);
 
 // L'ÉDITEUR 2D (ticket « UNE VRAIE APPLICATION »). Le plan est posé en fond, mis à l'échelle sur une
@@ -63,8 +66,12 @@ export function PlanTracer({ projectId }: { projectId: string }) {
   const [pendingAsset, setPendingAsset] = useState(FLOOR_ASSETS[0]?.id ?? "");
   const [furnitureEditable, setFurnitureEditable] = useState(true);
   const [stairPath, setStairPath] = useState<Coordinate[]>([]);
+  const [assetCategory, setAssetCategory] = useState(ASSET_CATEGORIES.includes("assise") ? "assise" : ASSET_CATEGORIES[0] ?? "");
+  const [assetQuery, setAssetQuery] = useState("");
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [readingCad, setReadingCad] = useState(false);
   const history = useRef<TraceDocument[]>([]);
-  const drag = useRef<{ kind: "pan" | "background"; x: number; y: number; moved: boolean } | { kind: "furniture"; id: string; x: number; y: number; moved: boolean } | { kind: "end"; anchor: Coordinate; moved: boolean } | null>(null);
+  const drag = useRef<{ kind: "pan" | "background"; x: number; y: number; moved: boolean } | { kind: "wall"; a: Coordinate; b: Coordinate; x: number; y: number; moved: boolean } | { kind: "furniture"; id: string; x: number; y: number; moved: boolean } | { kind: "end"; anchor: Coordinate; moved: boolean } | null>(null);
   // Deux doigts : zoom et déplacement. `pinched` écarte le clic qui suivrait le lever des doigts.
   const touches = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ distance: number; x: number; y: number } | null>(null);
@@ -161,6 +168,11 @@ export function PlanTracer({ projectId }: { projectId: string }) {
     }
     const furnitureId = (event.target as Element).getAttribute("data-furniture");
     if (tool === "select" && furnitureId && event.button === 0) { setSelection({ kind: "furniture", id: furnitureId }); drag.current = { kind: "furniture", id: furnitureId, x: event.clientX, y: event.clientY, moved: false }; return; }
+    const wallHit = (event.target as Element).getAttribute("data-wall");
+    if (tool === "select" && wallHit && selection?.kind === "wall" && selection.id === wallHit && event.button === 0) {
+      const wall = level.walls.find((item) => item.id === wallHit);
+      if (wall) { drag.current = { kind: "wall", a: wall.start, b: wall.end, x: event.clientX, y: event.clientY, moved: false }; return; }
+    }
     if (tool === "background" && level.background && event.button === 0) { drag.current = { kind: "background", x: event.clientX, y: event.clientY, moved: false }; return; }
     if (tool === "select" || event.button === 1) drag.current = { kind: "pan", x: event.clientX, y: event.clientY, moved: false };
   };
@@ -176,6 +188,18 @@ export function PlanTracer({ projectId }: { projectId: string }) {
       return;
     }
     const raw = toPlan(event), active = drag.current;
+    if (active?.kind === "wall") {
+      // Le mur sélectionné se déplace d'un bloc ; les murs qui partagent ses angles suivent.
+      const dx = (event.clientX - active.x) / view.scale, dy = (event.clientY - active.y) / view.scale;
+      if (!active.moved && Math.hypot(dx, dy) * view.scale < 4) return;
+      if (!active.moved && trace) { history.current = [...history.current.slice(-80), trace]; setCanUndo(true); }
+      const near = (p: Coordinate, q: Coordinate) => Math.hypot(p.x - q.x, p.y - q.y) < .002;
+      const shift = (p: Coordinate) => (near(p, active.a) || near(p, active.b) ? { x: p.x + dx, y: p.y + dy } : p);
+      drag.current = { kind: "wall", a: { x: active.a.x + dx, y: active.a.y + dy }, b: { x: active.b.x + dx, y: active.b.y + dy }, x: event.clientX, y: event.clientY, moved: true };
+      setTrace((current) => current && ({ ...current, levels: current.levels.map((item) => (item.id !== level.id ? item : { ...item, walls: item.walls.map((wall) => ({ ...wall, start: shift(wall.start), end: shift(wall.end) })) })) }));
+      setDirty(true);
+      return;
+    }
     if (active?.kind === "furniture") {
       const dx = event.clientX - active.x, dy = event.clientY - active.y;
       if (!active.moved && Math.hypot(dx, dy) < 4) return;
@@ -225,7 +249,7 @@ export function PlanTracer({ projectId }: { projectId: string }) {
     if (touches.current.size < 2) pinch.current = null;
     if (pinched.current) { if (touches.current.size === 0) pinched.current = false; drag.current = null; return; }
     const active = drag.current; drag.current = null;
-    if (active?.moved) { if (active.kind === "end") updateDegenerate(); return; }
+    if (active?.moved) { if (active.kind === "end" || active.kind === "wall") updateDegenerate(); return; }
     if (event.button !== 0) return;
     const raw = toPlan(event);
     if (tool === "select") {
@@ -295,18 +319,43 @@ export function PlanTracer({ projectId }: { projectId: string }) {
     setSelection(null);
   }, [selection, updateLevel]);
 
+  const duplicateSelection = useCallback(() => {
+    if (!selection || !level) return;
+    if (selection.kind === "furniture") {
+      const piece = level.furniture?.find((item) => item.id === selection.id);
+      if (!piece) return;
+      const copy = { ...piece, id: fresh("meuble"), position: { x: piece.position.x + .5, y: piece.position.y + .5 } };
+      updateLevel((item) => ({ ...item, furniture: [...(item.furniture ?? []), copy] })); setSelection({ kind: "furniture", id: copy.id });
+    } else if (selection.kind === "wall") {
+      const wall = level.walls.find((item) => item.id === selection.id);
+      if (!wall) return;
+      const copy = { ...wall, id: fresh("mur"), start: { x: wall.start.x + .5, y: wall.start.y + .5 }, end: { x: wall.end.x + .5, y: wall.end.y + .5 } };
+      updateLevel((item) => ({ ...item, walls: [...item.walls, copy] })); setSelection({ kind: "wall", id: copy.id });
+    }
+  }, [selection, level, updateLevel]);
+  const nudge = useCallback((dx: number, dy: number) => {
+    if (selection?.kind !== "furniture") return false;
+    updateLevel((item) => ({ ...item, furniture: (item.furniture ?? []).map((piece) => (piece.id === selection.id ? { ...piece, position: { x: piece.position.x + dx, y: piece.position.y + dy } } : piece)) }));
+    return true;
+  }, [selection, updateLevel]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const typing = ["INPUT", "SELECT", "TEXTAREA"].includes((event.target as Element)?.tagName ?? "");
       if (event.key === "Escape") { setStairPath([]); setDraft(null); setScalePoints([]); if (!typing) setSelection(null); return; }
       if (typing) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") { event.preventDefault(); undo(); return; }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d") { event.preventDefault(); duplicateSelection(); return; }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const step = event.shiftKey ? .5 : .05, arrows: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+      if (arrows[event.key] && nudge(...arrows[event.key])) { event.preventDefault(); return; }
+      const shortcut = ({ v: "select", m: "wall", p: "door", f: "window", e: "stair", b: "furniture" } as Record<string, Tool>)[event.key.toLowerCase()];
+      if (shortcut && (shortcut !== "furniture" || furnitureEditable)) { setTool(shortcut); setStairPath([]); setDraft(null); setScalePoints([]); if (shortcut !== "select") setSelection(null); return; }
       if (event.key === "Delete" || event.key === "Backspace") { event.preventDefault(); removeSelection(); return; }
       if (event.key === "Enter") { setDraft(null); finishStair(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [undo, removeSelection, finishStair]);
+  }, [undo, removeSelection, finishStair, duplicateSelection, nudge, furnitureEditable]);
 
   const placeExact = () => {
     const length = parse(exact);
@@ -348,6 +397,23 @@ export function PlanTracer({ projectId }: { projectId: string }) {
       image.onerror = () => { URL.revokeObjectURL(url); fail(); };
       image.src = url;
     }).catch(() => fail());
+  };
+  const readCadWalls = async () => {
+    if (!level?.background?.cad) return;
+    if (level.walls.length > 0 && !window.confirm(ui("Remplacer les murs et ouvertures de ce niveau par ceux lus dans le fichier ?"))) return;
+    setReadingCad(true); setMessage("");
+    const response = await fetch(`/api/projects/${projectId}/documents/${level.background.documentId}?murs=1`).catch(() => null);
+    const body = await response?.json().catch(() => null) as { walls?: TraceWall[]; openings?: TraceOpening[]; error?: string } | null;
+    setReadingCad(false);
+    if (!response?.ok || !body?.walls) { setMessage(ui(body?.error ?? "Les murs de ce fichier n’ont pas pu être lus.")); return; }
+    if (body.walls.length === 0) { setMessage(ui("Aucun mur n’a été reconnu dans ce dessin : tracez-les par-dessus le plan.")); return; }
+    // Les murs sont dans le repère de l'image : ils suivent le fond là où il a été déplacé, à son échelle.
+    const origin = level.background.origin ?? { x: 0, y: 0 }, ratio = level.background.metresPerPixel / (body as { metresPerPixel?: number }).metresPerPixel! || 1;
+    const place = (point: Coordinate) => ({ x: origin.x + point.x * ratio, y: origin.y + point.y * ratio });
+    const stamp = fresh("lu"), walls = body.walls.map((wall) => ({ ...wall, id: `${stamp}-${wall.id}`.slice(0, 80), start: place(wall.start), end: place(wall.end) }));
+    const openings = (body.openings ?? []).map((opening) => ({ ...opening, id: `${stamp}-${opening.id}`.slice(0, 80), wallId: `${stamp}-${opening.wallId}`.slice(0, 80) }));
+    updateLevel((item) => ({ ...item, walls, openings })); setSelection(null); setTool("select");
+    setMessage(`${walls.length} ${ui("murs et")} ${openings.length} ${ui("ouvertures lus dans le fichier. Vérifiez-les sur le plan et corrigez ce qui doit l’être.")}`);
   };
   const addLevel = (copy: boolean) => {
     if (!trace || !level) return;
@@ -488,7 +554,8 @@ export function PlanTracer({ projectId }: { projectId: string }) {
           </g>
         </svg>
       </div>
-      <aside className={styles.panel}>
+      <aside className={styles.panel} data-open={panelOpen}>
+        <button type="button" className={styles.panelToggle} aria-expanded={panelOpen} onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? ui("Masquer les réglages") : ui("Afficher les réglages")}</button>
         {tool === "scale" && <section>
           <h2>{ui("Mettre à l’échelle")}</h2>
           <p>{scalePoints.length < 2 ? ui("Cliquez deux points du plan dont vous connaissez la distance.") : ui("Indiquez la distance réelle entre ces deux points.")}</p>
@@ -508,8 +575,15 @@ export function PlanTracer({ projectId }: { projectId: string }) {
         {tool === "furniture" && <section>
           <h2>{ui("Meubles")}</h2>
           <p>{ui("Choisissez un meuble, puis cliquez sur le plan autant de fois que nécessaire.")}</p>
+          <input type="search" value={assetQuery} onChange={(event) => setAssetQuery(event.target.value)} placeholder={ui("Rechercher un meuble")} aria-label={ui("Rechercher un meuble")} />
+          <div className={styles.chips}>
+            {ASSET_CATEGORIES.map((category) => <button key={category} type="button" aria-pressed={assetCategory === category && !assetQuery} className={assetCategory === category && !assetQuery ? styles.chipOn : styles.chip} onClick={() => { setAssetCategory(category); setAssetQuery(""); }}>{ui(CATEGORY_LABELS[category] ?? category)}</button>)}
+          </div>
           <div className={styles.assets}>
-            {FLOOR_ASSETS.map((asset) => <button key={asset.id} type="button" aria-pressed={pendingAsset === asset.id} className={pendingAsset === asset.id ? styles.assetOn : styles.asset} onClick={() => setPendingAsset(asset.id)}>{ui(asset.name)}<small>{asset.nominalDimensions!.width.toFixed(2).replace(".", ",")} × {asset.nominalDimensions!.depth.toFixed(2).replace(".", ",")} m</small></button>)}
+            {FLOOR_ASSETS.filter((asset) => (assetQuery.trim() ? ui(asset.name).toLowerCase().includes(assetQuery.trim().toLowerCase()) : categoryOf(asset) === assetCategory)).map((asset) => <button key={asset.id} type="button" aria-pressed={pendingAsset === asset.id} className={pendingAsset === asset.id ? styles.assetOn : styles.asset} onClick={() => setPendingAsset(asset.id)}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- vignette locale du catalogue, de taille fixe */}
+              {asset.thumbnailRef && <img src={asset.thumbnailRef} alt="" width={64} height={64} loading="lazy" />}
+              {ui(asset.name)}<small>{asset.nominalDimensions!.width.toFixed(2).replace(".", ",")} × {asset.nominalDimensions!.depth.toFixed(2).replace(".", ",")} m</small></button>)}
           </div>
         </section>}
         {selectedPiece && tool === "select" && <section>
@@ -522,7 +596,8 @@ export function PlanTracer({ projectId }: { projectId: string }) {
             <label>{ui("Largeur (m)")}<input key={`${selectedPiece.id}-w`} inputMode="decimal" defaultValue={(assetOf(selectedPiece.assetId)!.nominalDimensions!.width * selectedPiece.scale.x).toFixed(2)} onBlur={(event) => { const value = parse(event.target.value) / assetOf(selectedPiece.assetId)!.nominalDimensions!.width; if (value >= .2 && value <= 6) patchPiece({ scale: { ...selectedPiece.scale, x: value } }); }} /></label>
             <label>{ui("Profondeur (m)")}<input key={`${selectedPiece.id}-d`} inputMode="decimal" defaultValue={(assetOf(selectedPiece.assetId)!.nominalDimensions!.depth * selectedPiece.scale.y).toFixed(2)} onBlur={(event) => { const value = parse(event.target.value) / assetOf(selectedPiece.assetId)!.nominalDimensions!.depth; if (value >= .2 && value <= 6) patchPiece({ scale: { ...selectedPiece.scale, y: value } }); }} /></label>
           </>}
-          <p>{ui("Glissez le meuble pour le déplacer.")}</p>
+          <p>{ui("Glissez le meuble pour le déplacer ; les flèches du clavier l’ajustent de 5 cm.")}</p>
+          <button type="button" className="button button-secondary" onClick={duplicateSelection}>{ui("Dupliquer")}</button>
           <button type="button" className="button button-secondary" onClick={removeSelection}>{ui("Supprimer ce meuble")}</button>
         </section>}
         {selectedStair && tool === "select" && <section>
@@ -535,7 +610,8 @@ export function PlanTracer({ projectId }: { projectId: string }) {
           <h2>{ui("Mur sélectionné")}</h2>
           <label>{ui("Longueur (m)")}<input key={`${selectedWall.id}-${wallLength(selectedWall).toFixed(3)}`} inputMode="decimal" defaultValue={wallLength(selectedWall).toFixed(2)} onBlur={(event) => setWallLength(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); }} /></label>
           <label>{ui("Épaisseur (cm)")}<input key={`${selectedWall.id}-t`} inputMode="decimal" defaultValue={Math.round(selectedWall.thickness * 100)} onBlur={(event) => { const value = parse(event.target.value) / 100; if (value >= .03 && value <= 1.5) patchWall({ thickness: value }); }} /></label>
-          <p>{ui("Glissez un des deux points pour déplacer l’angle.")}</p>
+          <p>{ui("Glissez le mur pour le déplacer, ou un de ses deux points pour déplacer l’angle.")}</p>
+          <button type="button" className="button button-secondary" onClick={duplicateSelection}>{ui("Dupliquer")}</button>
           <button type="button" className="button button-secondary" onClick={removeSelection}>{ui("Supprimer ce mur")}</button>
         </section>}
         {selectedOpening && tool === "select" && <section>
@@ -560,6 +636,7 @@ export function PlanTracer({ projectId }: { projectId: string }) {
           {level.background && <label>{ui("Opacité du fond")}<input type="range" min={.15} max={1} step={.05} value={level.background.opacity ?? .75} onChange={(event) => setTrace((current) => current && ({ ...current, levels: current.levels.map((item) => (item.id === level.id && item.background ? { ...item, background: { ...item.background, opacity: Number(event.target.value) } } : item)) }))} /></label>}
           {loadingBackground && <p role="status">{ui("Préparation du plan… un fichier DWG peut demander quelques dizaines de secondes.")}</p>}
           {level.background && <p className={level.background.calibrated ? undefined : styles.warn}>{level.background.calibrated ? (level.background.cad ? ui("Plan à l’échelle du fichier CAO. Vérifiez une cote connue ; « Mettre à l’échelle » la corrige si besoin.") : ui("Plan à l’échelle.")) : ui("Plan pas encore à l’échelle.")}</p>}
+          {level.background?.cad && <button type="button" className="button button-primary" onClick={readCadWalls} disabled={readingCad} data-action="read-cad-walls">{readingCad ? ui("Lecture des murs…") : ui("Reprendre les murs du fichier")}</button>}
           {choices.length === 0 && <p>{ui("Aucun plan dans ce dossier. Vous pouvez tracer sur la grille (1 carreau = 1 m), ou ajouter un plan PDF ou image au projet.")}</p>}
           <Link className="text-link" href={`/projets/${projectId}${meta.hasBuilding ? "?dossier=1" : ""}`}>{ui("Ajouter un plan au dossier")}</Link>
           <div className={styles.row}>
