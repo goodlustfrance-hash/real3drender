@@ -1532,3 +1532,5 @@ em, i, cite, dfn, address, blockquote { font-style: normal; }
 /* Une règle plus spécifique repeignait ce panneau en blanc, et l'onglet actif des décors en texte clair sur doré. */
 details.studio-export-menu > .studio-export-menu-body { background: #1c2027 !important; }
 .decor-tab.is-active { color: #14171c !important; }
+.studio-export-menu-body .studio-export-link { display: flex; align-items: center; min-height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--accent, #c9a06a); background: #262b34; color: #f4f1ec; font-size: 13px; font-weight: 700; text-decoration: none; }
+.studio-export-menu-body .studio-export-link:hover { background: #2f3540; }

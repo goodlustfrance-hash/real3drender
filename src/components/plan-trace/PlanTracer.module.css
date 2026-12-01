@@ -20,6 +20,7 @@
 .stage { position: relative; min-width: 0; min-height: 0; background: #eef0ec; }
 .canvas { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; cursor: grab; }
 .canvas[data-tool="background"] { cursor: move; }
+.canvas[data-tool="zone"], .canvas[data-tool="dim"], .canvas[data-tool="room"], .canvas[data-tool="label"] { cursor: crosshair; }
 .canvas[data-tool="wall"], .canvas[data-tool="door"], .canvas[data-tool="window"], .canvas[data-tool="scale"] { cursor: crosshair; }
 .hint, .hintWarn { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); margin: 0; padding: 8px 14px; max-width: min(90%, 720px); border-radius: 999px; background: rgba(20,23,28,.9); color: #f4f1ec; font-size: 12px; line-height: 1.4; text-align: center; pointer-events: none; z-index: 2; }
 .hintWarn { background: #8a4b12; }
@@ -82,8 +83,32 @@
 .sheetForm p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-secondary, #b9c0ca); }
 .sheetForm label { display: flex; flex: 1; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: var(--text-secondary, #b9c0ca); }
 .sheetForm input, .sheetForm select, .sheetForm textarea { padding: 9px 10px; border-radius: 9px; border: 1px solid var(--border, #383f4b); background: var(--background, #14171c); color: var(--text-primary, #f4f1ec); font: inherit; font-size: 14px; resize: vertical; }
-.sheetPreview { display: grid; place-items: center; padding: 24px; overflow: auto; }
+.sheetPreview { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; overflow: auto; }
 .sheetPreview :global(svg) { width: 100%; height: auto; max-height: calc(100vh - 48px); box-shadow: 0 20px 60px rgba(0,0,0,.5); background: #fff; }
+.actionBar { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 14px; border-radius: 999px; background: #14171c; box-shadow: 0 10px 30px rgba(0,0,0,.35); z-index: 4; max-width: calc(100% - 24px); flex-wrap: wrap; justify-content: center; }
+.actionBar strong { margin-right: 6px; color: #f4f1ec; font-size: 12px; white-space: nowrap; }
+.actionBar button { min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid #3a424d; background: #262b34; color: #f4f1ec; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.actionBar button:hover { border-color: var(--accent, #c9a06a); }
+.actionBar .danger { background: #6e2323; border-color: #8a2e2e; }
+.actionBar .danger:hover { background: #8a2e2e; }
+.measure { stroke: #2f6f99; }
+.measureOn { stroke: #b5762e; }
+.measureText { fill: #1f4f6e; font-weight: 700; cursor: move; paint-order: stroke; stroke: #eef0ec; stroke-width: .3em; }
+.labelRoom, .labelRoomOn, .labelNote, .labelNoteOn { cursor: move; paint-order: stroke; stroke: #eef0ec; stroke-width: .3em; user-select: none; }
+.labelRoom { fill: #20322d; font-weight: 800; letter-spacing: .02em; }
+.labelNote { fill: #3b4650; font-weight: 600; }
+.labelRoomOn, .labelNoteOn { fill: #b5762e; font-weight: 800; }
+.zone { fill: rgba(47,111,153,.12); stroke: #2f6f99; }
+.sheetHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.close { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--border, #383f4b); background: transparent; color: var(--text-primary, #f4f1ec); font: inherit; cursor: pointer; }
+.sheetForm h3 { margin: 6px 0 0; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--text-muted, #949eab); }
+.muted { color: var(--text-muted, #949eab) !important; font-size: 11px !important; }
+.more { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border, #383f4b); }
+.more summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--text-primary, #f4f1ec); }
+.more[open] { display: flex; }
+.more > label { margin-top: 10px; }
+.sheetPages { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; justify-content: center; }
+.sheetPaper { width: 100%; display: grid; place-items: center; }
 .panelToggle { display: none; }
 @media (max-width: 900px) {
   .body { grid-template-columns: 1fr; grid-template-rows: auto minmax(45vh, 1fr) auto; overflow-y: auto; }

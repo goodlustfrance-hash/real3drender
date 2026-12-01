@@ -23,10 +23,16 @@ export interface TraceOpening { id: string; wallId: string; type: 'door' | 'wind
 export interface TraceStair { id: string; path: Coordinate[]; width: number }
 /** Un meuble du catalogue posé sur le plan : centre, rotation (radians), échelle de son emprise. */
 export interface TraceFurniture { id: string; assetId: string; position: Coordinate; rotation: number; scale: { x: number; y: number } }
-export interface TraceLevel { id: string; name: string; height: number; background?: TraceBackground; walls: TraceWall[]; openings: TraceOpening[]; stairs?: TraceStair[]; furniture?: TraceFurniture[] }
+/** UN TEXTE POSÉ SUR LE PLAN. Un « nom de pièce » nomme l'espace clos où il tombe — dans la maquette
+ *  3D comme sur la planche, avec sa surface ; une « note » est imprimée telle quelle. `size` est un
+ *  facteur de taille (1 = texte courant de la planche, 3 mm pour un nom de pièce). */
+export interface TraceLabel { id: string; position: Coordinate; text: string; kind: 'room' | 'note'; size?: number; rotation?: number }
+/** Une cote posée à la main entre deux points : imprimée sur la planche avec sa longueur. */
+export interface TraceDimension { id: string; a: Coordinate; b: Coordinate }
+export interface TraceLevel { id: string; name: string; height: number; background?: TraceBackground; walls: TraceWall[]; openings: TraceOpening[]; stairs?: TraceStair[]; furniture?: TraceFurniture[]; labels?: TraceLabel[]; dims?: TraceDimension[] }
 export interface TraceDocument { version: 1; levels: TraceLevel[]; roof?: TraceRoof; /** Le cartouche de la planche exportée (voir plan-sheet.ts). */ titleBlock?: import('./plan-sheet.ts').TitleBlock }
 
-export const TRACE_LIMITS = { levels: 12, walls: 2000, openings: 2000, stairs: 40, furniture: 600 } as const;
+export const TRACE_LIMITS = { levels: 12, walls: 2000, openings: 2000, stairs: 40, furniture: 600, labels: 400, dims: 400 } as const;
 export const DEFAULT_STAIR_WIDTH = .9;
 export const TRACE_PROVIDER = 'plan-trace';
 export const DEFAULT_WALL_THICKNESS = .2, DEFAULT_LEVEL_HEIGHT = 2.7;
@@ -79,15 +85,23 @@ export function openingFits(opening: TraceOpening, level: TraceLevel): boolean {
   return !level.openings.some((other) => other.id !== opening.id && other.wallId === opening.wallId && Math.abs(other.t - opening.t) * length < (other.width + opening.width) / 2 - 1e-9);
 }
 
+/** Tout ce qu'un niveau place dans le plan, passé par une même transformation de points (mise à
+ *  l'échelle, décalage) : murs, escaliers, meubles, textes, cotes. Les ouvertures suivent leur mur. */
+export function mapLevelPoints(level: TraceLevel, move: (point: Coordinate) => Coordinate): TraceLevel {
+  return { ...level, walls: level.walls.map((wall) => ({ ...wall, start: move(wall.start), end: move(wall.end) })),
+    ...(level.stairs ? { stairs: level.stairs.map((stair) => ({ ...stair, path: stair.path.map(move) })) } : {}),
+    ...(level.furniture ? { furniture: level.furniture.map((item) => ({ ...item, position: move(item.position) })) } : {}),
+    ...(level.labels ? { labels: level.labels.map((label) => ({ ...label, position: move(label.position) })) } : {}),
+    ...(level.dims ? { dims: level.dims.map((dim) => ({ ...dim, a: move(dim.a), b: move(dim.b) })) } : {}) };
+}
+
 /** Mise à l'échelle sur une cote connue : deux points cliqués, la distance réelle entre eux. Tout
  *  ce qui est déjà tracé sur le niveau suit le fond (le fond reste ancré à l'origine). */
 export function calibrateLevel(level: TraceLevel, a: Coordinate, b: Coordinate, realMetres: number): TraceLevel {
   const drawn = Math.hypot(b.x - a.x, b.y - a.y);
   if (!level.background || !(drawn > 1e-9) || !(realMetres > 0)) return level;
   const factor = realMetres / drawn, scale = (p: Coordinate) => ({ x: p.x * factor, y: p.y * factor });
-  return { ...level, background: { ...level.background, metresPerPixel: level.background.metresPerPixel * factor, calibrated: true, ...(level.background.origin ? { origin: scale(level.background.origin) } : {}) },
-    walls: level.walls.map((wall) => ({ ...wall, start: scale(wall.start), end: scale(wall.end) })),
-    ...(level.stairs ? { stairs: level.stairs.map((stair) => ({ ...stair, path: stair.path.map(scale) })) } : {}), ...(level.furniture ? { furniture: level.furniture.map((item) => ({ ...item, position: scale(item.position) })) } : {}) };
+  return { ...mapLevelPoints(level, scale), background: { ...level.background, metresPerPixel: level.background.metresPerPixel * factor, calibrated: true, ...(level.background.origin ? { origin: scale(level.background.origin) } : {}) } };
 }
 
 const finite = (...values: unknown[]) => values.every((value) => typeof value === 'number' && Number.isFinite(value));
@@ -104,6 +118,9 @@ export function validateTrace(input: unknown): TraceDocument | null {
     for (const [key, value] of Object.entries(block)) {
       if (key === 'scale') { if (value !== undefined && !(typeof value === 'number' && value >= 10 && value <= 1000)) return null; }
       else if (key === 'format') { if (value !== undefined && !['A4', 'A3', 'A2', 'A1'].includes(String(value))) return null; }
+      else if (key === 'layout') { if (value !== undefined && value !== 'together' && value !== 'per-level') return null; }
+      else if (key === 'legend' || key === 'surfaces') { if (value !== undefined && typeof value !== 'boolean') return null; }
+      else if (key === 'levels') { if (value !== undefined && (!Array.isArray(value) || value.length > TRACE_LIMITS.levels || value.some((item) => typeof item !== 'string' || item.length > 80))) return null; }
       else if (!['header', 'project', 'client', 'architect', 'contact', 'reference', 'index', 'date', 'notes'].includes(key) || (value !== undefined && (typeof value !== 'string' || value.length > 800))) return null;
     }
   }
@@ -134,6 +151,13 @@ export function validateTrace(input: unknown): TraceDocument | null {
       if (!item || !fresh(item.id) || !text(item.assetId, 160) || !item.position || !item.scale || !finite(item.position.x, item.position.y, item.rotation, item.scale.x, item.scale.y)) return null;
       if (item.scale.x < .1 || item.scale.x > 10 || item.scale.y < .1 || item.scale.y > 10 || Math.abs(item.position.x) > 5000 || Math.abs(item.position.y) > 5000) return null;
     }
+    if ((level.labels !== undefined && (!Array.isArray(level.labels) || level.labels.length > TRACE_LIMITS.labels)) || (level.dims !== undefined && (!Array.isArray(level.dims) || level.dims.length > TRACE_LIMITS.dims))) return null;
+    const near = (point: Coordinate | undefined) => Boolean(point) && finite(point!.x, point!.y) && Math.abs(point!.x) <= 5000 && Math.abs(point!.y) <= 5000;
+    for (const label of level.labels ?? []) {
+      if (!label || !fresh(label.id) || !near(label.position) || typeof label.text !== 'string' || label.text.length > 160 || (label.kind !== 'room' && label.kind !== 'note')) return null;
+      if ((label.size !== undefined && (!finite(label.size) || label.size < .4 || label.size > 4)) || (label.rotation !== undefined && !finite(label.rotation))) return null;
+    }
+    for (const dim of level.dims ?? []) if (!dim || !fresh(dim.id) || !near(dim.a) || !near(dim.b) || Math.hypot(dim.b.x - dim.a.x, dim.b.y - dim.a.y) < .02) return null;
     for (const opening of level.openings) {
       if (!opening || !fresh(opening.id) || !walls.has(opening.wallId) || (opening.type !== 'door' && opening.type !== 'window')) return null;
       if (!finite(opening.t, opening.width, opening.height, opening.sill) || opening.t < 0 || opening.t > 1 || opening.width < .2 || opening.width > 20 || opening.height < .2 || opening.sill < 0) return null;
@@ -182,6 +206,15 @@ export function planFromTrace(trace: TraceDocument, base?: ProjectPlan | null): 
   });
   if (keep && (walls.length !== keep.walls.length || doors.length !== keep.doors.length || windows.length !== keep.windows.length || levels.length !== keep.levels.length)) changed = true;
   const hosts = new Set(walls.map((wall) => wall.id)), levelIds = new Set(levels.map((level) => level.id));
+  // LES NOMS DE PIÈCES POSÉS DANS LE TRACÉ nomment les espaces clos où ils tombent, par le même
+  // chemin que les noms lus sur une planche (voir reconstruct.ts, documentedSpaces). Sur un niveau
+  // qui en porte, ils remplacent les noms lus automatiquement ; ailleurs, ceux-ci restent.
+  const named = trace.levels.flatMap((level) => (level.labels ?? []).filter((label) => label.kind === 'room' && label.text.trim()).map((label) => ({ label: label.text.trim().slice(0, 60), point: out(label.position), levelId: level.id, spaceId: null, represented: false, sharedWith: [] as string[], reason: null })));
+  const namedLevels = new Set(named.map((space) => space.levelId));
+  const documentedSpaces = named.length ? [...(keep?.documentedSpaces ?? []).filter((space) => !space.levelId || !namedLevels.has(space.levelId)), ...named] : keep?.documentedSpaces;
+  // Un nom ajouté ou changé se lit sur des pièces recalculées : la reconstruction ne renomme pas une pièce existante.
+  const signature = (spaces: Array<{ label: string; point: Coordinate }> | undefined) => (spaces ?? []).map((space) => `${space.label}@${Math.round(space.point.x * 10)},${Math.round(space.point.y * 10)}`).sort().join('|');
+  if (named.length && signature(named) !== signature((keep?.documentedSpaces ?? []).filter((space) => space.levelId && namedLevels.has(space.levelId)))) changed = true;
   const tracedStairs: Stair[] = [];
   trace.levels.forEach((level, index) => {
     const from = levels[index]!, above = levels.filter((item) => item.elevationZ > from.elevationZ).sort((a, b) => a.elevationZ - b.elevationZ)[0];
@@ -203,6 +236,7 @@ export function planFromTrace(trace: TraceDocument, base?: ProjectPlan | null): 
     openings: (keep?.openings ?? []).filter((opening) => opening.hostWallId && hosts.has(opening.hostWallId)),
     // Des murs déplacés ne referment plus les mêmes contours : les pièces sont recalculées.
     rooms: changed ? [] : inLevel(keep?.rooms),
+    ...(documentedSpaces ? { documentedSpaces } : {}),
     // Les escaliers lus automatiquement sont conservés ; ceux du tracé sont reconstruits depuis lui.
     stairs: [...inLevel(keep?.stairs).filter((stair) => stair.provenance?.provider !== TRACE_PROVIDER), ...tracedStairs], detectedElements: keep?.detectedElements ?? [],
     confidence: 1, provenance: user,
@@ -212,12 +246,11 @@ export function planFromTrace(trace: TraceDocument, base?: ProjectPlan | null): 
 /** Un tracé dont un mur dépasse à gauche ou au-dessus de l'origine est décalé d'un bloc — murs et
  *  fonds ensemble, tous niveaux du même vecteur — pour que tout soit en coordonnées positives. */
 export function withPositiveOrigin(trace: TraceDocument): TraceDocument {
-  const points = trace.levels.flatMap((level) => [...level.walls.flatMap((wall) => [wall.start, wall.end]), ...(level.stairs ?? []).flatMap((stair) => stair.path), ...(level.furniture ?? []).map((item) => item.position)]);
+  const points = trace.levels.flatMap((level) => [...level.walls.flatMap((wall) => [wall.start, wall.end]), ...(level.stairs ?? []).flatMap((stair) => stair.path), ...(level.furniture ?? []).map((item) => item.position), ...(level.labels ?? []).map((label) => label.position), ...(level.dims ?? []).flatMap((dim) => [dim.a, dim.b])]);
   const dx = Math.max(0, -Math.min(0, ...points.map((point) => point.x))), dy = Math.max(0, -Math.min(0, ...points.map((point) => point.y)));
   if (dx === 0 && dy === 0) return trace;
   const move = (p: Coordinate) => ({ x: p.x + dx, y: p.y + dy });
-  return { ...trace, levels: trace.levels.map((level) => ({ ...level, walls: level.walls.map((wall) => ({ ...wall, start: move(wall.start), end: move(wall.end) })),
-    ...(level.stairs ? { stairs: level.stairs.map((stair) => ({ ...stair, path: stair.path.map(move) })) } : {}), ...(level.furniture ? { furniture: level.furniture.map((item) => ({ ...item, position: move(item.position) })) } : {}),
+  return { ...trace, levels: trace.levels.map((level) => ({ ...mapLevelPoints(level, move),
     ...(level.background ? { background: { ...level.background, origin: move(level.background.origin ?? { x: 0, y: 0 }) } } : {}) })) };
 }
 

@@ -201,7 +201,7 @@ test('rooms come back with their area, and the quantity survey lists walls, open
 });
 
 test('a wall can have its own height, and the roof chosen in the trace is laid on the top level', async () => {
-  const { createSceneEdits } = await import('../src/lib/3d/scene-edits.ts');
+  type SceneEditsValue = ReturnType<typeof import('../src/lib/3d/scene-edits.ts').createSceneEdits>;
   const trace = house();
   trace.levels[0]!.walls.push({ id: 'muret', start: { x: 2, y: 2 }, end: { x: 6, y: 2 }, thickness: .15, height: 1.1 });
   trace.levels[0]!.openings.push({ id: 'trop-haute', wallId: 'muret', type: 'door', t: .5, width: .9, height: 2.1, sill: 0 });
@@ -215,8 +215,8 @@ test('a wall can have its own height, and the roof chosen in the trace is laid o
   const root = await mkdtemp(join(tmpdir(), 'trace-test-'));
   try {
     const project = { id: 'p1', userId: 'u1', name: 'Maison', sourceType: 'plan-analysis', plan: null, documents: [], edits: null } as unknown as SavedProject;
-    let edits: ReturnType<typeof createSceneEdits> | null = null;
-    const handlers = createTraceHandlers({ requireUser: async () => ({ userId: 'u1' }), getProject: async () => project, savePlan: async () => {}, saveEdits: async (_i, _u, value) => { edits = value as ReturnType<typeof createSceneEdits>; }, traces: createFileTraceStore(root) });
+    let edits: SceneEditsValue | null = null;
+    const handlers = createTraceHandlers({ requireUser: async () => ({ userId: 'u1' }), getProject: async () => project, savePlan: async () => {}, saveEdits: async (_i, _u, value) => { edits = value as SceneEditsValue; }, traces: createFileTraceStore(root) });
     assert.equal((await handlers.PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify({ trace }) }), { params: Promise.resolve({ id: 'p1' }) })).status, 200);
     assert.deepEqual([edits!.roof?.kind, edits!.roof?.levelId, edits!.roof?.ridgeHeight], ['gable', 'etage', 2.4]);
     assert.ok(Math.abs(edits!.roof!.baseElevationZ - 5.2) < .01);
@@ -244,6 +244,10 @@ test('the architect sheet is drawn to a real scale, with dimensions in centimetr
   assert.equal(planSheet(trace, [], { format: 'A1' }).scale, 25);
   assert.ok(validateTrace({ ...trace, titleBlock: { project: 'P', scale: 100, format: 'A3' } }));
   assert.equal(validateTrace({ ...trace, titleBlock: { project: 5 } }), null);
+  // Tous les réglages de l'export s'enregistrent avec le tracé (mise en page, niveaux, légende, surfaces).
+  assert.ok(validateTrace({ ...trace, titleBlock: { project: 'P', layout: 'per-level', levels: ['rdc'], legend: false, surfaces: true, architect: 'A', contact: 'C' } }));
+  assert.equal(validateTrace({ ...trace, titleBlock: { layout: 'mosaic' } } as never), null);
+  assert.equal(validateTrace({ ...trace, titleBlock: { levels: [3] } } as never), null);
 });
 
 test('the CC0 model batch is real: files on disk, light textures, plausible metric sizes, unique ids across the catalogue', async () => {
@@ -284,3 +288,53 @@ test('the kitchen, bathroom and appliance kit is real: GLB files on disk, real-w
   const categories = new Set(assetCatalog.filter((asset) => asset.id.startsWith('asset-kenney-')).map((asset) => asset.category));
   for (const category of ['Salle de bain', 'Électroménager', 'Cuisine']) assert.ok(categories.has(category as never), category);
 });
+
+test('labels name rooms in the 3D model, dimensions and notes reach the sheet, with legend and surfaces table', async () => {
+  const { planSheet } = await import('../src/lib/plan-trace/plan-sheet.ts');
+  const { roomsForTrace, mapLevelPoints } = await import('../src/lib/plan-trace/trace-model.ts');
+  const trace = house();
+  trace.levels[0]!.walls.push({ id: 'cloison', start: { x: 4, y: 0 }, end: { x: 4, y: 6 }, thickness: .1 });
+  trace.levels[0]!.labels = [{ id: 't1', position: { x: 2, y: 3 }, text: 'Séjour', kind: 'room' }, { id: 't2', position: { x: 6, y: 3 }, text: 'Cuisine', kind: 'room' }, { id: 't3', position: { x: 4, y: 7.5 }, text: 'Accès jardin', kind: 'note' }];
+  trace.levels[0]!.dims = [{ id: 'c1', a: { x: 0, y: -1 }, b: { x: 4, y: -1 } }];
+  assert.ok(validateTrace(trace));
+  assert.equal(validateTrace({ ...trace, levels: [{ ...trace.levels[0]!, labels: [{ id: 'x', position: { x: 1, y: 1 }, text: 'A', kind: 'titre' }] }] }), null);
+  // Les noms de pièces posés dans le tracé nomment les pièces de la maquette 3D.
+  const plan = reconstructBuilding(validateAndNormalizePlan(planFromTrace(trace)));
+  const names = plan.rooms.filter(room => room.levelId === 'rdc').map(room => room.name).sort();
+  assert.deepEqual(names, ['Cuisine', 'Séjour']);
+  // Un nom changé ensuite renomme la pièce : les pièces sont recalculées.
+  const renamed = structuredClone(trace); renamed.levels[0]!.labels![1]!.text = 'Cuisine ouverte';
+  assert.ok(reconstructBuilding(validateAndNormalizePlan(planFromTrace(renamed, plan))).rooms.some(room => room.name === 'Cuisine ouverte'));
+  // Décaler un niveau déplace aussi textes et cotes.
+  const moved = mapLevelPoints(trace.levels[0]!, (p) => ({ x: p.x + 1, y: p.y }));
+  assert.deepEqual([moved.labels![0]!.position.x, moved.dims![0]!.b.x], [3, 5]);
+  const sheet = planSheet(trace, roomsForTrace(plan), { project: 'Maison', layout: 'per-level' });
+  assert.equal(sheet.pages.length, 2);
+  for (const text of ['LÉGENDE', 'Mur', 'Cloison', 'Porte et sens d’ouverture', 'Fenêtre', 'Cote (cm)', 'SURFACES DES PIÈCES', 'Séjour', 'Cuisine', 'Surface totale', 'Accès jardin', 'PLANCHE 1/2']) assert.ok(sheet.svgs[0]!.includes(esc(text)), text);
+  assert.ok(sheet.svgs[0]!.includes('>400<'), 'cote posée à la main');
+  assert.ok(sheet.svgs[1]!.includes('PLANCHE 2/2') && sheet.svgs[1]!.includes('ÉTAGE'));
+  // Une planche par niveau : chaque niveau à sa propre échelle, plus grande que côte à côte.
+  assert.ok(sheet.pages[0]!.scale < planSheet(trace, [], {}).scale);
+  const bare = planSheet(trace, [], { legend: false, surfaces: false, levels: ['etage'] });
+  assert.ok(!bare.svg.includes('LÉGENDE') && !bare.svg.includes('SURFACES') && !bare.svg.includes('REZ-DE-CHAUSSÉE') && bare.svg.includes('ÉTAGE'));
+});
+
+test('the sheet is downloadable as a real vector PDF: right paper size, one page per sheet, text extractable', async () => {
+  const { planSheet } = await import('../src/lib/plan-trace/plan-sheet.ts');
+  const { sheetPdf } = await import('../src/lib/plan-trace/plan-sheet-pdf.ts');
+  const trace = house();
+  trace.levels[0]!.labels = [{ id: 't1', position: { x: 4, y: 3 }, text: 'Séjour – cuisine', kind: 'room' }];
+  const bytes = await sheetPdf(planSheet(trace, [], { project: 'Villa Œillet', architect: 'Agence Dupont', layout: 'per-level', format: 'A3' }), 'Villa');
+  assert.equal(Buffer.from(bytes.slice(0, 5)).toString(), '%PDF-');
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes) }).promise;
+  assert.equal(doc.numPages, 2);
+  const page = await doc.getPage(1), view = page.getViewport({ scale: 1 });
+  // A3 paysage : 420 × 297 mm, soit 1190,55 × 841,89 points.
+  assert.ok(Math.abs(view.width - 1190.55) < .5 && Math.abs(view.height - 841.89) < .5);
+  const text = (await page.getTextContent()).items.map((item) => ('str' in item ? item.str : '')).join(' ');
+  for (const expected of ['Villa Œillet', 'Agence Dupont', 'REZ-DE-CHAUSSÉE', 'LÉGENDE', 'Séjour – cuisine', 'ÉCHELLE']) assert.ok(text.includes(expected), expected);
+  await doc.cleanup();
+});
+
+const esc = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

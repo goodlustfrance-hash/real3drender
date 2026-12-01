@@ -1735,6 +1735,8 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
               <button disabled={exportBusy||renderStatus==="loading"||!plan} onClick={()=>void exportLocal()}>{ui(exportBusy?'Calcul de l’image…':ui("Exporter la 3D ({0} px)", exportLongEdge))}</button>
               {process.env.NEXT_PUBLIC_PATH_TRACING_PREVIEW === "1" && <button disabled={exportBusy||!plan||!projectId} onClick={()=>setPathOpen(true)}>{ui("Calculer l’image haute qualité")}</button>}
               <button disabled={!localExport} onClick={()=>setExportResultOpen(true)}>{ui("Voir l’image exportée")}</button>
+              {/* LE PLAN 2D D'ARCHITECTE : cartouche, légende, surfaces, PDF à l'échelle (éditeur de tracé). */}
+              {projectId && <a className="studio-export-link" href={`/projets/${projectId}?tracer=1&export=1`} data-action="export-plan-2d">{ui("Plan 2D avec cartouche (PDF)")}</a>}
             </div>
           </details>
           {exportError&&activeAction!=="render"&&<span role="alert">{ui(exportError)}</span>}

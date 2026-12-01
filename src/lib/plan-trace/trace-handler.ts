@@ -90,7 +90,9 @@ export function createTraceHandlers(deps: Deps) {
       const building = buildingOf(project), fromPlan = building ? traceFromPlan(building) : null;
       const trace = stored && fromPlan ? { ...fromPlan, ...(stored.titleBlock ? { titleBlock: stored.titleBlock } : {}), levels: fromPlan.levels.map((level) => { const kept = stored.levels.find((item) => item.id === level.id);
         // Le bâtiment ne garde que le départ et l'arrivée d'un escalier : son tracé complet (les angles) vient du tracé enregistré.
-        return { ...level, background: kept?.background, ...(level.stairs ? { stairs: level.stairs.map((stair) => kept?.stairs?.find((item) => item.id === stair.id) ?? stair) } : {}) }; }) } : stored ?? fromPlan ?? emptyTrace();
+        return { ...level, background: kept?.background, ...(level.stairs ? { stairs: level.stairs.map((stair) => kept?.stairs?.find((item) => item.id === stair.id) ?? stair) } : {}),
+        // Textes et cotes n'existent que dans le tracé : ils sont repris tels qu'enregistrés.
+        ...(kept?.labels?.length ? { labels: kept.labels } : {}), ...(kept?.dims?.length ? { dims: kept.dims } : {}) }; }) } : stored ?? fromPlan ?? emptyTrace();
       // Le mobilier est relu dans la couche mobilier du projet : Studio et tracé montrent les mêmes meubles.
       const placements = furnitureEditable(project) ? project.edits?.edits.addedFurniture ?? [] : [];
       const furnished = { ...trace, levels: trace.levels.map((level) => ({ ...level, furniture: furnitureFromPlacements(placements, level.id, trace.levels.length === 1) })) };

@@ -29,7 +29,7 @@ import { resolveToolAction } from "@/lib/workspace/tool-catalog";
 // à la nouvelle règle "masquer plutôt que Bientôt", et ils n'étaient ni renommables ni supprimables
 // — voir la note dans /projets/page.tsx). Cette route ne sert donc plus qu'un vrai projet : SSR à
 // la demande (cookies() via getSession()), plus de branche statique à générer au build.
-export default async function ProjectDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ outil?: string; produit?: string; dossier?: string; tracer?: string }> }) {
+export default async function ProjectDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ outil?: string; produit?: string; dossier?: string; tracer?: string; export?: string }> }) {
   const ui = await getTranslations();
 
 	const { id } = await params;
@@ -97,7 +97,7 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
 	// puis reconstruire (voir ProjectDossierEditor). Sans ce paramètre, le Studio comme toujours.
 	// « ?tracer=1 » : l'éditeur 2D. Le plan en fond, les murs tracés par-dessus, portes et fenêtres
 	// posées à la main — avec ou sans bâtiment déjà lu (voir components/plan-trace/PlanTracer).
-	if (query.tracer === "1") return <PlanTracer projectId={saved.id} />;
+	if (query.tracer === "1") return <PlanTracer projectId={saved.id} openExport={query.export === "1"} />;
 	const editDossier = Boolean(saved.plan) && query.dossier === "1";
 	if (editDossier) return <AppShell>
 		<div className="detail-hero">
