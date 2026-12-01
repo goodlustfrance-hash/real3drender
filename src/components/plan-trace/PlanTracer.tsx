@@ -6,10 +6,20 @@ import type { Coordinate } from "@/types";
 import { useTranslations } from "@/components/i18n/LanguageProvider";
 import {
   DEFAULT_LEVEL_HEIGHT, DEFAULT_OPENING, DEFAULT_STAIR_WIDTH, DEFAULT_WALL_THICKNESS, calibrateLevel, openingFits, pointOnWall, projectOnWall, snapPoint, wallLength,
-  type TraceBackground, type TraceDocument, type TraceFurniture, type TraceLevel, type TraceOpening, type TraceStair, type TraceWall,
+  quantitySurvey, type TraceRoom, type TraceBackground, type TraceDocument, type TraceFurniture, type TraceLevel, type TraceOpening, type TraceStair, type TraceWall,
 } from "@/lib/plan-trace/trace-model";
 import { demoFurnitureCatalog } from "@/lib/3d/furniture-catalog";
+import dynamic from "next/dynamic";
 import styles from "./PlanTracer.module.css";
+
+// L'aperçu 3D n'est chargé que si on l'ouvre : le tracé 2D reste léger.
+const TracePreview3D = dynamic(() => import("./TracePreview3D").then((module) => module.TracePreview3D), { ssr: false });
+// LES CHOIX PRÊTS À POSER : on choisit dans une liste, on ne saisit pas de cotes (elles restent modifiables ensuite).
+const WALL_PRESETS = [{ label: "Mur porteur 20 cm", value: .2 }, { label: "Mur extérieur 30 cm", value: .3 }, { label: "Cloison 10 cm", value: .1 }, { label: "Cloison 7 cm", value: .07 }];
+const OPENING_PRESETS = {
+  door: [{ label: "Porte 73", width: .73, height: 2.04, sill: 0 }, { label: "Porte 83", width: .83, height: 2.04, sill: 0 }, { label: "Porte 93", width: .93, height: 2.04, sill: 0 }, { label: "Porte d’entrée 100", width: 1, height: 2.15, sill: 0 }, { label: "Double porte 140", width: 1.4, height: 2.15, sill: 0 }, { label: "Baie vitrée 240", width: 2.4, height: 2.15, sill: 0 }, { label: "Porte de garage 240", width: 2.4, height: 2, sill: 0 }],
+  window: [{ label: "Fenêtre 60 × 95", width: .6, height: .95, sill: 1.05 }, { label: "Fenêtre 100 × 125", width: 1, height: 1.25, sill: .9 }, { label: "Fenêtre 120 × 125", width: 1.2, height: 1.25, sill: .9 }, { label: "Fenêtre 140 × 135", width: 1.4, height: 1.35, sill: .9 }, { label: "Grande fenêtre 180 × 135", width: 1.8, height: 1.35, sill: .9 }, { label: "Fenêtre haute 80 × 60", width: .8, height: .6, sill: 1.6 }, { label: "Vitrine 300 × 220", width: 3, height: 2.2, sill: .2 }],
+} as const;
 
 // Les meubles que le tracé sait poser : ceux du catalogue qui se posent au sol et ont une emprise connue.
 const FLOOR_ASSETS = demoFurnitureCatalog.filter((asset) => asset.kind === "gltf" && asset.nominalDimensions && (asset.mount ?? "floor") === "floor" && asset.category !== "eclairage");
@@ -70,8 +80,11 @@ export function PlanTracer({ projectId }: { projectId: string }) {
   const [assetQuery, setAssetQuery] = useState("");
   const [panelOpen, setPanelOpen] = useState(true);
   const [readingCad, setReadingCad] = useState(false);
+  const [rooms, setRooms] = useState<TraceRoom[]>([]);
+  const [preview, setPreview] = useState(false);
+  const [preset, setPreset] = useState({ door: 1, window: 2 });
   const history = useRef<TraceDocument[]>([]);
-  const drag = useRef<{ kind: "pan" | "background"; x: number; y: number; moved: boolean } | { kind: "wall"; a: Coordinate; b: Coordinate; x: number; y: number; moved: boolean } | { kind: "furniture"; id: string; x: number; y: number; moved: boolean } | { kind: "end"; anchor: Coordinate; moved: boolean } | null>(null);
+  const drag = useRef<{ kind: "pan" | "background"; x: number; y: number; moved: boolean } | { kind: "wall"; a: Coordinate; b: Coordinate; x: number; y: number; moved: boolean } | { kind: "furniture" | "stair" | "opening"; id: string; x: number; y: number; moved: boolean } | { kind: "end"; anchor: Coordinate; moved: boolean } | null>(null);
   // Deux doigts : zoom et déplacement. `pinched` écarte le clic qui suivrait le lever des doigts.
   const touches = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ distance: number; x: number; y: number } | null>(null);
@@ -120,7 +133,7 @@ export function PlanTracer({ projectId }: { projectId: string }) {
       const body = await response.json().catch(() => null);
       if (!alive) return;
       if (!response.ok || !body?.trace) { setMessage(ui(body?.error ?? "Le tracé n’a pas pu être ouvert.")); setBusy(null); return; }
-      setTrace(body.trace); setChoices(body.backgrounds ?? []); setMeta({ name: body.name ?? "", hasBuilding: Boolean(body.hasBuilding) }); setFurnitureEditable(body.furnitureEditable !== false); setBusy(null);
+      setTrace(body.trace); setChoices(body.backgrounds ?? []); setMeta({ name: body.name ?? "", hasBuilding: Boolean(body.hasBuilding) }); setFurnitureEditable(body.furnitureEditable !== false); setRooms(Array.isArray(body.rooms) ? body.rooms : []); setBusy(null);
       requestAnimationFrame(() => fit(body.trace.levels[0] ?? null));
     }).catch(() => { if (alive) { setMessage(ui("Le tracé n’a pas pu être ouvert.")); setBusy(null); } });
     return () => { alive = false; };
@@ -168,6 +181,11 @@ export function PlanTracer({ projectId }: { projectId: string }) {
     }
     const furnitureId = (event.target as Element).getAttribute("data-furniture");
     if (tool === "select" && furnitureId && event.button === 0) { setSelection({ kind: "furniture", id: furnitureId }); drag.current = { kind: "furniture", id: furnitureId, x: event.clientX, y: event.clientY, moved: false }; return; }
+    const stairHit = (event.target as Element).getAttribute("data-stair"), openingHit = (event.target as Element).getAttribute("data-opening");
+    if (tool === "select" && (stairHit || openingHit) && event.button === 0) {
+      setSelection(stairHit ? { kind: "stair", id: stairHit } : { kind: "opening", id: openingHit! });
+      drag.current = { kind: stairHit ? "stair" : "opening", id: (stairHit ?? openingHit)!, x: event.clientX, y: event.clientY, moved: false }; return;
+    }
     const wallHit = (event.target as Element).getAttribute("data-wall");
     if (tool === "select" && wallHit && selection?.kind === "wall" && selection.id === wallHit && event.button === 0) {
       const wall = level.walls.find((item) => item.id === wallHit);
@@ -197,6 +215,23 @@ export function PlanTracer({ projectId }: { projectId: string }) {
       const shift = (p: Coordinate) => (near(p, active.a) || near(p, active.b) ? { x: p.x + dx, y: p.y + dy } : p);
       drag.current = { kind: "wall", a: { x: active.a.x + dx, y: active.a.y + dy }, b: { x: active.b.x + dx, y: active.b.y + dy }, x: event.clientX, y: event.clientY, moved: true };
       setTrace((current) => current && ({ ...current, levels: current.levels.map((item) => (item.id !== level.id ? item : { ...item, walls: item.walls.map((wall) => ({ ...wall, start: shift(wall.start), end: shift(wall.end) })) })) }));
+      setDirty(true);
+      return;
+    }
+    if (active?.kind === "stair" || active?.kind === "opening") {
+      const dx = event.clientX - active.x, dy = event.clientY - active.y;
+      if (!active.moved && Math.hypot(dx, dy) < 4) return;
+      if (!active.moved && trace) { history.current = [...history.current.slice(-80), trace]; setCanUndo(true); }
+      drag.current = { ...active, x: event.clientX, y: event.clientY, moved: true };
+      // Un escalier suit le pointeur ; une ouverture glisse le long de son mur, ou passe sur le mur visé.
+      const near = active.kind === "opening" ? nearestWall(raw) : null;
+      setTrace((current) => current && ({ ...current, levels: current.levels.map((item) => (item.id !== level.id ? item : active.kind === "stair"
+        ? { ...item, stairs: (item.stairs ?? []).map((stair) => (stair.id === active.id ? { ...stair, path: stair.path.map((point) => ({ x: point.x + dx / view.scale, y: point.y + dy / view.scale })) } : stair)) }
+        : { ...item, openings: item.openings.map((opening) => {
+          if (opening.id !== active.id || !near) return opening;
+          const length = wallLength(near.wall), half = opening.width / 2 / length;
+          return length > opening.width ? { ...opening, wallId: near.wall.id, t: Math.min(1 - half, Math.max(half, near.t)) } : opening;
+        }) })) }));
       setDirty(true);
       return;
     }
@@ -267,14 +302,16 @@ export function PlanTracer({ projectId }: { projectId: string }) {
     if (tool === "door" || tool === "window") {
       const near = nearestWall(raw);
       if (!near) { setMessage(ui("Cliquez directement sur un mur.")); return; }
-      const opening: TraceOpening = { id: fresh(tool === "door" ? "porte" : "fenetre"), wallId: near.wall.id, type: tool, t: near.t, ...DEFAULT_OPENING[tool] };
+      const chosen = OPENING_PRESETS[tool][preset[tool]] ?? DEFAULT_OPENING[tool];
+      const opening: TraceOpening = { id: fresh(tool === "door" ? "porte" : "fenetre"), wallId: near.wall.id, type: tool, t: near.t, width: chosen.width, height: chosen.height, sill: chosen.sill };
       const length = wallLength(near.wall), half = opening.width / 2 / length;
       // Posée trop près d'un angle, l'ouverture glisse juste assez pour tenir dans le mur.
       if (length > opening.width + .02) opening.t = Math.min(1 - half, Math.max(half, opening.t));
-      if (opening.sill + opening.height > level.height) opening.height = Math.max(.2, level.height - opening.sill - .1);
+      const roomUnder = near.wall.height ?? level.height;
+      if (opening.sill + opening.height > roomUnder) { opening.sill = Math.min(opening.sill, Math.max(0, roomUnder - .5)); opening.height = Math.max(.2, roomUnder - opening.sill - .05); }
       if (!openingFits(opening, { ...level, openings: [...level.openings, opening] })) { setMessage(ui("Pas assez de place ici pour cette ouverture : le mur est trop court ou une autre ouverture s’y trouve déjà.")); return; }
       updateLevel((item) => ({ ...item, openings: [...item.openings, opening] }));
-      setSelection({ kind: "opening", id: opening.id }); setTool("select");
+      // L'outil reste actif : on pose plusieurs portes ou fenêtres à la suite, Échap pour finir.
       return;
     }
     if (tool === "stair") {
@@ -398,22 +435,41 @@ export function PlanTracer({ projectId }: { projectId: string }) {
       image.src = url;
     }).catch(() => fail());
   };
-  const readCadWalls = async () => {
-    if (!level?.background?.cad) return;
+  // REPRENDRE CE QUE LE FICHIER MESURE : les murs et ouvertures lus localement dans la planche CAO ou
+  // dans la page PDF vectorielle, posés sur le fond. Aucune IA ; tout se corrige ensuite à la main.
+  const readFileWalls = async () => {
+    const background = level?.background;
+    if (!level || !background) return;
     if (level.walls.length > 0 && !window.confirm(ui("Remplacer les murs et ouvertures de ce niveau par ceux lus dans le fichier ?"))) return;
     setReadingCad(true); setMessage("");
-    const response = await fetch(`/api/projects/${projectId}/documents/${level.background.documentId}?murs=1`).catch(() => null);
-    const body = await response?.json().catch(() => null) as { walls?: TraceWall[]; openings?: TraceOpening[]; error?: string } | null;
+    const response = await fetch(`/api/projects/${projectId}/documents/${background.documentId}${background.cad ? "?murs=1" : `/geometrie?page=${background.page ?? 1}`}`).catch(() => null);
+    const body = await response?.json().catch(() => null);
     setReadingCad(false);
-    if (!response?.ok || !body?.walls) { setMessage(ui(body?.error ?? "Les murs de ce fichier n’ont pas pu être lus.")); return; }
+    if (!response?.ok || !Array.isArray(body?.walls)) { setMessage(ui(body?.error ?? "Les murs de ce fichier n’ont pas pu être lus.")); return; }
     if (body.walls.length === 0) { setMessage(ui("Aucun mur n’a été reconnu dans ce dessin : tracez-les par-dessus le plan.")); return; }
-    // Les murs sont dans le repère de l'image : ils suivent le fond là où il a été déplacé, à son échelle.
-    const origin = level.background.origin ?? { x: 0, y: 0 }, ratio = level.background.metresPerPixel / (body as { metresPerPixel?: number }).metresPerPixel! || 1;
+    // L'échelle du repère lu : celle de l'image CAO, ou celle que la page PDF tire de son cartouche et de ses cotes.
+    const readScale: number = background.cad ? body.metresPerPixel : (body.page.width * body.scale.metresPerPoint) / background.width;
+    const adopt = !background.calibrated && readScale > 0 && (background.cad || body.scale?.verified === true);
+    const scale = adopt ? readScale : background.metresPerPixel, ratio = readScale > 0 ? scale / readScale : 1, origin = background.origin ?? { x: 0, y: 0 };
     const place = (point: Coordinate) => ({ x: origin.x + point.x * ratio, y: origin.y + point.y * ratio });
-    const stamp = fresh("lu"), walls = body.walls.map((wall) => ({ ...wall, id: `${stamp}-${wall.id}`.slice(0, 80), start: place(wall.start), end: place(wall.end) }));
-    const openings = (body.openings ?? []).map((opening) => ({ ...opening, id: `${stamp}-${opening.id}`.slice(0, 80), wallId: `${stamp}-${opening.wallId}`.slice(0, 80) }));
-    updateLevel((item) => ({ ...item, walls, openings })); setSelection(null); setTool("select");
-    setMessage(`${walls.length} ${ui("murs et")} ${openings.length} ${ui("ouvertures lus dans le fichier. Vérifiez-les sur le plan et corrigez ce qui doit l’être.")}`);
+    const stamp = fresh("lu"), id = (value: string) => `${stamp}-${value}`.slice(0, 80);
+    const walls: TraceWall[] = body.walls.map((wall: TraceWall) => ({ id: id(wall.id), start: place(wall.start), end: place(wall.end), thickness: Math.min(1.5, Math.max(.03, wall.thickness * ratio)) }));
+    type Read = { id: string; wallId?: string; hostWallId?: string; type?: "door" | "window"; t?: number; positionOnWall?: number; width: number; height?: number; sill?: number };
+    const openings: TraceOpening[] = (body.openings ?? []).map((opening: Read) => {
+      // Un plan PDF ne dit pas si une interruption est une porte ou une fenêtre : jusqu'à 1,05 m, une porte.
+      const type = opening.type ?? (opening.width * ratio <= 1.05 ? "door" : "window");
+      return { id: id(opening.id), wallId: id(opening.wallId ?? opening.hostWallId ?? ""), type, t: Math.min(1, Math.max(0, opening.t ?? opening.positionOnWall ?? .5)), width: opening.width * ratio,
+        height: Math.min(opening.height ?? DEFAULT_OPENING[type].height, level.height - .1), sill: opening.sill ?? DEFAULT_OPENING[type].sill };
+    }).filter((opening: TraceOpening) => walls.some((wall) => wall.id === opening.wallId) && opening.width >= .2);
+    updateLevel((item) => ({ ...item, background: item.background && adopt ? { ...item.background, metresPerPixel: scale, calibrated: true } : item.background, walls, openings }));
+    setSelection(null); setTool("select");
+    setMessage(`${walls.length} ${ui("murs et")} ${openings.length} ${ui("ouvertures lus dans le fichier. Vérifiez-les sur le plan et corrigez ce qui doit l’être.")}${!background.cad && !background.calibrated && !adopt ? ` ${ui("L’échelle du plan n’a pas pu être confirmée : mettez-le à l’échelle.")}` : ""}`);
+  };
+  const downloadSurvey = () => {
+    if (!trace) return;
+    const csv = quantitySurvey(trace, dirty ? [] : rooms).map((row) => row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(";")).join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" })), link = document.createElement("a");
+    link.href = url; link.download = `metre-${(meta.name || "projet").replace(/[^a-zA-Z0-9-_]+/g, "-").slice(0, 40)}.csv`; link.click(); URL.revokeObjectURL(url);
   };
   const addLevel = (copy: boolean) => {
     if (!trace || !level) return;
@@ -470,7 +526,8 @@ export function PlanTracer({ projectId }: { projectId: string }) {
         <button type="button" className={styles.level} onClick={() => addLevel(true)} title={ui("Ajouter un étage en reprenant les murs de ce niveau")}>{ui("+ Étage")}</button>
       </div>
       <div className={styles.actions}>
-        <button type="button" className="button button-secondary" onClick={undo} disabled={!canUndo}>{ui("Annuler")}</button>
+        <button type="button" className={preview ? "button button-primary" : "button button-secondary"} aria-pressed={preview} onClick={() => setPreview((open) => !open)} data-action="toggle-preview">{preview ? ui("Masquer la 3D") : ui("Voir en 3D")}</button>
+        <button type="button" className="button button-secondary" onClick={undo} disabled={!canUndo} title={ui("Annuler la dernière action (Ctrl+Z)")}>{ui("Annuler")}</button>
         <button type="button" className="button button-primary" onClick={save} disabled={busy === "saving" || totals.walls === 0} data-action="trace-save">{busy === "saving" ? ui("Création de la maquette…") : meta.hasBuilding ? ui("Mettre à jour la maquette 3D ↗") : ui("Créer la maquette 3D ↗")}</button>
       </div>
     </header>
@@ -486,6 +543,7 @@ export function PlanTracer({ projectId }: { projectId: string }) {
       <div className={styles.stage}>
         <p className={needsScale && tool !== "scale" ? styles.hintWarn : styles.hint} role="status">{message || hint}</p>
         {/* LE PARCOURS : cinq étapes cochées au fur et à mesure ; un clic ouvre le bon outil. */}
+        {preview && <div className={styles.preview} data-testid="trace-preview"><TracePreview3D trace={trace} activeLevelId={level.id} /></div>}
         <ol className={styles.steps} aria-label={ui("Étapes du tracé")}>
           {([
             { done: Boolean(level.background), label: "Plan en fond", go: () => document.querySelector<HTMLSelectElement>("[data-field=background]")?.focus(), optional: true },
@@ -503,6 +561,14 @@ export function PlanTracer({ projectId }: { projectId: string }) {
           <g transform={`translate(${view.x} ${view.y}) scale(${view.scale})`}>
             <rect x={-2000} y={-2000} width={4000} height={4000} fill="url(#trace-grid)" />
             {level.background && <image href={backgroundUrl(projectId, level.background)} x={level.background.origin?.x ?? 0} y={level.background.origin?.y ?? 0} width={level.background.width * level.background.metresPerPixel} height={level.background.height * level.background.metresPerPixel} opacity={level.background.opacity ?? .75} preserveAspectRatio="none" style={{ pointerEvents: "none" }} />}
+            {!dirty && view.scale >= 9 && rooms.filter((room) => room.levelId === level.id).map((room, index) => {
+              const cx = room.polygon.reduce((sum, point) => sum + point.x, 0) / room.polygon.length, cy = room.polygon.reduce((sum, point) => sum + point.y, 0) / room.polygon.length;
+              return <g key={index} style={{ pointerEvents: "none" }}>
+                <polygon points={room.polygon.map((point) => `${point.x},${point.y}`).join(" ")} className={styles.room} />
+                <text x={cx} y={cy} fontSize={12 * px} textAnchor="middle" className={styles.roomLabel}>{room.name}</text>
+                <text x={cx} y={cy + 15 * px} fontSize={11 * px} textAnchor="middle" className={styles.roomArea}>{room.area.toFixed(1).replace(".", ",")} m²</text>
+              </g>;
+            })}
             {level.walls.map((wall) => {
               const on = selection?.kind === "wall" && selection.id === wall.id, mid = pointOnWall(wall, .5);
               return <g key={wall.id}>
@@ -556,6 +622,18 @@ export function PlanTracer({ projectId }: { projectId: string }) {
       </div>
       <aside className={styles.panel} data-open={panelOpen}>
         <button type="button" className={styles.panelToggle} aria-expanded={panelOpen} onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? ui("Masquer les réglages") : ui("Afficher les réglages")}</button>
+        {(selection || draft || stairPath.length > 0) && <div className={styles.row}>
+          {selection && <button type="button" className="button button-secondary" onClick={() => setSelection(null)} data-action="deselect">{ui("Désélectionner")}</button>}
+          {(draft || stairPath.length > 0) && <button type="button" className="button button-secondary" onClick={() => { setDraft(null); setStairPath([]); }} data-action="cancel-draft">{ui("Arrêter le tracé en cours")}</button>}
+          {stairPath.length >= 2 && <button type="button" className="button button-primary" onClick={finishStair}>{ui("Terminer l’escalier")}</button>}
+        </div>}
+        {(tool === "door" || tool === "window") && <section>
+          <h2>{tool === "door" ? ui("Type de porte") : ui("Type de fenêtre")}</h2>
+          <div className={styles.chips}>
+            {OPENING_PRESETS[tool].map((item, index) => <button key={item.label} type="button" aria-pressed={preset[tool] === index} className={preset[tool] === index ? styles.chipOn : styles.chip} onClick={() => setPreset((current) => ({ ...current, [tool]: index }))}>{ui(item.label)}</button>)}
+          </div>
+          <p>{ui("Choisissez le type, puis cliquez sur les murs. Les dimensions restent modifiables après la pose.")}</p>
+        </section>}
         {tool === "scale" && <section>
           <h2>{ui("Mettre à l’échelle")}</h2>
           <p>{scalePoints.length < 2 ? ui("Cliquez deux points du plan dont vous connaissez la distance.") : ui("Indiquez la distance réelle entre ces deux points.")}</p>
@@ -566,6 +644,9 @@ export function PlanTracer({ projectId }: { projectId: string }) {
         </section>}
         {tool === "wall" && <section>
           <h2>{ui("Mur")}</h2>
+          <div className={styles.chips}>
+            {WALL_PRESETS.map((item) => <button key={item.label} type="button" aria-pressed={Math.abs(thickness - item.value) < .001} className={Math.abs(thickness - item.value) < .001 ? styles.chipOn : styles.chip} onClick={() => setThickness(item.value)}>{ui(item.label)}</button>)}
+          </div>
           <label>{ui("Épaisseur (cm)")}<input inputMode="decimal" value={Math.round(thickness * 100)} onChange={(event) => { const value = parse(event.target.value) / 100; if (value >= .03 && value <= 1.5) setThickness(value); }} /></label>
           <form onSubmit={(event) => { event.preventDefault(); placeExact(); }}>
             <label>{ui("Longueur exacte (m)")}<input inputMode="decimal" value={exact} onChange={(event) => setExact(event.target.value)} placeholder={ui("Entrée pour poser")} disabled={!draft} /></label>
@@ -603,13 +684,14 @@ export function PlanTracer({ projectId }: { projectId: string }) {
         {selectedStair && tool === "select" && <section>
           <h2>{ui("Escalier")}</h2>
           <label>{ui("Largeur (m)")}<input key={`${selectedStair.id}-w`} inputMode="decimal" defaultValue={selectedStair.width.toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= .5 && value <= 5) updateLevel((item) => ({ ...item, stairs: (item.stairs ?? []).map((stair) => (stair.id === selectedStair.id ? { ...stair, width: value } : stair)) })); }} /></label>
-          <p>{ui("La flèche indique le sens de la montée. Les marches sont calculées d’après la hauteur du niveau.")}</p>
+          <p>{ui("Glissez l’escalier pour le déplacer. La flèche indique le sens de la montée ; les marches sont calculées d’après la hauteur du niveau.")}</p>
           <button type="button" className="button button-secondary" onClick={removeSelection}>{ui("Supprimer cet escalier")}</button>
         </section>}
         {selectedWall && tool === "select" && <section>
           <h2>{ui("Mur sélectionné")}</h2>
           <label>{ui("Longueur (m)")}<input key={`${selectedWall.id}-${wallLength(selectedWall).toFixed(3)}`} inputMode="decimal" defaultValue={wallLength(selectedWall).toFixed(2)} onBlur={(event) => setWallLength(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); }} /></label>
           <label>{ui("Épaisseur (cm)")}<input key={`${selectedWall.id}-t`} inputMode="decimal" defaultValue={Math.round(selectedWall.thickness * 100)} onBlur={(event) => { const value = parse(event.target.value) / 100; if (value >= .03 && value <= 1.5) patchWall({ thickness: value }); }} /></label>
+          <label>{ui("Hauteur de ce mur (m) — vide : celle du niveau")}<input key={`${selectedWall.id}-h-${selectedWall.height ?? ""}`} inputMode="decimal" defaultValue={selectedWall.height?.toFixed(2) ?? ""} placeholder={level.height.toFixed(2)} onBlur={(event) => { const text = event.target.value.trim(); if (!text) { if (selectedWall.height !== undefined) patchWall({ height: undefined }); return; } const value = parse(text); if (value >= .2 && value <= 12) patchWall({ height: value }); }} /></label>
           <p>{ui("Glissez le mur pour le déplacer, ou un de ses deux points pour déplacer l’angle.")}</p>
           <button type="button" className="button button-secondary" onClick={duplicateSelection}>{ui("Dupliquer")}</button>
           <button type="button" className="button button-secondary" onClick={removeSelection}>{ui("Supprimer ce mur")}</button>
@@ -620,6 +702,7 @@ export function PlanTracer({ projectId }: { projectId: string }) {
           <label>{ui("Largeur (m)")}<input key={`${selectedOpening.id}-w`} inputMode="decimal" defaultValue={selectedOpening.width.toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= .2 && value <= 20) patchOpening({ width: value }); }} /></label>
           <label>{ui("Hauteur (m)")}<input key={`${selectedOpening.id}-h`} inputMode="decimal" defaultValue={selectedOpening.height.toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= .2 && value <= 12) patchOpening({ height: value }); }} /></label>
           <label>{ui("Allège : hauteur du bas au-dessus du sol (m)")}<input key={`${selectedOpening.id}-s`} inputMode="decimal" defaultValue={selectedOpening.sill.toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= 0 && value <= 10) patchOpening({ sill: value }); }} /></label>
+          <p>{ui("Glissez l’ouverture pour la déplacer le long du mur ou vers un autre mur.")}</p>
           <label>{ui("Position le long du mur")}<input type="range" min={0} max={1} step={.005} value={selectedOpening.t} onChange={(event) => patchOpening({ t: Number(event.target.value) })} /></label>
           <button type="button" className="button button-secondary" onClick={removeSelection}>{ui("Supprimer cette ouverture")}</button>
         </section>}
@@ -636,13 +719,26 @@ export function PlanTracer({ projectId }: { projectId: string }) {
           {level.background && <label>{ui("Opacité du fond")}<input type="range" min={.15} max={1} step={.05} value={level.background.opacity ?? .75} onChange={(event) => setTrace((current) => current && ({ ...current, levels: current.levels.map((item) => (item.id === level.id && item.background ? { ...item, background: { ...item.background, opacity: Number(event.target.value) } } : item)) }))} /></label>}
           {loadingBackground && <p role="status">{ui("Préparation du plan… un fichier DWG peut demander quelques dizaines de secondes.")}</p>}
           {level.background && <p className={level.background.calibrated ? undefined : styles.warn}>{level.background.calibrated ? (level.background.cad ? ui("Plan à l’échelle du fichier CAO. Vérifiez une cote connue ; « Mettre à l’échelle » la corrige si besoin.") : ui("Plan à l’échelle.")) : ui("Plan pas encore à l’échelle.")}</p>}
-          {level.background?.cad && <button type="button" className="button button-primary" onClick={readCadWalls} disabled={readingCad} data-action="read-cad-walls">{readingCad ? ui("Lecture des murs…") : ui("Reprendre les murs du fichier")}</button>}
+          {level.background && (level.background.cad || level.background.page) && <button type="button" className="button button-primary" onClick={readFileWalls} disabled={readingCad} data-action="read-cad-walls">{readingCad ? ui("Lecture des murs…") : ui("Reprendre les murs du fichier")}</button>}
           {choices.length === 0 && <p>{ui("Aucun plan dans ce dossier. Vous pouvez tracer sur la grille (1 carreau = 1 m), ou ajouter un plan PDF ou image au projet.")}</p>}
           <Link className="text-link" href={`/projets/${projectId}${meta.hasBuilding ? "?dossier=1" : ""}`}>{ui("Ajouter un plan au dossier")}</Link>
           <div className={styles.row}>
             <button type="button" className="button button-secondary" onClick={() => addLevel(false)}>{ui("+ Niveau vide")}</button>
             {trace.levels.length > 1 && <button type="button" className="button button-secondary" onClick={removeLevel}>{ui("Supprimer ce niveau")}</button>}
           </div>
+        </section>
+        <section>
+          <h2>{ui("Toit")}</h2>
+          <div className={styles.chips}>
+            {([["none", "Sans toit"], ["flat", "Toit plat"], ["gable", "Toit à deux pans"]] as const).map(([kind, label]) => <button key={kind} type="button" aria-pressed={(trace.roof?.kind ?? "none") === kind} className={(trace.roof?.kind ?? "none") === kind ? styles.chipOn : styles.chip} onClick={() => commit({ ...trace, roof: { kind, ...(kind === "gable" ? { ridgeHeight: trace.roof?.ridgeHeight ?? 2 } : {}) } })}>{ui(label)}</button>)}
+          </div>
+          {trace.roof?.kind === "gable" && <label>{ui("Hauteur du faîtage au-dessus des murs (m)")}<input key={`ridge-${trace.roof.ridgeHeight}`} inputMode="decimal" defaultValue={(trace.roof.ridgeHeight ?? 2).toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= .2 && value <= 15) commit({ ...trace, roof: { kind: "gable", ridgeHeight: value } }); }} /></label>}
+          <p>{ui("Le toit est posé sur les murs du dernier niveau. Sa forme se règle plus finement dans le Studio.")}</p>
+        </section>
+        <section>
+          <h2>{ui("Métré")}</h2>
+          <p>{rooms.length > 0 && !dirty ? ui("Surfaces des pièces, longueurs et surfaces de murs, nombre d’ouvertures.") : ui("Longueurs et surfaces de murs, nombre d’ouvertures. Les surfaces des pièces s’ajoutent après la création de la maquette.")}</p>
+          <button type="button" className="button button-secondary" onClick={downloadSurvey} disabled={totals.walls === 0} data-action="trace-survey">{ui("Télécharger le métré (CSV)")}</button>
         </section>
         <p className={styles.totals}>{totals.walls} {ui("mur(s)")} · {totals.openings} {ui("ouverture(s)")} · {totals.stairs} {ui("escalier(s)")} · {totals.furniture} {ui("meuble(s)")} · {trace.levels.length} {ui("niveau(x)")}{unfit.size > 0 ? ` · ${unfit.size} ${ui("ouverture(s) à corriger")}` : ""}</p>
       </aside>

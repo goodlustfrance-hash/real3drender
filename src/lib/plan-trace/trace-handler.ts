@@ -5,10 +5,11 @@ import type { ProjectPlan } from '../../types/index.ts';
 import type { SceneEdits } from '../3d/types.ts';
 import { createSceneEdits } from '../3d/scene-edits.ts';
 import { effectivePlan } from '../3d/effective-plan.ts';
+import { defaultRoofForLevel } from '../3d/roof.ts';
 import { pageNumberOf } from '../projects/pdf-pages.ts';
 import { isCADFile } from '../cad/cad-registry.ts';
 import { validateAndNormalizePlan } from '../plan-analysis.ts';
-import { emptyTrace, furnitureFromPlacements, placementsFromTrace, planFromTrace, traceFromPlan, validateTrace, withPositiveOrigin, type TraceDocument } from './trace-model.ts';
+import { emptyTrace, roomsForTrace, furnitureFromPlacements, placementsFromTrace, planFromTrace, traceFromPlan, validateTrace, withPositiveOrigin, type TraceDocument } from './trace-model.ts';
 
 /** LE TRACÉ D'UN PROJET, CÔTÉ SERVEUR : le lire, l'enregistrer, en faire le bâtiment.
  *
@@ -64,6 +65,8 @@ interface Deps {
   savePlan(id: string, userId: string, plan: ProjectPlan): Promise<unknown>;
   saveEdits?(id: string, userId: string, edits: SceneEdits): Promise<unknown>;
   traces: TraceStore;
+  /** Nombre de pages d'un PDF du dossier, pour proposer chacune en fond quand la liasse n'est pas découpée. */
+  countPages?(userId: string, projectId: string, documentId: string): Promise<number>;
 }
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
@@ -91,7 +94,19 @@ export function createTraceHandlers(deps: Deps) {
       // Le mobilier est relu dans la couche mobilier du projet : Studio et tracé montrent les mêmes meubles.
       const placements = furnitureEditable(project) ? project.edits?.edits.addedFurniture ?? [] : [];
       const furnished = { ...trace, levels: trace.levels.map((level) => ({ ...level, furniture: furnitureFromPlacements(placements, level.id, trace.levels.length === 1) })) };
-      return json({ trace: validateTrace(furnished) ?? validateTrace(trace) ?? emptyTrace(), furnitureEditable: furnitureEditable(project), backgrounds: traceBackgrounds(project), hasBuilding: Boolean(project.plan), name: project.name });
+      // Une liasse PDF non découpée en pages : chacune de ses pages peut servir de fond.
+      const backgrounds: TraceBackgroundChoice[] = [];
+      for (const choice of traceBackgrounds(project)) {
+        const document = project.documents.find((item) => item.id === choice.documentId);
+        const whole = choice.page === 1 && document && !document.viewId && !document.sourceDocumentId;
+        const pages = whole && deps.countPages ? await deps.countPages(user.userId, project.id, choice.documentId).catch(() => 1) : 1;
+        if (pages > 1) for (let page = 1; page <= Math.min(pages, 60); page += 1) backgrounds.push({ ...choice, page, label: `${document!.filename} — page ${page}` });
+        else backgrounds.push(choice);
+      }
+      // Le toit du projet (couche de modifications) se choisit aussi dans le tracé.
+      const roof = project.edits?.edits.roof;
+      if (roof && (roof.kind === 'flat' || roof.kind === 'gable') && !roof.sections?.length) (furnished as TraceDocument).roof = { kind: roof.kind, ...(roof.kind === 'gable' && roof.ridgeHeight >= .2 && roof.ridgeHeight <= 15 ? { ridgeHeight: roof.ridgeHeight } : {}) };
+      return json({ trace: validateTrace(furnished) ?? validateTrace(trace) ?? emptyTrace(), furnitureEditable: furnitureEditable(project), rooms: building ? roomsForTrace(building) : [], backgrounds: backgrounds.slice(0, 200), hasBuilding: Boolean(project.plan), name: project.name });
     },
     async PUT(request: Request, context: { params: Promise<{ id: string }> }) {
       const opened = await open(context);
@@ -117,7 +132,15 @@ export function createTraceHandlers(deps: Deps) {
         const edits = project.edits?.edits ?? createSceneEdits(), blank = createSceneEdits();
         const structural = Boolean(project.plan) && (Object.keys(edits.walls).length || Object.keys(edits.openings).length || edits.addedWalls.length || edits.deletedWalls.length || edits.addedOpenings.length || edits.deletedOpenings.length || Object.keys(edits.levels).length || edits.addedLevels.length || edits.deletedLevels.length || edits.drawingCalibration);
         const furniture = furnitureEditable(project) ? placementsFromTrace(trace, edits.addedFurniture) : edits.addedFurniture;
-        if (structural || furniture.length || edits.addedFurniture.length) await deps.saveEdits(project.id, user.userId, { ...edits, addedFurniture: furniture,
+        // Le toit choisi dans le tracé : posé sur les murs du dernier niveau, à leur emprise.
+        let roof = edits.roof;
+        if (trace.roof?.kind === 'none') roof = null;
+        else if (trace.roof) {
+          const top = [...plan.levels].sort((a, b) => b.elevationZ - a.elevationZ)[0];
+          const built = top ? defaultRoofForLevel(plan.walls, top.id, trace.roof.kind, top.elevationZ) : null;
+          if (built) roof = { ...built, ...(trace.roof.kind === 'gable' && trace.roof.ridgeHeight ? { ridgeHeight: trace.roof.ridgeHeight } : {}) };
+        }
+        if (structural || roof !== edits.roof || furniture.length || edits.addedFurniture.length) await deps.saveEdits(project.id, user.userId, { ...edits, roof, addedFurniture: furniture,
           ...(structural ? { walls: blank.walls, openings: blank.openings, addedWalls: [], deletedWalls: [], addedOpenings: [], deletedOpenings: [], levels: blank.levels, addedLevels: [], deletedLevels: [], drawingCalibration: undefined } : {}) });
       }
       return json({ ok: true, walls, openings: plan.doors.length + plan.windows.length });

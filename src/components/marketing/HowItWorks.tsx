@@ -44,3 +44,26 @@ export async function HowItWorks() {
     <Link href="/projets/nouveau" className="couture-cta">{ui("Commencer avec mon plan")} <span aria-hidden="true">↗</span></Link>
   </section>;
 }
+
+// CE QUE L'ON PEUT FAIRE, CONCRÈTEMENT. Remplace l'ancien texte d'intention de l'accueil (« Dessiner
+// une intention. Composer un lieu. ») par six capacités réelles, chacune dite en une phrase.
+const CAPABILITIES = [
+  { title: "Tracer sur votre plan", text: "Plan en fond, mise à l’échelle, murs accrochés et d’équerre, portes, fenêtres, escaliers et niveaux." },
+  { title: "Reprendre les murs du fichier", text: "Sur un DWG ou un PDF vectoriel, les murs mesurés dans le fichier se posent sur le plan. Vous corrigez, vous ne redessinez pas." },
+  { title: "Aménager en 3D", text: "Plus de 100 meubles, sols, peintures et matières, lumière, jardin, piscine et terrasse." },
+  { title: "Créer vos propres objets", text: "L’Atelier 3D façonne un meuble ou un objet à vos dimensions et à vos matières." },
+  { title: "Partir d’une simple photo", text: "Redécorez une pièce, changez un sol ou un mur, remplacez un meuble, mettez un produit en situation." },
+  { title: "Livrer une présentation", text: "Images réalistes, visite à 360°, vidéo et métré exportable, prêts pour votre client." },
+] as const;
+
+export async function Capabilities() {
+  const ui = await getTranslations();
+  return <section className="how how-capabilities container" aria-labelledby="capabilities-title">
+    <p className="eyebrow">{ui("Un seul outil, du plan à la présentation")}</p>
+    <h2 id="capabilities-title">{ui("Tout ce que vous pouvez faire avec Real3DRender.")}</h2>
+    <ul className="how-grid">
+      {CAPABILITIES.map((item) => <li key={item.title}><h3>{ui(item.title)}</h3><p>{ui(item.text)}</p></li>)}
+    </ul>
+    <Link href="/fonctionnalites" className="couture-text-link">{ui("Voir toutes les fonctionnalités")} ↗</Link>
+  </section>;
+}

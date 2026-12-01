@@ -181,3 +181,44 @@ test('the generic furniture collection is real: every model and thumbnail exists
     assert.ok(size.width > .2 && size.width < 3 && size.depth > .03 && size.depth < 2.5 && size.height > .3 && size.height < 2.5, `${asset.id} ${JSON.stringify(size)}`);
   }
 });
+
+test('rooms come back with their area, and the quantity survey lists walls, openings and rooms per level', async () => {
+  const { roomsForTrace, quantitySurvey } = await import('../src/lib/plan-trace/trace-model.ts');
+  const plan = reconstructBuilding(validateAndNormalizePlan(planFromTrace(house())));
+  const rooms = roomsForTrace(plan);
+  const ground = rooms.filter(room => room.levelId === 'rdc');
+  assert.ok(ground.length >= 1);
+  // 8 × 6 m d'axe en axe, murs de 20 cm : la pièce fait entre l'intérieur (7,8 × 5,8) et l'axe (48 m²).
+  const total = ground.reduce((sum, room) => sum + room.area, 0);
+  assert.ok(total > 44 && total <= 48.01, String(total));
+  const rows = quantitySurvey(house(), rooms);
+  const cell = (level: string, label: string) => rows.find(row => row[0] === level && row[1] === label)?.[2];
+  assert.equal(cell('Rez-de-chaussée', 'Murs — longueur totale'), '28,00');
+  // 28 m × 2,70 m = 75,6 m², moins la porte (0,9 × 2,1) et la fenêtre (1,4 × 1,25).
+  assert.equal(cell('Rez-de-chaussée', 'Murs — surface (ouvertures déduites)'), (75.6 - 1.89 - 1.75).toFixed(2).replace('.', ','));
+  assert.deepEqual([cell('Rez-de-chaussée', 'Portes'), cell('Rez-de-chaussée', 'Fenêtres'), cell('Étage', 'Fenêtres')], ['1', '1', '1']);
+  assert.ok(rows.some(row => row[1].startsWith('Pièce — ')) && rows.some(row => row[1] === 'Surface au sol totale des pièces'));
+});
+
+test('a wall can have its own height, and the roof chosen in the trace is laid on the top level', async () => {
+  const { createSceneEdits } = await import('../src/lib/3d/scene-edits.ts');
+  const trace = house();
+  trace.levels[0]!.walls.push({ id: 'muret', start: { x: 2, y: 2 }, end: { x: 6, y: 2 }, thickness: .15, height: 1.1 });
+  trace.levels[0]!.openings.push({ id: 'trop-haute', wallId: 'muret', type: 'door', t: .5, width: .9, height: 2.1, sill: 0 });
+  trace.roof = { kind: 'gable', ridgeHeight: 2.4 };
+  assert.ok(validateTrace(trace));
+  assert.equal(openingFits(trace.levels[0]!.openings.at(-1)!, trace.levels[0]!), false, 'une porte de 2,10 m ne tient pas dans un muret de 1,10 m');
+  const plan = planFromTrace(trace);
+  assert.equal(plan.walls.find(wall => wall.id === 'muret')!.height, 1.1);
+  assert.equal(traceFromPlan(reconstructBuilding(validateAndNormalizePlan(plan))).levels[0]!.walls.find(wall => wall.id === 'muret')?.height, 1.1);
+  assert.equal(validateTrace({ ...trace, roof: { kind: 'dome' } }), null);
+  const root = await mkdtemp(join(tmpdir(), 'trace-test-'));
+  try {
+    const project = { id: 'p1', userId: 'u1', name: 'Maison', sourceType: 'plan-analysis', plan: null, documents: [], edits: null } as unknown as SavedProject;
+    let edits: ReturnType<typeof createSceneEdits> | null = null;
+    const handlers = createTraceHandlers({ requireUser: async () => ({ userId: 'u1' }), getProject: async () => project, savePlan: async () => {}, saveEdits: async (_i, _u, value) => { edits = value as ReturnType<typeof createSceneEdits>; }, traces: createFileTraceStore(root) });
+    assert.equal((await handlers.PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify({ trace }) }), { params: Promise.resolve({ id: 'p1' }) })).status, 200);
+    assert.deepEqual([edits!.roof?.kind, edits!.roof?.levelId, edits!.roof?.ridgeHeight], ['gable', 'etage', 2.4]);
+    assert.ok(Math.abs(edits!.roof!.baseElevationZ - 5.2) < .01);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

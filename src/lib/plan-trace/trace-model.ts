@@ -15,14 +15,16 @@ import { stepsAlongPath } from '../projects/dossier-stairs.ts';
  *  (`traceFromPlan`) : une lecture automatique imparfaite se CORRIGE alors en 2D au lieu d'être
  *  subie. Ce que l'utilisateur trace est une donnée confirmée par lui (`source: "user"`). */
 export interface TraceBackground { documentId: string; page?: number; /** Vue d'un fichier CAO (DWG, DXF) dessinée en image : son échelle vient des unités du fichier. */ cad?: boolean; label: string; /** Taille de l'image en pixels. */ width: number; height: number; /** Échelle : mètres par pixel. `calibrated` dit si elle vient d'une cote cliquée. */ metresPerPixel: number; calibrated: boolean; opacity?: number; /** Position du coin haut-gauche de l'image, en mètres (l'origine par défaut). */ origin?: Coordinate }
-export interface TraceWall { id: string; start: Coordinate; end: Coordinate; thickness: number }
+export interface TraceWall { id: string; start: Coordinate; end: Coordinate; thickness: number; /** Hauteur propre à ce mur (muret, garde-corps, mur plus haut) ; sinon celle du niveau. */ height?: number }
+/** Le toit choisi dans le tracé : aucun, plat, ou deux pans avec la hauteur du faîtage. */
+export interface TraceRoof { kind: 'none' | 'flat' | 'gable'; ridgeHeight?: number }
 export interface TraceOpening { id: string; wallId: string; type: 'door' | 'window'; /** Centre le long du mur, de 0 à 1. */ t: number; width: number; height: number; sill: number }
 /** Un escalier tracé : la ligne de montée, du pied à l'arrivée, et la largeur de la volée. */
 export interface TraceStair { id: string; path: Coordinate[]; width: number }
 /** Un meuble du catalogue posé sur le plan : centre, rotation (radians), échelle de son emprise. */
 export interface TraceFurniture { id: string; assetId: string; position: Coordinate; rotation: number; scale: { x: number; y: number } }
 export interface TraceLevel { id: string; name: string; height: number; background?: TraceBackground; walls: TraceWall[]; openings: TraceOpening[]; stairs?: TraceStair[]; furniture?: TraceFurniture[] }
-export interface TraceDocument { version: 1; levels: TraceLevel[] }
+export interface TraceDocument { version: 1; levels: TraceLevel[]; roof?: TraceRoof }
 
 export const TRACE_LIMITS = { levels: 12, walls: 2000, openings: 2000, stairs: 40, furniture: 600 } as const;
 export const DEFAULT_STAIR_WIDTH = .9;
@@ -73,7 +75,7 @@ export function openingFits(opening: TraceOpening, level: TraceLevel): boolean {
   const wall = level.walls.find((item) => item.id === opening.wallId);
   if (!wall) return false;
   const length = wallLength(wall), half = opening.width / 2 / length;
-  if (!(length > 0) || opening.t - half < -1e-9 || opening.t + half > 1 + 1e-9 || opening.sill < 0 || opening.sill + opening.height > level.height + 1e-9) return false;
+  if (!(length > 0) || opening.t - half < -1e-9 || opening.t + half > 1 + 1e-9 || opening.sill < 0 || opening.sill + opening.height > (wall.height ?? level.height) + 1e-9) return false;
   return !level.openings.some((other) => other.id !== opening.id && other.wallId === opening.wallId && Math.abs(other.t - opening.t) * length < (other.width + opening.width) / 2 - 1e-9);
 }
 
@@ -95,6 +97,7 @@ const text = (value: unknown, max = 120): value is string => typeof value === 's
 export function validateTrace(input: unknown): TraceDocument | null {
   const doc = input as TraceDocument | null;
   if (!doc || typeof doc !== 'object' || doc.version !== 1 || !Array.isArray(doc.levels) || doc.levels.length < 1 || doc.levels.length > TRACE_LIMITS.levels) return null;
+  if (doc.roof !== undefined && (!doc.roof || !['none', 'flat', 'gable'].includes(doc.roof.kind) || (doc.roof.ridgeHeight !== undefined && (!finite(doc.roof.ridgeHeight) || doc.roof.ridgeHeight < .2 || doc.roof.ridgeHeight > 15)))) return null;
   const ids = new Set<string>();
   const fresh = (id: unknown) => { if (!text(id, 80) || ids.has(id)) return false; ids.add(id); return true; };
   for (const level of doc.levels) {
@@ -109,6 +112,7 @@ export function validateTrace(input: unknown): TraceDocument | null {
     const walls = new Set<string>();
     for (const wall of level.walls) {
       if (!wall || !fresh(wall.id) || !wall.start || !wall.end || !finite(wall.start.x, wall.start.y, wall.end.x, wall.end.y, wall.thickness)) return null;
+      if (wall.height !== undefined && (!finite(wall.height) || wall.height < .2 || wall.height > 12)) return null;
       if (wall.thickness < .03 || wall.thickness > 1.5 || wallLength(wall) < .05 || [wall.start.x, wall.start.y, wall.end.x, wall.end.y].some((value) => Math.abs(value) > 5000)) return null;
       walls.add(wall.id);
     }
@@ -153,9 +157,10 @@ export function planFromTrace(trace: TraceDocument, base?: ProjectPlan | null): 
     for (const wall of level.walls) {
       const old = wallsById.get(wall.id), start = out(wall.start), end = out(wall.end);
       const same = old && old.levelId === level.id && Math.hypot(old.start.x - start.x, old.start.y - start.y) < .002 && Math.hypot(old.end.x - end.x, old.end.y - end.y) < .002 && Math.abs((old.thickness ?? 0) - wall.thickness) < .002;
-      if (same && old.height === level.height) { walls.push(old); continue; }
+      const height = wall.height ?? level.height;
+      if (same && old.height === height) { walls.push(old); continue; }
       changed = true;
-      walls.push({ ...(same ? old : {}), id: wall.id, start, end, thickness: wall.thickness, thicknessStatus: 'known', height: level.height, heightStatus: 'known', baseElevationZ: old?.baseElevationZ ?? 0, levelId: level.id, confidence: 1, provenance: user });
+      walls.push({ ...(same ? old : {}), id: wall.id, start, end, thickness: wall.thickness, thicknessStatus: 'known', height, heightStatus: 'known', baseElevationZ: old?.baseElevationZ ?? 0, levelId: level.id, confidence: 1, provenance: user });
     }
     for (const opening of level.openings) {
       const wall = level.walls.find((item) => item.id === opening.wallId);
@@ -214,7 +219,8 @@ export function traceFromPlan(plan: ProjectPlan): TraceDocument {
   const levels = (plan.levels.length ? [...plan.levels].sort((a, b) => a.elevationZ - b.elevationZ) : [{ id: 'niveau-0', name: 'Rez-de-chaussée', height: DEFAULT_LEVEL_HEIGHT / k }]).filter((level) => (level as { role?: string }).role !== 'roof');
   const single = levels.length === 1;
   return { version: 1, levels: levels.map((level) => {
-    const walls = plan.walls.filter((wall) => wall.levelId === level.id || (single && !wall.levelId)).map((wall) => ({ id: wall.id, start: into(wall.start), end: into(wall.end), thickness: Math.min(1.5, Math.max(.03, (wall.thickness ?? wall.estimatedThickness ?? DEFAULT_WALL_THICKNESS / k) * k)) })).filter((wall) => wallLength(wall) >= .05);
+    const walls = plan.walls.filter((wall) => wall.levelId === level.id || (single && !wall.levelId)).map((wall) => ({ id: wall.id, start: into(wall.start), end: into(wall.end), thickness: Math.min(1.5, Math.max(.03, (wall.thickness ?? wall.estimatedThickness ?? DEFAULT_WALL_THICKNESS / k) * k)),
+      ...(Number.isFinite(wall.height) && Math.abs(wall.height * k - Math.min(12, Math.max(1.8, level.height * k))) > .01 && wall.height * k >= .2 && wall.height * k <= 12 ? { height: wall.height * k } : {}) })).filter((wall) => wallLength(wall) >= .05);
     const hosts = new Set(walls.map((wall) => wall.id)), height = Math.min(12, Math.max(1.8, level.height * k));
     const openings = [...plan.doors, ...plan.windows].filter((opening) => opening.hostWallId && hosts.has(opening.hostWallId) && opening.positionOnWall !== undefined && opening.width)
       .map((opening) => ({ id: opening.id, wallId: opening.hostWallId!, type: opening.type as 'door' | 'window', t: Math.min(1, Math.max(0, opening.positionOnWall!)), width: opening.width! * k,
@@ -240,4 +246,39 @@ export function placementsFromTrace(trace: TraceDocument, previous: FurniturePla
       transform: { position: { x: round(item.position.x), y: round(item.position.y) }, elevationZ: old?.transform.elevationZ ?? 0, rotationZ: item.rotation, scale: { x: item.scale.x, y: item.scale.y, z: old?.transform.scale.z ?? 1 } },
       provenance: old?.provenance ?? { source: 'user' as const, provider: TRACE_PROVIDER } };
   }));
+}
+
+/** LES PIÈCES DU BÂTIMENT, DANS LE REPÈRE DU TRACÉ : leur nom, leur contour et leur surface (m²).
+ *  Elles viennent de la reconstruction (les contours que les murs referment) ; le tracé les affiche
+ *  et en tire le métré. Elles datent du dernier enregistrement : un mur déplacé depuis ne les a pas
+ *  encore changées, et l'interface le dit. */
+export interface TraceRoom { levelId: string; name: string; polygon: Coordinate[]; area: number }
+export function roomsForTrace(plan: ProjectPlan): TraceRoom[] {
+  const k = plan.unit === 'cm' ? .01 : plan.unit === 'mm' ? .001 : 1, mirror = plan.coordinateSystem?.positiveY === 'up' ? -1 : 1;
+  const single = plan.levels.length <= 1 ? plan.levels[0]?.id ?? 'niveau-0' : null;
+  return plan.rooms.filter((room) => (room.polygon?.length ?? 0) >= 3 && (room.levelId || single)).map((room) => {
+    const polygon = room.polygon!.map((point) => ({ x: point.x * k, y: point.y * k * mirror }));
+    let twice = 0;
+    for (let index = 0; index < polygon.length; index += 1) { const a = polygon[index]!, b = polygon[(index + 1) % polygon.length]!; twice += a.x * b.y - b.x * a.y; }
+    return { levelId: room.levelId ?? single!, name: room.name, polygon, area: Math.round(Math.abs(twice) * 50) / 100 };
+  }).filter((room) => room.area >= .5).slice(0, 400);
+}
+
+/** LE MÉTRÉ D'UN TRACÉ, en lignes de tableur : par niveau, les longueurs et surfaces de murs
+ *  (ouvertures déduites), le nombre d'ouvertures, puis les pièces et leur surface au sol. */
+export function quantitySurvey(trace: TraceDocument, rooms: TraceRoom[]): string[][] {
+  const fr = (value: number) => value.toFixed(2).replace('.', ',');
+  const rows: string[][] = [['Niveau', 'Élément', 'Quantité', 'Unité']];
+  for (const level of trace.levels) {
+    const length = level.walls.reduce((sum, wall) => sum + wallLength(wall), 0);
+    const fitted = level.openings.filter((opening) => openingFits(opening, level));
+    const openingsArea = fitted.reduce((sum, opening) => sum + opening.width * opening.height, 0);
+    rows.push([level.name, 'Murs — longueur totale', fr(length), 'm'], [level.name, 'Murs — surface (ouvertures déduites)', fr(Math.max(0, length * level.height - openingsArea)), 'm²'],
+      [level.name, 'Hauteur sous plafond', fr(level.height), 'm'], [level.name, 'Portes', String(fitted.filter((opening) => opening.type === 'door').length), 'u'],
+      [level.name, 'Fenêtres', String(fitted.filter((opening) => opening.type === 'window').length), 'u'], [level.name, 'Escaliers', String(level.stairs?.length ?? 0), 'u'], [level.name, 'Meubles', String(level.furniture?.length ?? 0), 'u']);
+    const own = rooms.filter((room) => room.levelId === level.id);
+    for (const room of own) rows.push([level.name, `Pièce — ${room.name}`, fr(room.area), 'm²']);
+    if (own.length) rows.push([level.name, 'Surface au sol totale des pièces', fr(own.reduce((sum, room) => sum + room.area, 0)), 'm²']);
+  }
+  return rows;
 }

@@ -27,7 +27,9 @@ export function createVectorGeometryHandler(deps: VectorGeometryDeps) {
       const document = project?.documents.find((entry) => entry.id === documentId);
       if (!project || !document) return Response.json({ error: "Document introuvable.", code: "DOCUMENT_NOT_FOUND" }, { status: 404 });
 
-      const pageNumber = pageNumberOf(document.viewId) ?? 1;
+      // `?page=N` : la page demandée d'une liasse encore non découpée (fond choisi dans l'éditeur de tracé).
+      const asked = Number(new URL(_request.url).searchParams.get("page"));
+      const pageNumber = pageNumberOf(document.viewId) ?? (Number.isInteger(asked) && asked >= 1 && asked <= 2000 ? asked : 1);
       if (document.mimeType !== "application/pdf") {
         return Response.json({ error: "Cette lecture ne s'applique qu'aux pages d'un PDF.", code: "NOT_PDF", sourceKind: "raster" }, { status: 409 });
       }

@@ -69,6 +69,10 @@
 .chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .chip, .chipOn { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border, #383f4b); background: transparent; color: var(--text-secondary, #b9c0ca); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
 .chipOn { border-color: var(--accent, #c9a06a); background: var(--accent, #c9a06a); color: #14171c; }
+.room { fill: rgba(201,160,106,.07); stroke: none; }
+.roomLabel { fill: #3b4650; font-weight: 800; paint-order: stroke; stroke: #eef0ec; stroke-width: .25em; }
+.roomArea { fill: #6a7682; font-weight: 600; paint-order: stroke; stroke: #eef0ec; stroke-width: .25em; }
+.preview { position: absolute; right: 12px; top: 56px; width: min(46%, 560px); height: min(52%, 420px); border-radius: 14px; overflow: hidden; border: 1px solid rgba(20,23,28,.35); box-shadow: 0 18px 40px rgba(0,0,0,.28); z-index: 3; background: #dfe3e0; }
 .panelToggle { display: none; }
 @media (max-width: 900px) {
   .body { grid-template-columns: 1fr; grid-template-rows: auto minmax(45vh, 1fr) auto; overflow-y: auto; }
@@ -84,4 +88,5 @@
   .panel[data-open="false"] { max-height: none; }
   .tool, .toolOn { min-height: 44px; }
   .steps { display: none; }
+  .preview { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; height: 46%; }
 }
