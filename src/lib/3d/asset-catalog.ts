@@ -4,7 +4,8 @@ import { demoFurnitureCatalog } from "./furniture-catalog.ts";
 // 13 catégories (étape "MASTER PRODUCT PASS", point 8 : bibliothèque de départ étendue) — chacune
 // a AU MOINS une entrée réelle dans demoFurnitureCatalog (voir CATEGORY_BY_ASSET_ID ci-dessous et
 // assetCountByCategory), jamais une catégorie affichée vide par anticipation.
-export const ASSET_CATEGORIES: AssetCategory[] = ["Canapés", "Fauteuils", "Tables", "Chaises", "Lits", "Rangements", "Bureaux", "Luminaires", "Tapis", "Plantes", "Décoration", "Cuisine", "Extérieur"];
+// « Électroménager » et « Salle de bain » s'ajoutent avec les collections générique et Kenney.
+export const ASSET_CATEGORIES: AssetCategory[] = ["Canapés", "Fauteuils", "Tables", "Chaises", "Lits", "Rangements", "Bureaux", "Luminaires", "Tapis", "Plantes", "Décoration", "Cuisine", "Électroménager", "Salle de bain", "Extérieur"];
 
 // Catégorie du catalogue générique (AssetDefinition) déduite des assets placeholder du catalogue
 // (voir furniture-catalog.ts) — jamais une nouvelle propriété ajoutée à FurnitureAssetRef, dont le
@@ -101,8 +102,34 @@ const CATEGORY_BY_ASSET_ID: Partial<Record<string, AssetCategory>> = {
 // copiés depuis FurnitureAssetRef quand ils existent réellement (les 12 modèles GLTF portent
 // `manufacturer: "Poly Haven (CC0)"` et un vrai `thumbnailRef`, voir furniture-catalog.ts) —
 // toujours undefined pour les 17 placeholders, jamais une valeur inventée.
+// LES COLLECTIONS AJOUTÉES PAR LOTS (générique, Poly Haven, Kenney) portent une catégorie en texte
+// libre (« assise », « couchage », « salle de bain »…). Elles n'étaient rangées dans aucune catégorie
+// du Studio, et donc absentes de « Ajouter du mobilier » : seul l'éditeur de tracé les montrait. La
+// catégorie se déduit de ce texte, et du nom quand le texte ne suffit pas (une « assise » est un
+// canapé, un fauteuil ou une chaise).
+function categoryFromText(asset: FurnitureAssetRef): AssetCategory | undefined {
+  const name = asset.name.toLowerCase(), family = (asset.category ?? "").toLowerCase();
+  if (/lampadaire|lampe|lustre|suspension|applique/.test(name)) return "Luminaires";
+  if (/^tapis/.test(name)) return "Tapis";
+  switch (family) {
+    case "assise": return /canapé|banquette|sofa/.test(name) ? "Canapés" : /fauteuil/.test(name) ? "Fauteuils" : "Chaises";
+    case "table": return "Tables";
+    case "couchage": return "Lits";
+    case "rangement": return "Rangements";
+    case "bureau": return "Bureaux";
+    case "eclairage": return "Luminaires";
+    case "plante": return "Plantes";
+    case "decoration": return "Décoration";
+    case "cuisine": return /réfrigérateur|lave-|four|cuisinière|micro-ondes/.test(name) ? "Électroménager" : "Cuisine";
+    case "electromenager": return "Électroménager";
+    case "salle de bain": return "Salle de bain";
+    case "exterieur": return "Extérieur";
+    default: return undefined;
+  }
+}
+
 function toAssetDefinition(asset: FurnitureAssetRef): AssetDefinition | null {
-  const category = CATEGORY_BY_ASSET_ID[asset.id] ?? (asset.metadata?.kitchenKind ? "Cuisine" : undefined);
+  const category = CATEGORY_BY_ASSET_ID[asset.id] ?? (asset.metadata?.kitchenKind ? "Cuisine" : undefined) ?? (asset.kind === "gltf" ? categoryFromText(asset) : undefined);
   if (!category) return null;
   return { id: asset.id, name: asset.name, category, modelRef: asset.modelRef, thumbnailRef: asset.thumbnailRef, defaultDimensions: asset.nominalDimensions, brandId: asset.brandId, productId: asset.productId, manufacturer: asset.manufacturer, sku: asset.sku, ...(typeof asset.metadata?.style === "string" ? { style: asset.metadata.style } : {}), ...(asset.metadata?.premium === true ? { premium: true } : {}), ...(asset.metadata?.retired === true ? { retired: true } : {}) };
 }

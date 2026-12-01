@@ -32,8 +32,13 @@ function newPlacement(id: string): FurniturePlacement {
 
 // --- Catalogue ---
 
-test("le catalogue d'assets réellement disponible contient les 17 placeholders, les 61 modèles GLTF existants et 7 modules de cuisine", () => {
-  assert.equal(assetCatalog.length, 85);
+test("le catalogue d'assets réellement disponible contient les 17 placeholders, les modèles GLTF existants, 7 modules de cuisine et les collections générique, Poly Haven et Kenney", () => {
+  // 85 entrées historiques + 41 génériques + 63 Poly Haven + 55 Kenney = 244 : les collections
+  // ajoutées par lots entrent dans la bibliothèque du Studio, plus seulement dans l'éditeur de tracé.
+  assert.equal(assetCatalog.length, 244);
+  assert.equal(assetCatalog.filter(a=>a.id.startsWith("asset-generic-")).length,41);
+  assert.equal(assetCatalog.filter(a=>a.id.startsWith("asset-ph-")).length,63);
+  assert.equal(assetCatalog.filter(a=>a.id.startsWith("asset-kenney-")).length,55);
   assert.equal(assetCatalog.filter(a=>a.id.startsWith("asset-kitchen-")&&!a.id.endsWith("placeholder")).length,7);
   assert.ok(assetCatalog.every((asset) => demoFurnitureCatalog.some((source) => source.id === asset.id)));
   // Ordre d'affichage (étape "AUTHORING 3D + BIBLIOTHÈQUE PRO", point 3) : la collection

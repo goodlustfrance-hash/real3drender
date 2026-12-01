@@ -262,3 +262,25 @@ test('the CC0 model batch is real: files on disk, light textures, plausible metr
     assert.ok(size.width > .05 && size.width < 3 && size.depth > .05 && size.depth < 3.5 && size.height > .1 && size.height < 4, `${asset.id} ${JSON.stringify(size)}`);
   }
 });
+
+test('the kitchen, bathroom and appliance kit is real: GLB files on disk, real-world footprints, visible in the Studio library', async () => {
+  const { kenneyCatalog } = await import('../src/lib/3d/kenney-catalog.ts');
+  const { assetCatalog } = await import('../src/lib/3d/asset-catalog.ts');
+  const { existsSync, readFileSync } = await import('node:fs');
+  assert.ok(kenneyCatalog.length >= 50);
+  for (const asset of kenneyCatalog) {
+    const bytes = readFileSync(join('public', asset.modelRef));
+    assert.equal(bytes.readUInt32LE(0), 0x46546c67, `${asset.id} n'est pas un GLB`);
+    assert.equal(bytes.readUInt32LE(8), bytes.length, `${asset.id} longueur`);
+    assert.ok(existsSync(join('public', asset.thumbnailRef!)), `${asset.id} vignette`);
+    assert.ok(assetCatalog.some((definition) => definition.id === asset.id), `${asset.id} absent de la bibliothèque du Studio`);
+  }
+  const size = (id: string) => kenneyCatalog.find((asset) => asset.id === id)!.nominalDimensions!;
+  // Emprises d'appareils réels, à quelques centimètres près.
+  assert.ok(Math.abs(size('asset-kenney-washer').width - .6) < .05 && Math.abs(size('asset-kenney-washer').height - .89) < .05);
+  assert.ok(size('asset-kenney-kitchenfridge').height > 1.6 && size('asset-kenney-kitchenfridge').height < 1.95);
+  assert.ok(size('asset-kenney-bathtub').width > 1.6 && size('asset-kenney-bathtub').width < 1.9);
+  assert.ok(size('asset-kenney-toilet').height > .7 && size('asset-kenney-toilet').height < .95);
+  const categories = new Set(assetCatalog.filter((asset) => asset.id.startsWith('asset-kenney-')).map((asset) => asset.category));
+  for (const category of ['Salle de bain', 'Électroménager', 'Cuisine']) assert.ok(categories.has(category as never), category);
+});

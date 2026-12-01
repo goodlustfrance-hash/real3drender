@@ -6250,5 +6250,6 @@
   "Télécharger en SVG": "Download as SVG",
   "Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF », marges « Aucune » et échelle 100 % : le plan sort alors à l’échelle indiquée.": "In the print dialog, choose “Save as PDF”, margins “None” and scale 100%: the plan then prints at the stated scale.",
   "Autorisez les fenêtres pour imprimer la planche, ou téléchargez-la en SVG.": "Allow pop-ups to print the sheet, or download it as SVG.",
-  "Le cartouche est enregistré avec le projet quand vous mettez à jour la maquette.": "The title block is saved with the project when you update the model."
+  "Le cartouche est enregistré avec le projet quand vous mettez à jour la maquette.": "The title block is saved with the project when you update the model.",
+  "Électroménager": "Appliances"
 }

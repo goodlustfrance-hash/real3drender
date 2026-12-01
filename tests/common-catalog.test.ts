@@ -118,16 +118,17 @@ test("remplacer le fichier modèle d'un placeholder en fait un vrai asset glTF p
 
 // --- Catégories administrables (point 24) --------------------------------------------------------
 
-test("les 13 catégories historiques gardent des identifiants STABLES, seul leur libellé est administrable", () => {
+test("les 15 catégories historiques gardent des identifiants STABLES, seul leur libellé est administrable", () => {
   const renamed = resolveCommonCategories({ ...EMPTY, categories: [{ id: "Cuisine", label: "Cuisine & électroménager", order: 2, builtin: true }] });
   const cuisine = renamed.find((category) => category.id === "Cuisine");
   assert.equal(cuisine?.label, "Cuisine & électroménager");
-  assert.equal(renamed.filter((category) => category.builtin).length, 13);
+  // 13 catégories d'origine + « Électroménager » et « Salle de bain ».
+  assert.equal(renamed.filter((category) => category.builtin).length, 15);
 });
 
 test("une catégorie créée depuis l'admin s'ajoute aux catégories historiques, sans les remplacer", () => {
   const categories = resolveCommonCategories({ ...EMPTY, categories: [{ id: "cat-paysagisme", label: "Paysagisme", order: 99, builtin: false }] });
-  assert.equal(categories.length, 14);
+  assert.equal(categories.length, 16);
   assert.ok(categories.some((category) => category.id === "cat-paysagisme"));
 });
 

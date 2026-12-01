@@ -80,7 +80,7 @@ export interface ResolvedFurnitureAsset { placement: FurniturePlacement; asset: 
 // référence produit) — le point de vue "je choisis un objet dans une liste", pas "je rends un
 // objet dans la scène". manufacturer/sku préparent un futur catalogue vendeur sans coder la
 // structure autour d'une marque particulière ; aucune marketplace ni paiement ici.
-export type AssetCategory = "Canapés" | "Fauteuils" | "Tables" | "Chaises" | "Lits" | "Rangements" | "Bureaux" | "Luminaires" | "Tapis" | "Plantes" | "Décoration" | "Cuisine" | "Extérieur";
+export type AssetCategory = "Canapés" | "Fauteuils" | "Tables" | "Chaises" | "Lits" | "Rangements" | "Bureaux" | "Luminaires" | "Tapis" | "Plantes" | "Décoration" | "Cuisine" | "Électroménager" | "Salle de bain" | "Extérieur";
 // `style` (étape "PASSE CIBLÉE STUDIO 3D", point 8) : recopié de `FurnitureAssetRef.metadata.style`
 // quand il est RÉELLEMENT renseigné (les modèles de la collection contemporaine), sinon absent —
 // jamais un style deviné pour les autres entrées. C'est ce champ, et lui seul, qui alimente le

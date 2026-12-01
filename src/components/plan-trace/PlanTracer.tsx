@@ -24,7 +24,7 @@ const OPENING_PRESETS = {
 
 // Les meubles que le tracé sait poser : ceux du catalogue qui se posent au sol et ont une emprise connue.
 const FLOOR_ASSETS = demoFurnitureCatalog.filter((asset) => asset.kind === "gltf" && asset.nominalDimensions && (asset.mount ?? "floor") === "floor" && asset.category !== "eclairage");
-const CATEGORY_LABELS: Record<string, string> = { assise: "Assises", table: "Tables", couchage: "Lits", bureau: "Bureau", rangement: "Rangements", cuisine: "Cuisine et électroménager", "salle de bain": "Salle de bain", plante: "Plantes", decoration: "Décoration", exterieur: "Extérieur" };
+const CATEGORY_LABELS: Record<string, string> = { assise: "Assises", table: "Tables", couchage: "Lits", bureau: "Bureau", rangement: "Rangements", cuisine: "Cuisine", electromenager: "Électroménager", "salle de bain": "Salle de bain", plante: "Plantes", decoration: "Décoration", exterieur: "Extérieur" };
 const categoryOf = (asset: { category?: string }) => (asset.category ?? "autre").toLowerCase();
 const ASSET_CATEGORIES = [...new Set(FLOOR_ASSETS.map(categoryOf))];
 const assetOf = (id: string) => demoFurnitureCatalog.find((asset) => asset.id === id);

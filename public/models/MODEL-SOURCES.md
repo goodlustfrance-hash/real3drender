@@ -215,3 +215,16 @@ des nœuds comprises), origine au sol et centrée. Un modèle qui échoue à un 
 | `ph-planter-box-03/` | [planter_box_03](https://polyhaven.com/a/planter_box_03) | plante | 0.91 × 0.86 × 0.66 |
 | `ph-tea-set-01/` | [tea_set_01](https://polyhaven.com/a/tea_set_01) | decoration | 0.92 × 0.16 × 0.48 |
 | `ph-industrial-pipe-lamp/` | [industrial_pipe_lamp](https://polyhaven.com/a/industrial_pipe_lamp) | decoration | 0.18 × 0.36 × 0.26 |
+
+## Lot « cuisine, salle de bain, électroménager » — 55 modèles (scripts/kenney/build-kit.mjs)
+
+Source : « Furniture Kit » créé et distribué par Kenney (www.kenney.nl), miroir
+https://opengameart.org/content/furniture-kit. Licence Creative Commons Zero (CC0 1.0) : usage
+personnel, éducatif et commercial libre, sans attribution (voir `kenney-kit/LICENSE.txt`).
+
+Le kit est livré en OBJ + MTL, à une échelle de jeu (1 unité = 20 cm) et posé sur un coin. Le script
+le convertit en GLB métrique, recentré et posé au sol, avec les couleurs de ses matières, et dessine
+la vignette à partir de la géométrie réelle. Les appareils du kit étant volontairement trapus,
+cuisine, salle de bain et électroménager sont ramenés à des emprises réelles (lave-linge
+60 × 60 × 89 cm, meuble bas 67 × 70 × 86 cm, baignoire 1,84 m). Style : formes simplifiées, couleurs
+unies, sans texture.

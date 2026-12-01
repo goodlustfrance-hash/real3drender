@@ -1,0 +1,2 @@
+Furniture Kit, créé et distribué par Kenney (www.kenney.nl). Licence Creative Commons Zero (CC0) : usage personnel, éducatif et commercial libre.
+Source : https://opengameart.org/content/furniture-kit — converti en GLB métrique par scripts/kenney/build-kit.mjs (recentré, posé au sol ; cuisine, salle de bain et électroménager ramenés à des emprises réelles).

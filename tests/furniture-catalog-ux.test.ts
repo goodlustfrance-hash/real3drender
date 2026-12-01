@@ -36,7 +36,10 @@ test("filterAssets filtre par catégorie exacte", () => {
 
 test("filterAssets par catégorie renvoie exactement les assets réels de cette catégorie, jamais une entrée inventée", () => {
   const result = filterAssets(assetCatalog, { category: "Luminaires" });
-  assert.deepEqual(result.map((asset) => asset.id).sort(), ["asset-ceiling-lamp-modern-01", "asset-chandelier-02", "asset-desk-lamp-01", "asset-floor-lamp-placeholder", "asset-pendant-lamp-modern-01", "asset-pendant-light-placeholder"]);
+  // Les luminaires historiques, plus ceux des collections ajoutées par lots (lampadaires et lampes
+  // Kenney, lampe industrielle et lampadaire de rue Poly Haven… rangés par leur nom).
+  for (const id of ["asset-ceiling-lamp-modern-01", "asset-chandelier-02", "asset-desk-lamp-01", "asset-floor-lamp-placeholder", "asset-pendant-lamp-modern-01", "asset-pendant-light-placeholder", "asset-kenney-lamproundfloor"]) assert.ok(result.some((asset) => asset.id === id), id);
+  assert.ok(result.every((asset) => asset.category === "Luminaires" && demoFurnitureCatalog.some((source) => source.id === asset.id)));
   // La collection Premium passe devant (étape "CONSOLIDATION PRODUIT", point 19), puis la
   // collection contemporaine : premier résultat non trié = modèle Premium.
   assert.equal(filterAssets(assetCatalog, { category: "Luminaires" })[0].id, "asset-ceiling-lamp-modern-01");
@@ -49,7 +52,7 @@ test("filterAssets recherche insensible à la casse sur le nom", () => {
 
 test("filterAssets recherche sur la catégorie", () => {
   const result = filterAssets(assetCatalog, { query: "lits" });
-  assert.deepEqual(result.map((asset) => asset.id).sort(), ["asset-bed-frame-01", "asset-bed-placeholder", "asset-nightstand-classic-01"]);
+  for (const id of ["asset-bed-frame-01", "asset-bed-placeholder", "asset-nightstand-classic-01", "asset-generic-bed-160", "asset-kenney-beddouble"]) assert.ok(result.some((asset) => asset.id === id), id);
 });
 
 test("filterAssets combine recherche et catégorie (ET logique, pas OU)", () => {
@@ -61,16 +64,18 @@ test("filterAssets recherche sans résultat renvoie un tableau vide, pas une err
   assert.deepEqual(filterAssets(assetCatalog, { query: "meuble-qui-n-existe-pas" }), []);
 });
 
-test("assetCountByCategory couvre les 13 catégories, chacune avec au moins une entrée réelle, sans jamais fabriquer d'asset", () => {
+test("assetCountByCategory couvre les 15 catégories, chacune avec au moins une entrée réelle, sans jamais fabriquer d'asset", () => {
   const counts = assetCountByCategory();
   assert.deepEqual(Object.keys(counts).sort(), [...ASSET_CATEGORIES].sort());
   assert.equal(Object.values(counts).reduce((total, value) => total + value, 0), assetCatalog.length);
   assert.ok(ASSET_CATEGORIES.every((category) => counts[category] > 0));
-  assert.equal(counts["Luminaires"], 6);
-  assert.equal(counts["Tables"], 8);
+  assert.equal(counts["Luminaires"], 11);
+  assert.equal(counts["Tables"], 31);
+  assert.equal(counts["Électroménager"], 18);
+  assert.equal(counts["Salle de bain"], 14);
   // Végétation et paysagisme RÉELS ajoutés à l'étape "CONSOLIDATION PRODUIT" (point 20) : la
   // catégorie Plantes n'est plus une catégorie de démonstration à deux entrées.
-  assert.equal(counts["Plantes"], 18);
+  assert.equal(counts["Plantes"], 21);
 });
 
 // --- worldToPlanCoordinate (résolution du point de dépôt, voir SceneDropTarget.tsx) ---
