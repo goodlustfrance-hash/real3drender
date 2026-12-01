@@ -96,6 +96,10 @@ export async function rasterizeCanonicalDocument(document: CanonicalCADDocument,
     }
     context.stroke();
   }
+  // Ce que l'image représente en vrai est dit à TOUT appelant (analyse IA, fond de l'éditeur de
+  // tracé), annotations ou non.
+  const metresPerUnit = document.units === "unknown" ? null : CAD_UNIT_TO_METERS[document.units];
+  if (metresPerUnit) options.onExtent?.({ widthM: (width / scale) * metresPerUnit, heightM: (height / scale) * metresPerUnit });
   if (options.annotate) {
     context.fillStyle = "#1b3a8a";
     context.textBaseline = "alphabetic";
@@ -106,8 +110,6 @@ export async function rasterizeCanonicalDocument(document: CanonicalCADDocument,
       context.font = `${Math.round(Math.max(11, Math.min(30, text.height * scale)))}px sans-serif`;
       context.fillText(value, x, y);
     }
-    const metresPerUnit = document.units === "unknown" ? null : CAD_UNIT_TO_METERS[document.units];
-    if (metresPerUnit) options.onExtent?.({ widthM: (width / scale) * metresPerUnit, heightM: (height / scale) * metresPerUnit });
     if (metresPerUnit) {
       // La plus grande longueur ronde qui tient dans un quart de l'image.
       const pixelsPerMetre = scale / metresPerUnit;

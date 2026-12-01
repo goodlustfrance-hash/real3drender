@@ -14,17 +14,18 @@ import styles from "./PlanTracer.module.css";
 // cote connue, et l'utilisateur trace ses murs par-dessus, puis pose portes et fenêtres : la
 // maquette 3D ne dépend plus d'une lecture automatique. Tout le calcul (accrochage, étalonnage,
 // conversion en bâtiment) vit dans lib/plan-trace ; ce composant ne fait que dessiner et écouter.
-type Tool = "select" | "wall" | "door" | "window" | "scale";
+type Tool = "select" | "wall" | "door" | "window" | "scale" | "background";
 type Selection = { kind: "wall" | "opening"; id: string } | null;
-interface Choice { documentId: string; page?: number; label: string }
+interface Choice { documentId: string; page?: number; cad?: boolean; label: string }
 interface View { scale: number; x: number; y: number }
 const SNAP_PX = 12;
 const TOOLS: Array<{ id: Tool; label: string; hint: string }> = [
-  { id: "select", label: "Sélection", hint: "Cliquez un mur ou une ouverture pour le modifier. Glissez le fond pour vous déplacer, la molette pour zoomer." },
+  { id: "select", label: "Sélection", hint: "Cliquez un mur ou une ouverture pour le modifier. Glissez le fond pour vous déplacer ; molette ou deux doigts pour zoomer." },
   { id: "wall", label: "Mur", hint: "Cliquez pour poser chaque angle du mur. Double-clic ou Échap pour terminer la suite de murs." },
   { id: "door", label: "Porte", hint: "Cliquez sur un mur à l’endroit de la porte." },
   { id: "window", label: "Fenêtre", hint: "Cliquez sur un mur à l’endroit de la fenêtre." },
   { id: "scale", label: "Mettre à l’échelle", hint: "Cliquez deux points du plan dont vous connaissez la distance (une cote, une largeur de porte)." },
+  { id: "background", label: "Déplacer le fond", hint: "Glissez le plan pour l’aligner sur les murs déjà tracés." },
 ];
 const fresh = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 const metres = (value: number) => `${value.toFixed(2).replace(".", ",")} m`;
@@ -51,8 +52,13 @@ export function PlanTracer({ projectId }: { projectId: string }) {
   const [busy, setBusy] = useState<"loading" | "saving" | null>("loading");
   const [dirty, setDirty] = useState(false);
   const [canUndo, setCanUndo] = useState(false);
+  const [loadingBackground, setLoadingBackground] = useState(false);
   const history = useRef<TraceDocument[]>([]);
-  const drag = useRef<{ kind: "pan"; x: number; y: number; moved: boolean } | { kind: "end"; anchor: Coordinate; moved: boolean } | null>(null);
+  const drag = useRef<{ kind: "pan" | "background"; x: number; y: number; moved: boolean } | { kind: "end"; anchor: Coordinate; moved: boolean } | null>(null);
+  // Deux doigts : zoom et déplacement. `pinched` écarte le clic qui suivrait le lever des doigts.
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ distance: number; x: number; y: number } | null>(null);
+  const pinched = useRef(false);
 
   const level = trace?.levels[Math.min(levelIndex, (trace?.levels.length ?? 1) - 1)] ?? null;
   const reach = SNAP_PX / view.scale;
@@ -122,16 +128,42 @@ export function PlanTracer({ projectId }: { projectId: string }) {
   const onPointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
     if (!level) return;
     (event.target as Element).setPointerCapture?.(event.pointerId);
+    touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (touches.current.size === 2) {
+      const [a, b] = [...touches.current.values()];
+      pinch.current = { distance: Math.hypot(b.x - a.x, b.y - a.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      pinched.current = true; drag.current = null; setDraft(null);
+      return;
+    }
     const handle = (event.target as Element).getAttribute("data-handle");
     if (tool === "select" && handle && selection?.kind === "wall") {
       const wall = level.walls.find((item) => item.id === selection.id);
       if (wall) { drag.current = { kind: "end", anchor: handle === "start" ? wall.start : wall.end, moved: false }; return; }
     }
+    if (tool === "background" && level.background && event.button === 0) { drag.current = { kind: "background", x: event.clientX, y: event.clientY, moved: false }; return; }
     if (tool === "select" || event.button === 1) drag.current = { kind: "pan", x: event.clientX, y: event.clientY, moved: false };
   };
   const onPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
     if (!level) return;
+    if (touches.current.has(event.pointerId)) touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pinch.current && touches.current.size >= 2) {
+      const [a, b] = [...touches.current.values()], box = svg.current!.getBoundingClientRect();
+      const distance = Math.hypot(b.x - a.x, b.y - a.y), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, before = pinch.current;
+      if (distance > 8 && before.distance > 8) zoomAt(x - box.left, y - box.top, distance / before.distance);
+      setView((current) => ({ ...current, x: current.x + x - before.x, y: current.y + y - before.y }));
+      pinch.current = { distance, x, y };
+      return;
+    }
     const raw = toPlan(event), active = drag.current;
+    if (active?.kind === "background") {
+      const dx = event.clientX - active.x, dy = event.clientY - active.y;
+      if (!active.moved && Math.hypot(dx, dy) < 4) return;
+      if (!active.moved && trace) { history.current = [...history.current.slice(-80), trace]; setCanUndo(true); }
+      drag.current = { kind: "background", x: event.clientX, y: event.clientY, moved: true };
+      setTrace((current) => current && ({ ...current, levels: current.levels.map((item) => (item.id !== level.id || !item.background ? item : { ...item, background: { ...item.background, origin: { x: (item.background.origin?.x ?? 0) + dx / view.scale, y: (item.background.origin?.y ?? 0) + dy / view.scale } } })) }));
+      setDirty(true);
+      return;
+    }
     if (active?.kind === "pan") {
       const dx = event.clientX - active.x, dy = event.clientY - active.y;
       if (!active.moved && Math.hypot(dx, dy) < 4) return;
@@ -157,6 +189,9 @@ export function PlanTracer({ projectId }: { projectId: string }) {
   };
   const onPointerUp = (event: React.PointerEvent<SVGSVGElement>) => {
     if (!level) return;
+    touches.current.delete(event.pointerId);
+    if (touches.current.size < 2) pinch.current = null;
+    if (pinched.current) { if (touches.current.size === 0) pinched.current = false; drag.current = null; return; }
     const active = drag.current; drag.current = null;
     if (active?.moved) { if (active.kind === "end") updateDegenerate(); return; }
     if (event.button !== 0) return;
@@ -245,15 +280,26 @@ export function PlanTracer({ projectId }: { projectId: string }) {
     if (!value) { updateLevel((item) => ({ ...item, background: undefined })); return; }
     const choice = choices[Number(value)];
     if (!choice) return;
-    const image = new Image();
-    image.onload = () => {
-      // Avant l'étalonnage, le plan est affiché sur 20 m de large : une taille de travail, pas une mesure.
-      const background: TraceBackground = { documentId: choice.documentId, ...(choice.page ? { page: choice.page } : {}), label: choice.label, width: image.naturalWidth, height: image.naturalHeight, metresPerPixel: 20 / image.naturalWidth, calibrated: false, opacity: .75 };
+    const place = (width: number, height: number, widthMetres?: number) => {
+      // Une planche CAO arrive À L'ÉCHELLE (unités du fichier). Un PDF ou une image est affiché sur
+      // 20 m de large en attendant l'étalonnage : une taille de travail, pas une mesure.
+      const background: TraceBackground = { documentId: choice.documentId, ...(choice.page ? { page: choice.page } : {}), ...(choice.cad ? { cad: true } : {}), label: choice.label, width, height,
+        metresPerPixel: (widthMetres ?? 20) / width, calibrated: Boolean(widthMetres), opacity: .75 };
       const next = { ...level, background };
-      updateLevel(() => next); setTool("scale"); requestAnimationFrame(() => fit(next));
+      updateLevel(() => next); setTool(widthMetres ? "wall" : "scale"); setLoadingBackground(false); requestAnimationFrame(() => fit(next));
     };
-    image.onerror = () => setMessage(ui("Ce plan n’a pas pu être affiché."));
-    image.src = backgroundUrl(projectId, choice);
+    const fail = (text?: string) => { setLoadingBackground(false); setMessage(ui(text ?? "Ce plan n’a pas pu être affiché.")); };
+    setLoadingBackground(true); setMessage("");
+    // L'image est demandée une fois ici (taille, et échelle d'une planche CAO dans les en-têtes) ;
+    // l'affichage relit ensuite la même adresse dans le cache du navigateur.
+    fetch(backgroundUrl(projectId, choice)).then(async (response) => {
+      if (!response.ok) { fail((await response.json().catch(() => null))?.error); return; }
+      const widthMetres = Number(response.headers.get("X-Extent-Width-M")), blob = await response.blob(), url = URL.createObjectURL(blob);
+      const image = new Image();
+      image.onload = () => { URL.revokeObjectURL(url); place(image.naturalWidth, image.naturalHeight, choice.cad && widthMetres > 0 ? widthMetres : undefined); };
+      image.onerror = () => { URL.revokeObjectURL(url); fail(); };
+      image.src = url;
+    }).catch(() => fail());
   };
   const addLevel = (copy: boolean) => {
     if (!trace || !level) return;
@@ -312,7 +358,7 @@ export function PlanTracer({ projectId }: { projectId: string }) {
     </header>
     <div className={styles.body}>
       <nav className={styles.tools} aria-label={ui("Outils de tracé")}>
-        {TOOLS.map((item) => <button key={item.id} type="button" data-tool={item.id} aria-pressed={tool === item.id} className={tool === item.id ? styles.toolOn : styles.tool} onClick={() => selectTool(item.id)} disabled={item.id === "scale" && !level.background}>{ui(item.label)}</button>)}
+        {TOOLS.map((item) => <button key={item.id} type="button" data-tool={item.id} aria-pressed={tool === item.id} className={tool === item.id ? styles.toolOn : styles.tool} onClick={() => selectTool(item.id)} disabled={(item.id === "scale" || item.id === "background") && !level.background}>{ui(item.label)}</button>)}
         <div className={styles.zoom}>
           <button type="button" className={styles.tool} onClick={() => zoomButton(1.3)} aria-label={ui("Zoom avant")}>+</button>
           <button type="button" className={styles.tool} onClick={() => zoomButton(1 / 1.3)} aria-label={ui("Zoom arrière")}>−</button>
@@ -321,7 +367,7 @@ export function PlanTracer({ projectId }: { projectId: string }) {
       </nav>
       <div className={styles.stage}>
         <p className={needsScale && tool !== "scale" ? styles.hintWarn : styles.hint} role="status">{message || hint}</p>
-        <svg ref={svg} className={styles.canvas} data-tool={tool} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerLeave={() => setCursor(null)} onWheel={onWheel} onDoubleClick={() => setDraft(null)} onContextMenu={(event) => { event.preventDefault(); setDraft(null); }}>
+        <svg ref={svg} className={styles.canvas} data-tool={tool} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={(event) => { touches.current.delete(event.pointerId); pinch.current = null; drag.current = null; if (touches.current.size === 0) pinched.current = false; }} onPointerLeave={() => setCursor(null)} onWheel={onWheel} onDoubleClick={() => setDraft(null)} onContextMenu={(event) => { event.preventDefault(); setDraft(null); }}>
           <defs>
             <pattern id="trace-grid" width={gridStep} height={gridStep} patternUnits="userSpaceOnUse"><path d={`M ${gridStep} 0 L 0 0 0 ${gridStep}`} fill="none" className={styles.grid} strokeWidth={px} /></pattern>
           </defs>
@@ -392,13 +438,14 @@ export function PlanTracer({ projectId }: { projectId: string }) {
           <label>{ui("Nom")}<input key={`${level.id}-n`} defaultValue={level.name} maxLength={60} onBlur={(event) => { const name = event.target.value.trim(); if (name && name !== level.name) updateLevel((item) => ({ ...item, name })); }} /></label>
           <label>{ui("Hauteur sous plafond (m)")}<input key={`${level.id}-h`} inputMode="decimal" defaultValue={level.height.toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= 1.8 && value <= 12 && value !== level.height) updateLevel((item) => ({ ...item, height: value })); }} /></label>
           <label>{ui("Plan en fond")}
-            <select value={level.background ? String(choices.findIndex((choice) => choice.documentId === level.background!.documentId && (choice.page ?? 0) === (level.background!.page ?? 0))) : ""} onChange={(event) => chooseBackground(event.target.value)} data-field="background">
+            <select value={level.background ? String(choices.findIndex((choice) => choice.documentId === level.background!.documentId && (choice.page ?? 0) === (level.background!.page ?? 0))) : ""} disabled={loadingBackground} onChange={(event) => chooseBackground(event.target.value)} data-field="background">
               <option value="">{ui("Aucun fond (grille seule)")}</option>
               {choices.map((choice, index) => <option key={`${choice.documentId}-${choice.page ?? 0}`} value={index}>{choice.label}</option>)}
             </select>
           </label>
           {level.background && <label>{ui("Opacité du fond")}<input type="range" min={.15} max={1} step={.05} value={level.background.opacity ?? .75} onChange={(event) => setTrace((current) => current && ({ ...current, levels: current.levels.map((item) => (item.id === level.id && item.background ? { ...item, background: { ...item.background, opacity: Number(event.target.value) } } : item)) }))} /></label>}
-          {level.background && <p className={level.background.calibrated ? undefined : styles.warn}>{level.background.calibrated ? ui("Plan à l’échelle.") : ui("Plan pas encore à l’échelle.")}</p>}
+          {loadingBackground && <p role="status">{ui("Préparation du plan… un fichier DWG peut demander quelques dizaines de secondes.")}</p>}
+          {level.background && <p className={level.background.calibrated ? undefined : styles.warn}>{level.background.calibrated ? (level.background.cad ? ui("Plan à l’échelle du fichier CAO. Vérifiez une cote connue ; « Mettre à l’échelle » la corrige si besoin.") : ui("Plan à l’échelle.")) : ui("Plan pas encore à l’échelle.")}</p>}
           {choices.length === 0 && <p>{ui("Aucun plan dans ce dossier. Vous pouvez tracer sur la grille (1 carreau = 1 m), ou ajouter un plan PDF ou image au projet.")}</p>}
           <Link className="text-link" href={`/projets/${projectId}${meta.hasBuilding ? "?dossier=1" : ""}`}>{ui("Ajouter un plan au dossier")}</Link>
           <div className={styles.row}>
@@ -412,6 +459,6 @@ export function PlanTracer({ projectId }: { projectId: string }) {
   </div>;
 }
 
-function backgroundUrl(projectId: string, background: { documentId: string; page?: number }): string {
-  return `/api/projects/${projectId}/documents/${background.documentId}${background.page ? `?page=${background.page}` : ""}`;
+function backgroundUrl(projectId: string, background: { documentId: string; page?: number; cad?: boolean }): string {
+  return `/api/projects/${projectId}/documents/${background.documentId}${background.cad ? "?image=1" : background.page ? `?page=${background.page}` : ""}`;
 }

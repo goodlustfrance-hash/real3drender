@@ -12,7 +12,7 @@ import type { Coordinate, ProjectPlan, Wall, Door, Window as PlanWindow } from '
  *  convertit en bâtiment (`planFromTrace`) et se relit depuis un bâtiment existant
  *  (`traceFromPlan`) : une lecture automatique imparfaite se CORRIGE alors en 2D au lieu d'être
  *  subie. Ce que l'utilisateur trace est une donnée confirmée par lui (`source: "user"`). */
-export interface TraceBackground { documentId: string; page?: number; label: string; /** Taille de l'image en pixels. */ width: number; height: number; /** Échelle : mètres par pixel. `calibrated` dit si elle vient d'une cote cliquée. */ metresPerPixel: number; calibrated: boolean; opacity?: number; /** Position du coin haut-gauche de l'image, en mètres (l'origine par défaut). */ origin?: Coordinate }
+export interface TraceBackground { documentId: string; page?: number; /** Vue d'un fichier CAO (DWG, DXF) dessinée en image : son échelle vient des unités du fichier. */ cad?: boolean; label: string; /** Taille de l'image en pixels. */ width: number; height: number; /** Échelle : mètres par pixel. `calibrated` dit si elle vient d'une cote cliquée. */ metresPerPixel: number; calibrated: boolean; opacity?: number; /** Position du coin haut-gauche de l'image, en mètres (l'origine par défaut). */ origin?: Coordinate }
 export interface TraceWall { id: string; start: Coordinate; end: Coordinate; thickness: number }
 export interface TraceOpening { id: string; wallId: string; type: 'door' | 'window'; /** Centre le long du mur, de 0 à 1. */ t: number; width: number; height: number; sill: number }
 export interface TraceLevel { id: string; name: string; height: number; background?: TraceBackground; walls: TraceWall[]; openings: TraceOpening[] }
@@ -94,6 +94,7 @@ export function validateTrace(input: unknown): TraceDocument | null {
     const background = level.background;
     if (background !== undefined && (!background || !text(background.documentId, 80) || !text(background.label, 200) || !finite(background.width, background.height, background.metresPerPixel)
       || background.width <= 0 || background.height <= 0 || background.metresPerPixel <= 0 || typeof background.calibrated !== 'boolean'
+      || (background.cad !== undefined && typeof background.cad !== 'boolean')
       || (background.origin !== undefined && (!background.origin || !finite(background.origin.x, background.origin.y)))
       || (background.page !== undefined && (!Number.isInteger(background.page) || background.page < 1)))) return null;
     const walls = new Set<string>();

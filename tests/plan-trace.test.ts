@@ -92,7 +92,7 @@ test('the trace endpoints save the trace, build the plan, and refuse an unscaled
       { id: 'pdf-p2', filename: 'dossier.pdf', mimeType: 'application/pdf', sourceDocumentId: 'pdf', viewId: 'p2', viewName: 'Plan RDC' },
       { id: 'img', filename: 'croquis.png', mimeType: 'image/png' }, { id: 'dwg', filename: 'plan.dwg', mimeType: 'application/acad' },
     ] } as unknown as SavedProject;
-    assert.deepEqual(traceBackgrounds(project), [{ documentId: 'pdf-p2', page: 2, label: 'Plan RDC' }, { documentId: 'img', label: 'croquis.png' }]);
+    assert.deepEqual(traceBackgrounds(project), [{ documentId: 'pdf-p2', page: 2, label: 'Plan RDC' }, { documentId: 'img', label: 'croquis.png' }, { documentId: 'dwg', cad: true, label: 'plan.dwg' }]);
     const handlers = createTraceHandlers({ requireUser: async () => ({ userId: 'u1' }), getProject: async (id, userId) => (id === 'p1' && userId === 'u1' ? project : null), savePlan: async (_id, _user, plan) => { saved = plan; }, traces: createFileTraceStore(root) });
     const context = { params: Promise.resolve({ id: 'p1' }) };
     const put = (trace: unknown) => handlers.PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify({ trace }) }), context);
@@ -105,7 +105,7 @@ test('the trace endpoints save the trace, build the plan, and refuse an unscaled
     assert.equal((saved as { walls: unknown[] } | null)?.walls.length, 8);
     const read = await (await handlers.GET(new Request('http://x'), context)).json();
     assert.equal(read.trace.levels[0]?.background.documentId, 'img');
-    assert.equal(read.backgrounds.length, 2);
+    assert.equal(read.backgrounds.length, 3);
     assert.equal((await handlers.GET(new Request('http://x'), { params: Promise.resolve({ id: 'autre' }) })).status, 404);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

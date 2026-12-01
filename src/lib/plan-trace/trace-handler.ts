@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { SavedProject } from '../projects/project-store.ts';
 import type { ProjectPlan } from '../../types/index.ts';
 import { pageNumberOf } from '../projects/pdf-pages.ts';
+import { isCADFile } from '../cad/cad-registry.ts';
 import { validateAndNormalizePlan } from '../plan-analysis.ts';
 import { emptyTrace, planFromTrace, traceFromPlan, validateTrace, withPositiveOrigin, type TraceDocument } from './trace-model.ts';
 
@@ -22,13 +23,19 @@ export function createFileTraceStore(root: string): TraceStore {
 }
 export const traceStore = createFileTraceStore(process.env.PLAN_TRACE_DATA_DIR || join(process.cwd(), 'data', 'plan-traces'));
 
-export interface TraceBackgroundChoice { documentId: string; page?: number; label: string }
+export interface TraceBackgroundChoice { documentId: string; page?: number; cad?: boolean; label: string }
 /** Les documents du dossier qui peuvent servir de fond : une image, ou une page de PDF. */
 export function traceBackgrounds(project: Pick<SavedProject, 'documents'>): TraceBackgroundChoice[] {
   const choices: TraceBackgroundChoice[] = [];
   for (const document of project.documents) {
     const origin = project.documents.find((item) => item.id === (document.sourceDocumentId ?? document.id));
     const mimeType = origin?.mimeType ?? document.mimeType, page = pageNumberOf(document.viewId);
+    // Une planche CAO (DWG, DXF) est dessinée en image, vue par vue : son échelle est celle du fichier.
+    if (isCADFile({ filename: origin?.filename ?? document.filename, mimeType: mimeType ?? '' })) {
+      if (document.isViewSource || (document.viewId && origin?.excludedViewIds?.includes(document.viewId))) continue;
+      choices.push({ documentId: document.id, cad: true, label: document.viewName ? `${document.filename} — ${document.viewName}` : document.filename });
+      continue;
+    }
     if (mimeType === 'application/pdf') {
       // Une liasse découpée en pages : chaque page est un fond ; le fichier d'origine seul vaut sa page 1.
       if (document.isViewSource) continue;

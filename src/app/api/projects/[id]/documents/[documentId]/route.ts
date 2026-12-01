@@ -3,6 +3,8 @@ import { projectStore } from "@/lib/projects/project-store";
 import { projectDocumentFileStore } from "@/lib/projects/project-document-store";
 import { createDeleteDocumentHandler } from "@/lib/projects/project-document-handler";
 import { pageNumberOf, renderPdfPage } from "@/lib/projects/pdf-pages";
+import { isCADFile } from "@/lib/cad/cad-registry";
+import { rasterizeCadView } from "@/lib/cad/cad-view-raster";
 
 export const DELETE = createDeleteDocumentHandler({
   requireUser,
@@ -28,6 +30,23 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const bytes = await projectDocumentFileStore.get({ userId: user.userId, projectId: id, documentId: fileId });
   if (!bytes) return Response.json({ error: "Fichier introuvable.", code: "DOCUMENT_FILE_MISSING" }, { status: 404 });
 
+  // `?image=1` sur une planche CAO (DWG, DXF) : la vue dessinée en PNG, pour servir de fond à
+  // l'éditeur de tracé. Les en-têtes disent ce que l'image représente en vrai (largeur et hauteur
+  // entières, en mètres) quand les unités du fichier sont connues : le fond arrive déjà à l'échelle.
+  const origin = project.documents.find((entry) => entry.id === fileId) ?? document;
+  if (new URL(request.url).searchParams.get("image") === "1" && isCADFile({ filename: origin.filename, mimeType: origin.mimeType })) {
+    try {
+      let extent: { widthM: number; heightM: number } | null = null;
+      const drawn = await rasterizeCadView({ bytes: new Uint8Array(bytes).buffer as ArrayBuffer, filename: origin.filename, mimeType: origin.mimeType, ...(document.viewId ? { viewId: document.viewId } : {}) },
+        { width: 3200, height: 2400, padding: 48, onExtent: (value) => { extent = value; } });
+      if (!drawn) return Response.json({ error: "Cette vue ne contient aucun trait à afficher.", code: "CAD_VIEW_EMPTY" }, { status: 422 });
+      const size = extent as { widthM: number; heightM: number } | null;
+      return new Response(new Uint8Array(drawn.bytes), { headers: { "Content-Type": "image/png", "Cache-Control": "private, max-age=3600",
+        ...(size ? { "X-Extent-Width-M": size.widthM.toFixed(4), "X-Extent-Height-M": size.heightM.toFixed(4) } : {}) } });
+    } catch {
+      return Response.json({ error: "Ce fichier CAO n’a pas pu être dessiné.", code: "CAD_VIEW_UNREADABLE" }, { status: 422 });
+    }
+  }
   const requested = new URL(request.url).searchParams.get("page");
   const page = requested === null ? pageNumberOf(document.viewId) : Number(requested);
   if (page !== null && Number.isInteger(page) && page > 0 && document.mimeType === "application/pdf") {
