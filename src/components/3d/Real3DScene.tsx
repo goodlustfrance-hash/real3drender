@@ -1717,6 +1717,8 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
           <button aria-pressed={!!workshopRoomId && roomView === "interior"} onClick={()=>focusSelectedRoom(true)}>{ui("Voir l’intérieur")}</button>
           {workshopRoomId && <button className="studio-dimensions-toggle" aria-pressed={measurementActive} onClick={startMeasuring}>{ui("Mesurer")}</button>}
           {workshopRoomId && <button className="studio-dimensions-toggle" aria-pressed={dimensionsVisible} onClick={()=>setDimensionsVisible(v=>!v)}>{ui("Cotes")}</button>}
+          {/* LE TRACÉ À LA MAIN, À UN CLIC : l'éditeur 2D (plan en fond, murs, portes, fenêtres, niveaux, toit). */}
+          {projectId && <a className="studio-add" data-action="open-trace" href={`/projets/${projectId}?tracer=1`}><Icon name="plan" size={16} />{ui("Tracer en 2D")}</a>}
           <button className="studio-add" data-action="draw-wall" disabled={!plan || exportBusy} aria-pressed={!!wallPlacement} onClick={() => startWallPlacement()}><Icon name="plus" size={16} />{ui("Ajouter un mur")}</button>
           <button className="studio-add" data-action="surface-colors" aria-pressed={activeAction === "decor" && decorSection === "materials"} onClick={() => onSceneAction("materials")}><Icon name="material" size={16} />{ui("Couleurs & matières")}</button>
           <button className="studio-add" data-action="exterior" aria-pressed={activeAction === "decor" && decorSection === "exterior"} onClick={() => { if (workshopRoomId) wholeHouse(); onSceneAction("exterior"); }}><Icon name="outdoor" size={16} />{ui("Piscine, jardin & extérieur")}</button>

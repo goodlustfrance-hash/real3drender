@@ -88,7 +88,7 @@ export function createTraceHandlers(deps: Deps) {
       // Un tracé enregistré AVANT une nouvelle lecture automatique ne décrit plus le bâtiment : le
       // bâtiment fait foi dès qu'il a été modifié après lui (les fonds choisis sont conservés).
       const building = buildingOf(project), fromPlan = building ? traceFromPlan(building) : null;
-      const trace = stored && fromPlan ? { ...fromPlan, levels: fromPlan.levels.map((level) => { const kept = stored.levels.find((item) => item.id === level.id);
+      const trace = stored && fromPlan ? { ...fromPlan, ...(stored.titleBlock ? { titleBlock: stored.titleBlock } : {}), levels: fromPlan.levels.map((level) => { const kept = stored.levels.find((item) => item.id === level.id);
         // Le bâtiment ne garde que le départ et l'arrivée d'un escalier : son tracé complet (les angles) vient du tracé enregistré.
         return { ...level, background: kept?.background, ...(level.stairs ? { stairs: level.stairs.map((stair) => kept?.stairs?.find((item) => item.id === stair.id) ?? stair) } : {}) }; }) } : stored ?? fromPlan ?? emptyTrace();
       // Le mobilier est relu dans la couche mobilier du projet : Studio et tracé montrent les mêmes meubles.

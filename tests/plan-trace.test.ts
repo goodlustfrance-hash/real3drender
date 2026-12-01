@@ -222,3 +222,26 @@ test('a wall can have its own height, and the roof chosen in the trace is laid o
     assert.ok(Math.abs(edits!.roof!.baseElevationZ - 5.2) < .01);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('the architect sheet is drawn to a real scale, with dimensions in centimetres and a title block', async () => {
+  const { planSheet } = await import('../src/lib/plan-trace/plan-sheet.ts');
+  const { roomsForTrace } = await import('../src/lib/plan-trace/trace-model.ts');
+  const trace = house();
+  const rooms = roomsForTrace(reconstructBuilding(validateAndNormalizePlan(planFromTrace(trace))));
+  const sheet = planSheet(trace, rooms, { project: 'Villa <Test> & Cie', architect: 'Agence Dupont', client: 'M. Martin', header: 'Commune de Lyon\nService urbanisme' });
+  // Deux niveaux de 8 × 6 m côte à côte sur un A3 (310 mm utiles à gauche du cartouche) : le 1/50
+  // demanderait 358 mm, le 1/75 en demande 251 — c'est la plus grande échelle normalisée qui tient.
+  assert.deepEqual([sheet.format, sheet.scale, sheet.width, sheet.height, sheet.fits], ['A3', 75, 420, 297, true]);
+  assert.ok(sheet.svg.startsWith('<svg') && sheet.svg.includes('width="420mm"'));
+  // Le mur de 8 m mesure 8000 / 75 = 106,67 mm sur le papier ; épais de 20 cm, il fait 2,67 mm.
+  const wall = /<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="\2" stroke="#000" stroke-width="2.67" stroke-linecap="square"\/>/.exec(sheet.svg)!;
+  assert.ok(Math.abs(Math.abs(Number(wall[3]) - Number(wall[1])) - 8000 / 75) < .02);
+  for (const text of ['>800<', '>600<', 'REZ-DE-CHAUSSÉE', 'ÉTAGE', '1/75', 'Agence Dupont', 'M. Martin', 'Commune de Lyon', 'Villa &lt;Test&gt; &amp; Cie', ' m²']) assert.ok(sheet.svg.includes(text), text);
+  assert.ok(!sheet.svg.includes('<Test>'));
+  // Une échelle imposée trop grande est respectée, et signalée comme débordant de la feuille.
+  const forced = planSheet(trace, [], { scale: 20, format: 'A4' });
+  assert.deepEqual([forced.scale, forced.format, forced.fits], [20, 'A4', false]);
+  assert.equal(planSheet(trace, [], { format: 'A1' }).scale, 25);
+  assert.ok(validateTrace({ ...trace, titleBlock: { project: 'P', scale: 100, format: 'A3' } }));
+  assert.equal(validateTrace({ ...trace, titleBlock: { project: 5 } }), null);
+});

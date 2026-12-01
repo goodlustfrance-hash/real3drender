@@ -76,6 +76,14 @@
 .roomLabel { fill: #3b4650; font-weight: 800; paint-order: stroke; stroke: #eef0ec; stroke-width: .25em; }
 .roomArea { fill: #6a7682; font-weight: 600; paint-order: stroke; stroke: #eef0ec; stroke-width: .25em; }
 .preview { position: absolute; right: 12px; top: 56px; width: min(46%, 560px); height: min(52%, 420px); border-radius: 14px; overflow: hidden; border: 1px solid rgba(20,23,28,.35); box-shadow: 0 18px 40px rgba(0,0,0,.28); z-index: 3; background: #dfe3e0; }
+.sheet { position: fixed; inset: 0; z-index: 30; display: grid; grid-template-columns: 380px 1fr; background: rgba(10,12,15,.92); }
+.sheetForm { display: flex; flex-direction: column; gap: 10px; padding: 20px; overflow-y: auto; background: var(--surface, #1c2027); border-right: 1px solid var(--border, #383f4b); }
+.sheetForm h2 { margin: 0 0 4px; font-size: 18px; color: var(--text-primary, #f4f1ec); }
+.sheetForm p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-secondary, #b9c0ca); }
+.sheetForm label { display: flex; flex: 1; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: var(--text-secondary, #b9c0ca); }
+.sheetForm input, .sheetForm select, .sheetForm textarea { padding: 9px 10px; border-radius: 9px; border: 1px solid var(--border, #383f4b); background: var(--background, #14171c); color: var(--text-primary, #f4f1ec); font: inherit; font-size: 14px; resize: vertical; }
+.sheetPreview { display: grid; place-items: center; padding: 24px; overflow: auto; }
+.sheetPreview :global(svg) { width: 100%; height: auto; max-height: calc(100vh - 48px); box-shadow: 0 20px 60px rgba(0,0,0,.5); background: #fff; }
 .panelToggle { display: none; }
 @media (max-width: 900px) {
   .body { grid-template-columns: 1fr; grid-template-rows: auto minmax(45vh, 1fr) auto; overflow-y: auto; }
@@ -91,5 +99,7 @@
   .panel[data-open="false"] { max-height: none; }
   .tool, .toolOn { min-height: 44px; }
   .steps { display: none; }
+  .sheet { grid-template-columns: 1fr; grid-template-rows: auto 1fr; overflow-y: auto; }
+  .sheetForm { border-right: 0; }
   .preview { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; height: 46%; }
 }

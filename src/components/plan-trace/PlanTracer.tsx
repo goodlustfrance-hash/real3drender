@@ -9,6 +9,7 @@ import {
   quantitySurvey, type TraceRoom, type TraceBackground, type TraceDocument, type TraceFurniture, type TraceLevel, type TraceOpening, type TraceStair, type TraceWall,
 } from "@/lib/plan-trace/trace-model";
 import { demoFurnitureCatalog } from "@/lib/3d/furniture-catalog";
+import { planSheet, SHEET_SCALES, type SheetFormat, type TitleBlock } from "@/lib/plan-trace/plan-sheet";
 import dynamic from "next/dynamic";
 import styles from "./PlanTracer.module.css";
 
@@ -82,6 +83,7 @@ export function PlanTracer({ projectId }: { projectId: string }) {
   const [readingCad, setReadingCad] = useState(false);
   const [rooms, setRooms] = useState<TraceRoom[]>([]);
   const [preview, setPreview] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   // Un clic sur une cote du plan ouvre directement le champ correspondant, prêt à être retapé.
   const [focusField, setFocusField] = useState<{ field: "length" | "width"; token: number } | null>(null);
   const [preset, setPreset] = useState({ door: 1, window: 2 });
@@ -478,6 +480,24 @@ export function PlanTracer({ projectId }: { projectId: string }) {
     setSelection(null); setTool("select");
     setMessage(`${walls.length} ${ui("murs et")} ${openings.length} ${ui("ouvertures lus dans le fichier. Vérifiez-les sur le plan et corrigez ce qui doit l’être.")}${!background.cad && !background.calibrated && !adopt ? ` ${ui("L’échelle du plan n’a pas pu être confirmée : mettez-le à l’échelle.")}` : ""}`);
   };
+  // LA PLANCHE AVEC CARTOUCHE : le même tracé, mis en page à l'échelle. L'impression du navigateur en
+  // fait un PDF vectoriel (« Enregistrer au format PDF », taille réelle) ; le SVG se télécharge aussi.
+  const block: TitleBlock = trace?.titleBlock ?? {};
+  // Le cartouche n'est pas de la géométrie : le modifier ne périme pas les noms et surfaces des pièces.
+  const setBlock = (patch: Partial<TitleBlock>) => { if (trace) setTrace({ ...trace, titleBlock: { ...block, ...patch } }); };
+  const sheet = useMemo(() => (sheetOpen && trace ? planSheet(trace, dirty ? [] : rooms, { project: meta.name, ...trace.titleBlock }, (assetId) => assetOf(assetId)?.nominalDimensions) : null), [sheetOpen, trace, rooms, dirty, meta.name]);
+  const printSheet = () => {
+    if (!sheet) return;
+    const popup = window.open("", "_blank");
+    if (!popup) { setMessage(ui("Autorisez les fenêtres pour imprimer la planche, ou téléchargez-la en SVG.")); return; }
+    popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${(meta.name || "Plan").replace(/[<>&]/g, "")}</title><style>@page{size:${sheet.width}mm ${sheet.height}mm;margin:0}html,body{margin:0;background:#fff}svg{display:block;width:${sheet.width}mm;height:${sheet.height}mm}</style></head><body>${sheet.svg}</body></html>`);
+    popup.document.close(); popup.focus(); setTimeout(() => popup.print(), 400);
+  };
+  const downloadSheet = () => {
+    if (!sheet) return;
+    const url = URL.createObjectURL(new Blob([sheet.svg], { type: "image/svg+xml" })), link = document.createElement("a");
+    link.href = url; link.download = `plan-${(meta.name || "projet").replace(/[^a-zA-Z0-9-_]+/g, "-").slice(0, 40)}-${sheet.format}-1-${sheet.scale}.svg`; link.click(); URL.revokeObjectURL(url);
+  };
   const downloadSurvey = () => {
     if (!trace) return;
     const csv = quantitySurvey(trace, dirty ? [] : rooms).map((row) => row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(";")).join("\r\n");
@@ -773,6 +793,11 @@ export function PlanTracer({ projectId }: { projectId: string }) {
           <p>{ui("Le toit est posé sur les murs du dernier niveau. Sa forme se règle plus finement dans le Studio.")}</p>
         </section>
         <section>
+          <h2>{ui("Planche d’architecte")}</h2>
+          <p>{ui("Vos plans de niveaux à l’échelle, cotés, avec un cartouche à votre nom : à imprimer ou à enregistrer en PDF.")}</p>
+          <button type="button" className="button button-primary" onClick={() => setSheetOpen(true)} disabled={totals.walls === 0} data-action="open-sheet">{ui("Exporter le plan avec cartouche")}</button>
+        </section>
+        <section>
           <h2>{ui("Métré")}</h2>
           <p>{rooms.length > 0 && !dirty ? ui("Surfaces des pièces, longueurs et surfaces de murs, nombre d’ouvertures.") : ui("Longueurs et surfaces de murs, nombre d’ouvertures. Les surfaces des pièces s’ajoutent après la création de la maquette.")}</p>
           <button type="button" className="button button-secondary" onClick={downloadSurvey} disabled={totals.walls === 0} data-action="trace-survey">{ui("Télécharger le métré (CSV)")}</button>
@@ -780,6 +805,37 @@ export function PlanTracer({ projectId }: { projectId: string }) {
         <p className={styles.totals}>{totals.walls} {ui("mur(s)")} · {totals.openings} {ui("ouverture(s)")} · {totals.stairs} {ui("escalier(s)")} · {totals.furniture} {ui("meuble(s)")} · {trace.levels.length} {ui("niveau(x)")}{unfit.size > 0 ? ` · ${unfit.size} ${ui("ouverture(s) à corriger")}` : ""}</p>
       </aside>
     </div>
+    {sheetOpen && sheet && <div className={styles.sheet} role="dialog" aria-modal="true" aria-label={ui("Planche d’architecte")}>
+      <div className={styles.sheetForm}>
+        <h2>{ui("Planche d’architecte")}</h2>
+        {/* Les actions en tête : visibles sans faire défiler le formulaire. */}
+        <div className={styles.row}>
+          <button type="button" className="button button-primary" onClick={printSheet} data-action="sheet-print">{ui("Imprimer ou enregistrer en PDF")}</button>
+          <button type="button" className="button button-secondary" onClick={downloadSheet} data-action="sheet-svg">{ui("Télécharger en SVG")}</button>
+          <button type="button" className="button button-secondary" onClick={() => setSheetOpen(false)}>{ui("Fermer")}</button>
+        </div>
+        <div className={styles.row}>
+          <label>{ui("Format")}<select value={sheet.format} onChange={(event) => setBlock({ format: event.target.value as SheetFormat })} data-field="sheet-format">{(["A4", "A3", "A2", "A1"] as const).map((item) => <option key={item} value={item}>{item} {ui("paysage")}</option>)}</select></label>
+          <label>{ui("Échelle")}<select value={block.scale ?? 0} onChange={(event) => setBlock({ scale: Number(event.target.value) || undefined })} data-field="sheet-scale"><option value={0}>{ui("Automatique")} (1/{planSheet(trace, [], { ...block, scale: undefined }).scale})</option>{SHEET_SCALES.map((item) => <option key={item} value={item}>1/{item}</option>)}</select></label>
+        </div>
+        {!sheet.fits && <p className={styles.warn}>{ui("À cette échelle, les plans dépassent de la feuille : choisissez une échelle plus petite ou un format plus grand.")}</p>}
+        <label>{ui("En-tête (pays, commune, service…)")}<textarea rows={2} value={block.header ?? ""} onChange={(event) => setBlock({ header: event.target.value })} /></label>
+        <label>{ui("Projet")}<textarea rows={2} value={block.project ?? meta.name} onChange={(event) => setBlock({ project: event.target.value })} data-field="sheet-project" /></label>
+        <label>{ui("Maître d’ouvrage (client)")}<textarea rows={2} value={block.client ?? ""} onChange={(event) => setBlock({ client: event.target.value })} /></label>
+        <label>{ui("Maître d’œuvre (vous, votre agence)")}<input value={block.architect ?? ""} onChange={(event) => setBlock({ architect: event.target.value })} data-field="sheet-architect" /></label>
+        <label>{ui("Coordonnées")}<textarea rows={2} value={block.contact ?? ""} onChange={(event) => setBlock({ contact: event.target.value })} /></label>
+        <label>{ui("Référence (titre foncier, n° de dossier…)")}<input value={block.reference ?? ""} onChange={(event) => setBlock({ reference: event.target.value })} /></label>
+        <div className={styles.row}>
+          <label>{ui("Indice")}<input value={block.index ?? ""} placeholder="A" maxLength={6} onChange={(event) => setBlock({ index: event.target.value })} /></label>
+          <label>{ui("Date")}<input value={block.date ?? ""} placeholder={new Date().toLocaleDateString("fr-FR")} maxLength={20} onChange={(event) => setBlock({ date: event.target.value })} /></label>
+        </div>
+        <label>{ui("Mentions (une par ligne)")}<textarea rows={3} value={block.notes ?? ""} onChange={(event) => setBlock({ notes: event.target.value })} placeholder={ui("L’entreprise est tenue de vérifier les cotes sur place avant tout travail.")} /></label>
+        {dirty && <p>{ui("Les noms et surfaces des pièces apparaissent sur la planche après la mise à jour de la maquette.")}</p>}
+        <p>{ui("Le cartouche est enregistré avec le projet quand vous mettez à jour la maquette.")}</p>
+        <p>{ui("Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF », marges « Aucune » et échelle 100 % : le plan sort alors à l’échelle indiquée.")}</p>
+      </div>
+      <div className={styles.sheetPreview} data-testid="sheet-preview" dangerouslySetInnerHTML={{ __html: sheet.svg }} />
+    </div>}
   </div>;
 }
 

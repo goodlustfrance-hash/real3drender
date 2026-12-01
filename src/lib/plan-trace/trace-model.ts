@@ -24,7 +24,7 @@ export interface TraceStair { id: string; path: Coordinate[]; width: number }
 /** Un meuble du catalogue posé sur le plan : centre, rotation (radians), échelle de son emprise. */
 export interface TraceFurniture { id: string; assetId: string; position: Coordinate; rotation: number; scale: { x: number; y: number } }
 export interface TraceLevel { id: string; name: string; height: number; background?: TraceBackground; walls: TraceWall[]; openings: TraceOpening[]; stairs?: TraceStair[]; furniture?: TraceFurniture[] }
-export interface TraceDocument { version: 1; levels: TraceLevel[]; roof?: TraceRoof }
+export interface TraceDocument { version: 1; levels: TraceLevel[]; roof?: TraceRoof; /** Le cartouche de la planche exportée (voir plan-sheet.ts). */ titleBlock?: import('./plan-sheet.ts').TitleBlock }
 
 export const TRACE_LIMITS = { levels: 12, walls: 2000, openings: 2000, stairs: 40, furniture: 600 } as const;
 export const DEFAULT_STAIR_WIDTH = .9;
@@ -98,6 +98,15 @@ export function validateTrace(input: unknown): TraceDocument | null {
   const doc = input as TraceDocument | null;
   if (!doc || typeof doc !== 'object' || doc.version !== 1 || !Array.isArray(doc.levels) || doc.levels.length < 1 || doc.levels.length > TRACE_LIMITS.levels) return null;
   if (doc.roof !== undefined && (!doc.roof || !['none', 'flat', 'gable'].includes(doc.roof.kind) || (doc.roof.ridgeHeight !== undefined && (!finite(doc.roof.ridgeHeight) || doc.roof.ridgeHeight < .2 || doc.roof.ridgeHeight > 15)))) return null;
+  if (doc.titleBlock !== undefined) {
+    const block = doc.titleBlock as Record<string, unknown> | null;
+    if (!block || typeof block !== 'object' || Array.isArray(block)) return null;
+    for (const [key, value] of Object.entries(block)) {
+      if (key === 'scale') { if (value !== undefined && !(typeof value === 'number' && value >= 10 && value <= 1000)) return null; }
+      else if (key === 'format') { if (value !== undefined && !['A4', 'A3', 'A2', 'A1'].includes(String(value))) return null; }
+      else if (!['header', 'project', 'client', 'architect', 'contact', 'reference', 'index', 'date', 'notes'].includes(key) || (value !== undefined && (typeof value !== 'string' || value.length > 800))) return null;
+    }
+  }
   const ids = new Set<string>();
   const fresh = (id: unknown) => { if (!text(id, 80) || ids.has(id)) return false; ids.add(id); return true; };
   for (const level of doc.levels) {
