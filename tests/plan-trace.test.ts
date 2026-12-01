@@ -382,6 +382,16 @@ test('the title block alone is saved with the project, without rebuilding the mo
     assert.equal(rebuilt, 0);
     const read = await (await handlers.GET(new Request('http://x'), context)).json();
     assert.deepEqual([read.trace.titleBlock.architect, read.trace.titleBlock.north, read.trace.titleBlock.phase, read.trace.levels.length], ['Agence Dupont', 45, 'APS', 2]);
+    // Les matériaux des façades, choisis dans la même fenêtre, sont enregistrés de la même façon.
+    const envelope = (value: unknown) => handlers.PATCH(new Request('http://x', { method: 'PATCH', body: JSON.stringify({ envelope: value }) }), context);
+    assert.equal((await envelope({ walls: 'brique', roof: 'ardoise', joinery: 'gris', plinth: 'pierre' })).status, 200);
+    assert.equal((await envelope({ walls: 'papier peint' })).status, 400);
+    // Le revêtement propre à un mur suit le mur, même quand le tracé est relu depuis le bâtiment.
+    const traced = house(); traced.levels[0]!.walls[1]!.finish = 'bois';
+    assert.equal((await handlers.PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify({ trace: traced }) }), context)).status, 200);
+    const again = await (await handlers.GET(new Request('http://x'), context)).json();
+    assert.deepEqual(again.trace.envelope, { walls: 'brique', roof: 'ardoise', joinery: 'gris', plinth: 'pierre' });
+    assert.equal(again.trace.levels[0].walls.find((wall: { id: string }) => wall.id === 'rdc-m1').finish, 'bois');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -428,9 +438,9 @@ test('façades and a section A-A are drawn from the trace, on their own sheet, w
   const sheet = planSheet(trace, [], { project: 'Maison', north: 0 });
   assert.equal(sheet.pages.length, 2);
   const views = sheet.svgs[1]!;
-  for (const text of ['FAÇADE SUD', 'FAÇADE EST', 'FAÇADE NORD', 'FAÇADE OUEST', 'COUPE A-A', '±0,00', '+2,70', '+5,20', 'Mur ou plancher coupé', 'Vitrage', 'Cote de niveau', 'PLANCHE 2/2', 'Façades']) assert.ok(views.includes(esc(text)), text);
-  // Le trait de coupe A-A est reporté sur les plans, tireté, avec ses repères.
-  assert.ok(sheet.svgs[0]!.includes('stroke-dasharray="4 1.2 0.8 1.2"') && sheet.svgs[0]!.includes('>A</text>') && sheet.svgs[0]!.includes('Trait de coupe A-A'));
+  for (const text of ['FAÇADE SUD', 'FAÇADE EST', 'FAÇADE NORD', 'FAÇADE OUEST', 'COUPE A-A', 'COUPE B-B', '±0,00', '+2,70', '+5,20', 'Mur ou plancher coupé', 'Vitrage', 'Cote de niveau', 'PLANCHE 2/2', 'Façades', 'Coupes A-A et B-B']) assert.ok(views.includes(esc(text)), text);
+  // Les traits de coupe A-A et B-B sont reportés sur les plans, en trait mixte, avec leurs repères.
+  assert.ok(sheet.svgs[0]!.includes('stroke-dasharray="4 1.2 0.8 1.2"') && sheet.svgs[0]!.includes('>A</text>') && sheet.svgs[0]!.includes('>B</text>') && sheet.svgs[0]!.includes('Trait de coupe et sens de vue'));
   // Façades seules, coupe seule, ou ni l'une ni l'autre.
   assert.ok(!planSheet(trace, [], { section: false }).svgs[1]!.includes('COUPE A-A'));
   assert.equal(planSheet(trace, [], { facades: false, section: false }).pages.length, 1);
@@ -442,6 +452,63 @@ test('façades and a section A-A are drawn from the trace, on their own sheet, w
   const text = (await (await doc.getPage(2)).getTextContent()).items.map((item) => ('str' in item ? item.str : '')).join(' ');
   for (const expected of ['FAÇADE SUD', 'COUPE A-A', '+2,70']) assert.ok(text.includes(expected), expected);
   await doc.cleanup();
+});
+
+test('façades carry their materials and the sheet prints several sections', async () => {
+  const { planSheet, sheetSections } = await import('../src/lib/plan-trace/plan-sheet.ts');
+  const { facadeViews, sectionPlane, sectionView } = await import('../src/lib/plan-trace/plan-views.ts');
+  const { hatchSegments, resolveEnvelope, WALL_MATERIALS } = await import('../src/lib/plan-trace/facade-materials.ts');
+  const trace = house();
+  trace.roof = { kind: 'gable', ridgeHeight: 2.4 };
+  trace.levels[0]!.walls.push({ id: 'cloison', start: { x: 4, y: 0 }, end: { x: 4, y: 6 }, thickness: .1 });
+  // Sans choix : enduit clair, tuiles, menuiseries blanches ; une couverture qui ne va pas au toit est remplacée.
+  assert.deepEqual(resolveEnvelope(undefined, 'gable'), { walls: 'enduit', plinth: 'aucun', roof: 'tuiles', joinery: 'blanc' });
+  assert.equal(resolveEnvelope({ roof: 'tuiles' }, 'flat').roof, 'gravillons');
+  trace.envelope = { walls: 'enduit-gris', roof: 'ardoise', joinery: 'gris', plinth: 'pierre' };
+  trace.levels[0]!.walls[0]!.finish = 'brique';
+  const [south, east] = facadeViews(trace, trace.levels, 0);
+  const hatches = (view: typeof south) => new Set(view!.prims.map((prim) => (prim.t === 'poly' ? prim.hatch : undefined)).filter(Boolean));
+  // Façade sud : le mur en brique, l'étage enduit, le soubassement en pierre, l'ardoise du pan vu de face.
+  assert.deepEqual([...hatches(south)].sort(), ['roof:ardoise', 'wall:brique', 'wall:enduit-gris', 'wall:pierre']);
+  // Façade est : le pignon est maçonné (enduit) sous la rive de l'ardoise.
+  assert.ok(east!.prims.some((prim) => prim.t === 'poly' && prim.hatch === 'wall:enduit-gris' && prim.points.length === 5));
+  // Menuiseries gris anthracite, fenêtres avec appui.
+  assert.ok(south!.prims.some((prim) => prim.fill === '#3e4348') && south!.prims.some((prim) => prim.fill === '#e6e3dc'));
+  assert.deepEqual([...new Set(south!.materials.map((item) => `${item.role}|${item.key}`))].sort(), ['Façades|wall:brique', 'Façades|wall:enduit-gris', 'Menuiseries|joinery:gris', 'Soubassement|wall:pierre', 'Toiture|roof:ardoise']);
+  // Les hachures restent dans leur polygone et gardent un pas lisible même à petite échelle.
+  const square: Array<[number, number]> = [[0, 0], [40, 0], [40, 20], [0, 20]];
+  for (const material of Object.values(WALL_MATERIALS)) for (const mm of [20, 5]) {
+    const segments = hatchSegments(material, square, mm, { x: 0, y: 20 });
+    assert.ok(segments.length > 0 && segments.length < 3000, `${material.label} ${mm}`);
+    assert.ok(segments.every((item) => Math.min(item.x1, item.x2) >= -1e-6 && Math.max(item.x1, item.x2) <= 40.3 && Math.min(item.y1, item.y2) >= -1e-6 && Math.max(item.y1, item.y2) <= 20.2), material.label);
+  }
+  const sheet = planSheet(trace, [], { project: 'Maison' });
+  for (const text of ['Façades : parement brique terre cuite', 'Façades : enduit gratté fin, gris clair', 'Soubassement : parement pierre naturelle', 'Toiture : ardoise naturelle', 'Menuiseries : teinte gris anthracite']) assert.ok(sheet.svgs[1]!.includes(esc(text)), text);
+  assert.ok(sheet.svgs[1]!.includes('stroke="#7c4632"'), 'hachure de la brique');
+  // Coupes : deux par défaut, une dans chaque sens ; la coupe automatique évite l'épaisseur de la cloison.
+  assert.deepEqual(sheetSections({}), [{ axis: 'horizontal' }, { axis: 'vertical' }]);
+  assert.deepEqual(sheetSections({ sectionAxis: 'vertical', sectionAt: .3 }), [{ axis: 'vertical', at: .3 }]);
+  assert.deepEqual(sheetSections({ section: false, sections: [{ axis: 'vertical' }] }), []);
+  const auto = sectionPlane(trace.levels, 'vertical')!;
+  assert.ok(Math.abs(auto.c - 4) > .5 && auto.c > 0 && auto.c < 8, String(auto.c));
+  // Avec un escalier, la coupe passe par lui.
+  trace.levels[0]!.stairs = [{ id: 's', path: [{ x: 1, y: 2 }, { x: 3.6, y: 2 }], width: .9 }];
+  assert.equal(sectionPlane(trace.levels, 'horizontal')!.c, 2);
+  // Le sens de vue s'inverse : même trait, observateur de l'autre côté, lettre propre.
+  const flipped = sectionPlane(trace.levels, 'horizontal', .5, true, 'C')!;
+  assert.deepEqual([flipped.n.y, flipped.c, flipped.letter, flipped.share], [-1, -3, 'C', .5]);
+  assert.equal(sectionView(trace, trace.levels, flipped)!.title, 'COUPE C-C');
+  // Quatre coupes : les façades sur une planche, les coupes sur la suivante, à la même échelle.
+  const four = planSheet(trace, [], { sections: [{ axis: 'horizontal' }, { axis: 'vertical' }, { axis: 'horizontal', at: .8, flip: true }, { axis: 'vertical', at: .2 }] });
+  assert.deepEqual(four.pages.map((page) => page.title), ['Rez-de-chaussée · Étage', 'Façades', 'Coupes A-A, B-B, C-C et D-D']);
+  assert.equal(four.pages[1]!.scale, four.pages[2]!.scale);
+  for (const letter of ['A', 'B', 'C', 'D']) assert.ok(four.svgs[0]!.includes(`>${letter}</text>`), letter);
+  assert.ok(validTitleBlockOk({ sections: [{ axis: 'vertical', at: .4, flip: true }] }));
+  assert.ok(!validTitleBlockOk({ sections: [{ axis: 'diagonal' }] }));
+  assert.ok(!validTitleBlockOk({ sections: Array.from({ length: 5 }, () => ({ axis: 'vertical' })) }));
+  assert.equal(validateTrace({ ...house(), envelope: { roof: 'chaume' } } as never), null);
+  const bad = house(); (bad.levels[0]!.walls[0] as { finish?: string }).finish = 'carton';
+  assert.equal(validateTrace(bad as never), null);
 });
 
 const validTitleBlockOk = (value: unknown) => validateTrace({ ...house(), titleBlock: value } as never) !== null;

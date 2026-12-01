@@ -10,6 +10,7 @@ import { pageNumberOf } from '../projects/pdf-pages.ts';
 import { isCADFile } from '../cad/cad-registry.ts';
 import { validateAndNormalizePlan } from '../plan-analysis.ts';
 import { emptyTrace, validTitleBlock, roomsForTrace, furnitureFromPlacements, placementsFromTrace, planFromTrace, traceFromPlan, validateTrace, withPositiveOrigin, type TraceDocument } from './trace-model.ts';
+import { validEnvelope } from './facade-materials.ts';
 
 /** LE TRACÉ D'UN PROJET, CÔTÉ SERVEUR : le lire, l'enregistrer, en faire le bâtiment.
  *
@@ -88,9 +89,11 @@ export function createTraceHandlers(deps: Deps) {
       // Un tracé enregistré AVANT une nouvelle lecture automatique ne décrit plus le bâtiment : le
       // bâtiment fait foi dès qu'il a été modifié après lui (les fonds choisis sont conservés).
       const building = buildingOf(project), fromPlan = building ? traceFromPlan(building) : null;
-      const trace = stored && fromPlan ? { ...fromPlan, ...(stored.titleBlock ? { titleBlock: stored.titleBlock } : {}), levels: fromPlan.levels.map((level) => { const kept = stored.levels.find((item) => item.id === level.id);
+      const trace = stored && fromPlan ? { ...fromPlan, ...(stored.titleBlock ? { titleBlock: stored.titleBlock } : {}), ...(stored.envelope ? { envelope: stored.envelope } : {}), levels: fromPlan.levels.map((level) => { const kept = stored.levels.find((item) => item.id === level.id);
+        // Les revêtements propres à un mur n'existent que dans le tracé : repris par identifiant de mur.
+        const finishes = new Map((kept?.walls ?? []).filter((wall) => wall.finish).map((wall) => [wall.id, wall.finish!]));
         // Le bâtiment ne garde que le départ et l'arrivée d'un escalier : son tracé complet (les angles) vient du tracé enregistré.
-        return { ...level, background: kept?.background, ...(level.stairs ? { stairs: level.stairs.map((stair) => kept?.stairs?.find((item) => item.id === stair.id) ?? stair) } : {}),
+        return { ...level, walls: level.walls.map((wall) => (finishes.has(wall.id) ? { ...wall, finish: finishes.get(wall.id) } : wall)), background: kept?.background, ...(level.stairs ? { stairs: level.stairs.map((stair) => kept?.stairs?.find((item) => item.id === stair.id) ?? stair) } : {}),
         // Textes et cotes n'existent que dans le tracé : ils sont repris tels qu'enregistrés.
         ...(kept?.labels?.length ? { labels: kept.labels } : {}), ...(kept?.dims?.length ? { dims: kept.dims } : {}) }; }) } : stored ?? fromPlan ?? emptyTrace();
       // Le mobilier est relu dans la couche mobilier du projet : Studio et tracé montrent les mêmes meubles.
@@ -116,11 +119,12 @@ export function createTraceHandlers(deps: Deps) {
       const opened = await open(context);
       if (opened.error) return opened.error;
       const { user, project } = opened;
-      const body = await request.json().catch(() => null) as { titleBlock?: unknown } | null;
-      if (!body || !validTitleBlock(body.titleBlock)) return json({ error: 'Ce cartouche est illisible.', code: 'TITLE_BLOCK_INVALID' }, 400);
+      const body = await request.json().catch(() => null) as { titleBlock?: unknown; envelope?: unknown } | null;
+      // Le cartouche, et les matériaux des façades choisis dans la même fenêtre d'export.
+      if (!body || (body.titleBlock === undefined && body.envelope === undefined) || (body.titleBlock !== undefined && !validTitleBlock(body.titleBlock)) || (body.envelope !== undefined && !validEnvelope(body.envelope))) return json({ error: 'Ce cartouche est illisible.', code: 'TITLE_BLOCK_INVALID' }, 400);
       const stored = await deps.traces.get(user.userId, project.id), building = buildingOf(project);
       const base = stored ?? (building ? traceFromPlan(building) : emptyTrace());
-      const next = validateTrace({ ...base, titleBlock: body.titleBlock });
+      const next = validateTrace({ ...base, ...(body.titleBlock !== undefined ? { titleBlock: body.titleBlock } : {}), ...(body.envelope !== undefined ? { envelope: body.envelope } : {}) });
       if (!next) return json({ error: 'Ce cartouche est illisible.', code: 'TITLE_BLOCK_INVALID' }, 400);
       await deps.traces.put(user.userId, project.id, next);
       return json({ ok: true });
@@ -140,6 +144,10 @@ export function createTraceHandlers(deps: Deps) {
       let plan: ProjectPlan;
       try { plan = validateAndNormalizePlan(planFromTrace(trace, buildingOf(project))); }
       catch { return json({ error: 'Ce tracé ne forme pas un bâtiment valide. Vérifiez les murs et les ouvertures signalés.', code: 'TRACE_NOT_BUILDABLE' }, 422); }
+      // Le cartouche et les matériaux sont enregistrés à part (PATCH) : un tracé envoyé sans eux ne les efface pas.
+      const previous = await deps.traces.get(user.userId, project.id);
+      if (!trace.titleBlock && previous?.titleBlock) trace.titleBlock = previous.titleBlock;
+      if (!trace.envelope && previous?.envelope) trace.envelope = previous.envelope;
       await deps.traces.put(user.userId, project.id, trace);
       await deps.savePlan(project.id, user.userId, plan);
       if (deps.saveEdits) {

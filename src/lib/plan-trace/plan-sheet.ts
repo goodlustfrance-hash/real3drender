@@ -1,5 +1,6 @@
 import type { Coordinate } from '../../types/index.ts';
-import { facadeViews, sectionPlane, sectionView, type SectionPlane, type ViewDrawing } from './plan-views.ts';
+import { facadeViews, sectionPlane, sectionView, type SectionPlane, type ViewDrawing, type ViewMaterial } from './plan-views.ts';
+import { hatchSegments, JOINERY, materialOf, type JoineryFinish } from './facade-materials.ts';
 import { isSheetImage, openingFits, pointOnWall, wallLength, type TraceDocument, type TraceLevel, type TraceRoom } from './trace-model.ts';
 
 /** LA PLANCHE D'ARCHITECTE D'UN TRACÉ : les plans de niveaux À L'ÉCHELLE, cotés, avec leur cartouche,
@@ -27,8 +28,25 @@ export interface TitleBlock {
   northArrow?: boolean; north?: number;
   /** Cadre « cachet et signature », imprimé par défaut ; phase du projet (Esquisse, APS, Permis de construire…). */
   stamp?: boolean; phase?: string;
-  /** Planche « façades et coupe », imprimée par défaut ; coupe A-A horizontale ou verticale, placée à `sectionAt` (0 à 1) de l'emprise. */
-  facades?: boolean; section?: boolean; sectionAxis?: 'horizontal' | 'vertical'; sectionAt?: number;
+  /** Planche « façades et coupes », imprimée par défaut. `section: false` retire les coupes ; `sections` :
+   *  les coupes A-A, B-B… (4 au plus). `sectionAxis` / `sectionAt` : l'ancienne coupe unique, relue telle quelle. */
+  facades?: boolean; section?: boolean; sectionAxis?: 'horizontal' | 'vertical'; sectionAt?: number; sections?: SheetSection[];
+}
+/** Une coupe : son axe, sa position (0 à 1 de l'emprise ; absente : automatique) et son sens de vue. */
+export interface SheetSection { axis: 'horizontal' | 'vertical'; at?: number; flip?: boolean }
+export const SECTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
+/** Les coupes à imprimer : celles choisies, sinon l'ancienne coupe unique, sinon les deux coupes
+ *  d'un dossier d'architecte — une dans chaque sens, placées automatiquement. */
+export function sheetSections(block: TitleBlock): SheetSection[] {
+  if (block.section === false) return [];
+  if (Array.isArray(block.sections)) return block.sections.slice(0, SECTION_LETTERS.length);
+  if (block.sectionAxis !== undefined || block.sectionAt !== undefined) return [{ axis: block.sectionAxis ?? 'horizontal', ...(block.sectionAt !== undefined ? { at: block.sectionAt } : {}) }];
+  return [{ axis: 'horizontal' }, { axis: 'vertical' }];
+}
+/** « Coupe A-A », « Coupes A-A et B-B », « Coupes A-A, B-B et C-C ». */
+export function sectionsTitle(letters: string[]): string {
+  const names = letters.map((letter) => `${letter}-${letter}`);
+  return names.length === 1 ? `Coupe ${names[0]}` : `Coupes ${names.slice(0, -1).join(', ')} et ${names[names.length - 1]}`;
 }
 export { isSheetImage };
 export type SheetFormat = 'A4' | 'A3' | 'A2' | 'A1';
@@ -81,21 +99,26 @@ export function planSheet(trace: TraceDocument, rooms: TraceRoom[], block: Title
   const wanted = trace.levels.filter((level) => !block.levels?.length || block.levels.includes(level.id));
   const drawn = (wanted.length ? wanted : trace.levels).map((level) => ({ level, box: bounds(level) })).filter((item): item is Drawn => item.box !== null);
   const groups = block.layout === 'per-level' && drawn.length > 1 ? drawn.map((item) => [item]) : [drawn];
-  // FAÇADES ET COUPE : une planche de plus, après les plans ; le trait de coupe A-A est reporté sur les plans.
+  // FAÇADES ET COUPES : des planches de plus, après les plans ; les traits de coupe sont reportés sur les plans.
   const levels = drawn.map((item) => item.level);
-  const plane = block.section !== false ? sectionPlane(levels, block.sectionAxis ?? 'horizontal', block.sectionAt ?? .5) : null;
-  const views: ViewDrawing[] = [];
-  if (block.facades !== false) views.push(...facadeViews(trace, levels, block.northArrow !== false ? (Number.isFinite(block.north) ? block.north! : 0) : null));
-  const cut = plane ? sectionView(trace, levels, plane) : null;
-  if (cut) views.push(cut);
-  const count = groups.length + (views.length ? 1 : 0);
-  const pages = groups.map((group, index) => buildPage(group, rooms, block, format, index, count, cut ? plane : null, furnitureSize));
-  if (views.length) pages.push(buildViewsPage(views, block, format, count - 1, count));
+  const facades = block.facades !== false ? facadeViews(trace, levels, block.northArrow !== false ? (Number.isFinite(block.north) ? block.north! : 0) : null) : [];
+  const cuts = sheetSections(block).map((spec, index) => {
+    const plane = sectionPlane(levels, spec.axis, spec.at, spec.flip === true, SECTION_LETTERS[index]);
+    const view = plane ? sectionView(trace, levels, plane) : null;
+    return plane && view ? { plane, view } : null;
+  }).filter((item): item is { plane: SectionPlane; view: ViewDrawing } => item !== null);
+  // Jusqu'à six vues sur une planche ; au-delà, les façades d'un côté, les coupes de l'autre — à la même échelle.
+  const sectionViews = cuts.map((item) => item.view), viewGroups = facades.length + sectionViews.length <= 6 ? [[...facades, ...sectionViews]].filter((group) => group.length) : [facades, sectionViews].filter((group) => group.length);
+  const count = groups.length + viewGroups.length;
+  const pages = groups.map((group, index) => buildPage(group, rooms, block, format, index, count, cuts.map((item) => item.plane), furnitureSize));
+  const chosen = block.scale && SHEET_SCALES.includes(block.scale as (typeof SHEET_SCALES)[number]) ? block.scale : null;
+  const viewsScale = chosen ?? Math.max(...viewGroups.map((group) => viewsLayout(group, format).auto), 0);
+  viewGroups.forEach((group, index) => pages.push(buildViewsPage(group, block, format, groups.length + index, count, viewsScale)));
   const svgs = pages.map((item) => sheetSvg(item, page.width, page.height));
   return { svg: svgs[0]!, svgs, pages, scale: pages[0]!.scale, format, width: page.width, height: page.height, fits: pages.every((item) => item.fits) };
 }
 
-function buildPage(drawn: Drawn[], rooms: TraceRoom[], block: TitleBlock, format: SheetFormat, pageIndex: number, pageCount: number, plane: SectionPlane | null, furnitureSize?: (assetId: string) => { width: number; depth: number } | undefined): SheetPage {
+function buildPage(drawn: Drawn[], rooms: TraceRoom[], block: TitleBlock, format: SheetFormat, pageIndex: number, pageCount: number, planes: SectionPlane[], furnitureSize?: (assetId: string) => { width: number; depth: number } | undefined): SheetPage {
   const page = SHEET_FORMATS[format], margin = 8;
   const cartouche = format === 'A4' ? 62 : format === 'A3' ? 84 : 100;
   const zone = { x: margin + 4, y: margin + 4, width: page.width - margin * 2 - cartouche - 10, height: page.height - margin * 2 - 8 };
@@ -223,18 +246,21 @@ function buildPage(drawn: Drawn[], rooms: TraceRoom[], block: TitleBlock, format
     for (const y of [oy, oy + height]) { line(left - tick, y + tick, left + tick, y - tick, thin); line(left - 1, y, left + 2.5, y, thin * .7); }
     text(left - 1, oy + height / 2, String(Math.round((box.maxY - box.minY) * 100)), 2.3, { anchor: 'middle', rotate: -90 });
     text(ox + width / 2, base + 8.5, level.name.toUpperCase(), format === 'A4' ? 4.2 : 5.4, { anchor: 'middle' });
-    // LE TRAIT DE COUPE A-A, là où le plan de coupe traverse ce niveau : tireté, flèches vers la vue.
-    if (plane) {
+    // LES TRAITS DE COUPE, là où chaque plan de coupe traverse ce niveau : mixtes, flèches vers la vue, lettre.
+    for (const plane of planes) {
       const points = level.walls.flatMap((wall) => [wall.start, wall.end]), depths = points.map((p) => p.x * plane.n.x + p.y * plane.n.y);
       if (points.length && plane.c >= Math.min(...depths) && plane.c <= Math.max(...depths)) {
         presence.sectionLine = true;
         const us = points.map((p) => p.x * plane.r.x + p.y * plane.r.y), along = (u: number) => at({ x: plane.r.x * u + plane.n.x * plane.c, y: plane.r.y * u + plane.n.y * plane.c });
-        const a = along(Math.min(...us) - 1), b = along(Math.max(...us) + 1);
+        // Le trait dépasse de 10 mm du bâtiment ; à gauche et en bas, où sont les cotes, de 6 mm : sa lettre
+        // tombe entre la cote du mur et la cote d'ensemble au lieu de chevaucher celle-ci.
+        const beyond = (x: number, y: number) => (x < -.5 || y > .5 ? 6 : 10) / mm;
+        const a = along(Math.min(...us) - beyond(-plane.r.x, -plane.r.y)), b = along(Math.max(...us) + beyond(plane.r.x, plane.r.y));
         line(a.x, a.y, b.x, b.y, .35); (out[out.length - 1] as Paint).dash = [4, 1.2, .8, 1.2];
         for (const end of [a, b]) {
           const tip = { x: end.x - plane.n.x * 3.2, y: end.y - plane.n.y * 3.2 };
           line(end.x, end.y, tip.x, tip.y, .35); arrowHead(out, end, tip, 1.6);
-          text(end.x - plane.n.x * 5.6, end.y - plane.n.y * 5.6 + 1.3, 'A', 3.6, { anchor: 'middle', bold: true });
+          text(end.x - plane.n.x * 5.6, end.y - plane.n.y * 5.6 + 1.3, plane.letter, 3.6, { anchor: 'middle', bold: true });
         }
       }
     }
@@ -255,16 +281,21 @@ function arrowHead(out: Shape[], from: { x: number; y: number }, to: { x: number
 type Presence = Record<'wall' | 'partition' | 'door' | 'window' | 'stair' | 'furniture' | 'dim' | 'sectionLine' | 'cut' | 'glass' | 'levelMark', boolean>;
 const NO_PRESENCE: Presence = { wall: false, partition: false, door: false, window: false, stair: false, furniture: false, dim: false, sectionLine: false, cut: false, glass: false, levelMark: false };
 
-/** LA PLANCHE « FAÇADES ET COUPE » : les vues en grille, à une échelle commune, chacune avec son sol,
- *  ses cotes de niveau à droite et son titre ; le même cartouche que les plans. */
-function buildViewsPage(views: ViewDrawing[], block: TitleBlock, format: SheetFormat, pageIndex: number, pageCount: number): SheetPage {
+/** La grille d'une planche de vues : colonnes, lignes, taille des cases et la plus grande échelle où tout tient. */
+function viewsLayout(views: ViewDrawing[], format: SheetFormat) {
   const page = SHEET_FORMATS[format], margin = 8, cartouche = format === 'A4' ? 62 : format === 'A3' ? 84 : 100, gap = 10, marks = 19, titleHeight = 11;
   const zone = { x: margin + 4, y: margin + 4, width: page.width - margin * 2 - cartouche - 10, height: page.height - margin * 2 - 8 };
   const cols = views.length === 1 ? 1 : 2, rows = Math.ceil(views.length / cols);
   const cell = { width: (zone.width - gap * (cols - 1)) / cols, height: (zone.height - gap * (rows - 1)) / rows };
   const fitsAt = (scale: number) => views.every((view) => (view.umax - view.umin + 2) * (1000 / scale) + marks <= cell.width && (view.zmax - view.zmin) * (1000 / scale) + titleHeight <= cell.height);
-  const auto = SHEET_SCALES.find(fitsAt) ?? 1000;
-  const scale = block.scale && SHEET_SCALES.includes(block.scale as (typeof SHEET_SCALES)[number]) ? block.scale : auto, mm = 1000 / scale;
+  return { page, margin, cartouche, gap, marks, titleHeight, zone, cols, cell, fitsAt, auto: SHEET_SCALES.find(fitsAt) ?? 1000 };
+}
+
+/** LA PLANCHE « FAÇADES ET COUPES » : les vues en grille, à une échelle commune, chacune avec son sol,
+ *  ses cotes de niveau à droite et son titre ; les matériaux des façades hachurés et nommés dans la
+ *  légende ; le même cartouche que les plans. */
+function buildViewsPage(views: ViewDrawing[], block: TitleBlock, format: SheetFormat, pageIndex: number, pageCount: number, scale: number): SheetPage {
+  const { page, margin, cartouche, gap, marks, titleHeight, zone, cols, cell, fitsAt } = viewsLayout(views, format), mm = 1000 / scale;
   const out: Shape[] = [{ t: 'rect', x: 0, y: 0, w: page.width, h: page.height, fill: '#fff' }, { t: 'rect', x: margin, y: margin, w: page.width - margin * 2, h: page.height - margin * 2, stroke: '#000', width: .35 }, { t: 'clip', x: margin, y: margin, w: zone.width + 8, h: page.height - margin * 2 }];
   const presence: Presence = { ...NO_PRESENCE, levelMark: true };
   const sign = (z: number) => (Math.abs(z) < .005 ? '±0,00' : `${z > 0 ? '+' : '−'}${Math.abs(z).toFixed(2).replace('.', ',')}`);
@@ -277,8 +308,15 @@ function buildViewsPage(views: ViewDrawing[], block: TitleBlock, format: SheetFo
       if (prim.fill === '#000') presence.cut = true;
       if (prim.fill === '#dfe9ef') presence.glass = true;
       const paint: Paint = { ...(prim.fill ? { fill: prim.fill } : {}), ...(prim.stroke ? { stroke: prim.stroke, width: prim.width ?? .25 } : {}), ...(prim.dash ? { dash: prim.dash } : {}) };
-      if (prim.t === 'poly') out.push({ t: 'poly', closed: prim.closed, points: prim.points.map(([u, z]) => [X(u), Y(z)]), ...paint });
-      else out.push({ t: 'line', x1: X(prim.u0), y1: Y(prim.z0), x2: X(prim.u1), y2: Y(prim.z1), stroke: prim.stroke ?? '#000', width: prim.width ?? .25, ...(prim.dash ? { dash: prim.dash } : {}) });
+      if (prim.t === 'poly') {
+        const points = prim.points.map(([u, z]): [number, number] => [X(u), Y(z)]), material = prim.hatch ? materialOf(prim.hatch) : undefined;
+        // La matière : la teinte d'abord, la hachure par-dessus, le contour en dernier pour rester net.
+        if (material) {
+          out.push({ t: 'poly', closed: prim.closed, points, fill: prim.fill });
+          for (const segment of hatchSegments(material, points, mm, { x: X(0), y: Y(0) })) out.push({ t: 'line', ...segment, stroke: material.ink, width: .1 });
+          if (prim.stroke) out.push({ t: 'poly', closed: prim.closed, points, stroke: prim.stroke, width: prim.width ?? .25, ...(prim.dash ? { dash: prim.dash } : {}) });
+        } else out.push({ t: 'poly', closed: prim.closed, points, ...paint });
+      } else out.push({ t: 'line', x1: X(prim.u0), y1: Y(prim.z0), x2: X(prim.u1), y2: Y(prim.z1), stroke: prim.stroke ?? '#000', width: prim.width ?? .25, ...(prim.dash ? { dash: prim.dash } : {}) });
     }
     // Le sol, plus épais, déborde d'un mètre de chaque côté.
     out.push({ t: 'line', x1: X(view.umin - 1), y1: Y(0), x2: X(view.umax + 1), y2: Y(0), stroke: '#000', width: .6 });
@@ -295,8 +333,12 @@ function buildViewsPage(views: ViewDrawing[], block: TitleBlock, format: SheetFo
     out.push({ t: 'text', x: X((view.umin + view.umax) / 2), y: Y(Math.min(0, view.zmin)) + 8, text: view.title, size: format === 'A4' ? 3.6 : 4.4, anchor: 'middle' });
   });
   out.push({ t: 'unclip' });
-  const titles = [...(views.some((view) => view.kind === 'facade') ? ['Façades'] : []), ...(views.some((view) => view.kind === 'section') ? ['Coupe A-A'] : [])];
-  cartoucheOf(out, { page, margin, cartouche, format, block, scale, titles, pageIndex, pageCount, presence, surfaces: [], mm });
+  const letters = views.filter((view) => view.kind === 'section').map((view) => view.letter ?? 'A');
+  const titles = [...(views.some((view) => view.kind === 'facade') ? ['Façades'] : []), ...(letters.length ? [sectionsTitle(letters)] : [])];
+  // La nomenclature des matériaux : chaque matière employée, une fois, dans l'ordre façades, soubassement, toiture, menuiseries.
+  const order = ['Façades', 'Soubassement', 'Toiture', 'Menuiseries'], seen = new Set<string>();
+  const materials = views.flatMap((view) => view.materials).filter((item) => { const key = `${item.role}|${item.key}`; if (seen.has(key)) return false; seen.add(key); return true; }).sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
+  cartoucheOf(out, { page, margin, cartouche, format, block, scale, titles, pageIndex, pageCount, presence, surfaces: [], mm, materials });
   return { shapes: out, scale, fits: fitsAt(scale), title: titles.join(' et ') };
 }
 
@@ -328,8 +370,8 @@ function dimensionLine(out: Shape[], a: { x: number; y: number }, b: { x: number
 
 /** LE CARTOUCHE, à droite, en rubriques empilées : identité du projet, échelle, légende, surfaces. */
 function cartoucheOf(out: Shape[], input: { page: { width: number; height: number }; margin: number; cartouche: number; format: SheetFormat; block: TitleBlock; scale: number; titles: string[]; pageIndex: number; pageCount: number;
-  presence: Presence; surfaces: Array<{ level: string; name: string; area: number }>; mm: number }) {
-  const { page, margin, cartouche, format, block, scale, titles, pageIndex, pageCount, presence, surfaces, mm } = input;
+  presence: Presence; surfaces: Array<{ level: string; name: string; area: number }>; mm: number; materials?: ViewMaterial[] }) {
+  const { page, margin, cartouche, format, block, scale, titles, pageIndex, pageCount, presence, surfaces, mm, materials = [] } = input;
   const cx = page.width - margin - cartouche, cw = cartouche, right = page.width - margin, pad = 2.5, base = format === 'A4' ? 2.1 : 2.5, bottom = page.height - margin;
   let cy = margin;
   const rule = () => out.push({ t: 'line', x1: cx, y1: cy, x2: right, y2: cy, stroke: '#000', width: .25 });
@@ -387,10 +429,26 @@ function cartoucheOf(out: Shape[], input: { page: { width: number; height: numbe
     if (presence.window) entries.push(['Fenêtre', (x, y) => { out.push({ t: 'line', x1: x, y1: y, x2: x + swatch * .2, y2: y, stroke: '#000', width: 1.2 }, { t: 'line', x1: x + swatch * .8, y1: y, x2: x + swatch, y2: y, stroke: '#000', width: 1.2 }); for (const dy of [-.5, 0, .5]) out.push({ t: 'line', x1: x + swatch * .2, y1: y + dy, x2: x + swatch * .8, y2: y + dy, stroke: '#000', width: w }); }]);
     if (presence.stair) entries.push(['Escalier, flèche vers le haut', (x, y) => { out.push({ t: 'rect', x, y: y - 1.4, w: swatch, h: 2.8, stroke: '#000', width: w, fill: '#fff' }); for (let index = 1; index < 4; index += 1) out.push({ t: 'line', x1: x + (swatch * index) / 4, y1: y - 1.4, x2: x + (swatch * index) / 4, y2: y + 1.4, stroke: '#000', width: w * .7 }); arrowHead(out, { x, y }, { x: x + swatch, y }, 1.3); out.push({ t: 'line', x1: x, y1: y, x2: x + swatch - 1, y2: y, stroke: '#000', width: w }); }]);
     if (presence.furniture) entries.push(['Mobilier', (x, y) => out.push({ t: 'rect', x: x + 1, y: y - 1.3, w: swatch - 2, h: 2.6, stroke: '#777', width: w })]);
-    if (presence.sectionLine) entries.push(['Trait de coupe A-A', (x, y) => { out.push({ t: 'line', x1: x, y1: y, x2: x + swatch, y2: y, stroke: '#000', width: .35, dash: [2.2, .8, .5, .8] }); out.push({ t: 'text', x: x + swatch + 1.2, y: y + base * .35, text: 'A', size: base * .8, bold: true }); }]);
+    if (presence.sectionLine) entries.push(['Trait de coupe et sens de vue', (x, y) => { out.push({ t: 'line', x1: x, y1: y, x2: x + swatch, y2: y, stroke: '#000', width: .35, dash: [2.2, .8, .5, .8] }); out.push({ t: 'text', x: x + swatch + 1.2, y: y + base * .35, text: 'A', size: base * .8, bold: true }); }]);
     if (presence.cut) entries.push(['Mur ou plancher coupé', (x, y) => out.push({ t: 'rect', x, y: y - 1.1, w: swatch, h: 2.2, fill: '#000', stroke: '#000', width: .15 })]);
     if (presence.glass) entries.push(['Vitrage', (x, y) => out.push({ t: 'rect', x: x + 1, y: y - 1.4, w: swatch - 2, h: 2.8, fill: '#dfe9ef', stroke: '#000', width: .18 })]);
     if (presence.levelMark) entries.push(['Cote de niveau (m)', (x, y) => { out.push({ t: 'poly', closed: true, fill: '#000', points: [[x + 2, y + 1], [x + .9, y - .6], [x + 3.1, y - .6]] }, { t: 'line', x1: x, y1: y + 1, x2: x + swatch, y2: y + 1, stroke: '#000', width: .15 }); }]);
+    // Les matériaux des façades : un échantillon teinté et hachuré comme sur le dessin, et son nom.
+    for (const item of materials) {
+      if (item.role === 'Menuiseries') {
+        const joinery = JOINERY[item.key.split(':')[1] as JoineryFinish];
+        if (joinery) entries.push([`Menuiseries : ${joinery.legend}`, (x, y) => out.push({ t: 'rect', x: x + 1.5, y: y - 1.6, w: swatch - 3, h: 3.2, fill: joinery.frame, stroke: '#000', width: .15 }, { t: 'rect', x: x + 2.3, y: y - .9, w: swatch - 4.6, h: 2.1, fill: '#dfe9ef', stroke: '#000', width: .1 })]);
+        continue;
+      }
+      const material = materialOf(item.key);
+      if (!material) continue;
+      entries.push([`${item.role} : ${material.legend}`, (x, y) => {
+        const points: Array<[number, number]> = [[x, y - 1.6], [x + swatch, y - 1.6], [x + swatch, y + 1.6], [x, y + 1.6]];
+        out.push({ t: 'poly', closed: true, points, fill: material.fill });
+        for (const segment of hatchSegments(material, points, mm, { x, y: y + 1.6 })) out.push({ t: 'line', ...segment, stroke: material.ink, width: .1 });
+        out.push({ t: 'poly', closed: true, points, stroke: '#000', width: .15 });
+      }]);
+    }
     if (presence.dim) entries.push(['Cote (cm)', (x, y) => dimensionLine(out, { x, y: y + .4 }, { x: x + swatch, y: y + .4 }, '', w, base * .7)]);
     const rowHeight = base * 1.9;
     if (entries.length && cy + base * 1.6 + pad + entries.length * rowHeight <= floor) {

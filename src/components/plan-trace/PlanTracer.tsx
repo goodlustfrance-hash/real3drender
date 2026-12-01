@@ -9,7 +9,9 @@ import {
   isSheetImage, quantitySurvey, type TraceRoom, type TraceBackground, type TraceDocument, type TraceFurniture, type TraceLabel, type TraceLevel, type TraceOpening, type TraceStair, type TraceWall,
 } from "@/lib/plan-trace/trace-model";
 import { demoFurnitureCatalog } from "@/lib/3d/furniture-catalog";
-import { planSheet, SHEET_SCALES, type SheetFormat, type TitleBlock } from "@/lib/plan-trace/plan-sheet";
+import { planSheet, SECTION_LETTERS, SHEET_SCALES, sheetSections, type SheetFormat, type SheetSection, type TitleBlock } from "@/lib/plan-trace/plan-sheet";
+import { sectionPlane } from "@/lib/plan-trace/plan-views";
+import { JOINERY, JOINERY_FINISHES, resolveEnvelope, ROOF_FINISHES, ROOF_MATERIALS, WALL_FINISHES, WALL_MATERIALS, type JoineryFinish, type RoofFinish, type TraceEnvelope, type WallFinish } from "@/lib/plan-trace/facade-materials";
 import dynamic from "next/dynamic";
 import styles from "./PlanTracer.module.css";
 
@@ -602,6 +604,18 @@ export function PlanTracer({ projectId, openExport = false }: { projectId: strin
   const setBlock = (patch: Partial<TitleBlock>) => { if (trace) setTrace({ ...trace, titleBlock: { ...block, ...patch } }); };
   const sheet = useMemo(() => (sheetOpen && trace ? planSheet(trace, dirty ? [] : rooms, { project: meta.name, ...trace.titleBlock }, (assetId) => assetOf(assetId)?.nominalDimensions) : null), [sheetOpen, trace, rooms, dirty, meta.name]);
   // Le cartouche est enregistré avec le projet (sans reconstruire la maquette) à chaque export et à la fermeture.
+  // LES COUPES de la planche : A-A, B-B… (4 au plus), chacune avec son axe, sa position et son sens de vue.
+  const sections = sheetSections(block), sheetLevels = trace ? trace.levels.filter((item) => !block.levels?.length || block.levels.includes(item.id)) : [];
+  const setSections = (next: SheetSection[]) => setBlock({ sections: next, sectionAxis: undefined, sectionAt: undefined, ...(next.length ? { section: undefined } : { section: false }) });
+  const patchSection = (index: number, patch: Partial<SheetSection>) => setSections(sections.map((item, at) => (at === index ? { ...item, ...patch } : item)));
+  // LES MATÉRIAUX DES FAÇADES : enregistrés tout de suite avec le projet, sans reconstruire la maquette.
+  const envelope = resolveEnvelope(trace?.envelope, trace?.roof?.kind);
+  const setEnvelope = (patch: TraceEnvelope) => {
+    if (!trace) return;
+    const next = { ...trace.envelope, ...patch };
+    setTrace({ ...trace, envelope: next });
+    void fetch(`/api/projects/${projectId}/trace`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ envelope: next }) }).catch(() => undefined);
+  };
   const saveBlock = (value: TitleBlock) => { void fetch(`/api/projects/${projectId}/trace`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ titleBlock: value }) }).catch(() => undefined); };
   const closeSheet = () => { setSheetOpen(false); saveBlock(block); };
   const pickImage = async (file: File | undefined, kind: "logo" | "situation") => {
@@ -933,6 +947,7 @@ export function PlanTracer({ projectId, openExport = false }: { projectId: strin
               {WALL_PRESETS.map((item) => <button key={item.label} type="button" className={styles.chip} onClick={() => { const walls = new Set(selected.filter((entry) => entry.kind === "wall").map((entry) => entry.id)); updateLevel((current) => ({ ...current, walls: current.walls.map((wall) => (walls.has(wall.id) ? { ...wall, thickness: item.value } : wall)) })); }}>{ui(item.label)}</button>)}
             </div>
           </>}
+          {selected.some((item) => item.kind === "wall") && <label>{ui("Revêtement extérieur des murs sélectionnés")}<select value="" onChange={(event) => { const walls = new Set(selected.filter((entry) => entry.kind === "wall").map((entry) => entry.id)), finish = (event.target.value === "auto" ? undefined : event.target.value) as WallFinish | undefined; if (!event.target.value) return; updateLevel((current) => ({ ...current, walls: current.walls.map((wall) => (walls.has(wall.id) ? { ...wall, finish } : wall)) })); }} data-field="group-finish"><option value="">{ui("Choisir…")}</option><option value="auto">{ui("Comme les façades")}</option>{WALL_FINISHES.map((key) => <option key={key} value={key}>{ui(WALL_MATERIALS[key].label)}</option>)}</select></label>}
           <div className={styles.row}>
             <button type="button" className="button button-secondary" onClick={duplicateSelection}>{ui("Dupliquer")}</button>
             <button type="button" className="button button-secondary" onClick={removeSelection}>{ui("Supprimer la sélection")}</button>
@@ -969,6 +984,7 @@ export function PlanTracer({ projectId, openExport = false }: { projectId: strin
           <label>{ui("Longueur (m)")}<input key={`${selectedWall.id}-${wallLength(selectedWall).toFixed(3)}-${focusField?.field === "length" ? focusField.token : 0}`} autoFocus={focusField?.field === "length"} onFocus={(event) => event.target.select()} data-field="wall-length" inputMode="decimal" defaultValue={wallLength(selectedWall).toFixed(2)} onBlur={(event) => { setFocusField(null); setWallLength(event.target.value); }} onKeyDown={(event) => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); }} /></label>
           <label>{ui("Épaisseur (cm)")}<input key={`${selectedWall.id}-t-${selectedWall.thickness}`} inputMode="decimal" defaultValue={Math.round(selectedWall.thickness * 100)} onBlur={(event) => { const value = parse(event.target.value) / 100; if (value >= .03 && value <= 1.5) patchWall({ thickness: value }); }} /></label>
           <label>{ui("Hauteur de ce mur (m) — vide : celle du niveau")}<input key={`${selectedWall.id}-h-${selectedWall.height ?? ""}`} inputMode="decimal" defaultValue={selectedWall.height?.toFixed(2) ?? ""} placeholder={level.height.toFixed(2)} onBlur={(event) => { const text = event.target.value.trim(); if (!text) { if (selectedWall.height !== undefined) patchWall({ height: undefined }); return; } const value = parse(text); if (value >= .2 && value <= 12) patchWall({ height: value }); }} /></label>
+          <label>{ui("Revêtement extérieur (façades)")}<select value={selectedWall.finish ?? ""} onChange={(event) => patchWall({ finish: (event.target.value || undefined) as WallFinish | undefined })} data-field="wall-finish"><option value="">{ui("Comme les façades")} ({ui(WALL_MATERIALS[envelope.walls].label)})</option>{WALL_FINISHES.map((key) => <option key={key} value={key}>{ui(WALL_MATERIALS[key].label)}</option>)}</select></label>
           <p>{ui("Glissez le mur pour le déplacer, ou un de ses deux points pour déplacer l’angle.")}</p>
           <button type="button" className="button button-secondary" onClick={duplicateSelection}>{ui("Dupliquer")}</button>
           <button type="button" className="button button-secondary" onClick={removeSelection}>{ui("Supprimer ce mur")}</button>
@@ -1082,15 +1098,37 @@ export function PlanTracer({ projectId, openExport = false }: { projectId: strin
         {/* FAÇADES ET COUPE : une planche de plus, calculée depuis le tracé (hauteurs, ouvertures, toit). */}
         <div className={styles.chips}>
           <button type="button" aria-pressed={block.facades !== false} className={block.facades !== false ? styles.chipOn : styles.chip} onClick={() => setBlock({ facades: block.facades === false })} data-action="sheet-facades">{ui("Façades")}</button>
-          <button type="button" aria-pressed={block.section !== false} className={block.section !== false ? styles.chipOn : styles.chip} onClick={() => setBlock({ section: block.section === false })} data-action="sheet-section">{ui("Coupe A-A")}</button>
+          <button type="button" aria-pressed={sections.length > 0} className={sections.length > 0 ? styles.chipOn : styles.chip} onClick={() => (sections.length ? setBlock({ section: false }) : setSections(block.sections?.length ? block.sections : [{ axis: "horizontal" }, { axis: "vertical" }]))} data-action="sheet-section">{ui("Coupes")}</button>
         </div>
-        {block.section !== false && <div className={styles.imageField}>
-          <span>{ui("Coupe A-A")}</span>
-          <div className={styles.chips}>
-            {([["horizontal", "Coupe horizontale (vue vers le haut du plan)"], ["vertical", "Coupe verticale (vue vers la gauche)"]] as const).map(([axis, name]) => <button key={axis} type="button" aria-pressed={(block.sectionAxis ?? "horizontal") === axis} className={(block.sectionAxis ?? "horizontal") === axis ? styles.chipOn : styles.chip} onClick={() => setBlock({ sectionAxis: axis })} data-axis={axis}>{ui(name)}</button>)}
+        {block.facades !== false && <div className={styles.imageField} data-testid="sheet-materials">
+          <span>{ui("Matériaux des façades")}</span>
+          <div className={styles.row}>
+            <label>{ui("Murs")}<select value={envelope.walls} onChange={(event) => setEnvelope({ walls: event.target.value as WallFinish })} data-field="envelope-walls">{WALL_FINISHES.map((key) => <option key={key} value={key}>{ui(WALL_MATERIALS[key].label)}</option>)}</select></label>
+            <label>{ui("Soubassement")}<select value={envelope.plinth} onChange={(event) => setEnvelope({ plinth: event.target.value as WallFinish | "aucun" })} data-field="envelope-plinth"><option value="aucun">{ui("Aucun")}</option>{WALL_FINISHES.map((key) => <option key={key} value={key}>{ui(WALL_MATERIALS[key].label)}</option>)}</select></label>
           </div>
-          <label>{ui("Position du trait de coupe")} : {Math.round((block.sectionAt ?? .5) * 100)} %<input type="range" min={5} max={95} step={1} value={Math.round((block.sectionAt ?? .5) * 100)} onChange={(event) => setBlock({ sectionAt: Number(event.target.value) / 100 })} data-field="sheet-section-at" /></label>
-          <p className={styles.muted}>{ui("Le trait de coupe A-A est reporté sur les plans : déplacez-le pour couper par l’escalier ou par les pièces à montrer.")}</p>
+          <div className={styles.row}>
+            {trace.roof && trace.roof.kind !== "none" && <label>{ui("Couverture")}<select value={envelope.roof} onChange={(event) => setEnvelope({ roof: event.target.value as RoofFinish })} data-field="envelope-roof">{ROOF_FINISHES.filter((key) => ROOF_MATERIALS[key].flat === (trace.roof?.kind === "flat")).map((key) => <option key={key} value={key}>{ui(ROOF_MATERIALS[key].label)}</option>)}</select></label>}
+            <label>{ui("Menuiseries")}<select value={envelope.joinery} onChange={(event) => setEnvelope({ joinery: event.target.value as JoineryFinish })} data-field="envelope-joinery">{JOINERY_FINISHES.map((key) => <option key={key} value={key}>{ui(JOINERY[key].label)}</option>)}</select></label>
+          </div>
+          <p className={styles.muted}>{ui("Un mur peut avoir son propre revêtement : sélectionnez-le sur le plan, panneau « Modifier ce mur ».")}</p>
+        </div>}
+        {sections.length > 0 && <div className={styles.imageField} data-testid="sheet-sections">
+          <span>{ui("Coupes")}</span>
+          {sections.map((spec, index) => {
+            const letter = SECTION_LETTERS[index]!, plane = sectionPlane(sheetLevels, spec.axis, spec.at, spec.flip === true, letter), share = spec.at ?? plane?.share ?? .5;
+            const views = spec.axis === "horizontal" ? ["Vue vers le haut du plan", "Vue vers le bas du plan"] : ["Vue vers la gauche", "Vue vers la droite"];
+            return <div key={index} className={styles.sectionCard} data-section={letter}>
+              <div className={styles.sectionHead}><strong>{ui("Coupe")} {letter}-{letter}</strong><button type="button" className={styles.chip} onClick={() => setSections(sections.filter((_, at) => at !== index))} data-action="section-remove">{ui("Retirer")}</button></div>
+              <div className={styles.chips}>
+                {([["horizontal", "Horizontale"], ["vertical", "Verticale"]] as const).map(([axis, name]) => <button key={axis} type="button" aria-pressed={spec.axis === axis} className={spec.axis === axis ? styles.chipOn : styles.chip} onClick={() => patchSection(index, { axis, at: undefined, flip: undefined })} data-axis={axis}>{ui(name)}</button>)}
+                {views.map((name, at) => <button key={name} type="button" aria-pressed={(spec.flip === true) === (at === 1)} className={(spec.flip === true) === (at === 1) ? styles.chipOn : styles.chip} onClick={() => patchSection(index, { flip: at === 1 ? true : undefined })} data-flip={at === 1 ? "yes" : "no"}>{ui(name)}</button>)}
+              </div>
+              <label>{ui("Position du trait")} : {Math.round(share * 100)} %{spec.at === undefined ? ` (${ui("automatique")})` : ""}<input type="range" min={2} max={98} step={1} value={Math.round(share * 100)} onChange={(event) => patchSection(index, { at: Number(event.target.value) / 100 })} data-field={`sheet-section-at-${letter}`} /></label>
+              {spec.at !== undefined && <button type="button" className={styles.chip} onClick={() => patchSection(index, { at: undefined })}>{ui("Placer automatiquement")}</button>}
+            </div>;
+          })}
+          {sections.length < SECTION_LETTERS.length && <button type="button" className={styles.chip} onClick={() => setSections([...sections, { axis: sections.length % 2 ? "vertical" : "horizontal" }])} data-action="section-add">+ {ui("Ajouter une coupe")}</button>}
+          <p className={styles.muted}>{ui("Les traits de coupe sont reportés sur les plans. En automatique, la coupe passe par l’escalier et jamais dans l’épaisseur d’un mur.")}</p>
         </div>}
         {!sheet.fits && <p className={styles.warn}>{ui("À cette échelle, les plans dépassent de la feuille : choisissez « Automatique », une échelle plus petite ou un format plus grand.")}</p>}
         <details className={styles.more}>

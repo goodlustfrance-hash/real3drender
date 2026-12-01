@@ -1,6 +1,7 @@
 import type { Coordinate, ProjectPlan, Stair, Wall, Door, Window as PlanWindow } from '../../types/index.ts';
 import type { FurniturePlacement } from '../3d/types.ts';
 import { stepsAlongPath } from '../projects/dossier-stairs.ts';
+import { validEnvelope, WALL_FINISHES, type TraceEnvelope, type WallFinish } from './facade-materials.ts';
 
 /** LE TRACÉ : CE QUE L'UTILISATEUR DESSINE LUI-MÊME PAR-DESSUS SON PLAN.
  *
@@ -15,7 +16,7 @@ import { stepsAlongPath } from '../projects/dossier-stairs.ts';
  *  (`traceFromPlan`) : une lecture automatique imparfaite se CORRIGE alors en 2D au lieu d'être
  *  subie. Ce que l'utilisateur trace est une donnée confirmée par lui (`source: "user"`). */
 export interface TraceBackground { documentId: string; page?: number; /** Vue d'un fichier CAO (DWG, DXF) dessinée en image : son échelle vient des unités du fichier. */ cad?: boolean; label: string; /** Taille de l'image en pixels. */ width: number; height: number; /** Échelle : mètres par pixel. `calibrated` dit si elle vient d'une cote cliquée. */ metresPerPixel: number; calibrated: boolean; opacity?: number; /** Position du coin haut-gauche de l'image, en mètres (l'origine par défaut). */ origin?: Coordinate }
-export interface TraceWall { id: string; start: Coordinate; end: Coordinate; thickness: number; /** Hauteur propre à ce mur (muret, garde-corps, mur plus haut) ; sinon celle du niveau. */ height?: number }
+export interface TraceWall { id: string; start: Coordinate; end: Coordinate; thickness: number; /** Hauteur propre à ce mur (muret, garde-corps, mur plus haut) ; sinon celle du niveau. */ height?: number; /** Revêtement extérieur propre à ce mur ; sinon celui de l'enveloppe (voir facade-materials.ts). */ finish?: WallFinish }
 /** Le toit choisi dans le tracé : aucun, plat, ou deux pans avec la hauteur du faîtage. */
 export interface TraceRoof { kind: 'none' | 'flat' | 'gable'; ridgeHeight?: number }
 export interface TraceOpening { id: string; wallId: string; type: 'door' | 'window'; /** Centre le long du mur, de 0 à 1. */ t: number; width: number; height: number; sill: number }
@@ -30,7 +31,7 @@ export interface TraceLabel { id: string; position: Coordinate; text: string; ki
 /** Une cote posée à la main entre deux points : imprimée sur la planche avec sa longueur. */
 export interface TraceDimension { id: string; a: Coordinate; b: Coordinate }
 export interface TraceLevel { id: string; name: string; height: number; background?: TraceBackground; walls: TraceWall[]; openings: TraceOpening[]; stairs?: TraceStair[]; furniture?: TraceFurniture[]; labels?: TraceLabel[]; dims?: TraceDimension[] }
-export interface TraceDocument { version: 1; levels: TraceLevel[]; roof?: TraceRoof; /** Le cartouche de la planche exportée (voir plan-sheet.ts). */ titleBlock?: import('./plan-sheet.ts').TitleBlock }
+export interface TraceDocument { version: 1; levels: TraceLevel[]; roof?: TraceRoof; /** Matériaux des façades : murs, soubassement, couverture, menuiseries. */ envelope?: TraceEnvelope; /** Le cartouche de la planche exportée (voir plan-sheet.ts). */ titleBlock?: import('./plan-sheet.ts').TitleBlock }
 
 /** Une image acceptée dans un cartouche (logo, plan de situation) : PNG ou JPEG en base64, de taille raisonnable. */
 export const isSheetImage = (value: unknown): value is string => typeof value === 'string' && value.length <= 700_000 && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(value);
@@ -110,6 +111,14 @@ export function calibrateLevel(level: TraceLevel, a: Coordinate, b: Coordinate, 
 const finite = (...values: unknown[]) => values.every((value) => typeof value === 'number' && Number.isFinite(value));
 const text = (value: unknown, max = 120): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
 
+/** Une coupe de la planche : son axe, sa position (0 à 1, absente : automatique) et son sens de vue. */
+const validSection = (input: unknown) => {
+  const section = input as Record<string, unknown> | null;
+  return Boolean(section) && typeof section === 'object' && (section!.axis === 'horizontal' || section!.axis === 'vertical')
+    && (section!.at === undefined || (typeof section!.at === 'number' && section!.at >= 0 && section!.at <= 1)) && (section!.flip === undefined || typeof section!.flip === 'boolean')
+    && Object.keys(section!).every((key) => key === 'axis' || key === 'at' || key === 'flip');
+};
+
 /** Le cartouche d'un tracé : rubriques de texte bornées, images PNG ou JPEG, réglages connus seulement. */
 export function validTitleBlock(input: unknown): input is import('./plan-sheet.ts').TitleBlock {
   const block = input as Record<string, unknown> | null;
@@ -126,6 +135,7 @@ export function validTitleBlock(input: unknown): input is import('./plan-sheet.t
     else if (key === 'northArrow' || key === 'stamp' || key === 'facades' || key === 'section') { if (value !== undefined && typeof value !== 'boolean') return false; }
     else if (key === 'sectionAxis') { if (value !== undefined && value !== 'horizontal' && value !== 'vertical') return false; }
     else if (key === 'sectionAt') { if (value !== undefined && !(typeof value === 'number' && value >= 0 && value <= 1)) return false; }
+    else if (key === 'sections') { if (value !== undefined && (!Array.isArray(value) || value.length > 4 || !value.every(validSection))) return false; }
     else if (!['header', 'project', 'client', 'architect', 'contact', 'reference', 'index', 'date', 'notes', 'phase'].includes(key) || (value !== undefined && (typeof value !== 'string' || value.length > 800))) return false;
   }
   return true;
@@ -137,6 +147,7 @@ export function validateTrace(input: unknown): TraceDocument | null {
   if (!doc || typeof doc !== 'object' || doc.version !== 1 || !Array.isArray(doc.levels) || doc.levels.length < 1 || doc.levels.length > TRACE_LIMITS.levels) return null;
   if (doc.roof !== undefined && (!doc.roof || !['none', 'flat', 'gable'].includes(doc.roof.kind) || (doc.roof.ridgeHeight !== undefined && (!finite(doc.roof.ridgeHeight) || doc.roof.ridgeHeight < .2 || doc.roof.ridgeHeight > 15)))) return null;
   if (doc.titleBlock !== undefined && !validTitleBlock(doc.titleBlock)) return null;
+  if (doc.envelope !== undefined && !validEnvelope(doc.envelope)) return null;
   const ids = new Set<string>();
   const fresh = (id: unknown) => { if (!text(id, 80) || ids.has(id)) return false; ids.add(id); return true; };
   for (const level of doc.levels) {
@@ -152,6 +163,7 @@ export function validateTrace(input: unknown): TraceDocument | null {
     for (const wall of level.walls) {
       if (!wall || !fresh(wall.id) || !wall.start || !wall.end || !finite(wall.start.x, wall.start.y, wall.end.x, wall.end.y, wall.thickness)) return null;
       if (wall.height !== undefined && (!finite(wall.height) || wall.height < .2 || wall.height > 12)) return null;
+      if (wall.finish !== undefined && !(WALL_FINISHES as readonly unknown[]).includes(wall.finish)) return null;
       if (wall.thickness < .03 || wall.thickness > 1.5 || wallLength(wall) < .05 || [wall.start.x, wall.start.y, wall.end.x, wall.end.y].some((value) => Math.abs(value) > 5000)) return null;
       walls.add(wall.id);
     }
