@@ -149,3 +149,22 @@ test('a traced stair becomes real steps up to the next level; traced furniture i
   const bad = house(); bad.levels[0]!.stairs = [{ id: 'x', path: [{ x: 0, y: 0 }], width: 1 }];
   assert.equal(validateTrace(bad), null);
 });
+
+test('walls edited in the 3D Studio come back into the trace, and are folded into the building once on save', async () => {
+  const { createSceneEdits } = await import('../src/lib/3d/scene-edits.ts');
+  const root = await mkdtemp(join(tmpdir(), 'trace-test-'));
+  try {
+    const plan = reconstructBuilding(validateAndNormalizePlan(planFromTrace(house())));
+    const added = { ...plan.walls.find(wall => wall.levelId === 'rdc')!, id: 'cloison-studio', start: { x: 4, y: 0 }, end: { x: 4, y: 6 }, thickness: .1 };
+    const edits = { ...createSceneEdits(), addedWalls: [added], environmentId: 'jardin' };
+    const project = { id: 'p1', userId: 'u1', name: 'Maison', sourceType: 'plan-analysis', plan, documents: [], edits: { edits } } as unknown as SavedProject;
+    let savedEdits: typeof edits | null = null, savedPlan: { walls: Array<{ id: string }> } | null = null;
+    const handlers = createTraceHandlers({ requireUser: async () => ({ userId: 'u1' }), getProject: async () => project, savePlan: async (_i, _u, value) => { savedPlan = value; }, saveEdits: async (_i, _u, value) => { savedEdits = value as typeof edits; }, traces: createFileTraceStore(root) });
+    const context = { params: Promise.resolve({ id: 'p1' }) };
+    const read = await (await handlers.GET(new Request('http://x'), context)).json();
+    assert.ok(read.trace.levels[0].walls.some((wall: { id: string }) => wall.id === 'cloison-studio'));
+    assert.equal((await handlers.PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify({ trace: read.trace }) }), context)).status, 200);
+    assert.ok(savedPlan!.walls.some(wall => wall.id === 'cloison-studio'));
+    assert.deepEqual([savedEdits!.addedWalls.length, savedEdits!.environmentId], [0, 'jardin']);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
