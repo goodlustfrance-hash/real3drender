@@ -1079,6 +1079,19 @@ export function PlanTracer({ projectId, openExport = false }: { projectId: strin
           <button type="button" aria-pressed={block.legend !== false} className={block.legend !== false ? styles.chipOn : styles.chip} onClick={() => setBlock({ legend: block.legend === false })}>{ui("Légende")}</button>
           <button type="button" aria-pressed={block.surfaces !== false} className={block.surfaces !== false ? styles.chipOn : styles.chip} onClick={() => setBlock({ surfaces: block.surfaces === false })}>{ui("Tableau des surfaces")}</button>
         </div>
+        {/* FAÇADES ET COUPE : une planche de plus, calculée depuis le tracé (hauteurs, ouvertures, toit). */}
+        <div className={styles.chips}>
+          <button type="button" aria-pressed={block.facades !== false} className={block.facades !== false ? styles.chipOn : styles.chip} onClick={() => setBlock({ facades: block.facades === false })} data-action="sheet-facades">{ui("Façades")}</button>
+          <button type="button" aria-pressed={block.section !== false} className={block.section !== false ? styles.chipOn : styles.chip} onClick={() => setBlock({ section: block.section === false })} data-action="sheet-section">{ui("Coupe A-A")}</button>
+        </div>
+        {block.section !== false && <div className={styles.imageField}>
+          <span>{ui("Coupe A-A")}</span>
+          <div className={styles.chips}>
+            {([["horizontal", "Coupe horizontale (vue vers le haut du plan)"], ["vertical", "Coupe verticale (vue vers la gauche)"]] as const).map(([axis, name]) => <button key={axis} type="button" aria-pressed={(block.sectionAxis ?? "horizontal") === axis} className={(block.sectionAxis ?? "horizontal") === axis ? styles.chipOn : styles.chip} onClick={() => setBlock({ sectionAxis: axis })} data-axis={axis}>{ui(name)}</button>)}
+          </div>
+          <label>{ui("Position du trait de coupe")} : {Math.round((block.sectionAt ?? .5) * 100)} %<input type="range" min={5} max={95} step={1} value={Math.round((block.sectionAt ?? .5) * 100)} onChange={(event) => setBlock({ sectionAt: Number(event.target.value) / 100 })} data-field="sheet-section-at" /></label>
+          <p className={styles.muted}>{ui("Le trait de coupe A-A est reporté sur les plans : déplacez-le pour couper par l’escalier ou par les pièces à montrer.")}</p>
+        </div>}
         {!sheet.fits && <p className={styles.warn}>{ui("À cette échelle, les plans dépassent de la feuille : choisissez « Automatique », une échelle plus petite ou un format plus grand.")}</p>}
         <details className={styles.more}>
           <summary>{ui("Plus d’informations du cartouche")}</summary>

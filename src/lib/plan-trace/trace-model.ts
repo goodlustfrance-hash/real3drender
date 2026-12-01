@@ -123,7 +123,9 @@ export function validTitleBlock(input: unknown): input is import('./plan-sheet.t
     else if (key === 'logo' || key === 'situation') { if (value !== undefined && !isSheetImage(value)) return false; }
     else if (key === 'logoRatio' || key === 'situationRatio') { if (value !== undefined && !(typeof value === 'number' && value > .05 && value < 20)) return false; }
     else if (key === 'north') { if (value !== undefined && !(typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 720)) return false; }
-    else if (key === 'northArrow' || key === 'stamp') { if (value !== undefined && typeof value !== 'boolean') return false; }
+    else if (key === 'northArrow' || key === 'stamp' || key === 'facades' || key === 'section') { if (value !== undefined && typeof value !== 'boolean') return false; }
+    else if (key === 'sectionAxis') { if (value !== undefined && value !== 'horizontal' && value !== 'vertical') return false; }
+    else if (key === 'sectionAt') { if (value !== undefined && !(typeof value === 'number' && value >= 0 && value <= 1)) return false; }
     else if (!['header', 'project', 'client', 'architect', 'contact', 'reference', 'index', 'date', 'notes', 'phase'].includes(key) || (value !== undefined && (typeof value !== 'string' || value.length > 800))) return false;
   }
   return true;

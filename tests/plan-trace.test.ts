@@ -308,7 +308,7 @@ test('labels name rooms in the 3D model, dimensions and notes reach the sheet, w
   // Décaler un niveau déplace aussi textes et cotes.
   const moved = mapLevelPoints(trace.levels[0]!, (p) => ({ x: p.x + 1, y: p.y }));
   assert.deepEqual([moved.labels![0]!.position.x, moved.dims![0]!.b.x], [3, 5]);
-  const sheet = planSheet(trace, roomsForTrace(plan), { project: 'Maison', layout: 'per-level' });
+  const sheet = planSheet(trace, roomsForTrace(plan), { project: 'Maison', layout: 'per-level', facades: false, section: false });
   assert.equal(sheet.pages.length, 2);
   for (const text of ['LÉGENDE', 'Mur', 'Cloison', 'Porte et sens d’ouverture', 'Fenêtre', 'Cote (cm)', 'SURFACES DES PIÈCES', 'Séjour', 'Cuisine', 'Surface totale', 'Accès jardin', 'PLANCHE 1/2']) assert.ok(sheet.svgs[0]!.includes(esc(text)), text);
   assert.ok(sheet.svgs[0]!.includes('>400<'), 'cote posée à la main');
@@ -324,7 +324,7 @@ test('the sheet is downloadable as a real vector PDF: right paper size, one page
   const { sheetPdf } = await import('../src/lib/plan-trace/plan-sheet-pdf.ts');
   const trace = house();
   trace.levels[0]!.labels = [{ id: 't1', position: { x: 4, y: 3 }, text: 'Séjour – cuisine', kind: 'room' }];
-  const bytes = await sheetPdf(planSheet(trace, [], { project: 'Villa Œillet', architect: 'Agence Dupont', layout: 'per-level', format: 'A3' }), 'Villa');
+  const bytes = await sheetPdf(planSheet(trace, [], { project: 'Villa Œillet', architect: 'Agence Dupont', layout: 'per-level', format: 'A3', facades: false, section: false }), 'Villa');
   assert.equal(Buffer.from(bytes.slice(0, 5)).toString(), '%PDF-');
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes) }).promise;
@@ -384,3 +384,64 @@ test('the title block alone is saved with the project, without rebuilding the mo
     assert.deepEqual([read.trace.titleBlock.architect, read.trace.titleBlock.north, read.trace.titleBlock.phase, read.trace.levels.length], ['Agence Dupont', 45, 'APS', 2]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('façades and a section A-A are drawn from the trace, on their own sheet, with the cut line on the plans', async () => {
+  const { planSheet } = await import('../src/lib/plan-trace/plan-sheet.ts');
+  const { facadeViews, levelElevations, sectionPlane, sectionView } = await import('../src/lib/plan-trace/plan-views.ts');
+  const { sheetPdf } = await import('../src/lib/plan-trace/plan-sheet-pdf.ts');
+  const trace = house();
+  trace.roof = { kind: 'gable', ridgeHeight: 2.4 };
+  trace.levels[0]!.walls.push({ id: 'cloison', start: { x: 4, y: 0 }, end: { x: 4, y: 6 }, thickness: .1 });
+  trace.levels[0]!.stairs = [{ id: 's', path: [{ x: 1, y: 2 }, { x: 3.6, y: 2 }], width: .9 }];
+  // Altitudes : le rez-de-chaussée au sol, l'étage dessus ; un sous-sol placé avant descend sous le sol.
+  assert.deepEqual([...levelElevations(trace.levels)].map(([id, value]) => [id, value.z]), [['rdc', 0], ['etage', 2.7]]);
+  const withBasement = [{ ...trace.levels[0]!, id: 'ss', name: 'Sous-sol' }, ...trace.levels];
+  assert.equal(levelElevations(withBasement).get('ss')!.z, -2.7);
+  // Quatre façades, nommées par leur orientation (nord vers le haut de la feuille).
+  const facades = facadeViews(trace, trace.levels, 0);
+  assert.deepEqual(facades.map(view => view.title), ['FAÇADE SUD', 'FAÇADE EST', 'FAÇADE NORD', 'FAÇADE OUEST']);
+  // Nord vers la droite de la feuille : la façade du bas regarde l'est, celle de droite le nord.
+  assert.deepEqual(facadeViews(trace, trace.levels, 90).map(view => view.title).slice(0, 2), ['FAÇADE EST', 'FAÇADE NORD']);
+  assert.equal(facadeViews(trace, trace.levels, null)[0]!.title, 'FAÇADE AVANT');
+  // Façade sud : 8 m de large (murs de 20 cm, débord de toit de 40 cm), du sol au faîtage (2,7 + 2,5 + 2,4 + 0,2).
+  const south = facades[0]!;
+  assert.ok(Math.abs(south.umax - south.umin - 8.8) < .01 && Math.abs(south.zmax - 7.8) < .01 && south.zmin === 0, `${south.umin} ${south.umax} ${south.zmax}`);
+  // Sa porte (0,90 × 2,10) et sa fenêtre (1,40 × 1,25 sur allège de 0,90) y sont dessinées.
+  const rects = south.prims.filter(prim => prim.t === 'poly' && prim.points.length === 4).map(prim => prim.t === 'poly' ? prim.points : []);
+  const size = (points: Array<[number, number]>) => [Math.round((points[1]![0] - points[0]![0]) * 100), Math.round((points[2]![1] - points[1]![1]) * 100), Math.round(points[0]![1] * 100)];
+  assert.ok(rects.some(points => size(points).join() === '90,210,0'), 'porte');
+  assert.ok(rects.some(points => size(points).join() === '140,125,90'), 'fenêtre');
+  // Coupe horizontale au milieu : les murs latéraux et la cloison sont tranchés (pochés), les planchers aussi.
+  const plane = sectionPlane(trace.levels, 'horizontal', .5)!;
+  assert.equal(plane.c, 3);
+  const cut = sectionView(trace, trace.levels, plane)!;
+  const poche = cut.prims.filter(prim => prim.fill === '#000');
+  assert.equal(poche.length, 2 * 2 + 1 + 2 + 1, 'deux murs par niveau, la cloison du rez-de-chaussée, deux planchers, le toit tranché');
+  // Le toit est tranché à la hauteur où passe le plan : ici exactement sous le faîtage (3 m de profondeur), à 5,20 + 2,40.
+  const roofCut = poche.at(-1)!;
+  assert.ok(roofCut.t === 'poly' && Math.abs(roofCut.points[0]![1] - 7.6) < .01, JSON.stringify(roofCut));
+  // Plus près de la gouttière (à 25 % de l'emprise), il est tranché plus bas.
+  const lower = sectionView(trace, trace.levels, sectionPlane(trace.levels, 'horizontal', .25)!)!.prims.filter(prim => prim.fill === '#000').at(-1)!;
+  assert.ok(lower.t === 'poly' && lower.points[0]![1] < 7.6 && lower.points[0]![1] > 5.2);
+  // L'escalier derrière le plan de coupe est dessiné marche par marche.
+  assert.ok(cut.prims.filter(prim => prim.t === 'poly' && prim.width === .18).length >= 10);
+  const sheet = planSheet(trace, [], { project: 'Maison', north: 0 });
+  assert.equal(sheet.pages.length, 2);
+  const views = sheet.svgs[1]!;
+  for (const text of ['FAÇADE SUD', 'FAÇADE EST', 'FAÇADE NORD', 'FAÇADE OUEST', 'COUPE A-A', '±0,00', '+2,70', '+5,20', 'Mur ou plancher coupé', 'Vitrage', 'Cote de niveau', 'PLANCHE 2/2', 'Façades']) assert.ok(views.includes(esc(text)), text);
+  // Le trait de coupe A-A est reporté sur les plans, tireté, avec ses repères.
+  assert.ok(sheet.svgs[0]!.includes('stroke-dasharray="4 1.2 0.8 1.2"') && sheet.svgs[0]!.includes('>A</text>') && sheet.svgs[0]!.includes('Trait de coupe A-A'));
+  // Façades seules, coupe seule, ou ni l'une ni l'autre.
+  assert.ok(!planSheet(trace, [], { section: false }).svgs[1]!.includes('COUPE A-A'));
+  assert.equal(planSheet(trace, [], { facades: false, section: false }).pages.length, 1);
+  assert.ok(validTitleBlockOk({ facades: true, section: true, sectionAxis: 'vertical', sectionAt: .3 }));
+  const pdf = await sheetPdf(sheet);
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(pdf) }).promise;
+  assert.equal(doc.numPages, 2);
+  const text = (await (await doc.getPage(2)).getTextContent()).items.map((item) => ('str' in item ? item.str : '')).join(' ');
+  for (const expected of ['FAÇADE SUD', 'COUPE A-A', '+2,70']) assert.ok(text.includes(expected), expected);
+  await doc.cleanup();
+});
+
+const validTitleBlockOk = (value: unknown) => validateTrace({ ...house(), titleBlock: value } as never) !== null;

@@ -1,4 +1,4 @@
-import { PDFDocument, type PDFImage, StandardFonts, rgb, degrees, pushGraphicsState, popGraphicsState, moveTo, lineTo, closePath, appendBezierCurve, stroke, fill, fillAndStroke, setLineWidth, setStrokingRgbColor, setFillingRgbColor, setLineCap, LineCapStyle, rectangle, clip, endPath, type PDFFont, type PDFPage } from 'pdf-lib';
+import { PDFDocument, type PDFImage, StandardFonts, rgb, degrees, pushGraphicsState, popGraphicsState, moveTo, lineTo, closePath, appendBezierCurve, stroke, fill, fillAndStroke, setLineWidth, setStrokingRgbColor, setFillingRgbColor, setLineCap, LineCapStyle, rectangle, clip, endPath, setDashPattern, type PDFFont, type PDFPage } from 'pdf-lib';
 import type { Paint, PlanSheet } from './plan-sheet.ts';
 
 /** LA PLANCHE EN PDF VECTORIEL, TÉLÉCHARGÉE EN UN CLIC (demande d'usage : « un mode plus simple pour
@@ -52,6 +52,7 @@ function paint(page: PDFPage, shape: Paint, path: ReturnType<typeof moveTo>[], k
   if (!filled && !stroked) return;
   const ops = [pushGraphicsState()];
   if (stroked) ops.push(setStrokingRgbColor(...colour(shape.stroke)), setLineWidth((shape.width ?? .25) * k), setLineCap(shape.cap === 'square' ? LineCapStyle.Projecting : LineCapStyle.Butt));
+  if (stroked && shape.dash?.length) ops.push(setDashPattern(shape.dash.map((value) => value * k), 0));
   if (filled) ops.push(setFillingRgbColor(...colour(shape.fill)));
   ops.push(...path, filled && stroked ? fillAndStroke() : filled ? fill() : stroke(), popGraphicsState());
   page.pushOperators(...ops);

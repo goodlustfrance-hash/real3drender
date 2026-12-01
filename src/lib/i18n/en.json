@@ -6330,5 +6330,10 @@
   "Plan de vente": "Sales plan",
   "Plan de situation": "Location plan",
   "Ajouter une image (capture de carte, extrait cadastral…)": "Add an image (map capture, land registry extract…)",
-  "Cadre « cachet et signature »": "“Stamp and signature” box"
+  "Cadre « cachet et signature »": "“Stamp and signature” box",
+  "Coupe A-A": "Section A-A",
+  "Coupe horizontale (vue vers le haut du plan)": "Horizontal section (looking up the plan)",
+  "Coupe verticale (vue vers la gauche)": "Vertical section (looking left)",
+  "Position du trait de coupe": "Section line position",
+  "Le trait de coupe A-A est reporté sur les plans : déplacez-le pour couper par l’escalier ou par les pièces à montrer.": "Section line A-A is shown on the plans: move it to cut through the stair or the rooms to show."
 }
