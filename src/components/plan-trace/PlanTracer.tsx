@@ -82,6 +82,8 @@ export function PlanTracer({ projectId }: { projectId: string }) {
   const [readingCad, setReadingCad] = useState(false);
   const [rooms, setRooms] = useState<TraceRoom[]>([]);
   const [preview, setPreview] = useState(false);
+  // Un clic sur une cote du plan ouvre directement le champ correspondant, prêt à être retapé.
+  const [focusField, setFocusField] = useState<{ field: "length" | "width"; token: number } | null>(null);
   const [preset, setPreset] = useState({ door: 1, window: 2 });
   const history = useRef<TraceDocument[]>([]);
   const drag = useRef<{ kind: "pan" | "background"; x: number; y: number; moved: boolean } | { kind: "wall"; a: Coordinate; b: Coordinate; x: number; y: number; moved: boolean } | { kind: "furniture" | "stair" | "opening"; id: string; x: number; y: number; moved: boolean } | { kind: "end"; anchor: Coordinate; moved: boolean } | null>(null);
@@ -286,6 +288,17 @@ export function PlanTracer({ projectId }: { projectId: string }) {
     const active = drag.current; drag.current = null;
     if (active?.moved) { if (active.kind === "end" || active.kind === "wall") updateDegenerate(); return; }
     if (event.button !== 0) return;
+    {
+      // CLIQUER UNE COTE, C'EST LA MODIFIER — quel que soit l'outil en cours : le mur ou l'ouverture
+      // est sélectionné et son champ de dimension est prêt à recevoir la nouvelle valeur.
+      const dimWall = (event.target as Element).getAttribute("data-dim"), dimOpening = (event.target as Element).getAttribute("data-dim-opening");
+      if (dimWall || dimOpening) {
+        setTool("select"); setDraft(null); setStairPath([]); setScalePoints([]); setPanelOpen(true);
+        setSelection(dimWall ? { kind: "wall", id: dimWall } : { kind: "opening", id: dimOpening! });
+        setFocusField((previous) => ({ field: dimWall ? "length" : "width", token: (previous?.token ?? 0) + 1 }));
+        return;
+      }
+    }
     const raw = toPlan(event);
     if (tool === "select") {
       const openingId = (event.target as Element).getAttribute("data-opening"), wallId = (event.target as Element).getAttribute("data-wall");
@@ -506,11 +519,23 @@ export function PlanTracer({ projectId }: { projectId: string }) {
   const gridStep = view.scale >= 25 ? 1 : view.scale >= 6 ? 5 : 10;
   const patchWall = (patch: Partial<TraceWall>) => selectedWall && updateLevel((item) => ({ ...item, walls: item.walls.map((wall) => (wall.id === selectedWall.id ? { ...wall, ...patch } : wall)) }));
   const patchOpening = (patch: Partial<TraceOpening>) => selectedOpening && updateLevel((item) => ({ ...item, openings: item.openings.map((opening) => (opening.id === selectedOpening.id ? { ...opening, ...patch } : opening)) }));
+  // CHANGER LA LONGUEUR D'UN MUR SANS OUVRIR LE PLAN : l'angle d'arrivée se déplace, les murs d'équerre
+  // qui y aboutissent se décalent avec lui, et ceux qui les prolongent s'allongent ou raccourcissent.
+  // Un rectangle dont on retape un côté reste un rectangle.
   const setWallLength = (value: string) => {
     const length = parse(value);
     if (!selectedWall || !(length >= .05) || length > 500) return;
     const current = wallLength(selectedWall), ux = (selectedWall.end.x - selectedWall.start.x) / current, uy = (selectedWall.end.y - selectedWall.start.y) / current;
-    patchWall({ end: { x: selectedWall.start.x + ux * length, y: selectedWall.start.y + uy * length } });
+    const dx = ux * (length - current), dy = uy * (length - current), same = (p: Coordinate, q: Coordinate) => Math.hypot(p.x - q.x, p.y - q.y) < .002;
+    const moved: Coordinate[] = [selectedWall.end];
+    for (const wall of level?.walls ?? []) {
+      if (wall.id === selectedWall.id) continue;
+      const far = same(wall.start, selectedWall.end) ? wall.end : same(wall.end, selectedWall.end) ? wall.start : null, size = wallLength(wall);
+      // D'équerre (à 15° près) : le mur voisin se décale d'un bloc, son autre extrémité part avec lui.
+      if (far && size > 0 && Math.abs(((wall.end.x - wall.start.x) * ux + (wall.end.y - wall.start.y) * uy) / size) < .26 && !same(far, selectedWall.start)) moved.push(far);
+    }
+    const shift = (p: Coordinate) => (moved.some((q) => same(p, q)) ? { x: p.x + dx, y: p.y + dy } : p);
+    updateLevel((item) => ({ ...item, walls: item.walls.map((wall) => (wall.id === selectedWall.id ? { ...wall, end: shift(wall.end) } : { ...wall, start: shift(wall.start), end: shift(wall.end) })).filter((wall) => wallLength(wall) >= .05) }));
   };
 
   if (busy === "loading") return <div className={styles.loading} role="status">{ui("Ouverture du tracé…")}</div>;
@@ -573,7 +598,7 @@ export function PlanTracer({ projectId }: { projectId: string }) {
               const on = selection?.kind === "wall" && selection.id === wall.id, mid = pointOnWall(wall, .5);
               return <g key={wall.id}>
                 <line data-wall={wall.id} x1={wall.start.x} y1={wall.start.y} x2={wall.end.x} y2={wall.end.y} strokeWidth={Math.max(wall.thickness, 3 * px)} className={on ? styles.wallOn : styles.wall} />
-                {(on || view.scale >= 18) && <text x={mid.x} y={mid.y - wall.thickness / 2 - 5 * px} fontSize={11 * px} textAnchor="middle" className={styles.dim}>{metres(wallLength(wall))}</text>}
+                {(on || view.scale >= 14) && <text data-dim={wall.id} x={mid.x} y={mid.y - wall.thickness / 2 - 5 * px} fontSize={11 * px} textAnchor="middle" className={styles.dim}><title>{ui("Cliquez pour modifier cette longueur")}</title>{metres(wallLength(wall))}</text>}
               </g>;
             })}
             {level.openings.map((opening) => {
@@ -581,8 +606,12 @@ export function PlanTracer({ projectId }: { projectId: string }) {
               if (!wall) return null;
               const half = opening.width / 2 / wallLength(wall), a = pointOnWall(wall, Math.max(0, opening.t - half)), b = pointOnWall(wall, Math.min(1, opening.t + half));
               const on = selection?.kind === "opening" && selection.id === opening.id;
-              return <line key={opening.id} data-opening={opening.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} strokeWidth={Math.max(wall.thickness * 1.15, 5 * px)}
-                className={unfit.has(opening.id) ? styles.openingBad : opening.type === "door" ? styles.door : styles.window} strokeOpacity={on ? 1 : .9} strokeDasharray={on ? `${6 * px} ${3 * px}` : undefined} />;
+              const centre = pointOnWall(wall, opening.t);
+              return <g key={opening.id}>
+                <line data-opening={opening.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} strokeWidth={Math.max(wall.thickness * 1.15, 5 * px)}
+                className={unfit.has(opening.id) ? styles.openingBad : opening.type === "door" ? styles.door : styles.window} strokeOpacity={on ? 1 : .9} strokeDasharray={on ? `${6 * px} ${3 * px}` : undefined} />
+                {(on || view.scale >= 28) && <text data-dim-opening={opening.id} x={centre.x} y={centre.y + wall.thickness / 2 + 13 * px} fontSize={10 * px} textAnchor="middle" className={styles.dimOpening}><title>{ui("Cliquez pour modifier cette largeur")}</title>{Math.round(opening.width * 100)} × {Math.round(opening.height * 100)}</text>}
+              </g>;
             })}
             {(level.stairs ?? []).map((stair) => {
               const on = selection?.kind === "stair" && selection.id === stair.id, half = stair.width / 2;
@@ -652,6 +681,7 @@ export function PlanTracer({ projectId }: { projectId: string }) {
             <label>{ui("Longueur exacte (m)")}<input inputMode="decimal" value={exact} onChange={(event) => setExact(event.target.value)} placeholder={ui("Entrée pour poser")} disabled={!draft} /></label>
           </form>
           <p>{ui("Les murs s’accrochent aux angles et aux murs existants, et se mettent d’équerre.")}</p>
+          <p className={styles.tip}>{ui("Pour modifier un mur déjà tracé : cliquez sa cote sur le plan, ou passez en Sélection et cliquez le mur.")}</p>
         </section>}
         {tool === "furniture" && <section>
           <h2>{ui("Meubles")}</h2>
@@ -688,20 +718,27 @@ export function PlanTracer({ projectId }: { projectId: string }) {
           <button type="button" className="button button-secondary" onClick={removeSelection}>{ui("Supprimer cet escalier")}</button>
         </section>}
         {selectedWall && tool === "select" && <section>
-          <h2>{ui("Mur sélectionné")}</h2>
-          <label>{ui("Longueur (m)")}<input key={`${selectedWall.id}-${wallLength(selectedWall).toFixed(3)}`} inputMode="decimal" defaultValue={wallLength(selectedWall).toFixed(2)} onBlur={(event) => setWallLength(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); }} /></label>
-          <label>{ui("Épaisseur (cm)")}<input key={`${selectedWall.id}-t`} inputMode="decimal" defaultValue={Math.round(selectedWall.thickness * 100)} onBlur={(event) => { const value = parse(event.target.value) / 100; if (value >= .03 && value <= 1.5) patchWall({ thickness: value }); }} /></label>
+          <h2>{ui("Modifier ce mur")}</h2>
+          <div className={styles.chips}>
+            {WALL_PRESETS.map((item) => <button key={item.label} type="button" aria-pressed={Math.abs(selectedWall.thickness - item.value) < .001} className={Math.abs(selectedWall.thickness - item.value) < .001 ? styles.chipOn : styles.chip} onClick={() => patchWall({ thickness: item.value })}>{ui(item.label)}</button>)}
+          </div>
+          <label>{ui("Longueur (m)")}<input key={`${selectedWall.id}-${wallLength(selectedWall).toFixed(3)}-${focusField?.field === "length" ? focusField.token : 0}`} autoFocus={focusField?.field === "length"} onFocus={(event) => event.target.select()} data-field="wall-length" inputMode="decimal" defaultValue={wallLength(selectedWall).toFixed(2)} onBlur={(event) => setWallLength(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); }} /></label>
+          <label>{ui("Épaisseur (cm)")}<input key={`${selectedWall.id}-t-${selectedWall.thickness}`} inputMode="decimal" defaultValue={Math.round(selectedWall.thickness * 100)} onBlur={(event) => { const value = parse(event.target.value) / 100; if (value >= .03 && value <= 1.5) patchWall({ thickness: value }); }} /></label>
           <label>{ui("Hauteur de ce mur (m) — vide : celle du niveau")}<input key={`${selectedWall.id}-h-${selectedWall.height ?? ""}`} inputMode="decimal" defaultValue={selectedWall.height?.toFixed(2) ?? ""} placeholder={level.height.toFixed(2)} onBlur={(event) => { const text = event.target.value.trim(); if (!text) { if (selectedWall.height !== undefined) patchWall({ height: undefined }); return; } const value = parse(text); if (value >= .2 && value <= 12) patchWall({ height: value }); }} /></label>
           <p>{ui("Glissez le mur pour le déplacer, ou un de ses deux points pour déplacer l’angle.")}</p>
           <button type="button" className="button button-secondary" onClick={duplicateSelection}>{ui("Dupliquer")}</button>
           <button type="button" className="button button-secondary" onClick={removeSelection}>{ui("Supprimer ce mur")}</button>
         </section>}
         {selectedOpening && tool === "select" && <section>
-          <h2>{selectedOpening.type === "door" ? ui("Porte") : ui("Fenêtre")}</h2>
+          <h2>{selectedOpening.type === "door" ? ui("Modifier cette porte") : ui("Modifier cette fenêtre")}</h2>
+          <div className={styles.chips}>
+            {OPENING_PRESETS[selectedOpening.type].map((item) => { const active = Math.abs(selectedOpening.width - item.width) < .005 && Math.abs(selectedOpening.height - item.height) < .005; return <button key={item.label} type="button" aria-pressed={active} className={active ? styles.chipOn : styles.chip} onClick={() => patchOpening({ width: item.width, height: item.height, sill: item.sill })}>{ui(item.label)}</button>; })}
+            <button type="button" className={styles.chip} onClick={() => patchOpening({ type: selectedOpening.type === "door" ? "window" : "door", ...DEFAULT_OPENING[selectedOpening.type === "door" ? "window" : "door"] })}>{selectedOpening.type === "door" ? ui("Changer en fenêtre") : ui("Changer en porte")}</button>
+          </div>
           {unfit.has(selectedOpening.id) && <p className={styles.warn}>{ui("Cette ouverture ne tient pas dans son mur : elle ne sera pas créée tant qu’elle dépasse ou en chevauche une autre.")}</p>}
-          <label>{ui("Largeur (m)")}<input key={`${selectedOpening.id}-w`} inputMode="decimal" defaultValue={selectedOpening.width.toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= .2 && value <= 20) patchOpening({ width: value }); }} /></label>
-          <label>{ui("Hauteur (m)")}<input key={`${selectedOpening.id}-h`} inputMode="decimal" defaultValue={selectedOpening.height.toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= .2 && value <= 12) patchOpening({ height: value }); }} /></label>
-          <label>{ui("Allège : hauteur du bas au-dessus du sol (m)")}<input key={`${selectedOpening.id}-s`} inputMode="decimal" defaultValue={selectedOpening.sill.toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= 0 && value <= 10) patchOpening({ sill: value }); }} /></label>
+          <label>{ui("Largeur (m)")}<input key={`${selectedOpening.id}-w-${selectedOpening.width}-${focusField?.field === "width" ? focusField.token : 0}`} autoFocus={focusField?.field === "width"} onFocus={(event) => event.target.select()} data-field="opening-width" inputMode="decimal" defaultValue={selectedOpening.width.toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= .2 && value <= 20) patchOpening({ width: value }); }} /></label>
+          <label>{ui("Hauteur (m)")}<input key={`${selectedOpening.id}-h-${selectedOpening.height}`} inputMode="decimal" defaultValue={selectedOpening.height.toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= .2 && value <= 12) patchOpening({ height: value }); }} /></label>
+          <label>{ui("Allège : hauteur du bas au-dessus du sol (m)")}<input key={`${selectedOpening.id}-s-${selectedOpening.sill}`} inputMode="decimal" defaultValue={selectedOpening.sill.toFixed(2)} onBlur={(event) => { const value = parse(event.target.value); if (value >= 0 && value <= 10) patchOpening({ sill: value }); }} /></label>
           <p>{ui("Glissez l’ouverture pour la déplacer le long du mur ou vers un autre mur.")}</p>
           <label>{ui("Position le long du mur")}<input type="range" min={0} max={1} step={.005} value={selectedOpening.t} onChange={(event) => patchOpening({ t: Number(event.target.value) })} /></label>
           <button type="button" className="button button-secondary" onClick={removeSelection}>{ui("Supprimer cette ouverture")}</button>

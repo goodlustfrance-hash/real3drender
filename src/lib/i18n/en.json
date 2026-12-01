@@ -6222,5 +6222,12 @@
   "Le toit est posé sur les murs du dernier niveau. Sa forme se règle plus finement dans le Studio.": "The roof sits on the top level's walls. Its shape can be refined in the Studio.",
   "Masquer la 3D": "Hide 3D",
   "Voir en 3D": "View in 3D",
-  "Annuler la dernière action (Ctrl+Z)": "Undo the last action (Ctrl+Z)"
+  "Annuler la dernière action (Ctrl+Z)": "Undo the last action (Ctrl+Z)",
+  "Cliquez pour modifier cette longueur": "Click to edit this length",
+  "Cliquez pour modifier cette largeur": "Click to edit this width",
+  "Modifier cette porte": "Edit this door",
+  "Modifier cette fenêtre": "Edit this window",
+  "Changer en fenêtre": "Change to window",
+  "Changer en porte": "Change to door",
+  "Pour modifier un mur déjà tracé : cliquez sa cote sur le plan, ou passez en Sélection et cliquez le mur.": "To edit a wall already drawn: click its dimension on the plan, or switch to Select and click the wall."
 }

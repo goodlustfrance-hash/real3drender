@@ -30,7 +30,10 @@
 .door { stroke: #d98a3d; cursor: pointer; }
 .window { stroke: #58a6d6; cursor: pointer; }
 .openingBad { stroke: #d64545; cursor: pointer; }
-.dim { fill: #4a5560; font-weight: 600; pointer-events: none; paint-order: stroke; stroke: #eef0ec; stroke-width: .25em; }
+.dim { fill: #4a5560; font-weight: 600; cursor: text; paint-order: stroke; stroke: #eef0ec; stroke-width: .25em; }
+.dim:hover, .dimOpening:hover { fill: #b5762e; text-decoration: underline; }
+.dimOpening { fill: #2f6f99; font-weight: 700; cursor: text; paint-order: stroke; stroke: #eef0ec; stroke-width: .25em; }
+.tip { padding: 8px 10px; border-radius: 8px; background: var(--accent-soft, rgba(201,160,106,.16)); color: var(--text-primary, #f4f1ec) !important; }
 .dimLive { fill: #8a4b12; font-weight: 800; paint-order: stroke; stroke: #fff; stroke-width: .3em; }
 .handle { fill: #fff; stroke: #b5762e; cursor: move; }
 .cursor { fill: #2b3138; stroke: none; }
