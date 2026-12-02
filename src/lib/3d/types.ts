@@ -198,7 +198,7 @@ export interface ExteriorObject { entityId: string; kind: ExteriorKind; name: st
  *  l'échelle de `dimensions` au rendu, pour que « Taille » agisse aussi sur une forme libre. */ outline?: Array<{ x: number; y: number }>; }
 /** Un soubassement : la ou les faces habillées, le matériau du catalogue, la hauteur (m) et son réglage. */
 export interface WallPlinth { face: "front" | "back" | "both"; materialId: string; height: number; override?: SurfaceMaterialOverride; }
-export interface ExteriorTransformOverride { position?: Coordinate; elevationZ?: number; rotationZ?: number; dimensions?: ExteriorDimensions; materialId?: string | null; }
+export interface ExteriorTransformOverride { position?: Coordinate; elevationZ?: number; rotationZ?: number; dimensions?: ExteriorDimensions; materialId?: string | null; /** Nouveau contour d'un sol dessiné (sommets modifiés), voir surfaceFromVertices. */ outline?: Array<{ x: number; y: number }>; }
 /** Overrides sérialisables appliqués au rendu. `walls` est ouvert depuis l'étape 10, limité à
  *  `baseElevationZ`/`thickness`/`height` (voir validateWallEdit) — jamais `start`/`end`.
  *  `openings` est ouvert depuis l'étape 9, limité aux portes et fenêtres (voir validateOpeningEdit).

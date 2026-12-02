@@ -80,3 +80,33 @@ test('a free-form ground is drawn point by point, validated, kept through save, 
   const reread = parseSceneEdits(serializeSceneEdits((edits as { edits: ReturnType<typeof createSceneEdits> }).edits));
   assert.deepEqual(reread?.exterior[0]?.outline, object.outline);
 });
+
+test('the points of a drawn ground can be moved after the fact, even once rotated and resized', async () => {
+  const { createDrawnSurface, surfaceVertices, surfaceFromVertices, surfaceArea, describeExteriorProblem } = await import('../src/lib/3d/exterior-catalog.ts');
+  const drawn = createDrawnSurface('terrasse-bois', 't', [{ x: 100, y: 100 }, { x: 500, y: 100 }, { x: 500, y: 400 }, { x: 100, y: 400 }], 'cm', 0) as { object: import('../src/lib/3d/types.ts').ExteriorObject };
+  const close = (a: Array<{ x: number; y: number }>, b: Array<{ x: number; y: number }>) => a.length === b.length && a.every((point, index) => Math.abs(point.x - b[index]!.x) < .01 && Math.abs(point.y - b[index]!.y) < .01);
+  // Les sommets vus sont ceux dessinés.
+  assert.ok(close(surfaceVertices(drawn.object, 'cm'), [{ x: 100, y: 100 }, { x: 500, y: 100 }, { x: 500, y: 400 }, { x: 100, y: 400 }]));
+  // Tourné d'un quart de tour et agrandi : les sommets suivent, et l'aller-retour les retrouve.
+  const turned = { ...drawn.object, rotationZ: Math.PI / 2, dimensions: { ...drawn.object.dimensions, width: 8 } };
+  const seen = surfaceVertices(turned, 'cm');
+  const back = { ...turned, ...surfaceFromVertices(turned, seen, 'cm') };
+  assert.ok(close(surfaceVertices(back, 'cm'), seen));
+  assert.equal(Math.round(surfaceArea(back)! * 100) / 100, 24);
+  // Un point tiré vers l'extérieur agrandit le sol ; un point ajouté au milieu d'un côté le garde valide.
+  const moved = seen.map((point, index) => (index === 2 ? { x: point.x + 200, y: point.y } : point));
+  const reshaped = { ...turned, ...surfaceFromVertices(turned, moved, 'cm') };
+  assert.ok(close(surfaceVertices(reshaped, 'cm'), moved));
+  assert.equal(describeExteriorProblem(reshaped), null);
+  const inserted = [...moved.slice(0, 1), { x: (moved[0]!.x + moved[1]!.x) / 2, y: (moved[0]!.y + moved[1]!.y) / 2 }, ...moved.slice(1)];
+  const five = { ...turned, ...surfaceFromVertices(turned, inserted, 'cm') };
+  assert.equal(five.outline!.length, 5);
+  assert.equal(describeExteriorProblem(five), null);
+  // Le contour modifié passe par l'opération d'édition ordinaire, qui le valide.
+  const ops = applySceneEditOperation(createSceneEdits(), { kind: 'exterior-add', object: drawn.object }, { walls: [], openings: [], furniture: [], levels: [] } as never) as { ok: true; edits: ReturnType<typeof createSceneEdits> };
+  const patched = applySceneEditOperation(ops.edits, { kind: 'exterior-transform', entityId: 't', patch: surfaceFromVertices(drawn.object, [{ x: 100, y: 100 }, { x: 700, y: 100 }, { x: 500, y: 400 }, { x: 100, y: 400 }], 'cm') }, { walls: [], openings: [], furniture: [], levels: [] } as never) as { ok: true; edits: ReturnType<typeof createSceneEdits> };
+  assert.ok(patched.ok);
+  assert.equal(patched.edits.exterior[0]!.dimensions.width, 6);
+  const crossed = applySceneEditOperation(ops.edits, { kind: 'exterior-transform', entityId: 't', patch: { outline: [{ x: 0, y: 0 }, { x: 4, y: 3 }, { x: 4, y: 0 }, { x: 0, y: 3 }] } }, { walls: [], openings: [], furniture: [], levels: [] } as never);
+  assert.equal(crossed.ok, false, 'un contour qui se recoupe est refusé');
+});

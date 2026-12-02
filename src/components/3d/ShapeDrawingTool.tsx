@@ -7,6 +7,7 @@ import type { Coordinate, PlanUnit } from "@/types";
 import { toMeters, worldToPlanCoordinate } from "@/lib/3d/coordinates";
 import { polygonArea } from "@/lib/3d/exterior-catalog";
 import { ScenePointerGesture } from "@/lib/3d/pointer-gesture";
+import { pickHorizontal } from "./scene-pick";
 import { useTranslations } from "@/components/i18n/LanguageProvider";
 
 /** Un sol en cours de dessin : son nom, l'altitude du plan de dessin (m) et sa teinte d'aperçu. */
@@ -25,18 +26,18 @@ export function ShapeDrawingTool({ session, points, unit, onAdd, onClose, onUndo
   onAdd: (point: Coordinate) => void; onClose: () => void; onUndo: () => void; onCancel: () => void;
 }) {
   const ui = useTranslations();
-  const { gl, camera, invalidate } = useThree();
+  const { gl, camera, scene, invalidate } = useThree();
   const [hover, setHover] = useState<{ point: Coordinate; closing: boolean } | null>(null);
   const live = useRef({ points, onAdd, onClose, onUndo, onCancel });
   useEffect(() => { live.current = { points, onAdd, onClose, onUndo, onCancel }; }, [points, onAdd, onClose, onUndo, onCancel]);
   useEffect(() => {
-    const canvas = gl.domElement, raycaster = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -session.elevation), hit = new THREE.Vector3(), gesture = new ScenePointerGesture();
+    const canvas = gl.domElement, raycaster = new THREE.Raycaster(), gesture = new ScenePointerGesture();
     const metre = toMeters(1, unit);
     const resolve = (event: PointerEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      raycaster.setFromCamera(new THREE.Vector2((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1), camera);
-      if (!raycaster.ray.intersectPlane(plane, hit)) return null;
-      let point = worldToPlanCoordinate(hit, unit);
+      // Le point réellement sous le curseur (voir scene-pick.ts), le sol étant dessiné à l'altitude de pose.
+      const pick = pickHorizontal(event, canvas, camera, scene, session.elevation, raycaster);
+      if (!pick) return null;
+      let point = worldToPlanCoordinate(pick, unit);
       const drawn = live.current.points, last = drawn[drawn.length - 1];
       // Maj : le côté s'aligne par pas de 15°, sa longueur est gardée.
       if (event.shiftKey && last) {
@@ -75,7 +76,7 @@ export function ShapeDrawingTool({ session, points, unit, onAdd, onClose, onUndo
       canvas.removeEventListener("pointercancel", cancelPointer);
       window.removeEventListener("keydown", key);
     };
-  }, [gl, camera, invalidate, session.elevation, unit]);
+  }, [gl, camera, scene, invalidate, session.elevation, unit]);
 
   const y = session.elevation + 0.03;
   const world = (point: Coordinate): [number, number, number] => [toMeters(point.x, unit), y, toMeters(point.y, unit)];

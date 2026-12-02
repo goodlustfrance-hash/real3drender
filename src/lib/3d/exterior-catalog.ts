@@ -279,6 +279,29 @@ export function createDrawnSurface(presetId: string, entityId: string, points: P
   const problem = describeExteriorProblem(object);
   return problem ? { error: problem === "contour trop petit" ? "Ce sol est trop petit : écartez davantage les points." : `Ce sol ne peut pas être posé : ${problem}.` } : { object };
 }
+/** LES SOMMETS d'un sol dessiné sur le plan (unités du plan), sa taille et sa rotation appliquées —
+ *  ce que l'on voit, et ce que l'on modifie point par point. La rotation est celle du groupe 3D
+ *  (autour de l'axe vertical) : x' = x cos θ + y sin θ, y' = −x sin θ + y cos θ. */
+export function surfaceVertices(object: ExteriorObject, unit: string): Point[] {
+  if (!object.outline || object.outline.length < 3) return [];
+  const metre = METRES[unit] ?? 1, xs = object.outline.map((point) => point.x), ys = object.outline.map((point) => point.y);
+  const sx = object.dimensions.width / Math.max(1e-6, Math.max(...xs) - Math.min(...xs)), sy = object.dimensions.depth / Math.max(1e-6, Math.max(...ys) - Math.min(...ys));
+  const c = Math.cos(object.rotationZ), s = Math.sin(object.rotationZ);
+  return object.outline.map((point) => { const x = point.x * sx, y = point.y * sy; return { x: object.position.x + (x * c + y * s) / metre, y: object.position.y + (-x * s + y * c) / metre }; });
+}
+/** L'INVERSE : le sol dont les sommets (unités du plan) ont été déplacés, ajoutés ou retirés. Sa
+ *  rotation est gardée ; son contour est recentré sur sa nouvelle emprise, à l'échelle réelle. */
+export function surfaceFromVertices(object: ExteriorObject, vertices: Point[], unit: string): { position: Point; dimensions: ExteriorDimensions; outline: Point[] } {
+  const metre = METRES[unit] ?? 1, c = Math.cos(object.rotationZ), s = Math.sin(object.rotationZ);
+  const local = vertices.map((point) => { const x = (point.x - object.position.x) * metre, y = (point.y - object.position.y) * metre; return { x: x * c - y * s, y: x * s + y * c }; });
+  const xs = local.map((point) => point.x), ys = local.map((point) => point.y);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  return {
+    position: { x: object.position.x + (cx * c + cy * s) / metre, y: object.position.y + (-cx * s + cy * c) / metre },
+    dimensions: { width: Math.max(0.3, Math.max(...xs) - Math.min(...xs)), depth: Math.max(0.3, Math.max(...ys) - Math.min(...ys)), height: object.dimensions.height },
+    outline: local.map((point) => ({ x: Math.round((point.x - cx) * 1000) / 1000, y: Math.round((point.y - cy) * 1000) / 1000 })),
+  };
+}
 /** L'aire réelle d'un sol dessiné, contour mis à l'échelle de ses dimensions (m²). */
 export function surfaceArea(object: ExteriorObject): number | null {
   if (!object.outline || object.outline.length < 3) return null;

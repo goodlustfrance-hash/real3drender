@@ -6411,5 +6411,12 @@
   "Un sol en forme libre, dessiné point par point dans la scène : gazon, terrasse, route, sable… Il se déplace, se tourne et se redimensionne comme les autres sols.": "A free-shaped ground drawn point by point in the scene: lawn, terrace, road, sand… It moves, rotates and resizes like the other grounds.",
   "Placez au moins trois points pour fermer un sol.": "Place at least three points to close a ground.",
   "Le contour se recoupe : dessinez le tour du sol sans croiser vos traits.": "The outline crosses itself: draw around the ground without crossing your lines.",
-  "Ce sol est trop petit : écartez davantage les points.": "This ground is too small: spread the points further apart."
+  "Ce sol est trop petit : écartez davantage les points.": "This ground is too small: spread the points further apart.",
+  "Points": "Points",
+  "Modifier les points de « {0} »": "Edit the points of “{0}”",
+  "Glissez un point pour le déplacer, glissez un carré blanc pour ajouter un point au milieu d’un côté, double-cliquez un point pour le retirer. La forme suit en direct ; Annuler revient en arrière.": "Drag a point to move it, drag a white square to add a point in the middle of a side, double-click a point to remove it. The shape follows live; Undo goes back.",
+  "Retirer le point choisi": "Remove the chosen point",
+  "Retirer ce point ferait se recouper le contour.": "Removing this point would make the outline cross itself.",
+  "Un sol garde au moins trois points.": "A ground keeps at least three points.",
+  "Ce déplacement ferait se recouper le contour : le point revient à sa place.": "This move would make the outline cross itself: the point goes back to its place."
 }

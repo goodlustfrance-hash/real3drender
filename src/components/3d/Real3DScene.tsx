@@ -51,6 +51,7 @@ import { SceneDropTarget, type SceneDropTargetHandle } from "@/components/3d/Sce
 import { WallPlacementTool, type WallPlacementSession } from "./WallPlacementTool";
 import { PointPlacementTool, type PointPlacementSession } from "./PointPlacementTool";
 import { ShapeDrawingTool, type ShapeDrawingSession } from "./ShapeDrawingTool";
+import { SurfaceOutlineEditor } from "./SurfaceOutlineEditor";
 import { wallConnections } from "@/lib/3d/wall-connections";
 import { WallConnectionGuide } from "./WallConnectionGuide";
 import type { WallSegment } from "@/lib/3d/wall-placement";
@@ -81,7 +82,7 @@ import { sortedTourPoints, type TourPoint } from "@/lib/3d/tour";
 import { defaultRoofForLevel } from "@/lib/3d/roof";
 import { duplicateLevelPayload, nextLevelTemplate, resolveLevels } from "@/lib/3d/levels";
 import { convertUnit, toMeters } from "@/lib/3d/coordinates";
-import { createDrawnSurface, createExteriorObject, createGroundObject, GROUND_PRESETS } from "@/lib/3d/exterior-catalog";
+import { createDrawnSurface, createExteriorObject, createGroundObject, GROUND_PRESETS, outlineCrosses, surfaceFromVertices, surfaceVertices } from "@/lib/3d/exterior-catalog";
 import type { ExteriorObject } from "@/lib/3d/types";
 import { placeExterior } from "@/lib/3d/exterior-placement";
 import { FurnitureGizmo } from "@/components/3d/FurnitureGizmo";
@@ -114,7 +115,7 @@ import { TYPE_LABEL, type SceneEditMode } from "@/lib/3d/entity-panel-view";
 import { framingPoints, planFraming } from "@/lib/3d/geometry";
 import { ALL_LEVELS, initialLevelVisibility, retainSelection } from "@/lib/3d/level-visibility";
 import { resolveSelection, sameSelection } from "@/lib/3d/selection";
-import { applyFurnitureEdits, applyOpeningEdits, applySceneEditOperation, applyWallEdits } from "@/lib/3d/scene-edits";
+import { applyFurnitureEdits, applyOpeningEdits, applySceneEditOperation, applyWallEdits, mergeExteriorObject } from "@/lib/3d/scene-edits";
 import { findFurnitureAsset, resolveFurnitureAsset } from "@/lib/3d/furniture";
 import { drawnFurniturePlacements } from "@/lib/3d/drawn-furniture";
 import { planOpenings } from "@/lib/3d/scene-model";
@@ -571,6 +572,19 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
   const [exteriorDragPreview, setExteriorDragPreview] = useState<{ id: string; patch: ExteriorTransformOverride } | null>(null);
   const [measureTargetId, setMeasureTargetId] = useState("");
   const previewExteriorTransform = useCallback((id: string, patch: ExteriorTransformOverride | null) => setExteriorDragPreview(patch ? { id, patch } : null), []);
+  // MODIFIER LES POINTS D'UN SOL DESSINÉ : le sol édité, le sommet choisi, et la forme suivie en direct.
+  const [outlineEditState, setOutlineEdit] = useState<{ id: string; vertex: number | null; message: string | null } | null>(null);
+  // L'édition ne vaut que tant que ce sol est sélectionné (clic ailleurs, suppression, annuler la quittent).
+  const outlineEdit = outlineEditState && selection?.entityType === "exterior" && selection.entityId === outlineEditState.id ? outlineEditState : null;
+  const [outlinePreview, setOutlinePreview] = useState<{ id: string; patch: ExteriorTransformOverride } | null>(null);
+  const editedSurface = useMemo(() => outlineEdit ? displayEdits.exterior.find((item) => item.entityId === outlineEdit.id && item.outline && item.outline.length >= 3) ?? null : null, [outlineEdit, displayEdits]);
+  const shownEdits = useMemo(() => outlinePreview ? { ...displayEdits, exterior: displayEdits.exterior.map((item) => (item.entityId === outlinePreview.id ? mergeExteriorObject(item, outlinePreview.patch) : item)) } : displayEdits, [displayEdits, outlinePreview]);
+  useEffect(() => {
+    if (!outlineEdit) return;
+    const key = (event: KeyboardEvent) => { const target = event.target as HTMLElement | null; if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return; if (event.key === "Escape" || event.key === "Enter") { setOutlineEdit(null); setOutlinePreview(null); } };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [outlineEdit]);
   const liveExterior = useMemo(() => selectedExteriorObject ? { ...selectedExteriorObject, ...(exteriorDragPreview?.id === selectedExteriorObject.entityId ? exteriorDragPreview.patch : {}) } : null, [selectedExteriorObject, exteriorDragPreview]);
   const measureSource = useMemo(() => liveExterior ? exteriorFootprint(liveExterior, plan?.unit ?? "m") : null, [liveExterior, plan?.unit]);
   const measurementTargets = useMemo(() => {
@@ -682,8 +696,8 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
   const placingRef = useRef(false);
   // Sélectionner depuis « Décorer » GARDE le panneau ouvert : il se recible sur la surface cliquée
   // (ticket « MATÉRIAUX ») — le refermer à chaque clic rendait le parcours desktop incohérent.
-  const select = useCallback((next: SceneSelection) => { if (placingRef.current || wallPlacement || measurementActive || performance.now() < gizmoSelectionGuard.current) return; if (!narrowScreen()) setInspectorOpen(true); setRoomChooserOpen(false); setRejected(null); setActiveAction((current) => (current === "decor" || (current === "structure" && !plan?.cadRoofs?.some(roof => roof.id === next.entityId && canResizeRoof(roof))) ? current : null)); setReviewOpen(false); setReplacingFurniture(false); setSelection((current) => sameSelection(current, next) ? current : next); }, [setInspectorOpen, wallPlacement, measurementActive, plan]);
-  const clear = useCallback(() => { if (placingRef.current || wallPlacement || measurementActive || performance.now() < gizmoSelectionGuard.current) return; setReplacingFurniture(false); setSelection(null); }, [wallPlacement, measurementActive]);
+  const select = useCallback((next: SceneSelection) => { if (placingRef.current || wallPlacement || measurementActive || performance.now() < gizmoSelectionGuard.current) return; setOutlineEdit((current) => (current && current.id === next.entityId ? current : null)); if (!narrowScreen()) setInspectorOpen(true); setRoomChooserOpen(false); setRejected(null); setActiveAction((current) => (current === "decor" || (current === "structure" && !plan?.cadRoofs?.some(roof => roof.id === next.entityId && canResizeRoof(roof))) ? current : null)); setReviewOpen(false); setReplacingFurniture(false); setSelection((current) => sameSelection(current, next) ? current : next); }, [setInspectorOpen, wallPlacement, measurementActive, plan]);
+  const clear = useCallback(() => { if (placingRef.current || wallPlacement || measurementActive || performance.now() < gizmoSelectionGuard.current) return; setReplacingFurniture(false); setSelection(null); setOutlineEdit(null); setOutlinePreview(null); }, [wallPlacement, measurementActive]);
 
   const commit = useCallback((operation: SceneEditOperation): boolean => {
     setReviewPreview(null);
@@ -859,11 +873,11 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
     return { placement: { ...placement, transform: snapped?.transform ?? placed.transform }, problem: null };
   }, [editContext, plan?.unit, activeRoom]);
 
-  const addFurniture = useCallback((asset: AssetDefinition, dropPosition?: Coordinate) => {
-    // Niveau cible : le niveau actuellement filtré, sinon le premier niveau du plan — jamais
-    // `levelId` indéfini, qui ferait apparaître le meuble sur TOUS les niveaux à la fois (voir
-    // furnitureForLevel dans furniture.ts : un levelId absent correspond à "tout niveau").
-    const levelId = (activeLevelId !== ALL_LEVELS ? activeLevelId : levels[0]?.id) ?? undefined;
+  const addFurniture = useCallback((asset: AssetDefinition, dropPosition?: Coordinate, levelOverride?: string) => {
+    // Niveau cible : celui du plancher cliqué (pose au clic), sinon le niveau actuellement filtré,
+    // sinon le premier niveau du plan — jamais `levelId` indéfini, qui ferait apparaître le meuble sur
+    // TOUS les niveaux à la fois (voir furnitureForLevel dans furniture.ts).
+    const levelId = levelOverride ?? (activeLevelId !== ALL_LEVELS ? activeLevelId : levels[0]?.id) ?? undefined;
     // Le bouton Ajouter pose l'objet au centre de la vue actuelle. Le glisser-déposer garde
     // son point de sol précis ; les deux chemins utilisent les mêmes unités et la même édition.
     const viewTarget = controlsRef.current?.captureView()?.target ?? framing?.target;
@@ -1227,37 +1241,50 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
   // LA POSE AU CLIC (demande d'usage : « je veux l'ajouter où je veux, l'application me l'ajoute
   // toujours au centre ») : choisir un objet ouvre la pose, le clic suivant dans la scène le pose à
   // cet endroit. « Poser au centre » garde l'ancien comportement.
-  const [pendingPlacement, setPendingPlacement] = useState<(PointPlacementSession & { place: (point: Coordinate) => void; fallback: () => void }) | null>(null);
+  const [pendingPlacement, setPendingPlacement] = useState<(PointPlacementSession & { place: (point: Coordinate, surfaceY: number | null) => void; fallback: () => void }) | null>(null);
   // LE DESSIN D'UN SOL EN FORME LIBRE : les sommets cliqués, gardés ici jusqu'à la fermeture du contour.
   const [shapeDraft, setShapeDraft] = useState<{ session: ShapeDrawingSession; presetId: string; points: Coordinate[]; error: string | null } | null>(null);
   useEffect(() => { placingRef.current = Boolean(pendingPlacement || shapeDraft); }, [pendingPlacement, shapeDraft]);
-  const startPlacement = useCallback((session: Omit<PointPlacementSession, "id">, place: (point: Coordinate) => void, fallback: () => void) => {
+  const startPlacement = useCallback((session: Omit<PointPlacementSession, "id">, place: (point: Coordinate, surfaceY: number | null) => void, fallback: () => void) => {
     setActiveAction(null);
     setSelection(null);
     if (narrowScreen()) setInspectorOpen(false);
     setPendingPlacement({ ...session, id: crypto.randomUUID(), place, fallback });
   }, [setInspectorOpen]);
-  const finishPlacement = useCallback((point: Coordinate | null) => {
+  const finishPlacement = useCallback((point: Coordinate | null, surfaceY: number | null = null) => {
     const pending = pendingPlacement;
     setPendingPlacement(null);
     placingRef.current = false;
     // Le clic qui pose ne doit pas, juste après, sélectionner l'objet qui se trouvait sous le pointeur.
     gizmoSelectionGuard.current = performance.now() + 400;
     if (!pending) return;
-    if (point) pending.place(point); else pending.fallback();
+    if (point) pending.place(point, surfaceY); else pending.fallback();
   }, [pendingPlacement]);
+  // Le niveau posé au sol (altitude 0) : la cible naturelle quand tous les niveaux sont affichés — le
+  // premier de la liste peut être un sous-sol, sous le terrain que l'on voit et que l'on clique.
+  const groundLevel = useMemo(() => levels.find((level) => Math.abs(levelElevationMeters(level)) < .01) ?? levels[0] ?? null, [levels, levelElevationMeters]);
+  const placementLevel = activeLevelId !== ALL_LEVELS ? targetLevel : groundLevel;
+  /** Le niveau dont le plancher porte une surface touchée à la hauteur `y` (m). */
+  const levelAtHeight = useCallback((y: number | null) => {
+    if (y === null) return placementLevel;
+    const below = levels.filter((level) => levelElevationMeters(level) <= y + .3).sort((a, b) => levelElevationMeters(b) - levelElevationMeters(a));
+    return below[0] ?? placementLevel;
+  }, [levels, levelElevationMeters, placementLevel]);
+  // `elevation` : une altitude choisie (les sols, posés au niveau voulu) ; sinon l'objet se pose sur la
+  // surface cliquée (terrain, dalle, terrasse), à défaut sur le niveau ciblé.
   const placeExteriorObject = useCallback((object: ExteriorObject, elevation?: number) => {
-    const level = elevation ?? (targetLevel ? levelElevationMeters(targetLevel) : 0);
+    const level = elevation ?? levelElevationMeters(placementLevel);
     startPlacement({ label: object.name, elevation: level, width: object.dimensions.width, depth: object.dimensions.depth },
-      (point) => insertExterior({ ...object, position: point, elevationZ: level }, true),
+      (point, surfaceY) => insertExterior({ ...object, position: point, elevationZ: elevation ?? surfaceY ?? level }, true),
       () => insertExterior(object));
-  }, [targetLevel, levelElevationMeters, startPlacement, insertExterior]);
+  }, [placementLevel, levelElevationMeters, startPlacement, insertExterior]);
   // Un meuble du catalogue se pose aussi où l'on clique, sur le plancher du niveau ciblé.
+  // Tous niveaux affichés, le meuble va sur le plancher cliqué ; un niveau filtré reste la cible.
   const pickFurniture = useCallback((asset: AssetDefinition) => {
-    const levelId = (activeLevelId !== ALL_LEVELS ? activeLevelId : levels[0]?.id) ?? undefined, level = levels.find((item) => item.id === levelId) ?? null;
     const size = catalog.find((entry) => entry.id === asset.id)?.nominalDimensions ?? (asset as { defaultDimensions?: { width: number; depth: number } }).defaultDimensions ?? { width: .8, depth: .8 };
-    startPlacement({ label: asset.name, elevation: levelElevationMeters(level), width: size.width, depth: size.depth }, (point) => addFurniture(asset, point), () => addFurniture(asset));
-  }, [activeLevelId, levels, catalog, levelElevationMeters, startPlacement, addFurniture]);
+    startPlacement({ label: asset.name, elevation: levelElevationMeters(placementLevel), width: size.width, depth: size.depth },
+      (point, surfaceY) => addFurniture(asset, point, activeLevelId === ALL_LEVELS ? levelAtHeight(surfaceY)?.id : undefined), () => addFurniture(asset));
+  }, [activeLevelId, catalog, placementLevel, levelAtHeight, levelElevationMeters, startPlacement, addFurniture]);
   const startShapeDrawing = useCallback((presetId: string, elevation: number) => {
     const preset = GROUND_PRESETS.find((item) => item.id === presetId);
     if (!preset) return;
@@ -1813,6 +1840,22 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
         {plan && <LevelSwitcher levels={levels} active={activeLevelId} onChange={changeLevel} />}
         </div>
         {measurementActive && <PointMeasurementPanel points={measuredPoints} error={measurementError} onReset={() => { setMeasurementData({ points: [], edits: null }); setMeasurementError(""); }} onClose={stopMeasuring} />}
+        {editedSurface && outlineEdit && <div className={wallStyles.guide} role="status" data-testid="outline-guide">
+          <div><strong>{ui("Modifier les points de « {0} »", ui(editedSurface.name))}</strong>
+          <p>{ui("Glissez un point pour le déplacer, glissez un carré blanc pour ajouter un point au milieu d’un côté, double-cliquez un point pour le retirer. La forme suit en direct ; Annuler revient en arrière.")}</p>
+          <small>{ui("{0} points", editedSurface.outline!.length)}</small>
+          {outlineEdit.message && <p className={wallStyles.guideError} role="alert" data-testid="outline-error">{ui(outlineEdit.message)}</p>}</div>
+          <div className={wallStyles.guideActions}><button type="button" className="button button-secondary" onClick={() => selectCamera("top")}>{ui("Vue de dessus")}</button>
+          <button type="button" className="button button-secondary" data-action="outline-remove" disabled={outlineEdit.vertex === null || editedSurface.outline!.length <= 3} onClick={() => {
+            const vertex = outlineEdit.vertex; if (vertex === null) return;
+            const points = surfaceVertices(editedSurface, planUnit).filter((_, index) => index !== vertex);
+            const local = points.map((point) => ({ x: toMeters(point.x, planUnit), y: toMeters(point.y, planUnit) }));
+            if (outlineCrosses(local)) { setOutlineEdit({ ...outlineEdit, message: "Retirer ce point ferait se recouper le contour." }); return; }
+            commit({ kind: "exterior-transform", entityId: editedSurface.entityId, patch: surfaceFromVertices(editedSurface, points, planUnit) });
+            setOutlineEdit({ ...outlineEdit, vertex: null, message: null });
+          }}>{ui("Retirer le point choisi")}</button>
+          <button type="button" className="button button-primary" data-action="outline-done" onClick={() => { setOutlineEdit(null); setOutlinePreview(null); }}>{ui("Terminé")}</button></div>
+        </div>}
         {shapeDraft && <div key={shapeDraft.session.id} className={wallStyles.guide} role="status" data-testid="shape-guide">
           <div><strong>{ui("Dessinez « {0} » point par point", ui(shapeDraft.session.label))}</strong>
           <p>{ui("Cliquez chaque angle du sol, puis le premier point pour le fermer (ou Entrée). Retour arrière retire le dernier point, Maj aligne le côté par pas de 15°. Glissez pour tourner la vue.")}</p>
@@ -1878,7 +1921,7 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
                 site (piscine, jardins, terrasses), le vrai sol existe : la grille, posée à z = 0, se
                 dessinait par-dessus l'eau de la piscine (plus basse) et la quadrillait vue de dessus. */}
             {!presentation && !workshopRoomId && !(plan?.site && (plan.site.pools.length > 0 || plan.site.surfaces.length > 0)) && <SceneGrid />}
-            {plan && <ProjectPlanScene fullExport={fullExport} openTop={tourOpenTop} plan={plan} furniture={editedFurniture} catalog={catalog} selection={presentation || measurementActive ? null : selection} activeLevelId={activeLevelId} onSelect={select} edits={displayEdits} showOpeningMarkers={!presentation && !measurementActive && !workshopRoomId && (dimensionsVisible || activeAction === "structure" || activeAction === "add")} siteDebug={!presentation && siteDebug} presentation={presentation} workCut={(!!wallPlacement || !!workshopRoomId) && !presentation} workshopRoomId={wallPlacement ? null : workshopRoomId} roomView={roomView} />}
+            {plan && <ProjectPlanScene fullExport={fullExport} openTop={tourOpenTop} plan={plan} furniture={editedFurniture} catalog={catalog} selection={presentation || measurementActive ? null : selection} activeLevelId={activeLevelId} onSelect={select} edits={shownEdits} showOpeningMarkers={!presentation && !measurementActive && !workshopRoomId && (dimensionsVisible || activeAction === "structure" || activeAction === "add")} siteDebug={!presentation && siteDebug} presentation={presentation} workCut={(!!wallPlacement || !!workshopRoomId) && !presentation} workshopRoomId={wallPlacement ? null : workshopRoomId} roomView={roomView} />}
             {!presentation && !measurementActive && plan && dimensionsVisible && reviewedPlan && <DimensionsOverlay plan={interiorRoom ? {...reviewedPlan,rooms:[interiorRoom]} : reviewedPlan} walls={editedWalls} openings={editedOpenings} mode={mode} selection={selection} activeLevelId={activeLevelId} />}
             {/* Gizmo/barre contextuelle masqués pendant une prévisualisation Imagine : un meuble
                 SUGGÉRÉ (pas encore committé) resterait sinon sélectionnable/déplaçable alors qu'il
@@ -1888,7 +1931,12 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
             {!presentation && !wallPlacement && !measurementActive && !previewVariant && gizmoSupported && selectedFurniturePlacement && <FurnitureGizmo onInteractionChange={dragging => { gizmoSelectionGuard.current = dragging ? Infinity : performance.now() + 150; }} placement={selectedFurniturePlacement} asset={findFurnitureAsset(catalog, displayEdits.furnitureAssets[selectedFurniturePlacement.entityId] ?? selectedFurniturePlacement.assetId)} openings={editedOpenings} levels={levels} room={activeRoom?.polygon ? { name: activeRoom.name, polygon: activeRoom.polygon } : null} mode={gizmoMode} unit={plan?.unit ?? "m"} walls={editedWalls} onCommit={(patch) => commit({ kind: "furniture-transform", entityId: selectedFurniturePlacement.entityId, patch })} />}
             {/* Même règle que pour le mobilier : aucun gizmo pendant une prévisualisation Imagine,
                 et uniquement sur un pointeur fin (le gizmo 3D n'est pas utilisable au doigt). */}
-            {!presentation && !wallPlacement && !measurementActive && !previewVariant && gizmoSupported && selectedExteriorObject && <ExteriorGizmo onPreview={previewExteriorTransform} object={selectedExteriorObject} mode={gizmoMode} unit={plan?.unit ?? "m"} onCommit={(patch) => commit({ kind: "exterior-transform", entityId: selectedExteriorObject.entityId, patch })} />}
+            {editedSurface && !presentation && <SurfaceOutlineEditor key={editedSurface.entityId} object={editedSurface} unit={plan?.unit ?? "m"} selected={outlineEdit?.vertex ?? null}
+              onSelect={(vertex) => setOutlineEdit((current) => current && { ...current, vertex, message: null })}
+              onPreview={(patch) => setOutlinePreview(patch ? { id: editedSurface.entityId, patch } : null)}
+              onCommit={(patch) => { commit({ kind: "exterior-transform", entityId: editedSurface.entityId, patch }); setOutlinePreview(null); }}
+              onRefused={(message) => setOutlineEdit((current) => current && { ...current, message })} />}
+            {!presentation && !wallPlacement && !measurementActive && !previewVariant && gizmoSupported && selectedExteriorObject && !outlineEdit && <ExteriorGizmo onPreview={previewExteriorTransform} object={selectedExteriorObject} mode={gizmoMode} unit={plan?.unit ?? "m"} onCommit={(patch) => commit({ kind: "exterior-transform", entityId: selectedExteriorObject.entityId, patch })} />}
             {!presentation && !wallPlacement && !measurementActive && connectionWall && <WallConnectionGuide wall={connectionWall} unit={planUnit} connections={connectionOptions} elevation={levels.find(l => l.id === connectionWall.levelId)?.elevationZ ?? 0} />}
             {!presentation && !wallPlacement && !measurementActive && editableCadRoof && <CadRoofManipulator key={editableCadRoof.id} roof={editableCadRoof} unit={planUnit} value={displayEdits.cadRoofDimensions?.[editableCadRoof.id]} onInteraction={dragging => { gizmoSelectionGuard.current = dragging ? Infinity : performance.now() + 150; }} onCommit={dimensions => commit({ kind: "cad-roof-dimensions", entityId: editableCadRoof.id, dimensions })} />}
             {!presentation && !wallPlacement && !measurementActive && dimensionsVisible && measureSource && <PlacementMeasureOverlay source={measureSource} target={measureTarget} measurement={placementMeasurement} />}
@@ -1911,7 +1959,8 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
         </div>
         {!inspectorOpen && <button type="button" className="inspector-peek" onClick={() => setInspectorOpen(true)}>{ui(selection ? "Réglages" : "Détails")}</button>}
         {!wallPlacement && !measurementActive && !previewVariant && selectedFurniturePlacement && furnitureEditing && <FurnitureContextToolbar mode={gizmoMode} onModeChange={setGizmoMode} gizmoSupported={gizmoSupported} onDuplicate={duplicateFurniture} onReplace={openReplace} onDelete={furnitureEditing.onDelete} />}
-        {!wallPlacement && !measurementActive && !previewVariant && selectedExteriorObject && <FurnitureContextToolbar label={ui("Actions sur l'élément extérieur sélectionné")} mode={gizmoMode} onModeChange={setGizmoMode} gizmoSupported={gizmoSupported} onDelete={() => deleteExterior(selectedExteriorObject.entityId)} />}
+        {!wallPlacement && !measurementActive && !previewVariant && selectedExteriorObject && <FurnitureContextToolbar label={ui("Actions sur l'élément extérieur sélectionné")} mode={gizmoMode} onModeChange={(mode) => { setOutlineEdit(null); setOutlinePreview(null); setGizmoMode(mode); }} gizmoSupported={gizmoSupported} onDelete={() => deleteExterior(selectedExteriorObject.entityId)}
+          editingPoints={outlineEdit?.id === selectedExteriorObject.entityId} onEditPoints={selectedExteriorObject.outline && selectedExteriorObject.outline.length >= 3 ? () => setOutlineEdit((current) => current?.id === selectedExteriorObject.entityId ? null : { id: selectedExteriorObject.entityId, vertex: null, message: null }) : undefined} />}
       </div>
       <div ref={inspectorRef} className="studio-inspector" data-guide="inspector" hidden={!inspectorOpen}>
         <button className="inspector-retract" onClick={()=>setInspectorOpen(false)} aria-label={ui("Replier le panneau")}>{ui("Replier")}</button>
