@@ -2,6 +2,7 @@
 .guide strong { font-size: 18px; }
 .guide p { margin: 5px 0; line-height: 1.5; }
 .guide small { display: block; line-height: 1.5; }
+.guideError { color: #ffb4a8 !important; font-weight: 700; }
 .guide button { flex-shrink: 0; }
 .editor { border: 1px solid #494236; background: #1c1b19; border-radius: 16px; padding: 16px; margin-bottom: 20px; color: #fdfbf7; }
 .editor h4 { margin: 0 0 8px; font-size: 19px; }

@@ -306,6 +306,9 @@
    aplat inventé — ce que l'utilisateur voit dans la liste est ce que la scène affichera. */
 .ground-level-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .ground-level-row .edit-field { flex: 1 1 140px; }
+.ground-shape-row { display: flex; gap: 6px; margin-bottom: 8px; }
+.ground-shape { flex: 1; min-height: 34px; padding: 0 10px; border: 1px solid var(--border-subtle); border-radius: 999px; background: var(--background); color: var(--text-secondary); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.ground-shape.is-active { border-color: var(--accent, #c9a06a); background: var(--accent, #c9a06a); color: #14171c; }
 .ground-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .ground-choice { display: grid; gap: 5px; justify-items: center; padding: 7px 4px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--background); color: var(--text-secondary); font-family: inherit; font-size: 10px; line-height: 1.25; text-align: center; cursor: pointer; transition: border-color .18s, color .18s; }
 .ground-choice:hover:not(:disabled) { border-color: var(--text-secondary); color: var(--text-primary); }

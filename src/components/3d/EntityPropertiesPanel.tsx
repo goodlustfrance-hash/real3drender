@@ -13,7 +13,7 @@ import { convertUnit } from "@/lib/3d/coordinates";
 import { moveWallTo, rotateWallTo, wallCenter } from "@/lib/3d/wall-placement";
 import wallStyles from "./WallEditing.module.css";
 import { findMaterialDefinition } from "@/lib/3d/material-catalog";
-import { findExteriorKind } from "@/lib/3d/exterior-catalog";
+import { findExteriorKind, surfaceArea } from "@/lib/3d/exterior-catalog";
 import { SURFACE_KIND_LABEL } from "@/lib/3d/scene-surfaces";
 import { certaintyGap, certaintyLabel, type PlanCertainty } from "@/lib/3d/plan-certainty";
 import { coverageLabel, coverageSentence, planCoverage } from "@/lib/3d/plan-coverage";
@@ -321,6 +321,7 @@ function ExteriorEditor({ entity, editing }: { entity: ResolvedEntity; editing: 
     <p className="eyebrow">{ui("Édition")}</p>
     <dl className="entity-panel-list">
       <div className="entity-panel-row"><dt>{ui("Matériau")}</dt><dd>{ui(materialName(object.materialId ?? undefined))}</dd></div>
+      {surfaceArea(object) !== null && <div className="entity-panel-row"><dt>{ui("Surface")}</dt><dd>{(surfaceArea(object) ?? 0).toFixed(2).replace(".", ",")} m² · {ui("forme libre")}</dd></div>}
     </dl>
     <div className="edit-grid">
       <NumberField id={`${object.entityId}:w`} label={ui("Largeur")} value={object.dimensions.width} step={0.01} suffix="m" onCommit={setDimension("width")} />

@@ -48,3 +48,35 @@ test('every ground preset (terrace, road, lawn, sand…) is a valid exterior obj
   }
   assert.equal(createGroundObject('inconnu', 'x', { x: 0, y: 0 }, 0), null);
 });
+
+test('a free-form ground is drawn point by point, validated, kept through save, and resized with its dimensions', async () => {
+  const { createDrawnSurface, describeExteriorProblem, outlineCrosses, surfaceArea } = await import('../src/lib/3d/exterior-catalog.ts');
+  // Un L en centimètres : 6 m × 4 m dont on retire un carré de 3 m × 2 m — 18 m².
+  const L = [{ x: 0, y: 0 }, { x: 600, y: 0 }, { x: 600, y: 200 }, { x: 300, y: 200 }, { x: 300, y: 400 }, { x: 0, y: 400 }];
+  const drawn = createDrawnSurface('gazon', 'sol-l', L, 'cm', .45);
+  assert.ok('object' in drawn, JSON.stringify(drawn));
+  const object = drawn.object;
+  assert.deepEqual([object.kind, object.name, object.materialId, object.position, object.elevationZ, object.dimensions.width, object.dimensions.depth], ['surface', 'Gazon', 'outdoor-grass-natural', { x: 300, y: 200 }, .45, 6, 4]);
+  assert.deepEqual(object.outline![0], { x: -3, y: -2 }, 'contour en mètres autour du centre');
+  assert.equal(surfaceArea(object), 18);
+  assert.equal(describeExteriorProblem(object), null);
+  // Redimensionné à 12 × 4 m, la forme suit : 36 m².
+  assert.equal(surfaceArea({ ...object, dimensions: { ...object.dimensions, width: 12 } }), 36);
+  // Un point double et un dernier point posé sur le premier sont ignorés.
+  const sloppy = createDrawnSurface('sable', 's', [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 3 }, { x: 0, y: 0.001 }], 'm', 0);
+  assert.ok('object' in sloppy && sloppy.object.outline!.length === 3);
+  // Refus expliqués : moins de trois points, contour en huit, sol minuscule.
+  assert.match((createDrawnSurface('gazon', 'x', [{ x: 0, y: 0 }, { x: 5, y: 0 }], 'm', 0) as { error: string }).error, /trois points/);
+  const eight = [{ x: 0, y: 0 }, { x: 4, y: 4 }, { x: 4, y: 0 }, { x: 0, y: 4 }];
+  assert.ok(outlineCrosses(eight));
+  assert.match((createDrawnSurface('gazon', 'x', eight, 'm', 0) as { error: string }).error, /recoupe/);
+  assert.match((createDrawnSurface('gazon', 'x', [{ x: 0, y: 0 }, { x: .1, y: 0 }, { x: .1, y: .1 }], 'm', 0) as { error: string }).error, /trop petit/);
+  // Un contour n'appartient qu'à un sol dessiné, et il est borné.
+  assert.equal(describeExteriorProblem({ ...object, kind: 'terrace' }), 'seul un sol dessiné porte un contour');
+  assert.match(describeExteriorProblem({ ...object, outline: object.outline!.slice(0, 2) })!, /de 3 à/);
+  // Enregistré et relu avec le projet comme tout objet d'extérieur.
+  const edits = applySceneEditOperation(createSceneEdits(), { kind: 'exterior-add', object }, { walls: [], openings: [], furniture: [], levels: [] } as never);
+  assert.ok(edits.ok, JSON.stringify(edits));
+  const reread = parseSceneEdits(serializeSceneEdits((edits as { edits: ReturnType<typeof createSceneEdits> }).edits));
+  assert.deepEqual(reread?.exterior[0]?.outline, object.outline);
+});

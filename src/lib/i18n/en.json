@@ -6396,5 +6396,20 @@
   "Poser sur {0}": "Place on {0}",
   "{0} · {1} × {2} m": "{0} · {1} × {2} m",
   "Choisissez un sol puis cliquez dans la scène à l’endroit voulu : il est posé à l’altitude {0} m. Ses dimensions, sa rotation, son revêtement et son altitude se règlent ensuite dans le panneau.": "Choose a ground, then click in the scene where you want it: it is placed at height {0} m. Its size, rotation, surface and height can then be adjusted in the panel.",
-  "Sable (extérieur)": "Sand (outdoor)"
+  "Sable (extérieur)": "Sand (outdoor)",
+  "Sol dessiné": "Drawn ground",
+  "Forme du sol": "Ground shape",
+  "Rectangle": "Rectangle",
+  "Forme libre": "Free shape",
+  "forme libre": "free shape",
+  "Fermer le sol": "Close the ground",
+  "Premier point": "First point",
+  "Dessinez « {0} » point par point": "Draw “{0}” point by point",
+  "{0} points": "{0} points",
+  "Cliquez chaque angle du sol, puis le premier point pour le fermer (ou Entrée). Retour arrière retire le dernier point, Maj aligne le côté par pas de 15°. Glissez pour tourner la vue.": "Click each corner of the ground, then the first point to close it (or Enter). Backspace removes the last point, Shift snaps the side to 15° steps. Drag to orbit.",
+  "Choisissez un sol puis cliquez ses angles un à un dans la scène, et le premier point pour le fermer : il est posé à l’altitude {0} m. La vue de dessus facilite le dessin.": "Choose a ground, then click its corners one by one in the scene and the first point to close it: it is placed at height {0} m. The top view makes drawing easier.",
+  "Un sol en forme libre, dessiné point par point dans la scène : gazon, terrasse, route, sable… Il se déplace, se tourne et se redimensionne comme les autres sols.": "A free-shaped ground drawn point by point in the scene: lawn, terrace, road, sand… It moves, rotates and resizes like the other grounds.",
+  "Placez au moins trois points pour fermer un sol.": "Place at least three points to close a ground.",
+  "Le contour se recoupe : dessinez le tour du sol sans croiser vos traits.": "The outline crosses itself: draw around the ground without crossing your lines.",
+  "Ce sol est trop petit : écartez davantage les points.": "This ground is too small: spread the points further apart."
 }

@@ -50,6 +50,7 @@ import { SceneCapture, type SceneCaptureHandle } from "@/components/3d/SceneCapt
 import { SceneDropTarget, type SceneDropTargetHandle } from "@/components/3d/SceneDropTarget";
 import { WallPlacementTool, type WallPlacementSession } from "./WallPlacementTool";
 import { PointPlacementTool, type PointPlacementSession } from "./PointPlacementTool";
+import { ShapeDrawingTool, type ShapeDrawingSession } from "./ShapeDrawingTool";
 import { wallConnections } from "@/lib/3d/wall-connections";
 import { WallConnectionGuide } from "./WallConnectionGuide";
 import type { WallSegment } from "@/lib/3d/wall-placement";
@@ -80,7 +81,7 @@ import { sortedTourPoints, type TourPoint } from "@/lib/3d/tour";
 import { defaultRoofForLevel } from "@/lib/3d/roof";
 import { duplicateLevelPayload, nextLevelTemplate, resolveLevels } from "@/lib/3d/levels";
 import { convertUnit, toMeters } from "@/lib/3d/coordinates";
-import { createExteriorObject, createGroundObject } from "@/lib/3d/exterior-catalog";
+import { createDrawnSurface, createExteriorObject, createGroundObject, GROUND_PRESETS } from "@/lib/3d/exterior-catalog";
 import type { ExteriorObject } from "@/lib/3d/types";
 import { placeExterior } from "@/lib/3d/exterior-placement";
 import { FurnitureGizmo } from "@/components/3d/FurnitureGizmo";
@@ -1227,7 +1228,9 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
   // toujours au centre ») : choisir un objet ouvre la pose, le clic suivant dans la scène le pose à
   // cet endroit. « Poser au centre » garde l'ancien comportement.
   const [pendingPlacement, setPendingPlacement] = useState<(PointPlacementSession & { place: (point: Coordinate) => void; fallback: () => void }) | null>(null);
-  useEffect(() => { placingRef.current = Boolean(pendingPlacement); }, [pendingPlacement]);
+  // LE DESSIN D'UN SOL EN FORME LIBRE : les sommets cliqués, gardés ici jusqu'à la fermeture du contour.
+  const [shapeDraft, setShapeDraft] = useState<{ session: ShapeDrawingSession; presetId: string; points: Coordinate[]; error: string | null } | null>(null);
+  useEffect(() => { placingRef.current = Boolean(pendingPlacement || shapeDraft); }, [pendingPlacement, shapeDraft]);
   const startPlacement = useCallback((session: Omit<PointPlacementSession, "id">, place: (point: Coordinate) => void, fallback: () => void) => {
     setActiveAction(null);
     setSelection(null);
@@ -1255,6 +1258,23 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
     const size = catalog.find((entry) => entry.id === asset.id)?.nominalDimensions ?? (asset as { defaultDimensions?: { width: number; depth: number } }).defaultDimensions ?? { width: .8, depth: .8 };
     startPlacement({ label: asset.name, elevation: levelElevationMeters(level), width: size.width, depth: size.depth }, (point) => addFurniture(asset, point), () => addFurniture(asset));
   }, [activeLevelId, levels, catalog, levelElevationMeters, startPlacement, addFurniture]);
+  const startShapeDrawing = useCallback((presetId: string, elevation: number) => {
+    const preset = GROUND_PRESETS.find((item) => item.id === presetId);
+    if (!preset) return;
+    setActiveAction(null);
+    setSelection(null);
+    setPendingPlacement(null);
+    if (narrowScreen()) setInspectorOpen(false);
+    setShapeDraft({ session: { id: crypto.randomUUID(), label: preset.label, elevation, colour: findMaterialDefinition(preset.materialId)?.baseColor ?? "#9bb07f" }, presetId, points: [], error: null });
+  }, [setInspectorOpen]);
+  const stopShapeDrawing = useCallback(() => { setShapeDraft(null); placingRef.current = false; gizmoSelectionGuard.current = performance.now() + 400; }, []);
+  const closeShape = useCallback(() => {
+    if (!shapeDraft) return;
+    const result = createDrawnSurface(shapeDraft.presetId, `exterior-${crypto.randomUUID()}`, shapeDraft.points, planUnit, shapeDraft.session.elevation);
+    if ("error" in result) { setShapeDraft({ ...shapeDraft, error: result.error }); return; }
+    stopShapeDrawing();
+    insertExterior(result.object, true);
+  }, [shapeDraft, planUnit, stopShapeDrawing, insertExterior]);
   const addGround = useCallback((presetId: string, elevation: number) => {
     const object = createGroundObject(presetId, `exterior-${crypto.randomUUID()}`, { x: 0, y: 0 }, elevation);
     if (object) placeExteriorObject(object, elevation);
@@ -1793,6 +1813,16 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
         {plan && <LevelSwitcher levels={levels} active={activeLevelId} onChange={changeLevel} />}
         </div>
         {measurementActive && <PointMeasurementPanel points={measuredPoints} error={measurementError} onReset={() => { setMeasurementData({ points: [], edits: null }); setMeasurementError(""); }} onClose={stopMeasuring} />}
+        {shapeDraft && <div key={shapeDraft.session.id} className={wallStyles.guide} role="status" data-testid="shape-guide">
+          <div><strong>{ui("Dessinez « {0} » point par point", ui(shapeDraft.session.label))}</strong>
+          <p>{ui("Cliquez chaque angle du sol, puis le premier point pour le fermer (ou Entrée). Retour arrière retire le dernier point, Maj aligne le côté par pas de 15°. Glissez pour tourner la vue.")}</p>
+          <small>{ui("{0} points", shapeDraft.points.length)} · {ui("Altitude de pose")} : {shapeDraft.session.elevation === 0 ? "±0,00" : `${shapeDraft.session.elevation > 0 ? "+" : "−"}${Math.abs(shapeDraft.session.elevation).toFixed(2).replace(".", ",")}`} m</small>
+          {shapeDraft.error && <p className={wallStyles.guideError} role="alert" data-testid="shape-error">{ui(shapeDraft.error)}</p>}</div>
+          <div className={wallStyles.guideActions}><button type="button" className="button button-secondary" onClick={() => selectCamera("top")}>{ui("Vue de dessus")}</button>
+          <button type="button" className="button button-secondary" data-action="shape-undo" disabled={!shapeDraft.points.length} onClick={() => setShapeDraft((draft) => draft && { ...draft, points: draft.points.slice(0, -1), error: null })}>{ui("Retirer le dernier point")}</button>
+          <button type="button" className="button button-primary" data-action="shape-close" disabled={shapeDraft.points.length < 3} onClick={closeShape}>{ui("Fermer le sol")}</button>
+          <button type="button" className="button button-secondary" data-action="shape-cancel" onClick={stopShapeDrawing}>{ui("Annuler")}</button></div>
+        </div>}
         {pendingPlacement && <div key={pendingPlacement.id} className={wallStyles.guide} role="status" data-testid="placement-guide">
           <div><strong>{ui("Cliquez où poser « {0} »", ui(pendingPlacement.label))}</strong>
           <p>{ui("Un clic pose l’objet à cet endroit, puis vous l’ajustez avec ses flèches. Glissez pour tourner la vue ; deux doigts pour la déplacer ou zoomer. Échap annule.")}</p>
@@ -1813,7 +1843,7 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
           <div className={wallStyles.guideActions}><button type="button" className="button button-secondary" onClick={() => selectCamera("top")}>{ui("Vue de dessus")}</button><button type="button" className="button button-secondary" aria-label={ui("Agrandir le plan pour tracer")} onClick={() => controlsRef.current?.zoomBy(.8)}>+</button><button type="button" className="button button-secondary" aria-label={ui("Réduire le plan pour tracer")} onClick={() => controlsRef.current?.zoomBy(1.25)}>−</button>
           <button type="button" className="button button-secondary" onClick={cancelWallPlacement}>{ui("Annuler la pose")}</button></div>
         </div>}
-        <div ref={viewportRef} style={wallPlacement || measurementActive || pendingPlacement ? { cursor: "crosshair" } : undefined} className="real3d-scene" data-guide="viewport" aria-label={ui("Scène 3D interactive du plan")} onDragOver={handleDragOverScene} onDrop={handleAssetDrop}>
+        <div ref={viewportRef} style={wallPlacement || measurementActive || pendingPlacement || shapeDraft ? { cursor: "crosshair" } : undefined} className="real3d-scene" data-guide="viewport" aria-label={ui("Scène 3D interactive du plan")} onDragOver={handleDragOverScene} onDrop={handleAssetDrop}>
           {/* PENDANT QU'ON MANIPULE, ON REND MOINS — et on retrouve la pleine définition dès que le
              geste s'arrête. `performance` fait entrer R3F en régression le temps d'un mouvement de
              caméra ou de gizmo ; AdaptiveDpr baisse alors la définition de rendu (le coût d'une
@@ -1862,6 +1892,7 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
             {!presentation && !wallPlacement && !measurementActive && connectionWall && <WallConnectionGuide wall={connectionWall} unit={planUnit} connections={connectionOptions} elevation={levels.find(l => l.id === connectionWall.levelId)?.elevationZ ?? 0} />}
             {!presentation && !wallPlacement && !measurementActive && editableCadRoof && <CadRoofManipulator key={editableCadRoof.id} roof={editableCadRoof} unit={planUnit} value={displayEdits.cadRoofDimensions?.[editableCadRoof.id]} onInteraction={dragging => { gizmoSelectionGuard.current = dragging ? Infinity : performance.now() + 150; }} onCommit={dimensions => commit({ kind: "cad-roof-dimensions", entityId: editableCadRoof.id, dimensions })} />}
             {!presentation && !wallPlacement && !measurementActive && dimensionsVisible && measureSource && <PlacementMeasureOverlay source={measureSource} target={measureTarget} measurement={placementMeasurement} />}
+            {shapeDraft && !presentation && <ShapeDrawingTool key={shapeDraft.session.id} session={shapeDraft.session} points={shapeDraft.points} unit={plan?.unit ?? "m"} onAdd={(point) => setShapeDraft((draft) => draft && draft.points.length < 200 ? { ...draft, points: [...draft.points, point], error: null } : draft)} onUndo={() => setShapeDraft((draft) => draft && { ...draft, points: draft.points.slice(0, -1), error: null })} onClose={closeShape} onCancel={stopShapeDrawing} />}
             {pendingPlacement && !presentation && <PointPlacementTool key={pendingPlacement.id} session={pendingPlacement} unit={plan?.unit ?? "m"} onPlace={finishPlacement} onCancel={() => { setPendingPlacement(null); placingRef.current = false; }} />}
             {wallPlacement && !presentation && <WallPlacementTool key={wallPlacement.id} session={wallPlacement} walls={placementWalls} unit={plan?.unit ?? "m"} onFinish={finishWallPlacement} onCancel={cancelWallPlacement} />}
             {measurementActive && !presentation && <PointMeasurementTool points={measuredPoints} labels={measurementLabels} onCancel={stopMeasuring} onPoint={point => {
@@ -1938,7 +1969,7 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
                   : <aside className="entity-panel"><p>{ui("Sélectionnez le meuble à ")}{ui(decorIntent.furnitureAction === "replace" ? "remplacer" : "supprimer")} {ui(" dans la scène.")}</p><button type="button" onClick={() => setDecorIntent(null)}>{ui("Annuler")}</button></aside>
                 : <><OpeningCatalog walls={levelWalls} hostId={selection?.entityType==="wall"?selection.entityId:undefined} onHost={wall=>setSelection({entityId:wall.id,entityType:"wall",levelId:wall.levelId})} onAdd={addOpening}/><KitchenComposer key={workshopRoomId??activeLevelId??"all"} edits={history.present} placements={editedFurniture} catalog={catalog} unit={plan?.unit??"m"} levelId={(activeLevelId!==ALL_LEVELS?activeLevelId:levels[0]?.id)??undefined} roomId={workshopRoomId??undefined} origin={(() => {const r=reviewedPlan?.rooms.find(r=>r.id===workshopRoomId);const p=r?.polygon??[];const margin=convertUnit(.15,"m",plan?.unit??"m");return {x:(p.length?Math.min(...p.map(v=>v.x)):0)+margin,y:(p.length?Math.min(...p.map(v=>v.y)):0)+margin};})()} walls={committedWalls} openings={committedOpenings} onCommit={commit} onSelect={p=>{select({entityId:p.entityId,entityType:"furniture",levelId:p.levelId});setActiveAction(null);}}/><AddFurniturePanel projectAssets={importedAssets} projectId={projectId} onImported={importAssetToScene} onImportedToLibrary={(asset, file) => void addImportToLibrary(asset, file)} libraryNotice={libraryNotice} initialAssetId={decorIntent ? undefined : initialAssetId} key={decorIntent?.productQuery} initialQuery={decorIntent?.productQuery} mode={mode} unit={plan?.unit ?? "m"} onPick={pickFurniture} onClose={() => setActiveAction(null)} /></>,
               materials: <MaterialPickerPanel key={`${surfaceKey}:${decorIntent?.materialId ?? ""}`} suggestedMaterialId={decorIntent?.materialId} target={materialTarget} preferredCategory={materialCategory} surfaceLabel={materialTargetLabel} onPick={pickMaterial} onClose={() => setActiveAction(null)} currentMaterialId={currentSurfaceMaterialId} override={selectedMaterialOverride} onRestore={restoreFurnitureFinish} onOverride={setMaterialOverride} onColor={setSurfaceColor} defaultColor={materialDefaultColor} />,
-              exterior: <ExteriorPanel onClose={() => setActiveAction(null)} api={{ objects: history.present.exterior, selection, onAdd: addExterior, onAddAsset: addExteriorAsset, onAddGround: addGround, levels: levels.map((level) => ({ id: level.id, name: level.name, elevation: levelElevationMeters(level) })), onSelect: (entityId) => { setSelection({ entityId, entityType: "exterior" }); setActiveAction(null); }, onDelete: deleteExterior, onPickGround: selectedExteriorObject ? (material) => { commit({ kind: "exterior-transform", entityId: selectedExteriorObject.entityId, patch: { materialId: material.id } }); } : selection?.entityType === "surface" ? (material) => { commit({ kind: "surface-material", entityId: selection.entityId, materialId: material.id }); } : null, selectedMaterialId: selectedExteriorObject?.materialId ?? (selection?.entityType === "surface" ? displayEdits.surfaceMaterials?.[selection.entityId] ?? null : null) }} />,
+              exterior: <ExteriorPanel onClose={() => setActiveAction(null)} api={{ objects: history.present.exterior, selection, onAdd: addExterior, onAddAsset: addExteriorAsset, onAddGround: addGround, onDrawGround: startShapeDrawing, levels: levels.map((level) => ({ id: level.id, name: level.name, elevation: levelElevationMeters(level) })), onSelect: (entityId) => { setSelection({ entityId, entityType: "exterior" }); setActiveAction(null); }, onDelete: deleteExterior, onPickGround: selectedExteriorObject ? (material) => { commit({ kind: "exterior-transform", entityId: selectedExteriorObject.entityId, patch: { materialId: material.id } }); } : selection?.entityType === "surface" ? (material) => { commit({ kind: "surface-material", entityId: selection.entityId, materialId: material.id }); } : null, selectedMaterialId: selectedExteriorObject?.materialId ?? (selection?.entityType === "surface" ? displayEdits.surfaceMaterials?.[selection.entityId] ?? null : null) }} />,
               light: <LightingPanel activeAmbianceId={activeAmbianceId} onPick={pickAmbiance} activeSeasonId={displayEdits.seasonId} onPickSeason={pickSeason} onClose={() => setActiveAction(null)} />,
               style: <ImaginePanel rooms={imagineRooms} selectedRoomId={effectiveImagineRoomId} onSelectRoom={setImagineRoomId} prompt={imaginePrompt} onPromptChange={setImaginePrompt} status={designStatus} error={designError} disabledReason={imagineDisabledReason} variants={designVariants} previewingVariantId={previewVariantId} onGenerate={generateDesignVariants} onPreview={previewDesignVariant} onApply={applyDesignVariant} onCancelPreview={cancelPreviewVariant} onClose={closeImagine} />,
             }}

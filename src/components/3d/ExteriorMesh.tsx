@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { seasonalGrassMaterial } from "@/lib/3d/season-material";
 import { palmGeometry } from "./PalmGrove";
-import { Suspense, memo, useMemo } from "react";
+import { Suspense, memo, useEffect, useMemo } from "react";
 import type { ThreeEvent } from "@react-three/fiber";
 import { toMeters } from "@/lib/3d/coordinates";
 import { surfaceMaterial as catalogSurfaceMaterial, sceneMaterial } from "@/components/3d/materials";
@@ -179,6 +179,30 @@ function Pergola({ size, material }: { size: Size; material: THREE.Material }) {
   </>;
 }
 
+/** UN SOL DESSINÉ : son contour, mis à l'échelle de ses dimensions, extrudé de son épaisseur. Les
+ *  coordonnées de texture couvrent l'emprise de 0 à 1, comme la face d'une dalle rectangulaire : les
+ *  répétitions des revêtements du catalogue sont pensées ainsi. */
+function DrawnSurface({ outline, size, material }: { outline: Array<{ x: number; y: number }>; size: { width: number; depth: number; height: number }; material: THREE.Material }) {
+  const geometry = useMemo(() => {
+    const xs = outline.map((point) => point.x), ys = outline.map((point) => point.y);
+    const minX = Math.min(...xs), maxY = Math.max(...ys), spanX = Math.max(1e-6, Math.max(...xs) - minX), spanY = Math.max(1e-6, maxY - Math.min(...ys));
+    const sx = size.width / spanX, sy = size.depth / spanY;
+    // Le contour est dans le plan (x, y du plan) ; la forme est tracée en (x, −y) puis couchée : y du plan devient z du monde.
+    const shape = new THREE.Shape(outline.map((point) => new THREE.Vector2(point.x * sx, -point.y * sy)));
+    const built = new THREE.ExtrudeGeometry(shape, { depth: size.height, bevelEnabled: false, steps: 1 });
+    const position = built.getAttribute("position"), uv = new Float32Array(position.count * 2);
+    for (let index = 0; index < position.count; index += 1) {
+      uv[index * 2] = (position.getX(index) - minX * sx) / (spanX * sx);
+      uv[index * 2 + 1] = (position.getY(index) + maxY * sy) / (spanY * sy);
+    }
+    built.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    built.computeVertexNormals();
+    return built;
+  }, [outline, size.width, size.depth, size.height]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} material={material} castShadow receiveShadow />;
+}
+
 function ExteriorMeshComponent({ object, unit, isSelected, season, onSelect, materialOverride, catalog }: { object: ExteriorObject; unit: PlanUnit; isSelected: boolean; season: SeasonPreset | null; onSelect: (selection: SceneSelection) => void; materialOverride?: SurfaceMaterialOverride; catalog?: FurnitureAssetRef[] }) {
   const { kind, dimensions } = object;
   const size = useMemo(() => ({ width: dimensions.width, depth: dimensions.depth, height: dimensions.height }), [dimensions.width, dimensions.depth, dimensions.height]);
@@ -258,6 +282,7 @@ function ExteriorMeshComponent({ object, unit, isSelected, season, onSelect, mat
         <mesh position={[0, -wallThickness, 0]} material={waterMaterial()}><boxGeometry args={[size.width - wallThickness * 2, size.height * 0.9, size.depth - wallThickness * 2]} /></mesh>
       </>;
     }
+    if (kind === "surface" && object.outline && object.outline.length >= 3) return <DrawnSurface outline={object.outline} size={size} material={surfaceMaterial} />;
     // Terrain, terrasse, allée et mobilier extérieur : une dalle/boîte posée sur le sol.
     return <mesh position={[0, size.height / 2, 0]} material={surfaceMaterial}><boxGeometry args={[size.width, size.height, size.depth]} /></mesh>;
   })();

@@ -148,6 +148,13 @@ export const EXTERIOR_KINDS: ExteriorKindDefinition[] = [
     description: "Structure ouverte à quatre poteaux et lames de couverture — l'élément de terrasse le plus courant.",
   },
   {
+    kind: "surface", label: "Sol dessiné", group: "Terrain",
+    defaultDimensions: { width: 4, depth: 4, height: 0.05 },
+    limits: { width: [0.3, 300], depth: [0.3, 300], height: [0.01, 2] },
+    defaultMaterialId: "outdoor-grass-natural", heightLabel: "Hauteur",
+    description: "Un sol en forme libre, dessiné point par point dans la scène : gazon, terrasse, route, sable… Il se déplace, se tourne et se redimensionne comme les autres sols.",
+  },
+  {
     kind: "path", label: "Allée", group: "Jardin",
     defaultDimensions: { width: 8, depth: 1.2, height: 0.06 },
     limits: { width: [0.3, 80], depth: [0.3, 20], height: [0.02, 0.5] },
@@ -219,7 +226,65 @@ export function describeExteriorProblem(object: ExteriorObject): string | null {
   }
   if (object.materialId !== null && (typeof object.materialId !== "string" || object.materialId.length === 0)) return "identifiant de matériau invalide";
   if (object.assetId !== undefined && (typeof object.assetId !== "string" || object.assetId.length === 0)) return "identifiant d'asset invalide";
+  if (object.outline !== undefined) {
+    if (object.kind !== "surface") return "seul un sol dessiné porte un contour";
+    const outline = object.outline;
+    if (!Array.isArray(outline) || outline.length < 3 || outline.length > MAX_OUTLINE_POINTS) return `un contour compte de 3 à ${MAX_OUTLINE_POINTS} points`;
+    if (!outline.every((point) => point && Number.isFinite(point.x) && Number.isFinite(point.y) && Math.abs(point.x) <= 300 && Math.abs(point.y) <= 300)) return "point de contour invalide";
+    if (Math.abs(polygonArea(outline)) < MIN_OUTLINE_AREA) return "contour trop petit";
+    if (outlineCrosses(outline)) return "le contour se recoupe";
+  }
   return null;
+}
+
+// --- Sols dessinés en forme libre (demande d'usage : « je veux pouvoir dessiner un sol en forme libre »)
+export const MAX_OUTLINE_POINTS = 200;
+const MIN_OUTLINE_AREA = 0.05;
+const METRES: Record<string, number> = { m: 1, cm: 0.01, mm: 0.001 };
+type Point = { x: number; y: number };
+/** Aire signée d'un polygone (formule du lacet). */
+export function polygonArea(points: Point[]): number {
+  let sum = 0;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) sum += points[j]!.x * points[i]!.y - points[i]!.x * points[j]!.y;
+  return sum / 2;
+}
+const cross = (o: Point, a: Point, b: Point) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+/** Deux côtés NON voisins du contour se coupent-ils ? Un sol « en huit » n'a pas de surface définie. */
+export function outlineCrosses(points: Point[]): boolean {
+  const n = points.length;
+  for (let i = 0; i < n; i += 1) for (let j = i + 1; j < n; j += 1) {
+    if (j === i + 1 || (i === 0 && j === n - 1)) continue;
+    const a = points[i]!, b = points[(i + 1) % n]!, c = points[j]!, d = points[(j + 1) % n]!;
+    const d1 = cross(c, d, a), d2 = cross(c, d, b), d3 = cross(a, b, c), d4 = cross(a, b, d);
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+  }
+  return false;
+}
+/** UN SOL DESSINÉ à partir des points cliqués (en unités du plan) : la position est le centre de
+ *  l'emprise, le contour est gardé en mètres autour de lui, les dimensions sont l'emprise. Le
+ *  revêtement et l'épaisseur viennent du sol choisi (voir GROUND_PRESETS). Refusé avec sa raison
+ *  quand le dessin n'a pas de surface utilisable. */
+export function createDrawnSurface(presetId: string, entityId: string, points: Point[], unit: string, elevationZ: number): { object: ExteriorObject } | { error: string } {
+  const preset = GROUND_PRESETS.find((item) => item.id === presetId), metre = METRES[unit] ?? 1;
+  if (!preset) return { error: "Ce sol n'existe pas." };
+  const kept = points.filter((point, index) => index === 0 || Math.hypot(point.x - points[index - 1]!.x, point.y - points[index - 1]!.y) * metre >= 0.02);
+  if (kept.length > 3 && Math.hypot(kept[0]!.x - kept[kept.length - 1]!.x, kept[0]!.y - kept[kept.length - 1]!.y) * metre < 0.02) kept.pop();
+  if (kept.length < 3) return { error: "Placez au moins trois points pour fermer un sol." };
+  const xs = kept.map((point) => point.x), ys = kept.map((point) => point.y);
+  const centre = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+  const outline = kept.map((point) => ({ x: Math.round((point.x - centre.x) * metre * 1000) / 1000, y: Math.round((point.y - centre.y) * metre * 1000) / 1000 }));
+  const width = Math.max(0.3, (Math.max(...xs) - Math.min(...xs)) * metre), depth = Math.max(0.3, (Math.max(...ys) - Math.min(...ys)) * metre);
+  const object: ExteriorObject = { entityId, kind: "surface", name: preset.label, position: centre, elevationZ, rotationZ: 0, dimensions: { width, depth, height: Math.min(2, Math.max(0.01, preset.dimensions.height)) }, materialId: preset.materialId, outline };
+  if (outlineCrosses(outline)) return { error: "Le contour se recoupe : dessinez le tour du sol sans croiser vos traits." };
+  const problem = describeExteriorProblem(object);
+  return problem ? { error: problem === "contour trop petit" ? "Ce sol est trop petit : écartez davantage les points." : `Ce sol ne peut pas être posé : ${problem}.` } : { object };
+}
+/** L'aire réelle d'un sol dessiné, contour mis à l'échelle de ses dimensions (m²). */
+export function surfaceArea(object: ExteriorObject): number | null {
+  if (!object.outline || object.outline.length < 3) return null;
+  const xs = object.outline.map((point) => point.x), ys = object.outline.map((point) => point.y);
+  const sx = object.dimensions.width / Math.max(1e-6, Math.max(...xs) - Math.min(...xs)), sy = object.dimensions.depth / Math.max(1e-6, Math.max(...ys) - Math.min(...ys));
+  return Math.abs(polygonArea(object.outline)) * sx * sy;
 }
 
 /** Objet extérieur par défaut d'une nature donnée, prêt à être ajouté à la scène. La position est

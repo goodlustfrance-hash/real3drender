@@ -192,9 +192,10 @@ export interface RoofDefinition { sections?: RoofDefinition[]; slopePercent?: nu
 // (point 15). "green-wall" est le seul objet extérieur pensé pour être posé CONTRE une façade :
 // c'est un panneau végétal ajouté DEVANT le mur, jamais une modification du mur lui-même — le mur
 // architectural, ses ouvertures et ses dimensions restent strictement intacts.
-export type ExteriorKind = "railing" | "terrace" | "ground" | "pool" | "tree" | "palm" | "shrub" | "plant" | "grass-tuft" | "flower-bed" | "green-wall" | "outdoor-furniture" | "hedge" | "rock" | "pot" | "pergola" | "path";
+export type ExteriorKind = "railing" | "terrace" | "ground" | "pool" | "tree" | "palm" | "shrub" | "plant" | "grass-tuft" | "flower-bed" | "green-wall" | "outdoor-furniture" | "hedge" | "rock" | "pot" | "pergola" | "path" | "surface";
 export interface ExteriorDimensions { width: number; depth: number; height: number; }
-export interface ExteriorObject { entityId: string; kind: ExteriorKind; name: string; position: Coordinate; elevationZ: number; rotationZ: number; dimensions: ExteriorDimensions; materialId: string | null; assetId?: string; }
+export interface ExteriorObject { entityId: string; kind: ExteriorKind; name: string; position: Coordinate; elevationZ: number; rotationZ: number; dimensions: ExteriorDimensions; materialId: string | null; assetId?: string; /** Sol dessiné (`surface`) : son contour en MÈTRES, relatif à `position`, avant rotation ; mis à
+ *  l'échelle de `dimensions` au rendu, pour que « Taille » agisse aussi sur une forme libre. */ outline?: Array<{ x: number; y: number }>; }
 /** Un soubassement : la ou les faces habillées, le matériau du catalogue, la hauteur (m) et son réglage. */
 export interface WallPlinth { face: "front" | "back" | "both"; materialId: string; height: number; override?: SurfaceMaterialOverride; }
 export interface ExteriorTransformOverride { position?: Coordinate; elevationZ?: number; rotationZ?: number; dimensions?: ExteriorDimensions; materialId?: string | null; }
