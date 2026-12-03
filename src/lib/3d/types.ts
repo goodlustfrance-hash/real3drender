@@ -195,10 +195,10 @@ export interface RoofDefinition { sections?: RoofDefinition[]; slopePercent?: nu
 export type ExteriorKind = "railing" | "terrace" | "ground" | "pool" | "tree" | "palm" | "shrub" | "plant" | "grass-tuft" | "flower-bed" | "green-wall" | "outdoor-furniture" | "hedge" | "rock" | "pot" | "pergola" | "path" | "surface";
 export interface ExteriorDimensions { width: number; depth: number; height: number; }
 export interface ExteriorObject { entityId: string; kind: ExteriorKind; name: string; position: Coordinate; elevationZ: number; rotationZ: number; dimensions: ExteriorDimensions; materialId: string | null; assetId?: string; /** Sol dessiné (`surface`) : son contour en MÈTRES, relatif à `position`, avant rotation ; mis à
- *  l'échelle de `dimensions` au rendu, pour que « Taille » agisse aussi sur une forme libre. */ outline?: Array<{ x: number; y: number }>; }
+ *  l'échelle de `dimensions` au rendu, pour que « Taille » agisse aussi sur une forme libre. */ outline?: Array<{ x: number; y: number }>; /** Trous du sol dessiné, dans le même repère que `outline`. */ holes?: Array<Array<{ x: number; y: number }>>; }
 /** Un soubassement : la ou les faces habillées, le matériau du catalogue, la hauteur (m) et son réglage. */
 export interface WallPlinth { face: "front" | "back" | "both"; materialId: string; height: number; override?: SurfaceMaterialOverride; }
-export interface ExteriorTransformOverride { position?: Coordinate; elevationZ?: number; rotationZ?: number; dimensions?: ExteriorDimensions; materialId?: string | null; /** Nouveau contour d'un sol dessiné (sommets modifiés), voir surfaceFromVertices. */ outline?: Array<{ x: number; y: number }>; }
+export interface ExteriorTransformOverride { position?: Coordinate; elevationZ?: number; rotationZ?: number; dimensions?: ExteriorDimensions; materialId?: string | null; /** Nouveau contour d'un sol dessiné (sommets modifiés), voir surfaceFromVertices. */ outline?: Array<{ x: number; y: number }>; /** Nouveaux trous (liste complète ; vide : plus de trou). */ holes?: Array<Array<{ x: number; y: number }>>; }
 /** Overrides sérialisables appliqués au rendu. `walls` est ouvert depuis l'étape 10, limité à
  *  `baseElevationZ`/`thickness`/`height` (voir validateWallEdit) — jamais `start`/`end`.
  *  `openings` est ouvert depuis l'étape 9, limité aux portes et fenêtres (voir validateOpeningEdit).

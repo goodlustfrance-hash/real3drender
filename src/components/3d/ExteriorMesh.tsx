@@ -182,13 +182,15 @@ function Pergola({ size, material }: { size: Size; material: THREE.Material }) {
 /** UN SOL DESSINÉ : son contour, mis à l'échelle de ses dimensions, extrudé de son épaisseur. Les
  *  coordonnées de texture couvrent l'emprise de 0 à 1, comme la face d'une dalle rectangulaire : les
  *  répétitions des revêtements du catalogue sont pensées ainsi. */
-function DrawnSurface({ outline, size, material }: { outline: Array<{ x: number; y: number }>; size: { width: number; depth: number; height: number }; material: THREE.Material }) {
+function DrawnSurface({ outline, holes, size, material }: { outline: Array<{ x: number; y: number }>; holes?: Array<Array<{ x: number; y: number }>>; size: { width: number; depth: number; height: number }; material: THREE.Material }) {
   const geometry = useMemo(() => {
     const xs = outline.map((point) => point.x), ys = outline.map((point) => point.y);
     const minX = Math.min(...xs), maxY = Math.max(...ys), spanX = Math.max(1e-6, Math.max(...xs) - minX), spanY = Math.max(1e-6, maxY - Math.min(...ys));
     const sx = size.width / spanX, sy = size.depth / spanY;
     // Le contour est dans le plan (x, y du plan) ; la forme est tracée en (x, −y) puis couchée : y du plan devient z du monde.
     const shape = new THREE.Shape(outline.map((point) => new THREE.Vector2(point.x * sx, -point.y * sy)));
+    // Les trous traversent toute l'épaisseur du sol (triangulés par three.js avec le contour).
+    for (const hole of holes ?? []) shape.holes.push(new THREE.Path(hole.map((point) => new THREE.Vector2(point.x * sx, -point.y * sy))));
     const built = new THREE.ExtrudeGeometry(shape, { depth: size.height, bevelEnabled: false, steps: 1 });
     const position = built.getAttribute("position"), uv = new Float32Array(position.count * 2);
     for (let index = 0; index < position.count; index += 1) {
@@ -198,7 +200,7 @@ function DrawnSurface({ outline, size, material }: { outline: Array<{ x: number;
     built.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
     built.computeVertexNormals();
     return built;
-  }, [outline, size.width, size.depth, size.height]);
+  }, [outline, holes, size.width, size.depth, size.height]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   return <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} material={material} castShadow receiveShadow />;
 }
@@ -282,7 +284,7 @@ function ExteriorMeshComponent({ object, unit, isSelected, season, onSelect, mat
         <mesh position={[0, -wallThickness, 0]} material={waterMaterial()}><boxGeometry args={[size.width - wallThickness * 2, size.height * 0.9, size.depth - wallThickness * 2]} /></mesh>
       </>;
     }
-    if (kind === "surface" && object.outline && object.outline.length >= 3) return <DrawnSurface outline={object.outline} size={size} material={surfaceMaterial} />;
+    if (kind === "surface" && object.outline && object.outline.length >= 3) return <DrawnSurface outline={object.outline} holes={object.holes} size={size} material={surfaceMaterial} />;
     // Terrain, terrasse, allée et mobilier extérieur : une dalle/boîte posée sur le sol.
     return <mesh position={[0, size.height / 2, 0]} material={surfaceMaterial}><boxGeometry args={[size.width, size.height, size.depth]} /></mesh>;
   })();

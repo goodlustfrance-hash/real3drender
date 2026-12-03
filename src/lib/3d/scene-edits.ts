@@ -278,6 +278,7 @@ export function mergeExteriorObject(object: ExteriorObject, override: ExteriorTr
     dimensions: override.dimensions ?? object.dimensions,
     materialId: override.materialId !== undefined ? override.materialId : object.materialId,
     ...(override.outline ? { outline: override.outline.map((point) => ({ x: point.x, y: point.y })) } : {}),
+    ...(override.holes ? { holes: override.holes.length ? override.holes.map((hole) => hole.map((point) => ({ x: point.x, y: point.y }))) : undefined } : {}),
   };
 }
 

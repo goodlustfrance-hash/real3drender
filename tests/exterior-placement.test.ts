@@ -110,3 +110,44 @@ test('the points of a drawn ground can be moved after the fact, even once rotate
   const crossed = applySceneEditOperation(ops.edits, { kind: 'exterior-transform', entityId: 't', patch: { outline: [{ x: 0, y: 0 }, { x: 4, y: 3 }, { x: 4, y: 0 }, { x: 0, y: 3 }] } }, { walls: [], openings: [], furniture: [], levels: [] } as never);
   assert.equal(crossed.ok, false, 'un contour qui se recoupe est refusé');
 });
+
+test('holes can be cut in a drawn ground: inside it, not overlapping, kept through edits and saves', async () => {
+  const { createDrawnSurface, addSurfaceHole, surfaceRings, surfaceFromRings, surfaceFromVertices, surfaceArea, describeExteriorProblem } = await import('../src/lib/3d/exterior-catalog.ts');
+  const { mergeExteriorObject } = await import('../src/lib/3d/scene-edits.ts');
+  type Exterior = import('../src/lib/3d/types.ts').ExteriorObject;
+  // Une terrasse de 10 × 10 m (en centimètres) ; un trou de 2 × 2 m au milieu pour un arbre.
+  const square = (x: number, y: number, size: number) => [{ x, y }, { x: x + size, y }, { x: x + size, y: y + size }, { x, y: y + size }];
+  const ground = (createDrawnSurface('terrasse-dallee', 't', square(0, 0, 1000), 'cm', 0) as { object: Exterior }).object;
+  const one = addSurfaceHole(ground, square(400, 400, 200), 'cm');
+  assert.ok('holes' in one, JSON.stringify(one));
+  const holed: Exterior = { ...ground, holes: one.holes };
+  assert.equal(describeExteriorProblem(holed), null);
+  assert.equal(surfaceArea(holed), 96);
+  // Refus expliqués : trou qui dépasse du sol, trou qui en chevauche un autre, trou minuscule.
+  assert.match((addSurfaceHole(holed, square(900, 900, 200), 'cm') as { error: string }).error, /entièrement à l’intérieur/);
+  assert.match((addSurfaceHole(holed, square(500, 500, 200), 'cm') as { error: string }).error, /chevauche/);
+  assert.match((addSurfaceHole(holed, square(100, 100, 5), 'cm') as { error: string }).error, /trop petit/);
+  const two = addSurfaceHole(holed, square(100, 100, 200), 'cm') as { holes: Exterior['holes'] };
+  assert.equal(surfaceArea({ ...holed, holes: two.holes }), 92);
+  // Tourné et agrandi, puis rendu et relu : tour et trous retrouvent leurs places.
+  const turned: Exterior = { ...holed, rotationZ: .7, dimensions: { ...holed.dimensions, width: 15 } };
+  const rings = surfaceRings(turned, 'cm');
+  const back = { ...turned, ...surfaceFromRings(turned, rings.outline, rings.holes, 'cm') };
+  const again = surfaceRings(back, 'cm');
+  const close = (a: Array<{ x: number; y: number }>, b: Array<{ x: number; y: number }>) => a.every((point, index) => Math.abs(point.x - b[index]!.x) < .5 && Math.abs(point.y - b[index]!.y) < .5);
+  assert.ok(close(again.outline, rings.outline) && close(again.holes[0]!, rings.holes[0]!));
+  // Un angle du sol déplacé : le trou ne bouge pas sur le plan.
+  const moved = surfaceRings(holed, 'cm').outline.map((point, index) => (index === 2 ? { x: point.x + 300, y: point.y + 300 } : point));
+  const reshaped = { ...holed, ...surfaceFromVertices(holed, moved, 'cm') };
+  assert.ok(close(surfaceRings(reshaped, 'cm').holes[0]!, surfaceRings(holed, 'cm').holes[0]!));
+  assert.equal(describeExteriorProblem(reshaped), null);
+  // Un angle rentré sur le trou : refusé par la validation ordinaire.
+  const crushing = surfaceRings(holed, 'cm').outline.map((point, index) => (index === 2 ? { x: 450, y: 450 } : point));
+  assert.equal(describeExteriorProblem(mergeExteriorObject(holed, surfaceFromVertices(holed, crushing, 'cm'))), 'un trou dépasse du sol');
+  // Un trou n'appartient qu'à un sol dessiné ; une liste vide retire les trous.
+  assert.equal(describeExteriorProblem({ ...holed, outline: undefined, kind: 'terrace' }), 'seul un sol dessiné porte des trous');
+  assert.equal(mergeExteriorObject(holed, { holes: [] }).holes, undefined);
+  // Enregistré et relu avec le projet.
+  const added = applySceneEditOperation(createSceneEdits(), { kind: 'exterior-add', object: holed }, { walls: [], openings: [], furniture: [], levels: [] } as never) as { ok: true; edits: ReturnType<typeof createSceneEdits> };
+  assert.deepEqual(parseSceneEdits(serializeSceneEdits(added.edits))?.exterior[0]?.holes, holed.holes);
+});

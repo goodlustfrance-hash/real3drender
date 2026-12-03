@@ -180,7 +180,7 @@ export function ExteriorPanel({ api, onClose }: { api: ExteriorPanelApi; onClose
           <li key={object.entityId} className={selectedId === object.entityId ? "is-selected" : undefined}>
             <button type="button" className="exterior-list-name" onClick={() => api.onSelect(object.entityId)}>
               {object.name}
-              <em>{surfaceArea(object) !== null ? `${ui("forme libre")} · ${(surfaceArea(object) ?? 0).toFixed(1).replace(".", ",")} m²` : `${Math.round(object.dimensions.width * 10) / 10} × ${Math.round(object.dimensions.depth * 10) / 10} m`} · {signed(object.elevationZ)}</em>
+              <em>{surfaceArea(object) !== null ? `${ui("forme libre")} · ${(surfaceArea(object) ?? 0).toFixed(1).replace(".", ",")} m²${object.holes?.length ? ` · ${ui(object.holes.length > 1 ? "{0} trous" : "{0} trou", object.holes.length)}` : ""}` : `${Math.round(object.dimensions.width * 10) / 10} × ${Math.round(object.dimensions.depth * 10) / 10} m`} · {signed(object.elevationZ)}</em>
             </button>
             <button type="button" className="exterior-list-delete" onClick={() => api.onDelete(object.entityId)} aria-label={ui("Supprimer {0}", object.name)}>×</button>
           </li>

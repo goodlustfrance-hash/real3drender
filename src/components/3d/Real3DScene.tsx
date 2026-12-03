@@ -51,7 +51,7 @@ import { SceneDropTarget, type SceneDropTargetHandle } from "@/components/3d/Sce
 import { WallPlacementTool, type WallPlacementSession } from "./WallPlacementTool";
 import { PointPlacementTool, type PointPlacementSession } from "./PointPlacementTool";
 import { ShapeDrawingTool, type ShapeDrawingSession } from "./ShapeDrawingTool";
-import { SurfaceOutlineEditor } from "./SurfaceOutlineEditor";
+import { SurfaceOutlineEditor, type RingPoint } from "./SurfaceOutlineEditor";
 import { wallConnections } from "@/lib/3d/wall-connections";
 import { WallConnectionGuide } from "./WallConnectionGuide";
 import type { WallSegment } from "@/lib/3d/wall-placement";
@@ -82,7 +82,7 @@ import { sortedTourPoints, type TourPoint } from "@/lib/3d/tour";
 import { defaultRoofForLevel } from "@/lib/3d/roof";
 import { duplicateLevelPayload, nextLevelTemplate, resolveLevels } from "@/lib/3d/levels";
 import { convertUnit, toMeters } from "@/lib/3d/coordinates";
-import { createDrawnSurface, createExteriorObject, createGroundObject, GROUND_PRESETS, outlineCrosses, surfaceFromVertices, surfaceVertices } from "@/lib/3d/exterior-catalog";
+import { addSurfaceHole, createDrawnSurface, createExteriorObject, createGroundObject, GROUND_PRESETS, removeSurfacePoint } from "@/lib/3d/exterior-catalog";
 import type { ExteriorObject } from "@/lib/3d/types";
 import { placeExterior } from "@/lib/3d/exterior-placement";
 import { FurnitureGizmo } from "@/components/3d/FurnitureGizmo";
@@ -573,7 +573,7 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
   const [measureTargetId, setMeasureTargetId] = useState("");
   const previewExteriorTransform = useCallback((id: string, patch: ExteriorTransformOverride | null) => setExteriorDragPreview(patch ? { id, patch } : null), []);
   // MODIFIER LES POINTS D'UN SOL DESSINÉ : le sol édité, le sommet choisi, et la forme suivie en direct.
-  const [outlineEditState, setOutlineEdit] = useState<{ id: string; vertex: number | null; message: string | null } | null>(null);
+  const [outlineEditState, setOutlineEdit] = useState<{ id: string; vertex: RingPoint | null; message: string | null } | null>(null);
   // L'édition ne vaut que tant que ce sol est sélectionné (clic ailleurs, suppression, annuler la quittent).
   const outlineEdit = outlineEditState && selection?.entityType === "exterior" && selection.entityId === outlineEditState.id ? outlineEditState : null;
   const [outlinePreview, setOutlinePreview] = useState<{ id: string; patch: ExteriorTransformOverride } | null>(null);
@@ -1243,7 +1243,8 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
   // cet endroit. « Poser au centre » garde l'ancien comportement.
   const [pendingPlacement, setPendingPlacement] = useState<(PointPlacementSession & { place: (point: Coordinate, surfaceY: number | null) => void; fallback: () => void }) | null>(null);
   // LE DESSIN D'UN SOL EN FORME LIBRE : les sommets cliqués, gardés ici jusqu'à la fermeture du contour.
-  const [shapeDraft, setShapeDraft] = useState<{ session: ShapeDrawingSession; presetId: string; points: Coordinate[]; error: string | null } | null>(null);
+  // `holeOf` : le sol dans lequel on dessine un TROU (le contour dessiné est retiré du sol).
+  const [shapeDraft, setShapeDraft] = useState<{ session: ShapeDrawingSession; presetId: string; points: Coordinate[]; error: string | null; holeOf?: string } | null>(null);
   useEffect(() => { placingRef.current = Boolean(pendingPlacement || shapeDraft); }, [pendingPlacement, shapeDraft]);
   const startPlacement = useCallback((session: Omit<PointPlacementSession, "id">, place: (point: Coordinate, surfaceY: number | null) => void, fallback: () => void) => {
     setActiveAction(null);
@@ -1295,13 +1296,30 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
     setShapeDraft({ session: { id: crypto.randomUUID(), label: preset.label, elevation, colour: findMaterialDefinition(preset.materialId)?.baseColor ?? "#9bb07f" }, presetId, points: [], error: null });
   }, [setInspectorOpen]);
   const stopShapeDrawing = useCallback(() => { setShapeDraft(null); placingRef.current = false; gizmoSelectionGuard.current = performance.now() + 400; }, []);
+  // UN TROU DANS UN SOL DESSINÉ : dessiné point par point à sa surface, comme un sol.
+  const startHoleDrawing = useCallback((object: ExteriorObject) => {
+    setActiveAction(null);
+    setSelection(null);
+    setPendingPlacement(null);
+    setOutlineEdit(null);
+    if (narrowScreen()) setInspectorOpen(false);
+    setShapeDraft({ session: { id: crypto.randomUUID(), label: object.name, elevation: object.elevationZ + object.dimensions.height, colour: "#2f3438" }, presetId: "", points: [], error: null, holeOf: object.entityId });
+  }, [setInspectorOpen]);
   const closeShape = useCallback(() => {
     if (!shapeDraft) return;
+    if (shapeDraft.holeOf) {
+      const target = history.present.exterior.find((item) => item.entityId === shapeDraft.holeOf);
+      const result = target ? addSurfaceHole(target, shapeDraft.points, planUnit) : { error: "Ce sol n'existe plus." };
+      if ("error" in result) { setShapeDraft({ ...shapeDraft, error: result.error }); return; }
+      stopShapeDrawing();
+      if (commit({ kind: "exterior-transform", entityId: shapeDraft.holeOf, patch: { holes: result.holes } })) setSelection({ entityId: shapeDraft.holeOf, entityType: "exterior" });
+      return;
+    }
     const result = createDrawnSurface(shapeDraft.presetId, `exterior-${crypto.randomUUID()}`, shapeDraft.points, planUnit, shapeDraft.session.elevation);
     if ("error" in result) { setShapeDraft({ ...shapeDraft, error: result.error }); return; }
     stopShapeDrawing();
     insertExterior(result.object, true);
-  }, [shapeDraft, planUnit, stopShapeDrawing, insertExterior]);
+  }, [shapeDraft, planUnit, stopShapeDrawing, insertExterior, history.present.exterior, commit]);
   const addGround = useCallback((presetId: string, elevation: number) => {
     const object = createGroundObject(presetId, `exterior-${crypto.randomUUID()}`, { x: 0, y: 0 }, elevation);
     if (object) placeExteriorObject(object, elevation);
@@ -1842,22 +1860,22 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
         {measurementActive && <PointMeasurementPanel points={measuredPoints} error={measurementError} onReset={() => { setMeasurementData({ points: [], edits: null }); setMeasurementError(""); }} onClose={stopMeasuring} />}
         {editedSurface && outlineEdit && <div className={wallStyles.guide} role="status" data-testid="outline-guide">
           <div><strong>{ui("Modifier les points de « {0} »", ui(editedSurface.name))}</strong>
-          <p>{ui("Glissez un point pour le déplacer, glissez un carré blanc pour ajouter un point au milieu d’un côté, double-cliquez un point pour le retirer. La forme suit en direct ; Annuler revient en arrière.")}</p>
-          <small>{ui("{0} points", editedSurface.outline!.length)}</small>
+          <p>{ui("Glissez un point pour le déplacer, glissez un carré blanc pour ajouter un point au milieu d’un côté, double-cliquez un point pour le retirer. Les points bleus sont ceux des trous : un trou réduit à deux points disparaît. La forme suit en direct ; Annuler revient en arrière.")}</p>
+          <small data-testid="outline-count">{ui("{0} points", editedSurface.outline!.length)}{editedSurface.holes?.length ? ` · ${ui(editedSurface.holes.length > 1 ? "{0} trous" : "{0} trou", editedSurface.holes.length)}` : ""}</small>
           {outlineEdit.message && <p className={wallStyles.guideError} role="alert" data-testid="outline-error">{ui(outlineEdit.message)}</p>}</div>
           <div className={wallStyles.guideActions}><button type="button" className="button button-secondary" onClick={() => selectCamera("top")}>{ui("Vue de dessus")}</button>
-          <button type="button" className="button button-secondary" data-action="outline-remove" disabled={outlineEdit.vertex === null || editedSurface.outline!.length <= 3} onClick={() => {
+          <button type="button" className="button button-secondary" data-action="outline-remove" disabled={outlineEdit.vertex === null} onClick={() => {
             const vertex = outlineEdit.vertex; if (vertex === null) return;
-            const points = surfaceVertices(editedSurface, planUnit).filter((_, index) => index !== vertex);
-            const local = points.map((point) => ({ x: toMeters(point.x, planUnit), y: toMeters(point.y, planUnit) }));
-            if (outlineCrosses(local)) { setOutlineEdit({ ...outlineEdit, message: "Retirer ce point ferait se recouper le contour." }); return; }
-            commit({ kind: "exterior-transform", entityId: editedSurface.entityId, patch: surfaceFromVertices(editedSurface, points, planUnit) });
+            const result = removeSurfacePoint(editedSurface, vertex.ring, vertex.index, planUnit);
+            if ("error" in result) { setOutlineEdit({ ...outlineEdit, message: result.error }); return; }
+            commit({ kind: "exterior-transform", entityId: editedSurface.entityId, patch: result.patch });
             setOutlineEdit({ ...outlineEdit, vertex: null, message: null });
           }}>{ui("Retirer le point choisi")}</button>
+          <button type="button" className="button button-secondary" data-action="outline-hole" onClick={() => startHoleDrawing(editedSurface)}>{ui("Ajouter un trou")}</button>
           <button type="button" className="button button-primary" data-action="outline-done" onClick={() => { setOutlineEdit(null); setOutlinePreview(null); }}>{ui("Terminé")}</button></div>
         </div>}
         {shapeDraft && <div key={shapeDraft.session.id} className={wallStyles.guide} role="status" data-testid="shape-guide">
-          <div><strong>{ui("Dessinez « {0} » point par point", ui(shapeDraft.session.label))}</strong>
+          <div><strong>{shapeDraft.holeOf ? ui("Dessinez un trou dans « {0} »", ui(shapeDraft.session.label)) : ui("Dessinez « {0} » point par point", ui(shapeDraft.session.label))}</strong>
           <p>{ui("Cliquez chaque angle du sol, puis le premier point pour le fermer (ou Entrée). Retour arrière retire le dernier point, Maj aligne le côté par pas de 15°. Glissez pour tourner la vue.")}</p>
           <small>{ui("{0} points", shapeDraft.points.length)} · {ui("Altitude de pose")} : {shapeDraft.session.elevation === 0 ? "±0,00" : `${shapeDraft.session.elevation > 0 ? "+" : "−"}${Math.abs(shapeDraft.session.elevation).toFixed(2).replace(".", ",")}`} m</small>
           {shapeDraft.error && <p className={wallStyles.guideError} role="alert" data-testid="shape-error">{ui(shapeDraft.error)}</p>}</div>
@@ -1960,7 +1978,8 @@ export function Real3DScene({ plan: initialPlan, furniture: furnitureProp = NO_F
         {!inspectorOpen && <button type="button" className="inspector-peek" onClick={() => setInspectorOpen(true)}>{ui(selection ? "Réglages" : "Détails")}</button>}
         {!wallPlacement && !measurementActive && !previewVariant && selectedFurniturePlacement && furnitureEditing && <FurnitureContextToolbar mode={gizmoMode} onModeChange={setGizmoMode} gizmoSupported={gizmoSupported} onDuplicate={duplicateFurniture} onReplace={openReplace} onDelete={furnitureEditing.onDelete} />}
         {!wallPlacement && !measurementActive && !previewVariant && selectedExteriorObject && <FurnitureContextToolbar label={ui("Actions sur l'élément extérieur sélectionné")} mode={gizmoMode} onModeChange={(mode) => { setOutlineEdit(null); setOutlinePreview(null); setGizmoMode(mode); }} gizmoSupported={gizmoSupported} onDelete={() => deleteExterior(selectedExteriorObject.entityId)}
-          editingPoints={outlineEdit?.id === selectedExteriorObject.entityId} onEditPoints={selectedExteriorObject.outline && selectedExteriorObject.outline.length >= 3 ? () => setOutlineEdit((current) => current?.id === selectedExteriorObject.entityId ? null : { id: selectedExteriorObject.entityId, vertex: null, message: null }) : undefined} />}
+          editingPoints={outlineEdit?.id === selectedExteriorObject.entityId} onEditPoints={selectedExteriorObject.outline && selectedExteriorObject.outline.length >= 3 ? () => setOutlineEdit((current) => current?.id === selectedExteriorObject.entityId ? null : { id: selectedExteriorObject.entityId, vertex: null, message: null }) : undefined}
+          onAddHole={selectedExteriorObject.outline && selectedExteriorObject.outline.length >= 3 ? () => startHoleDrawing(selectedExteriorObject) : undefined} />}
       </div>
       <div ref={inspectorRef} className="studio-inspector" data-guide="inspector" hidden={!inspectorOpen}>
         <button className="inspector-retract" onClick={()=>setInspectorOpen(false)} aria-label={ui("Replier le panneau")}>{ui("Replier")}</button>

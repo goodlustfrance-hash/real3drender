@@ -234,6 +234,11 @@ export function describeExteriorProblem(object: ExteriorObject): string | null {
     if (Math.abs(polygonArea(outline)) < MIN_OUTLINE_AREA) return "contour trop petit";
     if (outlineCrosses(outline)) return "le contour se recoupe";
   }
+  if (object.holes !== undefined) {
+    if (!object.outline) return "seul un sol dessiné porte des trous";
+    const problem = holesProblem(object.outline, object.holes);
+    if (problem) return problem;
+  }
   return null;
 }
 
@@ -279,35 +284,126 @@ export function createDrawnSurface(presetId: string, entityId: string, points: P
   const problem = describeExteriorProblem(object);
   return problem ? { error: problem === "contour trop petit" ? "Ce sol est trop petit : écartez davantage les points." : `Ce sol ne peut pas être posé : ${problem}.` } : { object };
 }
-/** LES SOMMETS d'un sol dessiné sur le plan (unités du plan), sa taille et sa rotation appliquées —
- *  ce que l'on voit, et ce que l'on modifie point par point. La rotation est celle du groupe 3D
- *  (autour de l'axe vertical) : x' = x cos θ + y sin θ, y' = −x sin θ + y cos θ. */
-export function surfaceVertices(object: ExteriorObject, unit: string): Point[] {
-  if (!object.outline || object.outline.length < 3) return [];
-  const metre = METRES[unit] ?? 1, xs = object.outline.map((point) => point.x), ys = object.outline.map((point) => point.y);
-  const sx = object.dimensions.width / Math.max(1e-6, Math.max(...xs) - Math.min(...xs)), sy = object.dimensions.depth / Math.max(1e-6, Math.max(...ys) - Math.min(...ys));
-  const c = Math.cos(object.rotationZ), s = Math.sin(object.rotationZ);
-  return object.outline.map((point) => { const x = point.x * sx, y = point.y * sy; return { x: object.position.x + (x * c + y * s) / metre, y: object.position.y + (-x * s + y * c) / metre }; });
+// --- Trous dans un sol dessiné (demande d'usage : « je veux pouvoir ajouter des trous dans un sol »)
+export const MAX_HOLES = 20, MAX_HOLE_POINTS = 100;
+const MIN_HOLE_AREA = 0.02;
+export function pointInPolygon(point: Point, polygon: Point[]): boolean {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
+    const a = polygon[i]!, b = polygon[j]!;
+    if ((a.y > point.y) !== (b.y > point.y) && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
 }
-/** L'INVERSE : le sol dont les sommets (unités du plan) ont été déplacés, ajoutés ou retirés. Sa
- *  rotation est gardée ; son contour est recentré sur sa nouvelle emprise, à l'échelle réelle. */
-export function surfaceFromVertices(object: ExteriorObject, vertices: Point[], unit: string): { position: Point; dimensions: ExteriorDimensions; outline: Point[] } {
+/** Deux contours fermés ont-ils deux côtés qui se coupent ? */
+function ringsCross(first: Point[], second: Point[]): boolean {
+  for (let i = 0; i < first.length; i += 1) for (let j = 0; j < second.length; j += 1) {
+    const a = first[i]!, b = first[(i + 1) % first.length]!, c = second[j]!, d = second[(j + 1) % second.length]!;
+    const d1 = cross(c, d, a), d2 = cross(c, d, b), d3 = cross(a, b, c), d4 = cross(a, b, d);
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+  }
+  return false;
+}
+/** Les trous d'un sol : chacun fermé, sans se recouper, ENTIÈREMENT dans le sol, sans en chevaucher un autre. */
+export function holesProblem(outline: Point[], holes: unknown): string | null {
+  if (!Array.isArray(holes) || holes.length > MAX_HOLES) return `${MAX_HOLES} trous au plus`;
+  for (const hole of holes as Point[][]) {
+    if (!Array.isArray(hole) || hole.length < 3 || hole.length > MAX_HOLE_POINTS) return `un trou compte de 3 à ${MAX_HOLE_POINTS} points`;
+    if (!hole.every((point) => point && Number.isFinite(point.x) && Number.isFinite(point.y))) return "point de trou invalide";
+    if (Math.abs(polygonArea(hole)) < MIN_HOLE_AREA) return "trou trop petit";
+    if (outlineCrosses(hole)) return "un trou se recoupe";
+    if (!hole.every((point) => pointInPolygon(point, outline)) || ringsCross(hole, outline)) return "un trou dépasse du sol";
+  }
+  const list = holes as Point[][];
+  for (let i = 0; i < list.length; i += 1) for (let j = i + 1; j < list.length; j += 1) {
+    if (ringsCross(list[i]!, list[j]!) || pointInPolygon(list[i]![0]!, list[j]!) || pointInPolygon(list[j]![0]!, list[i]!)) return "deux trous se chevauchent";
+  }
+  return null;
+}
+/** Les raisons d'un refus, dites à l'utilisateur. */
+export const HOLE_MESSAGES: Record<string, string> = {
+  "trou trop petit": "Ce trou est trop petit : écartez davantage les points.",
+  "un trou se recoupe": "Le contour du trou se recoupe : dessinez-le sans croiser vos traits.",
+  "un trou dépasse du sol": "Le trou doit être entièrement à l’intérieur du sol.",
+  "deux trous se chevauchent": "Ce trou chevauche un autre trou du sol.",
+};
+
+/** L'échelle du contour : ses dimensions réelles sur son emprise propre. */
+function scaleOf(object: ExteriorObject): { sx: number; sy: number } {
+  const xs = object.outline!.map((point) => point.x), ys = object.outline!.map((point) => point.y);
+  return { sx: object.dimensions.width / Math.max(1e-6, Math.max(...xs) - Math.min(...xs)), sy: object.dimensions.depth / Math.max(1e-6, Math.max(...ys) - Math.min(...ys)) };
+}
+/** LES CONTOURS d'un sol dessiné sur le plan (unités du plan) — son tour et ses trous, sa taille et sa
+ *  rotation appliquées : ce que l'on voit, et ce que l'on modifie point par point. La rotation est
+ *  celle du groupe 3D (autour de l'axe vertical) : x' = x cos θ + y sin θ, y' = −x sin θ + y cos θ. */
+export function surfaceRings(object: ExteriorObject, unit: string): { outline: Point[]; holes: Point[][] } {
+  if (!object.outline || object.outline.length < 3) return { outline: [], holes: [] };
+  const metre = METRES[unit] ?? 1, { sx, sy } = scaleOf(object), c = Math.cos(object.rotationZ), s = Math.sin(object.rotationZ);
+  const place = (point: Point) => { const x = point.x * sx, y = point.y * sy; return { x: object.position.x + (x * c + y * s) / metre, y: object.position.y + (-x * s + y * c) / metre }; };
+  return { outline: object.outline.map(place), holes: (object.holes ?? []).map((hole) => hole.map(place)) };
+}
+export function surfaceVertices(object: ExteriorObject, unit: string): Point[] { return surfaceRings(object, unit).outline; }
+/** L'INVERSE : le sol dont les contours (unités du plan) ont été modifiés. Sa rotation est gardée ;
+ *  tour et trous sont recentrés sur la nouvelle emprise, à l'échelle réelle. `holes` est toujours
+ *  rendu : une liste vide retire les trous. */
+export function surfaceFromRings(object: ExteriorObject, outline: Point[], holes: Point[][], unit: string): { position: Point; dimensions: ExteriorDimensions; outline: Point[]; holes: Point[][] } {
   const metre = METRES[unit] ?? 1, c = Math.cos(object.rotationZ), s = Math.sin(object.rotationZ);
-  const local = vertices.map((point) => { const x = (point.x - object.position.x) * metre, y = (point.y - object.position.y) * metre; return { x: x * c - y * s, y: x * s + y * c }; });
-  const xs = local.map((point) => point.x), ys = local.map((point) => point.y);
+  const local = (point: Point) => { const x = (point.x - object.position.x) * metre, y = (point.y - object.position.y) * metre; return { x: x * c - y * s, y: x * s + y * c }; };
+  const ring = outline.map(local), xs = ring.map((point) => point.x), ys = ring.map((point) => point.y);
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const centred = (point: Point) => ({ x: Math.round((point.x - cx) * 1000) / 1000, y: Math.round((point.y - cy) * 1000) / 1000 });
   return {
     position: { x: object.position.x + (cx * c + cy * s) / metre, y: object.position.y + (-cx * s + cy * c) / metre },
     dimensions: { width: Math.max(0.3, Math.max(...xs) - Math.min(...xs)), depth: Math.max(0.3, Math.max(...ys) - Math.min(...ys)), height: object.dimensions.height },
-    outline: local.map((point) => ({ x: Math.round((point.x - cx) * 1000) / 1000, y: Math.round((point.y - cy) * 1000) / 1000 })),
+    outline: ring.map(centred),
+    holes: holes.map((hole) => hole.map(local).map(centred)),
   };
 }
-/** L'aire réelle d'un sol dessiné, contour mis à l'échelle de ses dimensions (m²). */
+/** Le sol dont seul le TOUR a changé : ses trous restent où ils sont sur le plan. */
+export function surfaceFromVertices(object: ExteriorObject, vertices: Point[], unit: string) { return surfaceFromRings(object, vertices, surfaceRings(object, unit).holes, unit); }
+/** AJOUTER UN TROU dessiné point par point (unités du plan) dans un sol dessiné. Rend les trous du
+ *  sol, le nouveau compris, dans le repère de son contour — ou la raison du refus. */
+export function addSurfaceHole(object: ExteriorObject, points: Point[], unit: string): { holes: Point[][] } | { error: string } {
+  if (!object.outline || object.outline.length < 3) return { error: "Seul un sol dessiné en forme libre peut recevoir un trou." };
+  const metre = METRES[unit] ?? 1;
+  const kept = points.filter((point, index) => index === 0 || Math.hypot(point.x - points[index - 1]!.x, point.y - points[index - 1]!.y) * metre >= 0.02);
+  if (kept.length > 3 && Math.hypot(kept[0]!.x - kept[kept.length - 1]!.x, kept[0]!.y - kept[kept.length - 1]!.y) * metre < 0.02) kept.pop();
+  if (kept.length < 3) return { error: "Placez au moins trois points pour fermer un trou." };
+  if (kept.length > MAX_HOLE_POINTS) return { error: `Un trou compte au plus ${MAX_HOLE_POINTS} points.` };
+  if ((object.holes?.length ?? 0) >= MAX_HOLES) return { error: `Un sol porte au plus ${MAX_HOLES} trous.` };
+  const { sx, sy } = scaleOf(object), c = Math.cos(object.rotationZ), s = Math.sin(object.rotationZ);
+  const hole = kept.map((point) => { const x = (point.x - object.position.x) * metre, y = (point.y - object.position.y) * metre; return { x: Math.round(((x * c - y * s) / sx) * 1000) / 1000, y: Math.round(((x * s + y * c) / sy) * 1000) / 1000 }; });
+  const holes = [...(object.holes ?? []), hole], problem = holesProblem(object.outline, holes);
+  return problem ? { error: HOLE_MESSAGES[problem] ?? `Ce trou ne peut pas être posé : ${problem}.` } : { holes };
+}
+const RESHAPE_MESSAGES: Record<string, string> = {
+  "le contour se recoupe": "Ce changement ferait se recouper le contour du sol : il est annulé.",
+  "contour trop petit": "Le sol deviendrait trop petit : le changement est annulé.",
+  "un trou se recoupe": "Ce changement ferait se recouper le contour d’un trou : il est annulé.",
+  "trou trop petit": "Le trou deviendrait trop petit : le changement est annulé.",
+  "un trou dépasse du sol": "Un trou sortirait du sol : le changement est annulé.",
+  "deux trous se chevauchent": "Deux trous se chevaucheraient : le changement est annulé.",
+};
+/** REMODELER un sol dessiné à partir de ses contours sur le plan (tour et trous) : le changement
+ *  prêt à enregistrer, ou la raison pour laquelle il est refusé. */
+export function reshapeSurface(object: ExteriorObject, outline: Point[], holes: Point[][], unit: string): { patch: { position: Point; dimensions: ExteriorDimensions; outline: Point[]; holes: Point[][] } } | { error: string } {
+  if (outline.length < 3) return { error: "Un sol garde au moins trois points." };
+  const patch = surfaceFromRings(object, outline, holes, unit);
+  const problem = describeExteriorProblem({ ...object, ...patch, holes: patch.holes.length ? patch.holes : undefined });
+  return problem ? { error: RESHAPE_MESSAGES[problem] ?? `Ce changement est refusé : ${problem}.` } : { patch };
+}
+/** RETIRER UN POINT d'un contour du sol : `ring` 0 pour son tour, 1, 2… pour ses trous. Un trou réduit
+ *  à deux points disparaît ; le tour du sol garde toujours trois points. */
+export function removeSurfacePoint(object: ExteriorObject, ring: number, index: number, unit: string) {
+  const rings = surfaceRings(object, unit);
+  if (ring === 0) return rings.outline.length <= 3 ? { error: "Un sol garde au moins trois points." } : reshapeSurface(object, rings.outline.filter((_, at) => at !== index), rings.holes, unit);
+  return reshapeSurface(object, rings.outline, rings.holes.map((hole, at) => (at === ring - 1 ? hole.filter((_, point) => point !== index) : hole)).filter((hole) => hole.length >= 3), unit);
+}
+/** L'aire réelle d'un sol dessiné, trous déduits, contour mis à l'échelle de ses dimensions (m²). */
 export function surfaceArea(object: ExteriorObject): number | null {
   if (!object.outline || object.outline.length < 3) return null;
-  const xs = object.outline.map((point) => point.x), ys = object.outline.map((point) => point.y);
-  const sx = object.dimensions.width / Math.max(1e-6, Math.max(...xs) - Math.min(...xs)), sy = object.dimensions.depth / Math.max(1e-6, Math.max(...ys) - Math.min(...ys));
-  return Math.abs(polygonArea(object.outline)) * sx * sy;
+  const { sx, sy } = scaleOf(object);
+  return (Math.abs(polygonArea(object.outline)) - (object.holes ?? []).reduce((sum, hole) => sum + Math.abs(polygonArea(hole)), 0)) * sx * sy;
 }
 
 /** Objet extérieur par défaut d'une nature donnée, prêt à être ajouté à la scène. La position est
